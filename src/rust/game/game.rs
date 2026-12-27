@@ -8,7 +8,7 @@ use crate::creatures::creature::Creature;
 use crate::creatures::monster::monster::{LootEntry, Monster};
 use crate::creatures::npc::npc::Npc;
 use crate::creatures::player::party::{Party, PartyId};
-use crate::creatures::player::player::Player;
+use crate::creatures::player::player::{ActionDelay, DeathRules, Player};
 use crate::enums::combat::FightMode;
 use crate::enums::creature::PartyShield;
 use crate::game::house_system::{HouseAction, HouseSystem};
@@ -1350,6 +1350,12 @@ pub struct GameWorld {
     pub next_browse_cid: u8,
 }
 
+fn unix_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 impl GameWorld {
     pub fn new(world_receiver: mpsc::UnboundedReceiver<PlayerToWorldMessage>) -> Self {
         Self {
@@ -1556,6 +1562,12 @@ impl GameWorld {
         let key = (pos.x, pos.y, pos.z);
         self.positions.entry(key).or_default().push(id);
         self.map.write().get_or_create_tile(*pos).add_creature(id);
+    }
+
+    fn has_other_player_at(&self, pos: &Position, except: CreatureId) -> bool {
+        self.positions
+            .get(&(pos.x, pos.y, pos.z))
+            .is_some_and(|ids| ids.iter().any(|id| *id != except && self.players.contains_key(id)))
     }
 
     /// Remove criatura do indice de posicoes.
@@ -2293,6 +2305,45 @@ impl GameWorld {
         true
     }
 
+    /// Whether the delay of `delay` is over; tells the player when it is not.
+    fn can_do_action(&self, player_id: CreatureId, delay: ActionDelay) -> bool {
+        let ready = self
+            .players
+            .get(&player_id)
+            .is_none_or(|p| p.can_do_action(delay, unix_now_ms()));
+        if !ready {
+            self.send_text_message(player_id, 21, "You are exhausted.");
+        }
+        ready
+    }
+
+    fn start_action_delay(&mut self, player_id: CreatureId, delay: ActionDelay) {
+        let interval = crate::config::get_unsigned(delay.config_key());
+        if let Some(player) = self.players.get_mut(&player_id) {
+            player.start_action_delay(delay, unix_now_ms(), interval);
+        }
+    }
+
+    /// Reason to refuse a login that exceeds `maxIPConnections`.
+    /// C++ ProtocolGame::login, `toggleMaxConnectionsByIP`.
+    fn ip_limit_refusal(&self, player: &Player, limit: Option<u64>) -> Option<String> {
+        let limit = limit?;
+        if player.group_id >= 2 || player.last_ip == 0 {
+            return None;
+        }
+        // The session this login replaces does not count.
+        let same_ip = self
+            .players
+            .values()
+            .filter(|p| p.online && p.last_ip == player.last_ip && p.id != player.id)
+            .count() as u64;
+        (same_ip + 1 > limit).then(|| {
+            format!(
+                "You have been disconnected. The maximum number of connections allowed per IP is {limit}."
+            )
+        })
+    }
+
     // ── Registro de jogadores ───────────────────────────────────────
 
     /// Registra jogador no mundo (chamado quando conexao entra).
@@ -2334,6 +2385,14 @@ impl GameWorld {
                 });
                 return id;
             }
+        }
+
+        let ip_limit = crate::config::get_boolean("toggleMaxConnectionsByIP")
+            .then(|| crate::config::get_unsigned("maxIPConnections"));
+        if let Some(reason) = self.ip_limit_refusal(&player, ip_limit) {
+            tracing::warn!("Login of '{}' refused: connection limit per IP", creature.name);
+            let _ = sender.send(WorldToPlayerMessage::Kick { reason });
+            return id;
         }
 
         // ── Duplicate login check (C++ "already logged in" detection) ──
@@ -2389,6 +2448,8 @@ impl GameWorld {
 
         player.online = true;
         player.last_stamina_tick = self.tick_count;
+        player.login_protection_until_tick =
+            self.tick_count + crate::config::get_unsigned("loginProtectionPeriod") / 50;
 
         // Generate weekly tasks if player has none (first login or after reset)
         if player.weekly_tasks.needs_generation() {
@@ -2449,6 +2510,10 @@ impl GameWorld {
         // ── MoveEvent onEquipInventory — fire equip callbacks for all equipped items (C++ Player::onEquipInventory) ──
         self.fire_equip_inventory(id);
 
+        if crate::config::get_boolean("playerAlwaysLoginMounted") {
+            self.mount_on_login(id);
+        }
+
         // ── VIP: notify online friends that this player logged in ──
         let player_guid = self.players.get(&id).map(|p| p.id).unwrap_or(0);
         if player_guid > 0 {
@@ -2468,6 +2533,23 @@ impl GameWorld {
         }
 
         id
+    }
+
+    /// Mount the last used mount (C++ Player::onCreatureAppear, ALWAYS_MOUNT_LOGIN).
+    /// Mounting stays forbidden in protection zones, as in Player::toggleMount.
+    fn mount_on_login(&mut self, player_id: CreatureId) {
+        let has_mount = self.players.get(&player_id).is_some_and(|p| {
+            p.get_storage(crate::utils::constants::PSTRG_MOUNTS_CURRENTMOUNT) > 0
+        });
+        let in_pz = self.creatures.get(&player_id).is_some_and(|c| {
+            self.map
+                .read()
+                .get_tile(&c.position)
+                .is_some_and(|t| t.flags.protection_zone)
+        });
+        if has_mount && (!in_pz || crate::config::get_boolean("toggleMountInProtectionZone")) {
+            self.handle_toggle_mount(player_id, true);
+        }
     }
 
     /// Fire onEquip callbacks for all currently equipped items (C++ Player::onEquipInventory).
@@ -3771,13 +3853,16 @@ impl GameWorld {
         const RESPAWN_RETRY_TICKS: u64 = 10;
         const PLAYER_NEAR_RANGE_X: i32 = 9;
         const PLAYER_NEAR_RANGE_Y: i32 = 7;
+        // blockRespawn: any monster waits for the player to leave, not only the
+        // blockable ones.
+        let block_all = crate::config::get_boolean("blockRespawn");
         let mut deferred = Vec::new();
         to_spawn.retain(|entry| {
             let monster_type = match crate::creatures::monster::monster::get_monster_type(&entry.name) {
                 Some(mt) => mt,
                 None => return true, // sem MonsterType, deixa passar (fallback antigo)
             };
-            if monster_type.is_blockable {
+            if block_all || monster_type.is_blockable {
                 let has_player_near = self
                     .spatial
                     .get_in_range(&entry.position, PLAYER_NEAR_RANGE_X, PLAYER_NEAR_RANGE_Y)
@@ -4895,6 +4980,10 @@ impl GameWorld {
                     // C++ silently returns when no imbuing item — no response
                     return;
                 }
+                if !self.can_do_action(player_id, ActionDelay::Imbuement) {
+                    return;
+                }
+                self.start_action_delay(player_id, ActionDelay::Imbuement);
                 // Apply imbuement
                 if let Some(player) = self.players.get_mut(&player_id) {
                     if let Some(Some(item)) = player.inventory.get_mut(target_slot) {
@@ -4948,6 +5037,10 @@ impl GameWorld {
                     // C++ silently returns when no imbuing item — no response
                     return;
                 }
+                if !self.can_do_action(player_id, ActionDelay::Imbuement) {
+                    return;
+                }
+                self.start_action_delay(player_id, ActionDelay::Imbuement);
                 if let Some(player) = self.players.get_mut(&player_id) {
                     if let Some(Some(item)) = player.inventory.get_mut(target_slot) {
                         item.clear_imbuement(slot);
@@ -6849,7 +6942,7 @@ impl GameWorld {
 
                 // Verify player owns this mount
                 let client_id = mount_data.client_id;
-                let owns = player.unlocked_mounts.contains(&client_id)
+                let owns = player.has_mount(client_id)
                     || player.get_storage(80000 + last_mount_id as i32) > 0;
 
                 if !owns {
@@ -7455,6 +7548,21 @@ impl GameWorld {
                     return;
                 }
             }
+        }
+
+        // walkThroughPlayers = false: a tile with a player is full (Tile::queryAdd).
+        if self.players.get(&player_id).is_some_and(|p| p.group_id < 2)
+            && self.has_other_player_at(&new_pos, player_id)
+            && !crate::config::get_boolean("walkThroughPlayers")
+        {
+            self.send_text_message(
+                player_id,
+                crate::game::movement::MESSAGE_FAILURE,
+                crate::game::movement::return_value_message(&crate::world::tile::ReturnValue::NotEnoughRoom),
+            );
+            let direction = self.creatures.get(&player_id).map_or(0, |c| c.direction as u8);
+            self.send_to_player(player_id, WorldToPlayerMessage::CancelWalk { direction });
+            return;
         }
 
         // Validate destination tile using C++ Tile::queryAdd logic
@@ -9501,6 +9609,22 @@ impl GameWorld {
         if speak_type <= 0x03 {
             if let Some(spell) = crate::game::spell_registry::find_spell(&text) {
                 let current_tick = self.tick_count;
+                // toggleLearnSpells: every instant spell has to be learned first.
+                if crate::config::get_boolean("toggleLearnSpells")
+                    && !self
+                        .players
+                        .get(&player_id)
+                        .is_some_and(|p| p.group_id >= 2 || p.has_learned_spell(&spell.name))
+                {
+                    self.send_text_message(player_id, 21, "You need to learn this spell first.");
+                    self.broadcast_in_range(
+                        &pos,
+                        9,
+                        7,
+                        WorldToPlayerMessage::MagicEffect { position: pos, effect_id: 3 },
+                    );
+                    return;
+                }
                 let spell_on_cooldown = self
                     .players
                     .get(&player_id)
@@ -9681,7 +9805,14 @@ impl GameWorld {
                         level,
                         speak_type: 0x09, // TALKTYPE_SPELL
                         position: pos,
-                        text: text.clone(),
+                        text: if crate::config::get_boolean("spellNameInsteadOfWords") {
+                            match text.find('"') {
+                                Some(param) => format!("{} {}", spell.name, &text[param..]),
+                                None => spell.name.clone(),
+                            }
+                        } else {
+                            text.clone()
+                        },
                     },
                 );
 
@@ -10382,8 +10513,12 @@ impl GameWorld {
 
         // Restaurar HP/mana ao maximo e marcar como vivo
         if let Some(creature) = self.creatures.get_mut(&player_id) {
-            creature.health = creature.health_max;
-            creature.mana = creature.mana_max;
+            let black_skull = self.players.get(&player_id).is_some_and(|p| p.skull == 5);
+            (creature.health, creature.mana) = if black_skull {
+                DeathRules::from_config().black_skull_vitals(creature)
+            } else {
+                (creature.health_max, creature.mana_max)
+            };
             creature.attack_target = None;
             creature.follow_target = None;
             creature.position = temple_pos;
@@ -10656,6 +10791,11 @@ impl GameWorld {
             }
         };
 
+        if !self.can_do_action(player_id, ActionDelay::Ui) {
+            return;
+        }
+        self.start_action_delay(player_id, ActionDelay::Ui);
+
         let total_cost = shop_item.buy_price.saturating_mul(count as u32);
         let player_gold = self
             .players
@@ -10743,6 +10883,11 @@ impl GameWorld {
                 return;
             }
         };
+
+        if !self.can_do_action(player_id, ActionDelay::Ui) {
+            return;
+        }
+        self.start_action_delay(player_id, ActionDelay::Ui);
 
         let player_item_total = self
             .players
@@ -11589,6 +11734,10 @@ impl GameWorld {
 
         let Some((pool, handle)) = Self::db_context() else { return };
 
+        if !self.can_do_action(player_id, ActionDelay::Market) {
+            return;
+        }
+
         // Check offer count limit (100)
         let offer_count = handle.block_on(
             crate::database::queries::get_player_offer_count(pool, player_guid)
@@ -11708,6 +11857,7 @@ impl GameWorld {
             player_guid, if is_sell { "SELL" } else { "BUY" }, item_id, amount, price);
 
         // Send updated market enter (refresh)
+        self.start_action_delay(player_id, ActionDelay::Market);
         self.send_market_enter(player_id);
     }
 
@@ -11718,6 +11868,10 @@ impl GameWorld {
         let player_guid = player.id;
 
         let Some((pool, handle)) = Self::db_context() else { return };
+
+        if !self.can_do_action(player_id, ActionDelay::Market) {
+            return;
+        }
 
         // Find the offer
         let offer = match handle.block_on(
@@ -11775,6 +11929,7 @@ impl GameWorld {
         });
 
         // Refresh market enter
+        self.start_action_delay(player_id, ActionDelay::Market);
         self.send_market_enter(player_id);
     }
 
@@ -11788,6 +11943,10 @@ impl GameWorld {
         let _player_account = player.account_id;
 
         let Some((pool, handle)) = Self::db_context() else { return };
+
+        if !self.can_do_action(player_id, ActionDelay::Market) {
+            return;
+        }
 
         // Find the offer
         let offer = match handle.block_on(
@@ -11954,6 +12113,7 @@ impl GameWorld {
             offer.item_type, amount, total_price);
 
         // Refresh market
+        self.start_action_delay(player_id, ActionDelay::Market);
         self.send_market_enter(player_id);
     }
 
@@ -12812,7 +12972,7 @@ impl GameWorld {
     pub fn send_special_containers_available(&self, player_id: CreatureId) {
         let mut msg = crate::network::output::OutputMessage::new();
         crate::server::protocol::protocolgame::send::send_special_containers_available(
-            &mut msg, true, true,
+            &mut msg, true, crate::config::get_boolean("enableMarket"),
         );
         self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
             data: msg.as_bytes().to_vec(),
@@ -15988,5 +16148,57 @@ mod tests {
         assert!(!out_of_bounds);
         assert_eq!(final_x as u16, 99);
         assert_eq!(final_y as u16, 101);
+    }
+
+    // ── Regras de config.lua (etapa 2 do porte para o Crystal) ─────────────
+
+    fn world() -> super::GameWorld {
+        super::GameWorld::new(tokio::sync::mpsc::unbounded_channel().1)
+    }
+
+    fn player_from(id: u32, ip: u32) -> Player {
+        let mut p = Player::new(id, 1);
+        p.online = true;
+        p.last_ip = ip;
+        p
+    }
+
+    #[test]
+    fn test_ip_limit_counts_other_online_characters_of_the_same_ip() {
+        let mut w = world();
+        w.players.insert(1, player_from(1, 0x7f000001));
+        w.players.insert(2, player_from(2, 0x7f000001));
+        w.players.insert(3, player_from(3, 0x0a000001));
+        let login = player_from(4, 0x7f000001);
+        assert!(w.ip_limit_refusal(&login, None).is_none());
+        assert!(w.ip_limit_refusal(&login, Some(3)).is_none());
+        assert!(w.ip_limit_refusal(&login, Some(2)).unwrap().contains("per IP is 2"));
+        // Logging in again replaces the old session.
+        assert!(w.ip_limit_refusal(&player_from(1, 0x7f000001), Some(2)).is_none());
+        let mut staff = player_from(5, 0x7f000001);
+        staff.group_id = 2;
+        assert!(w.ip_limit_refusal(&staff, Some(1)).is_none());
+    }
+
+    #[test]
+    fn test_other_player_at_ignores_self_and_monsters() {
+        let mut w = world();
+        let pos = crate::utils::definitions::Position::new(100, 100, 7);
+        w.players.insert(1, player_from(1, 0));
+        w.players.insert(2, player_from(2, 0));
+        w.position_add(1, &pos);
+        w.position_add(0x4000_0001, &pos); // monster
+        assert!(!w.has_other_player_at(&pos, 1));
+        assert!(w.has_other_player_at(&pos, 2));
+    }
+
+    #[test]
+    fn test_action_delay_refuses_the_second_action() {
+        let mut w = world();
+        w.players.insert(1, player_from(1, 0));
+        assert!(w.can_do_action(1, super::ActionDelay::Market));
+        w.start_action_delay(1, super::ActionDelay::Market);
+        assert!(!w.can_do_action(1, super::ActionDelay::Market));
+        assert!(w.can_do_action(1, super::ActionDelay::Ui));
     }
 }

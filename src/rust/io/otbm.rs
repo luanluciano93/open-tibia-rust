@@ -244,10 +244,30 @@ fn parse_nodes(data: &[u8], pos: &mut usize) -> Result<Vec<OtbmNode>> {
         .unwrap_or_default())
 }
 
+/// Decompress a gzip map (C++ IOMap::loadMap), returning any other file as is.
+fn decompress_map(raw: Vec<u8>, allowed: bool) -> Result<Vec<u8>> {
+    if !raw.starts_with(&[0x1f, 0x8b]) {
+        return Ok(raw);
+    }
+    if !allowed {
+        bail!("Map file is compressed. Enable toggleCompressedMap in config.lua to load it.");
+    }
+    let mut out = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(raw.as_slice()), &mut out)
+        .context("Could not decompress the map file")?;
+    if !(out.starts_with(b"OTBM") || out.starts_with(&[0; 4])) {
+        bail!("Decompressed map file does not contain a valid map header");
+    }
+    info!("Loaded compressed map: {} -> {} bytes", raw.len(), out.len());
+    Ok(out)
+}
+
 /// Load an OTBM map file and populate the Map.
 pub fn load_otbm(path: &Path, map: &mut Map) -> Result<(Vec<Town>, Vec<Waypoint>)> {
     let raw = std::fs::read(path)
         .with_context(|| format!("Failed to read OTBM file: {}", path.display()))?;
+    let raw = decompress_map(raw, crate::config::get_boolean("toggleCompressedMap"))
+        .with_context(|| format!("Failed to open OTBM file: {}", path.display()))?;
 
     if raw.len() < 4 {
         bail!("OTBM file too small");
@@ -1960,5 +1980,30 @@ mod tests {
                 assert_eq!(b.count_ones(), 1);
             }
         }
+    }
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    }
+
+    #[test]
+    fn test_decompress_map_only_touches_gzip() {
+        let plain = b"OTBM\xfe\x00\xff".to_vec();
+        assert_eq!(decompress_map(plain.clone(), false).unwrap(), plain);
+        assert_eq!(decompress_map(gzip(&plain), true).unwrap(), plain);
+        let null_header = vec![0, 0, 0, 0, 0xfe];
+        assert_eq!(decompress_map(gzip(&null_header), true).unwrap(), null_header);
+    }
+
+    #[test]
+    fn test_decompress_map_refuses_disabled_corrupt_and_foreign_files() {
+        let plain = b"OTBM\xfe\x00\xff".to_vec();
+        let error = decompress_map(gzip(&plain), false).unwrap_err().to_string();
+        assert!(error.contains("toggleCompressedMap"), "{error}");
+        assert!(decompress_map(gzip(b"nao e mapa"), true).is_err());
+        assert!(decompress_map(vec![0x1f, 0x8b, 1, 2, 3], true).is_err());
     }
 }
