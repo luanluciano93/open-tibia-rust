@@ -129,7 +129,7 @@ Nomes errados causam silently no-op em TODOS scripts (boosted loot, hazard, prey
 ## Invariantes
 
 1. **`refs.rs` e critico** — Player/Creature/Monster/NPC/Tile/Item/ItemType proxies. Mudancas aqui afetam TODOS scripts.
-2. **API Lua e congelada** — manter compatibilidade 1:1 com Canary C++.
+2. **API Lua segue o Crystal Server** — so mudar para igualar a ele (`docs/CRYSTAL_PORT.md`).
 3. **`addEvent`** preserva userdata via Arc.
 4. **Fallback warns sao normais** — rodar servidor + grep `not implemented` para encontrar gaps reais.
 5. **Lua GC periodico** roda em `tick.rs` (10 min, dupla passagem). Nao chamar full GC em hot path.

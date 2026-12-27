@@ -37,16 +37,16 @@ curl http://127.0.0.1:9090/metrics
 ```
 
 Metricas expostas:
-- Counters: `canary_tick_total`, `canary_messages_processed_total`,
-  `canary_tcp_writes_total{,_gt_20ms,_gt_100ms,_gt_500ms}`,
-  `canary_lua_gc_manual_total`, `canary_tick_wall_gap_gt_{100ms,1s}_total`
-- Gauges: `canary_players_online`, `canary_creatures_active`,
-  `canary_uptime_seconds`, `canary_lua_memory_kb`, `canary_tokio_*`,
-  `canary_phase_{incoming,combat,conditions,monster_ai,scheduler}_seconds`
-- Summaries (count + p50/p95/p99 + mean + max): `canary_tcp_write`,
-  `canary_mpsc_queue_wait`, `canary_lua_gc_collect`, `canary_world_msg_handle`,
-  `canary_tick_wall_gap`, `canary_walk`, `canary_teleport`,
-  `canary_zone_dispatch`, `canary_incoming`
+- Counters: `otr_tick_total`, `otr_messages_processed_total`,
+  `otr_tcp_writes_total{,_gt_20ms,_gt_100ms,_gt_500ms}`,
+  `otr_lua_gc_manual_total`, `otr_tick_wall_gap_gt_{100ms,1s}_total`
+- Gauges: `otr_players_online`, `otr_creatures_active`,
+  `otr_uptime_seconds`, `otr_lua_memory_kb`, `otr_tokio_*`,
+  `otr_phase_{incoming,combat,conditions,monster_ai,scheduler}_seconds`
+- Summaries (count + p50/p95/p99 + mean + max): `otr_tcp_write`,
+  `otr_mpsc_queue_wait`, `otr_lua_gc_collect`, `otr_world_msg_handle`,
+  `otr_tick_wall_gap`, `otr_walk`, `otr_teleport`,
+  `otr_zone_dispatch`, `otr_incoming`
 
 Stack docker em `deploy/observability/` (Prometheus + Grafana com dashboards/provisioning).
 

@@ -1,9 +1,9 @@
 apiVersion: 1
 
 providers:
-  - name: 'canary'
+  - name: 'open-tibia-rust'
     orgId: 1
-    folder: 'Canary'
+    folder: 'Open Tibia Rust'
     type: file
     disableDeletion: false
     updateIntervalSeconds: 30

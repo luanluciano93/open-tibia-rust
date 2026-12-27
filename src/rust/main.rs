@@ -81,25 +81,25 @@ async fn main() -> Result<()> {
     }));
 
     // Store tokio handle for non-tokio threads (game-tick thread DB queries)
-    let _ = canary::database::connection::TOKIO_HANDLE.set(tokio::runtime::Handle::current());
+    let _ = open_tibia_rust::database::connection::TOKIO_HANDLE.set(tokio::runtime::Handle::current());
 
     // ── Phase 1: Load configuration ─────────────────────────────
     let config_path = std::path::Path::new(&args.config);
     if config_path.exists() {
-        let config = canary::config::load_config(config_path)?;
-        canary::config::set_config(config.clone());
+        let config = open_tibia_rust::config::load_config(config_path)?;
+        open_tibia_rust::config::set_config(config.clone());
         info!(
             "Config loaded: {} ({}:{})",
             config.server_name, config.ip, config.game_port
         );
     } else {
         info!("No config file found, using defaults");
-        canary::config::set_config(canary::config::ServerConfig::default());
+        open_tibia_rust::config::set_config(open_tibia_rust::config::ServerConfig::default());
     }
-    let config = canary::config::current_config().expect("config should be initialized");
+    let config = open_tibia_rust::config::current_config().expect("config should be initialized");
 
     // ── Phase 2: Initialize Database ─────────────────────────────
-    let db_pool = canary::database::init_pool(
+    let db_pool = open_tibia_rust::database::init_pool(
         &config.mysql_host,
         config.mysql_port,
         &config.mysql_user,
@@ -123,10 +123,10 @@ async fn main() -> Result<()> {
         }
     };
 
-    let _ = canary::database::DB_POOL.set(db_pool.clone());
-    canary::game::kv_store::init();
-    let kv_rows = canary::database::queries::load_global_kv(&db_pool).await?;
-    let kv_count = canary::game::kv_store::load_from_rows(&kv_rows);
+    let _ = open_tibia_rust::database::DB_POOL.set(db_pool.clone());
+    open_tibia_rust::game::kv_store::init();
+    let kv_rows = open_tibia_rust::database::queries::load_global_kv(&db_pool).await?;
+    let kv_count = open_tibia_rust::game::kv_store::load_from_rows(&kv_rows);
     info!("Global KV store loaded: {} keys", kv_count);
 
     // ── Phase 2b: Pre-warm MySQL connection pool ────────────────
@@ -169,15 +169,15 @@ async fn main() -> Result<()> {
     }
 
     // ── Phase 3: Initialize RSA ───────────────────────────────────
-    let rsa = Arc::new(canary::crypto::RsaManager::default_canary()?);
+    let rsa = Arc::new(open_tibia_rust::crypto::RsaManager::default_canary()?);
     info!("RSA key loaded (1024-bit)");
 
     // ── Phase 4: Initialize Lua environment + load datapack ─────
-    let lua = canary::lua::create_lua_state()?;
+    let lua = open_tibia_rust::lua::create_lua_state()?;
     // Switch GC to incremental low-pause mode before any dispatch load
     // hits the VM. See `environment.rs::tune_lua_gc_incremental` for
     // rationale; directly motivated by the 16 stress-test outliers.
-    canary::lua::environment::tune_lua_gc_incremental(&lua);
+    open_tibia_rust::lua::environment::tune_lua_gc_incremental(&lua);
     info!("Lua VM initialized (GC incremental-tuned)");
 
     // Set directory globals for Lua scripts
@@ -232,7 +232,7 @@ async fn main() -> Result<()> {
     {
         let items_path = core_dir.join("items").join("items.xml");
         if items_path.exists() {
-            match canary::io::xml::prescan_items_types(&items_path) {
+            match open_tibia_rust::io::xml::prescan_items_types(&items_path) {
                 Ok((ladders, doors)) => {
                     info!(
                         "Pre-scan items.xml: {} ladders, {} doors registered",
@@ -272,7 +272,7 @@ async fn main() -> Result<()> {
         // 2) Utility libraries (data/libs/)
         let libs_dir = core_dir.join("libs");
         if libs_dir.exists() {
-            match canary::lua::load_scripts(&lua, &libs_dir) {
+            match open_tibia_rust::lua::load_scripts(&lua, &libs_dir) {
                 Ok((n, e)) => {
                     total_scripts += n;
                     errors += e;
@@ -287,7 +287,7 @@ async fn main() -> Result<()> {
         // 3) Game scripts (data/scripts/ — spells, actions, events, etc.)
         let scripts_dir = core_dir.join("scripts");
         if scripts_dir.exists() {
-            match canary::lua::load_scripts(&lua, &scripts_dir) {
+            match open_tibia_rust::lua::load_scripts(&lua, &scripts_dir) {
                 Ok((n, e)) => {
                     total_scripts += n;
                     errors += e;
@@ -302,7 +302,7 @@ async fn main() -> Result<()> {
         // 4) OTServBR datapack scripts (data-otservbr-global/scripts/)
         let otservbr_scripts = data_dir.join("scripts");
         if otservbr_scripts.exists() {
-            match canary::lua::load_scripts(&lua, &otservbr_scripts) {
+            match open_tibia_rust::lua::load_scripts(&lua, &otservbr_scripts) {
                 Ok((n, e)) => {
                     total_scripts += n;
                     errors += e;
@@ -317,7 +317,7 @@ async fn main() -> Result<()> {
         // 5) Monster type definitions (data-otservbr-global/monster/)
         let monster_scripts = data_dir.join("monster");
         if monster_scripts.exists() {
-            match canary::lua::load_scripts(&lua, &monster_scripts) {
+            match open_tibia_rust::lua::load_scripts(&lua, &monster_scripts) {
                 Ok((n, e)) => {
                     total_scripts += n;
                     errors += e;
@@ -352,7 +352,7 @@ async fn main() -> Result<()> {
         // 7) NPC type definitions (data-otservbr-global/npc/)
         let npc_scripts = data_dir.join("npc");
         if npc_scripts.exists() {
-            match canary::lua::load_scripts(&lua, &npc_scripts) {
+            match open_tibia_rust::lua::load_scripts(&lua, &npc_scripts) {
                 Ok((n, e)) => {
                     total_scripts += n;
                     errors += e;
@@ -384,7 +384,7 @@ async fn main() -> Result<()> {
             }
             let modules_xml = modules_dir.join("modules.xml");
             if modules_xml.exists() {
-                match canary::lua::load_modules(&lua, &modules_xml) {
+                match open_tibia_rust::lua::load_modules(&lua, &modules_xml) {
                     Ok(count) => {
                         total_scripts += count;
                         info!("Modules loaded: {} opcode handlers", count);
@@ -456,7 +456,7 @@ async fn main() -> Result<()> {
                     let level = spell.get::<u32>("_level").unwrap_or(0);
                     let cooldown = spell.get::<u32>("_cooldown").unwrap_or(1000);
                     // Guardar no OnceLock global
-                    canary::game::spell_registry::register_spell(
+                    open_tibia_rust::game::spell_registry::register_spell(
                         words.clone(),
                         name,
                         mana,
@@ -468,8 +468,8 @@ async fn main() -> Result<()> {
             }
             info!("Spells registered: {}", count);
         }
-        canary::game::spell_registry::finalize();
-        canary::game::spell_registry::classify_spells();
+        open_tibia_rust::game::spell_registry::finalize();
+        open_tibia_rust::game::spell_registry::classify_spells();
         info!("[startup] spells ok");
     }
 
@@ -527,10 +527,10 @@ async fn main() -> Result<()> {
         data
     };
 
-    let runtime_monster_types = canary::creatures::monster::monster::extract_monster_types(&lua);
+    let runtime_monster_types = open_tibia_rust::creatures::monster::monster::extract_monster_types(&lua);
     if !runtime_monster_types.is_empty() {
         let count = runtime_monster_types.len();
-        match canary::creatures::monster::monster::MONSTER_TYPES.set(runtime_monster_types) {
+        match open_tibia_rust::creatures::monster::monster::MONSTER_TYPES.set(runtime_monster_types) {
             Ok(()) => info!("Monster runtime data extracted: {} types", count),
             Err(_) => tracing::warn!("MONSTER_TYPES was already initialized"),
         }
@@ -576,10 +576,10 @@ async fn main() -> Result<()> {
     {
         let voc_path = core_dir.join("XML").join("vocations.xml");
         if voc_path.exists() {
-            match canary::io::xml::load_vocations(&voc_path) {
+            match open_tibia_rust::io::xml::load_vocations(&voc_path) {
                 Ok(vocations) => {
                     info!("Vocations loaded: {}", vocations.len());
-                    let _ = canary::io::xml::VOCATIONS.set(vocations);
+                    let _ = open_tibia_rust::io::xml::VOCATIONS.set(vocations);
                 }
                 Err(e) => tracing::warn!("Failed to load vocations: {}", e),
             }
@@ -592,7 +592,7 @@ async fn main() -> Result<()> {
     {
         let path = core_dir.join("items").join("appearances.dat");
         if path.exists() {
-            match canary::io::load_appearances(&path) {
+            match open_tibia_rust::io::load_appearances(&path) {
                 Ok(count) => info!("Appearances loaded: {} items with flags", count),
                 Err(e) => tracing::warn!("Failed to load appearances: {}", e),
             }
@@ -605,7 +605,7 @@ async fn main() -> Result<()> {
     {
         let items_path = core_dir.join("items").join("items.xml");
         if items_path.exists() {
-            match canary::io::xml::load_items_xml(&items_path) {
+            match open_tibia_rust::io::xml::load_items_xml(&items_path) {
                 Ok(count) => info!("Item types loaded: {}", count),
                 Err(e) => tracing::warn!("Failed to load items.xml: {}", e),
             }
@@ -618,10 +618,10 @@ async fn main() -> Result<()> {
     {
         let outfits_path = core_dir.join("XML").join("outfits.xml");
         if outfits_path.exists() {
-            match canary::io::load_outfits(&outfits_path) {
+            match open_tibia_rust::io::load_outfits(&outfits_path) {
                 Ok(outfits) => {
                     let count = outfits.len();
-                    let _ = canary::io::OUTFITS.set(outfits);
+                    let _ = open_tibia_rust::io::OUTFITS.set(outfits);
                     info!("Outfits loaded: {}", count);
                 }
                 Err(e) => tracing::warn!("Failed to load outfits.xml: {}", e),
@@ -629,10 +629,10 @@ async fn main() -> Result<()> {
         }
         let mounts_path = core_dir.join("XML").join("mounts.xml");
         if mounts_path.exists() {
-            match canary::io::load_mounts(&mounts_path) {
+            match open_tibia_rust::io::load_mounts(&mounts_path) {
                 Ok(mounts) => {
                     let count = mounts.len();
-                    let _ = canary::io::MOUNTS.set(mounts);
+                    let _ = open_tibia_rust::io::MOUNTS.set(mounts);
                     info!("Mounts loaded: {}", count);
                 }
                 Err(e) => tracing::warn!("Failed to load mounts.xml: {}", e),
@@ -643,7 +643,7 @@ async fn main() -> Result<()> {
         // (0x5D), stats_extended icons, and the imbuement system runtime.
         let imbuements_path = core_dir.join("XML").join("imbuements.xml");
         if imbuements_path.exists() {
-            match canary::io::xml::load_imbuements_xml(&imbuements_path) {
+            match open_tibia_rust::io::xml::load_imbuements_xml(&imbuements_path) {
                 Ok(count) => info!("Imbuements loaded: {}", count),
                 Err(e) => tracing::warn!("Failed to load imbuements.xml: {}", e),
             }
@@ -657,7 +657,7 @@ async fn main() -> Result<()> {
         (
             u16,
             u64,
-            Vec<canary::creatures::monster::monster::LootEntry>,
+            Vec<open_tibia_rust::creatures::monster::monster::LootEntry>,
         ),
     > = {
         let mut data = std::collections::HashMap::new();
@@ -673,7 +673,7 @@ async fn main() -> Result<()> {
                                 let item_id: u16 = if let Ok(id) = entry.get::<u16>("id") {
                                     id
                                 } else if let Ok(iname) = entry.get::<String>("name") {
-                                    canary::items::item_type::get_item_id_by_name(&iname)
+                                    open_tibia_rust::items::item_type::get_item_id_by_name(&iname)
                                         .unwrap_or(0)
                                 } else {
                                     0
@@ -683,7 +683,7 @@ async fn main() -> Result<()> {
                                 }
                                 let chance = entry.get::<u32>("chance").unwrap_or(0);
                                 let count_max = entry.get::<u16>("maxCount").unwrap_or(1).max(1);
-                                entries.push(canary::creatures::monster::monster::LootEntry {
+                                entries.push(open_tibia_rust::creatures::monster::monster::LootEntry {
                                     item_id,
                                     count_max,
                                     chance,
@@ -708,7 +708,7 @@ async fn main() -> Result<()> {
 
     // ── Phase 5: Initialize game world (actor channels) ────────
     let (world_sender, world_receiver) = tokio::sync::mpsc::unbounded_channel();
-    let loaded_guilds = match canary::database::queries::load_guilds(&db_pool).await {
+    let loaded_guilds = match open_tibia_rust::database::queries::load_guilds(&db_pool).await {
         Ok(guilds) => {
             info!("Loaded {} guilds from database", guilds.len());
             guilds
@@ -718,22 +718,22 @@ async fn main() -> Result<()> {
             Vec::new()
         }
     };
-    let mut world = canary::game::GameWorld::new(world_receiver);
-    world.guild_system = canary::game::guild_system::GuildSystem::from_guilds(loaded_guilds);
+    let mut world = open_tibia_rust::game::GameWorld::new(world_receiver);
+    world.guild_system = open_tibia_rust::game::guild_system::GuildSystem::from_guilds(loaded_guilds);
     world.monster_loot = monster_loot_data;
     world.monster_spawn_data = monster_type_data.clone();
-    world.lua = Some(canary::game::SendLua::new(lua)); // Lua VM wrapped para Send (single-thread access)
-    let scheduler = Arc::new(Mutex::new(canary::game::Scheduler::new()));
-    let metrics = Arc::new(canary::metrics::ServerMetrics::new());
+    world.lua = Some(open_tibia_rust::game::SendLua::new(lua)); // Lua VM wrapped para Send (single-thread access)
+    let scheduler = Arc::new(Mutex::new(open_tibia_rust::game::Scheduler::new()));
+    let metrics = Arc::new(open_tibia_rust::metrics::ServerMetrics::new());
     // Publish globally so game.rs and other modules can record phase timings
     // without plumbing Arc<ServerMetrics> through every call.
-    let _ = canary::metrics::GLOBAL_METRICS.set(metrics.clone());
+    let _ = open_tibia_rust::metrics::GLOBAL_METRICS.set(metrics.clone());
     // Periodic metrics dumper — prints a compact snapshot every 5s
     // (tcp write histograms, Lua GC pauses, mpsc queue wait, tokio
     // runtime stats) and resets windowed histograms. Logs under target
-    // `canary::metrics`; use `RUST_LOG=warn,canary::metrics=info` to
+    // `open_tibia_rust::metrics`; use `RUST_LOG=warn,open_tibia_rust::metrics=info` to
     // isolate during a stress run.
-    let _metrics_dumper = canary::metrics::spawn_dumper(
+    let _metrics_dumper = open_tibia_rust::metrics::spawn_dumper(
         metrics.clone(),
         std::time::Duration::from_secs(5),
     );
@@ -744,7 +744,7 @@ async fn main() -> Result<()> {
     // when unset to keep production deployments minimal-by-default.
     if let Ok(bind) = std::env::var("CANARY_PROMETHEUS_BIND") {
         tokio::spawn(async move {
-            if let Err(e) = canary::metrics::prometheus::serve(bind).await {
+            if let Err(e) = open_tibia_rust::metrics::prometheus::serve(bind).await {
                 tracing::warn!("[prometheus] exporter exited: {}", e);
             }
         });
@@ -756,15 +756,15 @@ async fn main() -> Result<()> {
             .join("world")
             .join(format!("{}.otbm", config.map_name));
 
-        let mut map = canary::world::Map::new();
-        let mut all_towns: Vec<canary::io::otbm::Town> = Vec::new();
-        let mut all_waypoints: Vec<canary::io::otbm::Waypoint> = Vec::new();
+        let mut map = open_tibia_rust::world::Map::new();
+        let mut all_towns: Vec<open_tibia_rust::io::otbm::Town> = Vec::new();
+        let mut all_waypoints: Vec<open_tibia_rust::io::otbm::Waypoint> = Vec::new();
         let start = std::time::Instant::now();
 
         // 1) Main map
         if map_path.exists() {
             info!("Loading main map: {}", map_path.display());
-            match canary::io::load_otbm(&map_path, &mut map) {
+            match open_tibia_rust::io::load_otbm(&map_path, &mut map) {
                 Ok((towns, waypoints)) => {
                     info!(
                         "Main map loaded: {} tiles, {} towns, {} waypoints",
@@ -805,7 +805,7 @@ async fn main() -> Result<()> {
                             }
 
                             let tiles_before = map.tile_count();
-                            match canary::io::load_otbm(&path, &mut map) {
+                            match open_tibia_rust::io::load_otbm(&path, &mut map) {
                                 Ok((mut towns, waypoints)) => {
                                     let new_tiles = map.tile_count() - tiles_before;
                                     // Renumber town IDs sequentially
@@ -843,10 +843,10 @@ async fn main() -> Result<()> {
             }
         }
 
-        match canary::database::queries::load_all_tile_store_rows(&db_pool).await {
+        match open_tibia_rust::database::queries::load_all_tile_store_rows(&db_pool).await {
             Ok(tile_store_rows) => {
                 if !tile_store_rows.is_empty() {
-                    match canary::io::map_serialize::apply_house_tile_store_rows(
+                    match open_tibia_rust::io::map_serialize::apply_house_tile_store_rows(
                         &mut map,
                         &tile_store_rows,
                     ) {
@@ -900,7 +900,7 @@ async fn main() -> Result<()> {
             .join(format!("{}-npc.xml", config.map_name));
 
         if monster_path.exists() {
-            match canary::io::spawns::load_monster_spawns(&monster_path) {
+            match open_tibia_rust::io::spawns::load_monster_spawns(&monster_path) {
                 Ok(areas) => {
                     let total: u32 = areas.iter().map(|a| a.entries.len() as u32).sum();
                     info!(
@@ -915,7 +915,7 @@ async fn main() -> Result<()> {
         }
 
         if npc_path.exists() {
-            match canary::io::spawns::load_npc_spawns(&npc_path) {
+            match open_tibia_rust::io::spawns::load_npc_spawns(&npc_path) {
                 Ok(areas) => {
                     let total: u32 = areas.iter().map(|a| a.entries.len() as u32).sum();
                     info!("NPC spawns loaded: {} areas, {} NPCs", areas.len(), total);
@@ -937,11 +937,11 @@ async fn main() -> Result<()> {
                         .to_string_lossy()
                         .to_string();
                     if fname.ends_with("-monster.xml") {
-                        if let Ok(areas) = canary::io::spawns::load_monster_spawns(&path) {
+                        if let Ok(areas) = open_tibia_rust::io::spawns::load_monster_spawns(&path) {
                             monster_spawns.extend(areas);
                         }
                     } else if fname.ends_with("-npc.xml") {
-                        if let Ok(areas) = canary::io::spawns::load_npc_spawns(&path) {
+                        if let Ok(areas) = open_tibia_rust::io::spawns::load_npc_spawns(&path) {
                             npc_spawns.extend(areas);
                         }
                     }
@@ -960,9 +960,9 @@ async fn main() -> Result<()> {
 
     // ── Phase 5d: Instantiate creatures from spawns (direto no GameWorld) ──
     {
-        use canary::creatures::creature::Creature;
-        use canary::creatures::monster::monster::Monster;
-        use canary::enums::creature::CreatureType;
+        use open_tibia_rust::creatures::creature::Creature;
+        use open_tibia_rust::creatures::monster::monster::Monster;
+        use open_tibia_rust::enums::creature::CreatureType;
 
         let mut next_id = 0x40000000u32; // monstros comecam em range alto, separado dos players
         let mut with_outfit = 0u32;
@@ -1010,7 +1010,7 @@ async fn main() -> Result<()> {
                 }
 
                 if let Some(monster_type) =
-                    canary::creatures::monster::monster::get_monster_type(&entry.name)
+                    open_tibia_rust::creatures::monster::monster::get_monster_type(&entry.name)
                 {
                     creature.attack_speed = monster_type.attack_speed_ms();
                     creature.armor = monster_type.armor.max(0) as u16;
@@ -1080,12 +1080,12 @@ async fn main() -> Result<()> {
     world.map = shared_map.clone();
     info!("[startup] mapa compartilhado ok");
     match (
-        canary::database::queries::load_houses(&db_pool).await,
-        canary::database::queries::load_house_lists(&db_pool).await,
+        open_tibia_rust::database::queries::load_houses(&db_pool).await,
+        open_tibia_rust::database::queries::load_house_lists(&db_pool).await,
     ) {
         (Ok(house_rows), Ok(house_list_rows)) => {
             let map_guard = world.map.read();
-            world.house_system = canary::game::HouseSystem::from_rows(
+            world.house_system = open_tibia_rust::game::HouseSystem::from_rows(
                 &*map_guard,
                 &all_towns,
                 house_rows,
@@ -1117,7 +1117,7 @@ async fn main() -> Result<()> {
                 .find(|p| p.exists())
                 .cloned();
             match xml_path {
-                Some(path) => match canary::io::xml::load_houses_xml(&path) {
+                Some(path) => match open_tibia_rust::io::xml::load_houses_xml(&path) {
                     Ok(entries) => {
                         let total = entries.len();
                         let with_exit = entries
@@ -1191,7 +1191,7 @@ async fn main() -> Result<()> {
     let tick_handle = std::thread::Builder::new()
         .name("game-tick".into())
         .spawn(move || {
-            canary::game::tick::run_tick_loop(
+            open_tibia_rust::game::tick::run_tick_loop(
                 world, // ownership movido para tick thread — sem Arc/Mutex
                 scheduler_tick,
                 metrics_tick,
@@ -1202,7 +1202,7 @@ async fn main() -> Result<()> {
     info!("Game tick loop started on dedicated thread (owns GameWorld)");
 
     // ── Phase 7a: Start status protocol listener (port 7171) ────
-    canary::server::protocol::status::init_start_time();
+    open_tibia_rust::server::protocol::status::init_start_time();
     let status_addr = format!("{}:{}", config.ip, config.status_port);
     let status_config = config.clone();
     let status_listener = tokio::spawn(async move {
@@ -1224,7 +1224,7 @@ async fn main() -> Result<()> {
                 Ok((stream, addr)) => {
                     let cfg = status_config.clone();
                     tokio::spawn(async move {
-                        canary::server::protocol::status::handle_status(stream, addr, &cfg).await;
+                        open_tibia_rust::server::protocol::status::handle_status(stream, addr, &cfg).await;
                     });
                 }
                 Err(e) => {
@@ -1265,8 +1265,8 @@ async fn main() -> Result<()> {
                     let map = map_for_listener.clone();
                     let ws = world_sender.clone();
                     tokio::spawn(async move {
-                        let mut conn = canary::server::connection::Connection::new(stream, addr);
-                        match canary::server::protocol::game::handle_game_login(&mut conn, &rsa)
+                        let mut conn = open_tibia_rust::server::connection::Connection::new(stream, addr);
+                        match open_tibia_rust::server::protocol::game::handle_game_login(&mut conn, &rsa)
                             .await
                         {
                             Ok(login) => {
@@ -1274,7 +1274,7 @@ async fn main() -> Result<()> {
                                     "Player {} connected from {} (account {}, player {})",
                                     login.character_name, addr, login.account_id, login.player_id
                                 );
-                                if let Err(e) = canary::server::protocol::game_loop::run_game_loop(
+                                if let Err(e) = open_tibia_rust::server::protocol::game_loop::run_game_loop(
                                     &mut conn,
                                     &login.character_name,
                                     &map,

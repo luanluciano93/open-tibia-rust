@@ -4,6 +4,9 @@
 **Objetivo:** Autenticar que o Open Tibia Rust funciona 100% identico ao Canary C++
 sob condicoes reais de producao.
 
+> A base de referencia mudou para o Crystal Server ([CRYSTAL_PORT.md](CRYSTAL_PORT.md)). Este plano e os
+> resultados abaixo valem para a base Canary 15.24 e serao refeitos na etapa 9 do porte.
+
 **Pre-requisito:** o codigo esta estruturalmente completo:
 - 192.198 LOC Rust, 157 arquivos / 5.489 scripts Lua
 - 5661 unit tests PASS / 0 FAIL / 0 warnings
@@ -273,13 +276,13 @@ observabilidade e documentacao operacional para producao real.
 ### Metricas Prometheus alvo
 
 ```
-canary_players_online              (gauge)
-canary_tick_duration_seconds       (histogram)
-canary_lua_call_duration_seconds   (histogram, label: binding)
-canary_db_query_duration_seconds   (histogram, label: query)
-canary_packets_processed_total     (counter, label: opcode)
-canary_pool_connections            (gauge, label: state=active|idle)
-canary_memory_rss_bytes            (gauge)
+otr_players_online              (gauge)
+otr_tick_duration_seconds       (histogram)
+otr_lua_call_duration_seconds   (histogram, label: binding)
+otr_db_query_duration_seconds   (histogram, label: query)
+otr_packets_processed_total     (counter, label: opcode)
+otr_pool_connections            (gauge, label: state=active|idle)
+otr_memory_rss_bytes            (gauge)
 ```
 
 ### Criterio de sucesso

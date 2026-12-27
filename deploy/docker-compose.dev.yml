@@ -24,7 +24,7 @@ services:
   open-tibia-rust:
     environment:
       # Override: debug por default
-      RUST_LOG: ${RUST_LOG:-debug,canary::network=info,canary::game::tick=info}
+      RUST_LOG: ${RUST_LOG:-debug,open_tibia_rust::network=info,open_tibia_rust::game::tick=info}
     volumes:
       # Tira o :ro — datapack mutavel (server pode escrever, voce edita do host)
       - ${DATAPACK_PATH:-../data}:/app/data

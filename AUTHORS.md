@@ -23,6 +23,12 @@ O Canary, por sua vez, descende de:
 
 Todos sob GPL-2.0, a mesma licenca deste repositorio (ver [LICENSE](LICENSE)).
 
+## Base de referencia
+
+Desde 12/2026 o projeto segue o [Crystal Server](https://github.com/zimbadev/crystalserver), de zimbadev e contribuidores
+(GPL-3.0). Ate aqui nenhum codigo dele foi copiado; o andamento esta em
+[docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
+
 ## Marcas
 
 Tibia e marca registrada da CipSoft GmbH. Este projeto nao e afiliado a CipSoft nem endossado

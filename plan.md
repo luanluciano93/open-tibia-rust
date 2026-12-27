@@ -5,6 +5,9 @@
 
 ---
 
+> **Prioridade atual: porte para o Crystal Server** (protocolo 15.30). Etapas e diferencas em
+> [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md). As fases abaixo foram escritas para a base Canary 15.24.
+
 ## Snapshot atual
 
 | Camada | Status | Detalhe |
@@ -315,19 +318,19 @@ curl http://127.0.0.1:9090/metrics
 ```
 
 Metricas atuais:
-- Counters: `canary_tick_total`, `canary_messages_processed_total`,
-  `canary_tcp_writes_total{,_gt_20ms,_gt_100ms,_gt_500ms}`,
-  `canary_lua_gc_manual_total`, `canary_tick_wall_gap_gt_{100ms,1s}_total`
-- Gauges: `canary_players_online`, `canary_creatures_active`,
-  `canary_uptime_seconds`, `canary_lua_memory_kb`, `canary_tokio_*`,
-  `canary_phase_{incoming,combat,conditions,monster_ai,scheduler}_seconds`
-- Summaries (count + p50/p95/p99 + mean + max): `canary_tcp_write`,
-  `canary_mpsc_queue_wait`, `canary_lua_gc_collect`, `canary_world_msg_handle`,
-  `canary_tick_wall_gap`, `canary_walk`, `canary_teleport`,
-  `canary_zone_dispatch`, `canary_incoming`
+- Counters: `otr_tick_total`, `otr_messages_processed_total`,
+  `otr_tcp_writes_total{,_gt_20ms,_gt_100ms,_gt_500ms}`,
+  `otr_lua_gc_manual_total`, `otr_tick_wall_gap_gt_{100ms,1s}_total`
+- Gauges: `otr_players_online`, `otr_creatures_active`,
+  `otr_uptime_seconds`, `otr_lua_memory_kb`, `otr_tokio_*`,
+  `otr_phase_{incoming,combat,conditions,monster_ai,scheduler}_seconds`
+- Summaries (count + p50/p95/p99 + mean + max): `otr_tcp_write`,
+  `otr_mpsc_queue_wait`, `otr_lua_gc_collect`, `otr_world_msg_handle`,
+  `otr_tick_wall_gap`, `otr_walk`, `otr_teleport`,
+  `otr_zone_dispatch`, `otr_incoming`
 
 **TODO (refinamento):**
-- Per-opcode counter (`canary_packets_processed_total{opcode="..."}`)
+- Per-opcode counter (`otr_packets_processed_total{opcode="..."}`)
 - Per-handler quantiles (handler_hists ja existe internamente)
 - DB query duration (precisa instrumentar `database/queries/*`)
 - Pool connections gauge (sqlx::Pool::size() expoe)
@@ -338,7 +341,7 @@ Metricas atuais:
 JSON dashboard com paineis padrao: players, tick latency, pool MySQL, memoria, throughput
 de pacotes.
 
-**Saida:** `deploy/observability/grafana/dashboards/canary-overview.json`,
+**Saida:** `deploy/observability/grafana/dashboards/overview.json`,
 provisioning em `deploy/observability/grafana/provisioning/` (datasources + dashboards),
 stack via `deploy/observability/docker-compose.yml`.
 
@@ -404,7 +407,7 @@ Nao causam crash; afetam balanceamento.
 
 ### D4. Datapack updates — variavel — Conteudo
 
-Datapack atual e snapshot do canary OTServBR. Atualizacoes upstream (novas quests,
+Datapack atual e snapshot do Canary OTServBR; a migracao para o do Crystal e a etapa 8 do porte. Atualizacoes upstream (novas quests,
 spells, items) podem ser portadas conforme upstream lanca.
 
 ### D5. Performance polish — M — Codigo
@@ -464,7 +467,7 @@ Para sign-off de "production ready operacional":
 - [x] **B4** GitHub Actions CI/CD (3 workflows ativos) — concluido
 - [ ] **B4** CI verde no main por 1 semana — monitorar estabilidade pos-hardening
 - [x] **C1** Prometheus exporter funcional (`src/rust/metrics/prometheus.rs` + `deploy/observability/`)
-- [x] **C2** Grafana dashboards basico (`deploy/observability/grafana/dashboards/canary-overview.json` + provisioning)
+- [x] **C2** Grafana dashboards basico (`deploy/observability/grafana/dashboards/overview.json` + provisioning)
 - [ ] **C3** runbook operacional (`docs/runbook.md`) — pendente
 - [ ] **C4** config.lua reference dedicado — pendente
 - [ ] **C5** pre-launch checklist (`docs/launch_checklist.md`) — pendente

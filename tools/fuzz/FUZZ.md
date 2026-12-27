@@ -1,4 +1,4 @@
-# canary_fuzz — Protocol Fuzzer
+# open_tibia_rust_fuzz — Protocol Fuzzer
 
 Ferramenta de fuzzing para o parser C2S do servidor Open Tibia Rust. Envia
 pacotes TCP malformados e observa o servidor procurando por **panics**,
@@ -67,7 +67,7 @@ cargo build --release
 ### Smoke test (sem servidor)
 
 ```bash
-cargo run --release -p canary_fuzz -- --dry-run --iterations 20
+cargo run --release -p open_tibia_rust_fuzz -- --dry-run --iterations 20
 ```
 
 Imprime 20 payloads gerados em hex (sem conectar).
@@ -216,10 +216,10 @@ Cada finding deve virar:
 fuzz:
   runs-on: ubuntu-latest
   steps:
-    - run: cargo build --release -p open-tibia-rust -p canary_fuzz
+    - run: cargo build --release -p open-tibia-rust -p open_tibia_rust_fuzz
     - run: ./target/release/open-tibia-rust --config config.lua &
     - run: sleep 5
-    - run: ./target/release/canary_fuzz --iterations 100000 --corpus-dir tools/fuzz/corpus
+    - run: ./target/release/open_tibia_rust_fuzz --iterations 100000 --corpus-dir tools/fuzz/corpus
     - uses: actions/upload-artifact@v4
       with:
         name: fuzz-crashes

@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn save_and_load_roundtrip() {
         let tmp = std::env::temp_dir().join(format!(
-            "canary_fuzz_test_{}",
+            "open_tibia_rust_fuzz_test_{}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&tmp);

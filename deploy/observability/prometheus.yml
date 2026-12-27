@@ -13,5 +13,5 @@ scrape_configs:
     static_configs:
       - targets: ['host.docker.internal:9092']
         labels:
-          instance: 'canary-server'
+          instance: 'open-tibia-rust'
           env: 'soak'

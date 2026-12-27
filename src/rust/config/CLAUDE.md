@@ -24,6 +24,6 @@ Cobre todas as keys de `config.lua` usadas no gameplay.
 
 ## Regras
 
-1. **NAO alterar formato de `config.lua`** — compativel com Canary C++
+1. **NAO alterar formato de `config.lua`** — segue o do Crystal Server; hoje ainda e o do Canary (etapa 2 do porte)
 2. Acesso via `ConfigManager::get_string` / `get_number` / `get_boolean`
 3. Keys desconhecidas retornam default — nao panicam

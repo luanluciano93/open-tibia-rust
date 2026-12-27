@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>Servidor Open Tibia escrito em Rust</strong><br>
-  Reescrita em Rust do <a href="https://github.com/opentibiabr/canary">Canary C++</a>, protocolo 15.24. <strong>Projeto em beta.</strong>
+  Base C++ de referencia: <a href="https://github.com/zimbadev/crystalserver">Crystal Server</a>. Protocolo atual 15.24, a caminho do 15.30. <strong>Projeto em beta.</strong>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@ O **Open Tibia Rust** e um **servidor de jogo** para o MMORPG [Tibia](https://ww
 
 ### O que e um Open Tibia Server?
 
-Tibia e um MMORPG criado em 1997 pela CipSoft. A comunidade **Open Tibia** desenvolve servidores alternativos que replicam a mecanica do jogo original, permitindo que qualquer pessoa hospede seu proprio mundo com regras customizadas. O [Canary](https://github.com/opentibiabr/canary) e o servidor Open Tibia mais popular, escrito em C++.
+Tibia e um MMORPG criado em 1997 pela CipSoft. A comunidade **Open Tibia** desenvolve servidores alternativos que replicam a mecanica do jogo original, permitindo que qualquer pessoa hospede seu proprio mundo com regras customizadas. Este projeto segue o [Crystal Server](https://github.com/zimbadev/crystalserver), escrito em C++.
 
 ### Por que reescrever em Rust?
 
@@ -33,8 +33,10 @@ Tibia e um MMORPG criado em 1997 pela CipSoft. A comunidade **Open Tibia** desen
 - **Concorrencia**: rede, banco e tarefas pesadas rodam fora do game loop, com acesso ao estado verificado pelo compilador.
 - **Ferramental**: build, testes e dependencias em um unico comando (`cargo`).
 
-Rust nao impede tudo: erros de logica, panics e crescimento de memoria ainda sao possiveis, e alguns ja foram encontrados e corrigidos nos testes de carga (ver [plan.md](plan.md)). Ainda nao ha benchmark comparativo publicado contra o Canary C++.
+Rust nao impede tudo: erros de logica, panics e crescimento de memoria ainda sao possiveis, e alguns ja foram encontrados e corrigidos nos testes de carga (ver [plan.md](plan.md)). Ainda nao ha benchmark comparativo publicado contra servidores em C++.
 
+> **Base de referencia**: o projeto passou a seguir o Crystal Server em 12/2026. O codigo atual ainda corresponde ao Canary 15.24; o que falta portar esta em [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
+>
 > **Origem**: port do Canary C++ do OpenTibiaBR, a partir do fork `canary_newhaven` (`perf: refactor imbuement decay`, 5 Fev 2026). Creditos completos em [AUTHORS.md](AUTHORS.md).
 
 ---
@@ -268,7 +270,7 @@ open-tibia-rust/
 
 ## Compatibilidade
 
-O objetivo e ser um **substituto direto** do Canary C++: mesmos formatos, mesma API e mesmo protocolo binario. A migracao de um banco real ainda nao foi validada.
+O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos formatos, mesma API e mesmo protocolo binario. Hoje essa compatibilidade vale para o Canary 15.24, de onde o codigo foi portado. A migracao de um banco real ainda nao foi validada.
 
 | Componente | Compativel? | Detalhes |
 |------------|:-----------:|---------|
@@ -484,7 +486,7 @@ R: Sim. A API Lua e identica, com 2.659 bindings (100% cobertura). 5.489 scripts
 R: O schema MySQL e o mesmo do Canary C++, mas a migracao de um banco existente ainda nao foi testada. Use uma copia.
 
 **P: Qual client e compativel?**
-R: O client oficial da CipSoft (mesmo protocolo usado pelo Canary C++).
+R: O client oficial da CipSoft, versao 15.24. O suporte ao 15.30 faz parte do porte para o Crystal Server.
 
 **P: Funciona em Windows?**
 R: Sim. Em Windows usa Lua 5.4 (dev); em Linux usa LuaJIT (producao).

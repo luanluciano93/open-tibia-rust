@@ -1,11 +1,11 @@
 [package]
-name = "canary_fuzz"
+name = "open_tibia_rust_fuzz"
 version = "0.1.0"
 edition = "2021"
 description = "Protocol fuzzer for the Open Tibia Rust server. Sends malformed / mutated C2S packets and watches the server for panics, hangs, memory growth, or protocol divergence."
 
 [[bin]]
-name = "canary_fuzz"
+name = "open_tibia_rust_fuzz"
 path = "src/main.rs"
 
 [dependencies]
