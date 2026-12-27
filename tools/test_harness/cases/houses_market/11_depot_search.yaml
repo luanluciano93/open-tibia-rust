@@ -1,0 +1,42 @@
+name: depot_search
+description: |
+  Query the depot search for a specific item id (0x94
+  DepotSearchItemRequest). This is what the client sends when the
+  player double-clicks an entry in the depot-search result list from
+  case 10 (0xE9 SERVER_DEPOT_ITEM_SUMMARY), asking "drill down on this
+  item id across every depot box and the inbox".
+
+  C++ Canary + Rust parse.rs format (see parse.rs:1109-1117):
+    [u8 opcode=0x94][u16 item_id][u8? tier]
+  The tier byte is only present for items with
+  ItemType::upgrade_classification > 0. Regular items (like a dragon
+  shield, sprite_id 3416) don't have tier, so we omit it — the server
+  uses `if msg.remaining() >= 1` to decide whether to read tier.
+
+  Note: the task prompt said "0x28 OpenDepotSearch item_id" — that is a
+  typo. 0x28 is StashAction (see cases 20-23); the depot search item
+  request is 0x94 and the "open depot search with no args" is 0x92
+  (OpenDepotSearch). The 0x92 open is sent implicitly by the server in
+  response to using the depot chest in case 10, so this YAML starts
+  from the "search specific item" step.
+
+  Item: dragon shield (client id 3416) — a common vocationless shield
+  with plenty of volume in any depot, so the test never hits the
+  "no items of that type" short-circuit in
+  game.rs::build_depot_search_detail.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Pre-requisite: case 10 was just run, so the depot locker is open
+  # and the server has sent 0xE9 SERVER_DEPOT_ITEM_SUMMARY. We're now
+  # drilling down on dragon shield (3416).
+  - type: depot_search_item_request
+    item_id: 3416
+    tier: 0               # non-tier item → server will skip the u8 read
+
+  - type: wait
+    ms: 400

@@ -1,0 +1,45 @@
+name: prey_list_select_monster
+description: |
+  Pick monster index 0 from the currently-rolled prey list on slot 0.
+  Sends C2S 0xEB with:
+
+      u8 slot   = 0    (PreySlot_First)
+      u8 action = 2    (PreyAction_MonsterSelection)
+      u8 index  = 0    (first slot in the 9-tile monster grid)
+
+  per `parse.rs:1660` and C++ `parsePreyAction:3234`. When `action ==
+  PreyAction_MonsterSelection` the parser reads **one extra byte as
+  the grid index**, NOT a u16 race id (that layout is action=4,
+  ListAll_Selection, which operates on the wildcard list).
+
+  The task brief said "action=4 slot=0 race_id" — that pairing would
+  actually match `PreyAction_ListAll_Selection` (the wildcard pick),
+  not the regular list pick. This YAML follows the **real** wire
+  layout (action=2 + u8 index) and documents the mismatch in
+  _README.md.
+
+  The seed state on `th_combat` has slot 0 in `PreyDataState_Inactive`
+  with an empty `monster_list`, so the expected reply from Canary is
+  an error (nothing to select). A full happy-path test would require
+  `03_prey_list_roll_free` to run first and populate the list — the
+  harness does not chain cases, so this case locks in the "select
+  index 0 on an empty grid" error branch.
+
+  Expected Canary reply (with seed state):
+    - sendFYIBox or empty prey data update (error path).
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # 0xEB PreyAction: slot 0, action 2 = PreyAction_MonsterSelection,
+  # index 0 (pick first entry of the 9-tile grid).
+  - type: prey_action
+    slot: 0
+    action: 2
+    index: 0
+
+  - type: wait
+    ms: 400

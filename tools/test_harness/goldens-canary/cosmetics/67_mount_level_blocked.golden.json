@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "script_name": "mount_level_blocked",
+  "recorded_against": "canary",
+  "recorded_at": 1776529324,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "ToggleMount(true)",
+      "sent_payload_hex": "D4 01",
+      "response_packets": []
+    }
+  ]
+}

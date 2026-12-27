@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "script_name": "quest_line_invalid_then_valid",
+  "recorded_against": "canary",
+  "recorded_at": 1776045478,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": []
+}

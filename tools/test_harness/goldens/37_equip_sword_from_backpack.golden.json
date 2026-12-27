@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "script_name": "equip_sword_from_backpack",
+  "recorded_against": "canary",
+  "recorded_at": 1776044336,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "HotkeyEquip(sprite=3264, tier=0)",
+      "sent_payload_hex": "77 C0 0C 00",
+      "response_packets": []
+    }
+  ]
+}

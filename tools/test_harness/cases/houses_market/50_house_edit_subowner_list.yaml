@@ -1,0 +1,36 @@
+name: house_edit_subowner_list
+description: |
+  Edit the SUB-OWNER access list of a house (door_id=255 in C++ = SUBOWNER_LIST).
+  Sub-owners can open all doors and edit guest lists, but cannot kick or transfer.
+
+  Prerequisite: player must own the house. The /test_assign_house talkaction
+  assigns house 1 (first house in the map) to the player before the test.
+  The server then expects a HouseWindow 0x8A with door_id=0xFF (sub-owner).
+
+  Flow:
+    1. /test_assign_house 1 — ensure player owns house 1
+    2. HouseWindowWrite with door_id=0xFF (sub-owner list), window_id=1
+       and text containing two player names to be sub-owners.
+    3. Expect server confirmation (0xB4 MESSAGE_STATUS or silent ack).
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  # Setup: assign house to player
+  - type: say
+    text: "/test_assign_house 1"
+
+  - type: wait
+    ms: 500
+
+  # Edit sub-owner list (door_id=0xFF = 255 in Canary SUBOWNER_LIST)
+  - type: house_window_write
+    door_id: 255
+    window_id: 1
+    text: "th_combat\nth_item_tester"
+
+  - type: wait
+    ms: 400

@@ -1,0 +1,560 @@
+name: soak_baseline_activity_30min
+description: |
+  BASELINE SOAK (30min): char ativo — walk + say + attack em loops
+  regulares. Contraparte de 11_baseline_idle_30min.
+
+  Objetivo: capturar custo por unidade de atividade, revelar leaks
+  proporcionais ao volume.
+
+  Loop repetido a cada 60s (30 vezes = 30min):
+    - 2 walks (norte + sul volta) — 2 0x6D no golden + 2 stats/position
+    - 1 say curto — 0xAA broadcast
+    - 1 spawn + attack de rat a cada 3 ciclos (10 combates em 30min)
+    - ping
+
+  Metricas a extrair dos logs:
+    - tick duration durante vs idle (delta aceitavel: ~1ms)
+    - mem growth delta em relacao a 11_baseline_idle (deve ser pequeno)
+    - packets enviados por segundo (throughput estavel)
+    - error count (deveria ser 0)
+
+  Regression targets:
+    - Tick duration cresce linearmente com numero de ops (quadratico?).
+    - Memoria cresce proporcional a atividade (cache/pool nao libera).
+    - Throughput cai (backpressure acumulando em write buffers).
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Bloco 1 (1-5min, 5 ciclos)
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 1"
+  - type: wait
+    ms: 1000
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 2000
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 10000
+  - type: ping
+  - type: wait
+    ms: 44000    # total ~1min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 2"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 2min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 3"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 3min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 2000
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 10000
+  - type: ping
+  - type: wait
+    ms: 44000    # 4min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 5"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 5min
+
+  # Bloco 2 (6-10min, 5 ciclos)
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 6"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 6min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 2000
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 10000
+  - type: ping
+  - type: wait
+    ms: 44000    # 7min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 8"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 8min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 9"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 9min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 2000
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 10000
+  - type: ping
+  - type: wait
+    ms: 44000    # 10min — autosave janela
+
+  # Bloco 3 (11-15min, 5 ciclos)
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 11"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 11min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 12"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 12min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 2000
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 10000
+  - type: ping
+  - type: wait
+    ms: 44000    # 13min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 14"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 14min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 15"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 15min
+
+  # Bloco 4 (16-20min)
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 2000
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 10000
+  - type: ping
+  - type: wait
+    ms: 44000    # 16min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 17"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 17min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 18"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 18min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 2000
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 10000
+  - type: ping
+  - type: wait
+    ms: 44000    # 19min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 20"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 20min — autosave #2
+
+  # Bloco 5 (21-25min)
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 21"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 21min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 2000
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 10000
+  - type: ping
+  - type: wait
+    ms: 44000    # 22min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 23"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 23min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 24"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 24min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 2000
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 10000
+  - type: ping
+  - type: wait
+    ms: 44000    # 25min
+
+  # Bloco 6 (26-30min)
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 26"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 26min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 27"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 27min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 2000
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 10000
+  - type: ping
+  - type: wait
+    ms: 44000    # 28min
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "activity 29"
+  - type: wait
+    ms: 1000
+  - type: ping
+  - type: wait
+    ms: 55000    # 29min
+
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 1500
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 1500
+  - type: say
+    text: "/test_cleanup_monsters 20"
+  - type: wait
+    ms: 2000
+  - type: ping
+  - type: wait
+    ms: 54000    # 30min total

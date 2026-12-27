@@ -1,0 +1,37 @@
+name: bosstiary_slots_with_boss
+description: |
+  Request bosstiary slots (0xAF) after selecting a boss to track.
+  First select a boss into slot 1, then request the slots panel.
+
+  Flow:
+    1. /test_bosstiary_unlock 210 — unlock boss kills
+    2. BosstiarySlotSelect slot=1, boss_id=210
+    3. BosstiarySlotsRequest — should show slot 1 with boss 210
+
+  Expect S2C 0x62 (bosstiary slot data) with slot 1 populated.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_bosstiary_unlock 210"
+
+  - type: wait
+    ms: 500
+
+  # Select boss into slot 1
+  - type: bosstiary_slot_select
+    slot: 1
+    boss_id: 210
+
+  - type: wait
+    ms: 400
+
+  # Request slots panel
+  - type: bosstiary_slots_request
+
+  - type: wait
+    ms: 500

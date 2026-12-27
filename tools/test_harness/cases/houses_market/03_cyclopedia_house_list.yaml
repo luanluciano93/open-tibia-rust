@@ -1,0 +1,45 @@
+name: cyclopedia_house_list
+description: |
+  Open the Cyclopedia → Houses tab and request the list of houses for a
+  specific town. This is opcode 0xAD CyclopediaHouseAuction with
+  action_type = 0 (HOUSE_AUCTION_LIST).
+
+  C++ Canary parseCyclopediaHouseAuction (action 0) reads:
+    [u8 action=0][string filter][u32 town_id][u32 page]
+
+  Rust parse.rs reads action_type then drains the remaining bytes into
+  Vec<u8> `data` (see GamePacket::CyclopediaHouseAuction in
+  parse.rs:1230), so we pass the whole post-action payload as a raw hex
+  string. The Rust handler in game_loop.rs currently replies with a
+  minimal 0xC7 SERVER_CYCLOPEDIA_HOUSE_LIST (count=0) — see session 10
+  notes in src/rust/server/CLAUDE.md. Canary will send the real list.
+
+  EXPECTED DIVERGENCE (known gap): Canary returns actual house rows for
+  town 1 (Thais); Rust returns an empty list. When Rust implements real
+  house list data, the golden matches — until then, this case is the
+  oracle that tells us the gap is still there. Normalize-on-mismatch is
+  NOT appropriate for this case because we want the divergence visible.
+
+  Payload layout (written as a flat hex string — see patch proposal for
+  how the new action encodes raw data):
+    filter   = "" (empty string, u16 length=0)
+    town_id  = 1 (Thais, u32 LE)
+    page     = 1 (u32 LE)
+
+  Full bytes after action byte:
+    00 00              u16 string length = 0
+    01 00 00 00        u32 town_id = 1
+    01 00 00 00        u32 page = 1
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: cyclopedia_house_auction
+    action: 0
+    data: "00 00 01 00 00 00 01 00 00 00"
+
+  - type: wait
+    ms: 400

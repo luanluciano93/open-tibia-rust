@@ -1,0 +1,71 @@
+name: trade_out_of_range
+description: |
+  Player A tries to initiate a trade with B when B is too far away.
+  Server should reply with MESSAGE_FAILURE ("Target is too far away")
+  and NOT open a trade window on either client.
+
+  The test walks actor B far from A before the trade request. After
+  the failed request, B walks back and the trade succeeds — exercising
+  the transition between the error path and the success path inside
+  a single golden.
+
+actors:
+  - id: seller
+    character: th_walker
+    account: th_testbot@test.local
+    password: test
+  - id: buyer
+    character: th_item_tester
+    account: th_item_tester@test.local
+    password: test
+
+start_at: [32369, 32241, 7]
+
+actions:
+  - type: wait
+    ms: 500
+
+  # Buyer walks east enough to be out of trade range (>=7 sqm).
+  - actor: buyer
+    type: auto_walk
+    path: [east, east, east, east, east, east, east, east]
+
+  - type: wait
+    ms: 1500
+
+  # Seller attempts trade — should fail with "too far away".
+  - actor: seller
+    type: trade_request
+    pos: [65535, 3, 0]
+    sprite_id: 2389
+    stack_pos: 0
+    target_creature_id: 900002
+
+  - type: wait
+    ms: 500
+
+  # Buyer walks back.
+  - actor: buyer
+    type: auto_walk
+    path: [west, west, west, west, west, west, west, west]
+
+  - type: wait
+    ms: 1500
+
+  # Seller retries — should succeed now.
+  - actor: seller
+    type: trade_request
+    pos: [65535, 3, 0]
+    sprite_id: 2389
+    stack_pos: 0
+    target_creature_id: 900002
+
+  - type: wait
+    ms: 500
+
+  # Cleanup: cancel the open trade.
+  - actor: seller
+    type: trade_cancel
+
+  - type: wait
+    ms: 300

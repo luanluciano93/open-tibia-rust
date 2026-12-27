@@ -1,0 +1,45 @@
+name: quest_log_after_boss_kill
+description: |
+  Request the quest log after setting boss-kill-related storages.
+  Many quests track boss kills via storage keys. This test sets
+  a known quest storage key and then requests the quest log.
+
+  Flow:
+    1. /test_set_storage 10100 1 — mark a quest stage as started
+    2. /test_set_storage 10101 2 — mark boss kill completed
+    3. QuestLog (0xF0) — should show quests with updated progress
+    4. QuestLine for quest 100 — should show quest line details
+
+  NOTE: Storage keys 10100/10101 are common Canary quest storage patterns.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  # Set quest progress storages
+  - type: say
+    text: "/test_set_storage 10100 1"
+
+  - type: wait
+    ms: 200
+
+  - type: say
+    text: "/test_set_storage 10101 2"
+
+  - type: wait
+    ms: 400
+
+  # Request quest log
+  - type: quest_log
+
+  - type: wait
+    ms: 500
+
+  # Request quest line details for quest 100
+  - type: quest_line
+    quest_id: 100
+
+  - type: wait
+    ms: 500

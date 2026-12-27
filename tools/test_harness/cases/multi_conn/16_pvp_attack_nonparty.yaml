@@ -1,0 +1,92 @@
+name: pvp_attack_nonparty
+description: |
+  Player A attacks player B (no party relationship). On a non-PVP world
+  this must produce MESSAGE_FAILURE ("You may not attack this player.").
+  On a PVP world the 0xA1 Attack packet latches B as A's target and
+  starts dealing damage — the golden captures 0x8C creature-health +
+  0xB4 damage messages on both clients.
+
+  Because we cannot flip the world type mid-test, this YAML simply
+  records whatever the configured world does. The useful coverage is
+  the routing of 0xA1 + the symmetric server-side state updates on
+  both connections when PVP IS active.
+
+  Flow:
+    1. Both chars stand face-to-face.
+    2. Alpha sets offensive fight mode and attacks bravo.
+    3. Wait a couple of seconds to capture damage / error messages.
+    4. Alpha cancels attack.
+    5. Bravo retaliates to verify bidirectional PVP.
+    6. Both cancel, test ends.
+
+actors:
+  - id: alpha
+    character: th_combat
+    account: th_combat@test.local
+    password: test
+  - id: bravo
+    character: th_hunter
+    account: th_hunter@test.local
+    password: test
+
+start_at: [32369, 32241, 7]
+
+actions:
+  - type: wait
+    ms: 500
+
+  # Alpha goes offensive and attacks bravo.
+  - actor: alpha
+    type: fight_mode
+    fight_mode: 1
+    chase_mode: 0
+    secure_mode: 0
+
+  - actor: alpha
+    type: attack
+    creature_id: 900002
+
+  - type: wait
+    ms: 2000
+
+  # Cancel attack.
+  - actor: alpha
+    type: attack
+    creature_id: 0
+
+  - type: wait
+    ms: 400
+
+  # Bravo retaliates.
+  - actor: bravo
+    type: fight_mode
+    fight_mode: 1
+    chase_mode: 0
+    secure_mode: 0
+
+  - actor: bravo
+    type: attack
+    creature_id: 900001
+
+  - type: wait
+    ms: 2000
+
+  # Cleanup.
+  - actor: bravo
+    type: attack
+    creature_id: 0
+
+  - actor: alpha
+    type: fight_mode
+    fight_mode: 2
+    chase_mode: 0
+    secure_mode: 1
+
+  - actor: bravo
+    type: fight_mode
+    fight_mode: 2
+    chase_mode: 0
+    secure_mode: 1
+
+  - type: wait
+    ms: 400

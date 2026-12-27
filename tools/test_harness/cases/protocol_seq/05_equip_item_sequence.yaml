@@ -1,0 +1,48 @@
+name: protocol_seq_equip_item
+description: |
+  Validate packet ORDER when hotkey-equipping an item from inventory.
+
+  Scenario: `th_item_tester` sends 0x77 HotkeyEquip for a sword
+  (sprite 3264). Server resolves slot via item flags
+  (sword → CONST_SLOT_LEFT), equips it, updates inventory, and
+  recomputes player stats.
+
+  Expected ordered sequence:
+
+    1. 0x78 InventoryItem — SOURCE slot update (removed from backpack
+       slot OR from free-floating inventory container).
+    2. 0x78 InventoryItem — TARGET slot update (CONST_SLOT_LEFT now
+       holds the sword).
+    3. 0xA1 PlayerSkills — skill bonuses from weapon re-applied.
+    4. 0xA0 PlayerStats — updated attack/defense if those are derived
+       server-side.
+    5. If the item grants a light source (enchanted ring, torch, lit
+       wand):
+       a. 0x8D CreatureLight — broadcast to spectators + self.
+    6. 0xA3 PlayerConditions — any item-backed condition (e.g. might
+       ring) is added.
+
+  What this test catches:
+    - Stats packet BEFORE inventory update (client shows new damage
+      value while slot is visually empty).
+    - Light packet arriving before the item is in the slot (item looks
+      lit before being equipped).
+    - Two target slots sent in the wrong order (source-then-target
+      inverted causes a flicker where the item appears in both slots).
+
+  Regression target: session 9 fix — `tier` byte was incorrectly
+  unconditional. The protocol-order test here additionally verifies
+  that the post-equip packet choreography is preserved.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: hotkey_equip
+    sprite_id: 3264    # sword
+    tier: 0
+
+  - type: wait
+    ms: 600

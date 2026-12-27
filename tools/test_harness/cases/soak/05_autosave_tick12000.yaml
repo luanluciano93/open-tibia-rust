@@ -1,0 +1,97 @@
+name: soak_autosave_tick12000
+description: |
+  SOAK (10min+): valida que o autosave dispara no tick esperado sem
+  causar overrun do server beat.
+
+  Fundamentos (ver CLAUDE.md root + src/rust/game/tick.rs):
+    - Auto-save: 10 min (configuravel).
+    - Server beat: 50ms (20 ticks/s) — um save blocante aqui causaria
+      lag spike observavel no golden como gap nos heartbeat pings.
+    - Lua GC: 10 min (dupla passagem) — coincide com autosave.
+
+  Fluxo:
+    1. Char idle 10min+ (com pings a cada 60s como heartbeat).
+    2. Autosave deve disparar em algum ponto proximo ao minuto 10.
+    3. Pos-save, mais 2min para confirmar que o proximo tick normal
+       acontece sem overrun (gap grande entre pings = BUG).
+
+  Regression targets:
+    - Autosave nao dispara (timer morto).
+    - Autosave trava game loop (heartbeat pings faltando durante save).
+    - Autosave duplicado (timer re-armado cedo demais).
+    - Memoria cresce durante save (snapshot nao liberado).
+    - Lua GC coincide e amplifica o spike.
+
+  Observacao: o golden nao captura os writes ao disco — apenas o
+  comportamento visivel pelo client. Um autosave healthy = pings
+  continuos sem gaps. Para observar o save em si, combinar este soak
+  test com logs do server.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # 12 minutos de pings a cada 60s. Autosave esperado ~minuto 10.
+  - type: ping
+  - type: wait
+    ms: 60000    # 1min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 2min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 3min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 4min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 5min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 6min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 7min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 8min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 9min
+
+  # Janela critica: autosave deve disparar ~agora
+  - type: ping
+  - type: wait
+    ms: 30000    # 9:30
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 10:00
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 10:30
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 11:00 — pos-autosave
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 12:00
+
+  # Heartbeat final pra garantir que o proximo tick normal esta OK
+  - type: ping
+  - type: wait
+    ms: 500

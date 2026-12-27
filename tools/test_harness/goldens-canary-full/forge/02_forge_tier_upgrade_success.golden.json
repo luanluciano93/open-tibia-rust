@@ -1,0 +1,65 @@
+{
+  "version": 2,
+  "script_name": "forge_tier_upgrade_success",
+  "recorded_against": "canary",
+  "recorded_at": 1776571733,
+  "notes": "",
+  "login_burst_count": 7,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_set_player_level 250\")",
+      "sent_payload_hex": "96 01 1A 00 2F 74 65 73 74 5F 73 65 74 5F 70 6C\n61 79 65 72 5F 6C 65 76 65 6C 20 32 35 30",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_give_forge_resources 10000 50 50\")",
+      "sent_payload_hex": "96 01 26 00 2F 74 65 73 74 5F 67 69 76 65 5F 66\n6F 72 67 65 5F 72 65 73 6F 75 72 63 65 73 20 31\n30 30 30 30 20 35 30 20 35 30",
+      "response_packets": []
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_give_tiered_item 2514 0 2 0\")",
+      "sent_payload_hex": "96 01 21 00 2F 74 65 73 74 5F 67 69 76 65 5F 74\n69 65 72 65 64 5F 69 74 65 6D 20 32 35 31 34 20\n30 20 32 20 30",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 37,
+          "hex": "6A 71 7E F1 7D 07 01 62 00 44 00 00 10 04 02 80\n00 4E 4E 4E 4E 00 00 00 00 00 DC 05 00 00 00 00\n00 00 FF 00 00"
+        },
+        {
+          "opcode": "0x83",
+          "len": 11,
+          "hex": "83 71 7E F1 7D 07 03 0A 00 00 00"
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "actor": "default",
+      "description": "ForgeEnter(type=0, conv=false, first=2514@T0, second=2514, core=true, reduceLoss=true)",
+      "sent_payload_hex": "BF 00 00 D2 09 00 D2 09 01 01",
+      "response_packets": [
+        {
+          "opcode": "0x6C",
+          "len": 7,
+          "hex": "6C 71 7E F1 7D 07 01"
+        },
+        {
+          "opcode": "0xED",
+          "len": 1,
+          "hex": "E8"
+        },
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 59 82 81 7C 09 01 61 00 00 00 00 00 FF 01 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    }
+  ]
+}

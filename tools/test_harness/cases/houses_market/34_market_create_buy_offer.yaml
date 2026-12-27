@@ -1,0 +1,40 @@
+name: market_create_buy_offer
+description: |
+  Create a BUY offer in the Market. Opcode 0xF6 MarketCreateOffer with
+  offer_type = 0 (MARKETACTION_BUY).
+
+  Same wire layout as case 33 but offer_type = 0 flips the server's
+  balance-check path: instead of "do you have the item", it checks
+  "do you have the bank balance for amount * price". See
+  game.rs::handle_market_create_offer for the branch.
+
+  We buy 10 mana potions (client id 7620, non-tier) at 500 gold each
+  (5_000 gold total) — well below th_walker's seeded bank balance
+  (see _README.md). Anonymous = true so we also exercise the anonymous
+  flag path in the response builder.
+
+  Regression targets:
+    - bank_system::has_balance signed vs unsigned regression: a Rust-side
+      i64 vs u64 swap on the `amount * price` math would corrupt the
+      "not enough balance" message path and produce a diff on the
+      0xB4 error reply.
+    - Anonymous flag plumbing: the C++ server emits the offer_name as
+      "Anonymous" when the flag is set; a Rust-side bug that ignored
+      the bool would emit "th_walker" instead → clean byte-offset diff.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: market_create_offer
+    offer_type: 0         # 0 = BUY (1 = SELL)
+    item_id: 7620         # mana potion
+    tier: 0
+    amount: 10
+    price: 500            # 500 gold each, 5_000 total
+    anonymous: true
+
+  - type: wait
+    ms: 400

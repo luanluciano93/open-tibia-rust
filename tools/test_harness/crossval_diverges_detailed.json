@@ -1,0 +1,70 @@
+{
+  "cases": [
+    {
+      "case": "boss_quest\\03_bestiary_kill_count.yaml",
+      "action": "",
+      "canary_ops": "",
+      "rust_ops": "",
+      "lens": "",
+      "c_first": "",
+      "r_first": ""
+    },
+    {
+      "case": "boss_quest\\05_quest_chest_open.yaml",
+      "action": "",
+      "canary_ops": "",
+      "rust_ops": "",
+      "lens": "",
+      "c_first": "",
+      "r_first": ""
+    },
+    {
+      "case": "chat_extra\\01_private_message_self.yaml",
+      "action": "",
+      "canary_ops": "",
+      "rust_ops": "",
+      "lens": "",
+      "c_first": "",
+      "r_first": ""
+    },
+    {
+      "case": "combat\\03_follow_creature.yaml",
+      "action": "",
+      "canary_ops": "",
+      "rust_ops": "",
+      "lens": "",
+      "c_first": "",
+      "r_first": ""
+    },
+    {
+      "case": "combat\\04_cancel_attack.yaml",
+      "action": "",
+      "canary_ops": "",
+      "rust_ops": "",
+      "lens": "",
+      "c_first": "",
+      "r_first": ""
+    },
+    {
+      "case": "combat\\10_change_chase_mode.yaml",
+      "action": "",
+      "canary_ops": "",
+      "rust_ops": "",
+      "lens": "",
+      "c_first": "",
+      "r_first": ""
+    }
+  ],
+  "canary_counter": [
+    [
+      "",
+      6
+    ]
+  ],
+  "rust_counter": [
+    [
+      "",
+      6
+    ]
+  ]
+}

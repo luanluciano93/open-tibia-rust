@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "script_name": "bestiary_class_rats",
+  "recorded_against": "canary",
+  "recorded_at": 1776578175,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "BestiaryCreatures(search=0, class=\"Mammal\")",
+      "sent_payload_hex": "E2 00 06 00 4D 61 6D 6D 61 6C",
+      "response_packets": [
+        {
+          "opcode": "0xD6",
+          "len": 1,
+          "hex": "D6"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+# Autores e creditos
+
+O **Open Tibia Rust** e mantido por Luan Luciano ([@luanluciano93](https://github.com/luanluciano93)).
+
+## Obra derivada
+
+Este projeto e um port para Rust do **Canary**, modificado a partir de 26/03/2026. Os dados de
+jogo (`data/`, `data-otservbr-global/`), o `schema.sql`, o `config.lua.dist` e os arquivos em
+`src/config/` vem do projeto original, com alteracoes.
+
+> Canary - A free and open-source MMORPG server emulator
+> Copyright (c) 2019-present OpenTibiaBR <opentibiabr@outlook.com>
+> https://github.com/opentibiabr/canary
+> Contribuidores: https://github.com/opentibiabr/canary/graphs/contributors
+
+O ponto de partida foi o fork `canary_newhaven`, da organizacao `tibia-otimized`.
+
+O Canary, por sua vez, descende de:
+
+- [OTServBR-Global](https://github.com/opentibiabr/otservbr-global)
+- [The Forgotten Server](https://github.com/otland/forgottenserver), de Mark Samman e contribuidores
+- OpenTibia, o projeto original da comunidade
+
+Todos sob GPL-2.0, a mesma licenca deste repositorio (ver [LICENSE](LICENSE)).
+
+## Marcas
+
+Tibia e marca registrada da CipSoft GmbH. Este projeto nao e afiliado a CipSoft nem endossado
+por ela.

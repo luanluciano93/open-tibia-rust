@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "script_name": "emote_wave",
+  "recorded_against": "canary",
+  "recorded_at": 1776044627,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "Say(ch=0, \"/wave\")",
+      "sent_payload_hex": "96 01 05 00 2F 77 61 76 65",
+      "response_packets": []
+    }
+  ]
+}

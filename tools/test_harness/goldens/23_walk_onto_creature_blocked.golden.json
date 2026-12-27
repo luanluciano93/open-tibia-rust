@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "script_name": "walk_onto_creature_blocked",
+  "recorded_against": "canary",
+  "recorded_at": 1776044237,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "description": "Walk(West)",
+      "sent_payload_hex": "68",
+      "response_packets": [
+        {
+          "opcode": "0x6D",
+          "len": 160,
+          "hex": "6D 71 7E F1 7D 07 00 70 7E F1 7D 07 68 98 01 A8\n09 00 00 FF 98 01 02 05 2D 25 00 FF 68 00 00 FF\nA9 11 0F 05 00 FF 99 01 00 FF 99 01 00 FF 99 01\n00 FF 99 01 00 FF 99 01 0E 05 00 FF 99 01 16 05\n00 FF A3 11 49 0E 00 FF AB 11 00 FF A6 11 49 18\n00 FF A4 11 00 FF 98 01 A6 0B 00 FF B8 01 6B 08\n00 FF 0F 05 00 FF 99 01 1F 04 00 FF 99 01 21 04\n00 FF 99 01 00 FF 99 01 00 FF 3B 16 00 FF 99 01\n0F 05 06 FF 8B 04 00 FF 86 04 00 FF 86 04 00 FF\n86 04 00 FF 86 04 00 FF 86 04 00 FF 86 04 4C FF"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "description": "Walk(West)",
+      "sent_payload_hex": "68",
+      "response_packets": [
+        {
+          "opcode": "0x6D",
+          "len": 163,
+          "hex": "6D 70 7E F1 7D 07 00 6F 7E F1 7D 07 68 98 01 0F\n09 00 FF 98 01 02 05 2D 25 00 FF 68 00 00 FF A9\n11 0F 05 00 FF 99 01 00 FF 99 01 00 FF 99 01 00\nFF 99 01 00 FF 99 01 00 FF 99 01 0F 05 00 FF A5\n11 46 0E 00 FF B2 11 4A 18 00 FF A3 11 24 0E 00\nFF A3 11 49 18 00 FF 98 01 00 FF B8 01 6B 08 00\nFF 0F 05 00 FF 99 01 24 04 1E 18 CC 13 00 FF 99\n01 25 04 00 FF 99 01 00 FF 99 01 00 FF 99 01 00\nFF 99 01 0F 05 06 FF 8B 04 00 FF 86 04 00 FF 86\n04 00 FF 86 04 00 FF 86 04 00 FF 86 04 00 FF 86\n04 4C FF"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "description": "Walk(NorthWest)",
+      "sent_payload_hex": "6D",
+      "response_packets": [
+        {
+          "opcode": "0x6D",
+          "len": 356,
+          "hex": "6D 6F 7E F1 7D 07 00 6E 7E F0 7D 07 65 98 01 38\n09 00 FF 98 01 00 FF 98 01 24 19 00 FF 68 00 00\nFF 68 00 0E 05 00 FF 99 01 00 FF 99 01 00 FF 99\n01 00 FF 99 01 00 FF 99 01 00 FF 99 01 00 FF 99\n01 00 FF 99 01 00 FF 99 01 00 FF 99 01 00 FF 99\n01 00 FF 99 01 15 05 00 FF A3 11 01 05 5B 0B 00\nFF 98 01 00 FF 98 01 00 FF BA 01 6D 08 00 FF 0E\n05 01 FF 69 08 07 FF 69 08 01 FF 15 05 00 FF 06\n05 00 FF 98 01 1F 14 02 FF 85 04 00 FF 86 04 00\nFF 86 04 00 FF 86 04 00 FF 86 04 00 FF 86 04 00\nFF 89 04 00 FF 87 04 00 FF 87 04 00 FF 87 04 00\nFF 87 04 00 FF 87 04 00 FF 87 04 00 FF 88 04 BE\n13 00 FF BC 13 00 FF BC 13 5A FF 68 98 01 00 FF\n98 01 00 FF 98 01 02 05 2D 25 00 FF 68 00 00 FF\nA9 11 0F 05 00 FF 99 01 00 FF 99 01 00 FF 99 01\n00 FF 99 01 00 FF 99 01 3E 08 00 FF 99 01 0F 05\n00 FF A3 11 49 0E 00 FF A6 11 00 FF A3 11 00 FF\n98 01 00 FF 98 01 00 FF B8 01 6B 08 00 FF 0F 05\n00 FF 99 01 1E 04 20 18 00 FF 99 01 20 04 00 FF\n99 01 2D 1A 00 FF 99 01 2A 1A 00 FF 99 01 2B 1A\n00 FF 99 01 0F 05 06 FF 8B 04 00 FF 86 04 00 FF\n86 04 00 FF 86 04 00 FF 86 04 00 FF 86 04 00 FF\n86 04 4B FF"
+        },
+        {
+          "opcode": "0xA9",
+          "len": 45,
+          "hex": "A9 01 00 1E 00 52 65 73 74 69 6E 67 20 41 72 65\n61 20 28 6E 6F 20 61 63 74 69 76 65 20 62 6F 6E\n75 73 29 A2 00 40 00 00 00 00 00 00 00"
+        }
+      ]
+    }
+  ]
+}

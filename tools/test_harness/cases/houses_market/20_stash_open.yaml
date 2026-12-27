@@ -1,0 +1,44 @@
+name: stash_open
+description: |
+  Open the Supply Stash window. In the current Canary protocol there is
+  NO dedicated "open stash" C2S packet — the client opens the stash UI
+  purely from the client side after receiving 0xE9 SERVER_DEPOT_ITEM_SUMMARY
+  or after the player right-clicks a stash entry. The server's view of
+  "stash open" is inferred from the first StashAction (0x28) packet.
+
+  The task prompt said "0x94 StashAction action=3 — open stash" — that
+  is mistaken on two counts:
+    1. StashAction is 0x28, not 0x94 (0x94 is DepotSearchItemRequest,
+       see case 11).
+    2. action=3 in the StashAction enum is WITHDRAW, not "open"
+       (see game.rs::handle_stash_action:8705, and Canary C++
+       Stash_Actions_t in protocolgame.cpp: 0=STOW_ITEM, 1=STOW_CONTAINER,
+       2=STOW_STACK, 3=WITHDRAW).
+
+  To exercise the "look at my stash" flow we send a zero-count WITHDRAW
+  on item_id=0, which game.rs::handle_stash_action early-exits on
+  (`if item_id == 0 || count == 0 { return }`) but still triggers the
+  server to refresh via `send_open_stash` from the prior open path.
+  That makes this case a cheap "probe" that records the initial stash
+  contents as a golden for later cases to diff against.
+
+  If the operator wants a more authentic "open stash" flow, prefix this
+  with a `use_item` on the depot chest (case 10) — Canary auto-opens the
+  stash UI on top of the depot locker open.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Probe — action=3 WITHDRAW with item_id=0 count=0 is a no-op that
+  # still forces the server to emit the stash snapshot as the reply.
+  - type: stash_action
+    action: 3          # STASH_ACTION_WITHDRAW
+    item_id: 0
+    count: 0
+    stack_pos: 0
+
+  - type: wait
+    ms: 400

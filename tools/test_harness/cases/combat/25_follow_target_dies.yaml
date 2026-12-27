@@ -1,0 +1,38 @@
+name: follow_target_dies
+description: |
+  COMBINATORIAL: set FOLLOW on a rat, then attack it (separate opcode).
+  Rat dies. Both `follow_creature_id` and `attack_creature_id` must
+  reset simultaneously — bug class: only one of them resets, leaving
+  the server either chasing a dead cid or attacking nothing.
+
+  Historical: session 12 fix #2 "Limpar attack/follow_target de TODOS
+  os creatures targeting o morto" addressed exactly this.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 1500
+
+  # Follow + attack
+  - type: follow
+    creature_id: 900001
+  - type: wait
+    ms: 200
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 5000
+
+  # After death, send a walk to show that follow state was cleared
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 1000
+
+  - type: say
+    text: "/test_cleanup_monsters 15"
+  - type: wait
+    ms: 500

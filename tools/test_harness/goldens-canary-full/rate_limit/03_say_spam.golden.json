@@ -1,0 +1,431 @@
+{
+  "version": 2,
+  "script_name": "rate_limit_say_spam",
+  "recorded_against": "canary",
+  "recorded_at": 1776572917,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 01\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 30 31",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 30 82 74 7C 09 01 61 00 00 00 00 00 4F 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 02\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 30 32",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 03\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 30 33",
+      "response_packets": []
+    },
+    {
+      "index": 4,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 04\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 30 34",
+      "response_packets": []
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 05\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 30 35",
+      "response_packets": []
+    },
+    {
+      "index": 6,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 06\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 30 36",
+      "response_packets": []
+    },
+    {
+      "index": 7,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 07\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 30 37",
+      "response_packets": []
+    },
+    {
+      "index": 8,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 08\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 30 38",
+      "response_packets": []
+    },
+    {
+      "index": 9,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 09\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 30 39",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 28 D7 EF 04 2E"
+        }
+      ]
+    },
+    {
+      "index": 10,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 10\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 31 30",
+      "response_packets": []
+    },
+    {
+      "index": 11,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 11\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 31 31",
+      "response_packets": []
+    },
+    {
+      "index": 12,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 12\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 31 32",
+      "response_packets": []
+    },
+    {
+      "index": 13,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 13\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 31 33",
+      "response_packets": []
+    },
+    {
+      "index": 14,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 14\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 31 34",
+      "response_packets": []
+    },
+    {
+      "index": 15,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 15\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 31 35",
+      "response_packets": []
+    },
+    {
+      "index": 16,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 16\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 31 36",
+      "response_packets": []
+    },
+    {
+      "index": 17,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 17\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 31 37",
+      "response_packets": []
+    },
+    {
+      "index": 18,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 18\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 31 38",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 37 82 81 7C 09 01 61 00 00 00 00 00 5F 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 19,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 19\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 31 39",
+      "response_packets": []
+    },
+    {
+      "index": 20,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 20\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 32 30",
+      "response_packets": []
+    },
+    {
+      "index": 21,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 21\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 32 31",
+      "response_packets": []
+    },
+    {
+      "index": 22,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 22\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 32 32",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 30 82 74 7C 09 01 61 00 00 00 00 00 63 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 23,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 23\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 32 33",
+      "response_packets": []
+    },
+    {
+      "index": 24,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 24\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 32 34",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 30 82 74 7C 09 01 61 00 00 00 00 00 65 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 25,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 25\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 32 35",
+      "response_packets": []
+    },
+    {
+      "index": 26,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 26\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 32 36",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 30 82 74 7C 09 01 61 00 00 00 00 00 67 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 27,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 27\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 32 37",
+      "response_packets": []
+    },
+    {
+      "index": 28,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 28\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 32 38",
+      "response_packets": []
+    },
+    {
+      "index": 29,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 29\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 32 39",
+      "response_packets": []
+    },
+    {
+      "index": 30,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 30\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 33 30",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 28 D7 EF 04 38"
+        },
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 37 82 81 7C 09 01 61 00 00 00 00 00 6B 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 31,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 31\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 33 31",
+      "response_packets": []
+    },
+    {
+      "index": 32,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 32\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 33 32",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 37 82 81 7C 09 01 61 00 00 00 00 00 6D 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 33,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 33\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 33 33",
+      "response_packets": []
+    },
+    {
+      "index": 34,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 34\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 33 34",
+      "response_packets": []
+    },
+    {
+      "index": 35,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 35\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 33 35",
+      "response_packets": []
+    },
+    {
+      "index": 36,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 36\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 33 36",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 37 82 81 7C 09 01 61 00 00 00 00 00 71 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 37,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 37\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 33 37",
+      "response_packets": []
+    },
+    {
+      "index": 38,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 38\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 33 38",
+      "response_packets": []
+    },
+    {
+      "index": 39,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 39\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 33 39",
+      "response_packets": []
+    },
+    {
+      "index": 40,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 40\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 34 30",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 37 82 81 7C 09 01 61 00 00 00 00 00 75 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 41,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 41\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 34 31",
+      "response_packets": []
+    },
+    {
+      "index": 42,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 42\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 34 32",
+      "response_packets": []
+    },
+    {
+      "index": 43,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 43\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 34 33",
+      "response_packets": []
+    },
+    {
+      "index": 44,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 44\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 34 34",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 37 82 81 7C 09 01 61 00 00 00 00 00 79 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 45,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 45\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 34 35",
+      "response_packets": []
+    },
+    {
+      "index": 46,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 46\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 34 36",
+      "response_packets": []
+    },
+    {
+      "index": 47,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 47\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 34 37",
+      "response_packets": []
+    },
+    {
+      "index": 48,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 48\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 34 38",
+      "response_packets": []
+    },
+    {
+      "index": 49,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 49\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 34 39",
+      "response_packets": []
+    },
+    {
+      "index": 50,
+      "actor": "default",
+      "description": "Say(ch=0, \"spam 50\")",
+      "sent_payload_hex": "96 01 07 00 73 70 61 6D 20 35 30",
+      "response_packets": []
+    }
+  ]
+}

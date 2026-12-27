@@ -1,0 +1,48 @@
+name: negative_trade_during_combat
+description: |
+  NEGATIVE TEST: send a trade request while in active PvP/monster
+  combat (pz_locked timer active). Expected:
+    - 0xB4 MESSAGE_FAILURE / RETURNVALUE_YOUMAYNOTTRADEDURINGFIGHT
+    - no trade window opens for either side
+    - ability to trade again AFTER combat window clears
+
+  Bugs this guards against:
+    - pz_locked not consulted for trade dispatch
+    - trade request bypass when no target was hit yet but combat
+      flag is armed
+    - trade window opening one-sided (leaking state)
+
+  NOTE: target cid 900001 is placeholder. Since there's no second live
+  connection yet, the real assertion is the rejection message, not the
+  partner's view.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32369,32245,7"
+  - type: wait
+    ms: 400
+
+  # Spawn rat + attack to arm pz_locked
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 1500
+
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 1200
+
+  # Attempt trade (item id 2148 gold coin in slot 3). Must be rejected.
+  - type: trade_request
+    pos: [65535, 3, 0]
+    sprite_id: 2148
+    stack_pos: 0
+    target_creature_id: 900001
+  - type: wait
+    ms: 500

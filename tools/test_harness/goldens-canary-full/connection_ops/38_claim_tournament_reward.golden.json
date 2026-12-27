@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "script_name": "claim_tournament_reward",
+  "recorded_against": "canary",
+  "recorded_at": 1776571232,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": []
+}

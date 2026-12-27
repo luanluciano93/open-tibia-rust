@@ -1,0 +1,28 @@
+name: mount_level_blocked
+description: |
+  COMBINATORIAL: attempt to toggle mount ON without having the mount
+  unlocked. On Rust, `handle_toggle_mount` short-circuits when
+  `player.unlocked_mounts.is_empty()`. On Canary, the server replies
+  with TALKTYPE_STATUS_CANCEL "You don't own that mount.".
+
+  Both branches SHOULD converge on "no mount state change". The diff
+  here is a MATCH when both servers emit the same empty/error response
+  and a DIVERGE when Rust silently ack-s while Canary cancels.
+
+  NOTE: This test does NOT unlock the mount beforehand. It also does
+  not clean up (nothing to clean). If th_walker has persisted an unlock
+  from a previous test run in the same DB, the test will miss its
+  negative assertion — run against a fresh seed for accurate results.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Attempt to mount with (likely) no unlocked mount. Rust returns
+  # early; Canary sends a cancel message.
+  - type: toggle_mount
+    mounted: true
+  - type: wait
+    ms: 600

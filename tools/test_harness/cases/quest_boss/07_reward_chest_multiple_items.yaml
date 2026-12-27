@@ -1,0 +1,45 @@
+name: reward_chest_multiple_items
+description: |
+  Collect from a reward chest that has multiple different items.
+  Seeds two different item types into the reward storage, then collects.
+
+  Flow:
+    1. /test_populate_rewards 2160 — 3 slots of crystal coins
+    2. Manual storage set for slot 3-4 with different item (gold ingots 2514)
+    3. RewardChestCollect
+    4. Expect all items to be moved to depot inbox.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  # Populate with crystal coins in first 3 slots
+  - type: say
+    text: "/test_populate_rewards 2160 1 3"
+
+  - type: wait
+    ms: 300
+
+  # Add different items in slots 3-4 via storage
+  - type: say
+    text: "/test_set_storage 80003 2514"
+
+  - type: wait
+    ms: 200
+
+  - type: say
+    text: "/test_set_storage 80004 2514"
+
+  - type: wait
+    ms: 400
+
+  # Collect all
+  - type: reward_chest_collect
+    pos: [32369, 32241, 7]
+    item_id: 2472
+    stack_pos: 1
+
+  - type: wait
+    ms: 500

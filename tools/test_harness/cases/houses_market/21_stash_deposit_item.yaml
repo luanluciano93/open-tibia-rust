@@ -1,0 +1,39 @@
+name: stash_deposit_item
+description: |
+  Deposit a single specific item into the Supply Stash. Opcode 0x28
+  StashAction with action=0 (STASH_ACTION_STOW_ITEM).
+
+  C++ Canary parseStashAction (stow item) reads:
+    [u8 action=0][u16 pos_x][u16 pos_y][u8 pos_z][u16 item_id][u8 stack_pos][u8 count]
+
+  Rust parses this as GamePacket::StashWithdraw { action, data } and the
+  handler in game.rs::handle_stash_action:8760 validates:
+    - item_id has ware_id > 0 (otherwise "This item cannot be stowed")
+    - removes up to `count` from inventory/containers (remove_item_of_type)
+    - adds count to the player's stash map
+
+  We test with a small gold nugget (client id 3028) — it has ware_id > 0
+  in OTServBR-Global, is stackable, and th_walker is seeded with plenty
+  of them (or the operator can pre-drop a pile into the inventory).
+
+  The position below is a PLACEHOLDER corner of the Thais depot room;
+  the actual item location on the wire is only used by the C++ server
+  as an integrity check — Rust ignores it (`_pos_x`, `_pos_y`, `_pos_z`
+  in handle_stash_action). So a stale position here still works as a
+  regression test as long as the item exists in inventory.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: stash_action
+    action: 0               # STASH_ACTION_STOW_ITEM
+    pos: [32344, 32224, 7]  # integrity check byte slot — ignored in Rust
+    sprite_id: 3028         # gold nugget (stackable, has ware_id)
+    stack_pos: 1
+    count: 10
+
+  - type: wait
+    ms: 400

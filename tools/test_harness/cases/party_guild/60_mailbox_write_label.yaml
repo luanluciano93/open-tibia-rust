@@ -1,0 +1,29 @@
+name: mailbox_write_label
+description: |
+  Write a recipient label for a parcel/letter using opcode 0x89 TextWindow.
+
+  The prompt suggested 0xD2 / WriteTextBook, but current parse.rs shows:
+    0x89 TextWindow { window_text_id, new_text }
+    0x8A HouseWindow  { door_id, id, text }
+    0xD2 RequestOutfit
+
+  So mailbox label writing belongs to 0x89. This YAML assumes the parcel or
+  letter label has already been opened and the server has sent
+  0x96 SERVER_EDIT_TEXT with a runtime window id. The client then echoes that
+  id back with the new label text (recipient name).
+
+  After the text is written, moving the parcel/letter onto a mailbox tile is
+  what triggers actual mail delivery in game.rs::try_mailbox_send.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: text_window_write
+    window_text_id: 1
+    new_text: "th_walker"
+
+  - type: wait
+    ms: 400

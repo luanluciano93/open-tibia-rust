@@ -1,0 +1,29 @@
+name: party_analyzer_price
+description: |
+  Send custom party analyzer item prices using opcode 0x2B with
+  action 0x02 (PARTYANALYZERACTION_PRICEVALUE).
+
+  PROTOCOL_AUDIT.md Phase 1 explicitly called out the old bug here:
+  PRICEVALUE is action 2, not action 1. parse.rs now matches that.
+
+  Wire shape:
+    0x2B + u8 action(0x02) + u16 count + count * (u16 item_id + u64 price)
+
+  This requires th_walker to already be the leader of an existing party.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: party_analyzer_action
+    action: 2
+    prices:
+      - item_id: 3031
+        price: 1
+      - item_id: 3155
+        price: 4500
+
+  - type: wait
+    ms: 400

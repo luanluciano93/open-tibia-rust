@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "script_name": "hireling_request_outfit",
+  "recorded_against": "canary",
+  "recorded_at": 1776045558,
+  "notes": "",
+  "login_burst_count": 4,
+  "actions": [
+    {
+      "index": 1,
+      "description": "Say(ch=npc, \"hi\")",
+      "sent_payload_hex": "96 0A 00 00 02 00 68 69",
+      "response_packets": [
+        {
+          "opcode": "0xA0",
+          "len": 61,
+          "hex": "A0 F4 01 00 00 F4 01 00 00 40 42 0F 00 D0 7B EF\n00 00 00 00 00 64 00 00 00 64 00 00 00 00 00 64\n00 84 00 00 00 F4 01 00 00 3D D8 09 DC 05 00 00\nD0 00 00 00 00 00 00 00 00 00 00 00 00"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "description": "Say(ch=npc, \"outfit\")",
+      "sent_payload_hex": "96 0A 00 00 06 00 6F 75 74 66 69 74",
+      "response_packets": [
+        {
+          "opcode": "0xA0",
+          "len": 61,
+          "hex": "A0 F4 01 00 00 F4 01 00 00 40 42 0F 00 D0 7B EF\n00 00 00 00 00 64 00 00 00 64 00 00 00 00 00 64\n00 84 00 00 00 F4 01 00 00 3D D8 09 DC 05 00 00\nD0 00 00 00 00 00 00 00 00 00 00 00 00"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "description": "Say(ch=npc, \"sellsword\")",
+      "sent_payload_hex": "96 0A 00 00 09 00 73 65 6C 6C 73 77 6F 72 64",
+      "response_packets": [
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        }
+      ]
+    }
+  ]
+}

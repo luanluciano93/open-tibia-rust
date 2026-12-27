@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "script_name": "drop_tile_then_pickup",
+  "recorded_against": "canary",
+  "recorded_at": 1776385539,
+  "notes": "",
+  "login_burst_count": 8,
+  "actions": [
+    {
+      "index": 1,
+      "description": "UseItem(pos=[65535,3,0], sprite=1988, stack=0)",
+      "sent_payload_hex": "82 FF FF 03 00 00 C4 07 00 FF",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "description": "MoveItem(from=[65535,64,0] sprite=0 stack=0 → to=[32371,32240,7] count=1)",
+      "sent_payload_hex": "78 FF FF 40 00 00 00 00 00 73 7E F0 7D 07 01",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 3B 82 AA 7C 09 01 61 00 00 00 00 00 9F 00 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        },
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        },
+        {
+          "opcode": "0xA0",
+          "len": 61,
+          "hex": "A0 F4 01 00 00 F4 01 00 00 10 27 00 00 D0 7B EF\n00 00 00 00 00 64 00 00 00 64 00 00 00 00 00 64\n00 F4 01 00 00 F4 01 00 00 1A D8 09 DC 05 00 00\n00 00 00 00 00 00 00 00 00 00 00 00 00"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "description": "MoveItem(from=[32371,32240,7] sprite=0 stack=1 → to=[65535,64,0] count=1)",
+      "sent_payload_hex": "78 73 7E F0 7D 07 00 00 01 FF FF 40 00 00 01",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        },
+        {
+          "opcode": "0xA0",
+          "len": 61,
+          "hex": "A0 F4 01 00 00 F4 01 00 00 10 27 00 00 D0 7B EF\n00 00 00 00 00 64 00 00 00 64 00 00 00 00 00 64\n00 F4 01 00 00 F4 01 00 00 1A D8 09 DC 05 00 00\n00 00 00 00 00 00 00 00 00 00 00 00 00"
+        }
+      ]
+    }
+  ]
+}

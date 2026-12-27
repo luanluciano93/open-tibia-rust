@@ -1,0 +1,39 @@
+name: house_window_edit_door
+description: |
+  Edit the SUB-OWNER list of a specific interior door. Same opcode as case
+  01 (0x8A HouseWindow) but with door_id != 0. Each interior door in a
+  house has its own `door_id` allocated at OTBM load time
+  (house_system.rs::register_door). Writing a list like
+    "th_walker" → only th_walker can open THAT door
+  is a classic sub-owner setup (a locked bedroom inside the house).
+
+  Like case 01, this assumes the player has just clicked the door's
+  "Set Access" right-click menu entry, and the server has sent back
+  0xBE SERVER_OPEN_HOUSE_WINDOW with door_id=1 and window_id=<runtime>.
+  The harness replays both sides with deterministic chars so the
+  window_id allocation matches.
+
+  Expected server-side side effect:
+    - house_system.rs::set_access_list(door_id=1, text) updates the
+      in-memory AccessList for door 1
+    - game.rs emits a HouseAction::SaveAccessList → DB flush
+    - NO packet response to the client (silent success); any 0xB4
+      "Sorry, not possible." means a permission check failed.
+
+  If Rust and Canary disagree on permission (e.g. GM group bypass
+  differs), the Rust server will emit 0xB4 and Canary won't, producing
+  a clean divergence at byte 0.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: house_window_write
+    door_id: 1          # interior door #1 (first registered door in OTBM)
+    window_id: 2
+    text: "th_walker"
+
+  - type: wait
+    ms: 400

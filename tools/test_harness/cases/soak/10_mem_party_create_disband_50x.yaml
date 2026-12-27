@@ -1,0 +1,403 @@
+name: soak_mem_party_create_disband_50x
+description: |
+  SOAK (memoria): 50 ciclos de party_invite + disband para stress do
+  party_system.
+
+  Fundamentos (ver src/rust/game/party_system.rs):
+    - Invite cria entry "pending" em party_invites.
+    - Disband limpa party + invites pendentes.
+    - Leak classico: pending invite nao removido apos disband / expiry.
+    - Retain em tick.rs para limpar parties vazias.
+
+  Limitacao: party_invite nao funciona sem segundo char online (creature
+  900002 nao existira). Mesmo assim, o handler server-side executa e
+  stressa o state. Alternativa: se o server responde com "invite failed,
+  no such target", o golden captura esse caminho.
+
+  Fluxo:
+    1. 50x: party_invite target=900002 + disband + 200ms.
+    2. 10s idle final para retain.
+
+  Runtime: 50 ciclos * 400ms = ~20s + 10s idle = ~30s.
+
+  Regression targets:
+    - Vec/HashMap de invites pendentes cresce sem bound.
+    - Disband nao limpa pending invite (invite fantasma).
+    - Cada party_create realoca mem sem reuso.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # 50 ciclos de invite + disband.
+  # Agrupados em blocos de 10 para legibilidade.
+
+  # --- Bloco 1: ciclos 1-10 ---
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 500
+
+  # --- Bloco 2: ciclos 11-20 ---
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 500
+
+  # --- Bloco 3: ciclos 21-30 ---
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 500
+
+  # --- Bloco 4: ciclos 31-40 ---
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 500
+
+  # --- Bloco 5: ciclos 41-50 ---
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 150
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 150
+  - type: disband_party
+  - type: wait
+    ms: 500
+
+  # 10s idle para retain processar parties vazias
+  - type: ping
+  - type: wait
+    ms: 5000
+  - type: ping
+  - type: wait
+    ms: 5000

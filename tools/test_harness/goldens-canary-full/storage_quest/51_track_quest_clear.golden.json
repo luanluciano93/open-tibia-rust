@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "script_name": "track_quest_clear",
+  "recorded_against": "canary",
+  "recorded_at": 1776573745,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": []
+}

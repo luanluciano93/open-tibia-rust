@@ -1,0 +1,32 @@
+name: cancel_attack
+description: |
+  Sends 0xA1 twice: first with a PvE target cid, then with creature_id=0 to cancel.
+  Captures: target selection + immediate cancel. The brief attack window may produce
+  one combat tick before cancel takes effect.
+  Recording assumptions:
+    - creature_id 900001 is resolved dynamically via SPAWNED_CID capture
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  # ── Preamble: spawn a rat 1 tile north ──
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 1500
+
+  # Select target
+  - type: attack
+    creature_id: 900001
+
+  # Brief pause so server processes attack
+  - type: wait
+    ms: 500
+
+  # Cancel target (creature_id=0)
+  - type: attack
+    creature_id: 0
+
+  # Wait for cancel confirmation
+  - type: wait
+    ms: 1000

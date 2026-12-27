@@ -1,0 +1,17 @@
+name: walk_north
+description: |
+  Walk one tile north. Expected response: 0x6D creature move + 0x65 north map strip.
+  start_at pins the char to a deterministic tile before the walk — without
+  this, state drift between record and replay means the golden captures a
+  different starting state every run.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+
+actions:
+  - type: wait
+    ms: 500
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 400

@@ -1,0 +1,42 @@
+name: imbuement_clear
+description: |
+  Clear (remove) an imbuement from a slot. Client sends 0xD6
+  `CLIENT_CLEAR_IMBUEMENT`:
+    u8 slot     — imbuement slot index to clear
+
+  Parse lives in parse.rs:1525 — single byte payload, no imbuement id
+  (the server looks up whatever is in that slot on the cached item).
+
+  The server charges the clear fee (usually 15k gold in vanilla Canary)
+  and emits 0xEC to refresh the item slot. If 21_imbuement_apply was
+  replayed first this will clear that exact imbuement.
+
+  Prereqs (th_item_tester):
+    - imbuement_window just opened on a weapon
+    - slot 0 on that weapon is currently imbued (run 21 first or use
+      /test_give_imbuable_imbued to seed it)
+    - gold for the clear fee
+
+  Expected S2C: 0xEE success dialog + 0xEC ItemSlotUpdate clearing slot 0.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Open the imbue window so server caches the item.
+  - type: imbuement_window
+    imbuement_type: 1
+    pos: [65535, 6, 0]
+    item_id: 7424
+    stack_pos: 0
+  - type: wait
+    ms: 300
+
+  # 0xD6 ClearImbuement: slot 0.
+  - type: clear_imbuement
+    slot: 0
+
+  - type: wait
+    ms: 400

@@ -1,0 +1,17 @@
+name: npc_greet
+description: |
+  Baseline NPC greeting via 0x96 say in NPC context.
+  th_walker seeds at (32369, 32241, 7), already adjacent to Quentin at
+  (32368, 32240, 7), so no movement setup is needed.
+  Expected flow: player says "hi", Quentin focuses the player and replies.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: say
+    channel: npc
+    text: "hi"
+  - type: wait
+    ms: 400

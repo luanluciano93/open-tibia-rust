@@ -1,0 +1,26 @@
+name: outfit_change_while_unmounted
+description: |
+  COMBINATORIAL: change outfit while mount is OFF.
+
+  Baseline for the outfit/mount combinatorial matrix. The player starts
+  unmounted (default state for th_walker) and sends 0xD3 SetOutfit with
+  a different look_type. Mount must stay OFF after outfit change.
+
+  Historical regression this case guards against (sessao 16):
+  `handle_set_outfit` used to reset `default_outfit.look_mount = 0` on
+  every call, which caused the player to silently dismount even when
+  the mount flag remained "toggled on" in storage.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Change to Hunter outfit (look_type 129), addons 0
+  - type: set_outfit
+    outfit_type: 1
+    payload_hex: "81 00 4E 4E 4E 4E 00 81 00 00 00"
+
+  - type: wait
+    ms: 500

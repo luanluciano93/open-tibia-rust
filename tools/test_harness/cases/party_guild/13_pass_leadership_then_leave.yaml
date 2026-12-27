@@ -1,0 +1,31 @@
+name: pass_leadership_then_leave
+description: |
+  COMBINATORIAL: pass leadership to another player, then leave the
+  party. Expected: pass succeeds (or cancels if target not in party),
+  leave succeeds.
+
+  BLOCKED: requires a second member in the party. Single-connection
+  harness will see the pass-leadership cancel.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Create party
+  - type: say
+    text: "/test_create_party"
+  - type: wait
+    ms: 500
+
+  # Pass leadership to cid 900002 (not in party — expect cancel)
+  - type: party_pass_leadership
+    creature_id: 900002
+  - type: wait
+    ms: 500
+
+  # Leave / disband
+  - type: disband_party
+  - type: wait
+    ms: 400

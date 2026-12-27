@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "market_create_offer_zero_amount",
+  "recorded_against": "canary",
+  "recorded_at": 1776044960,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "MarketBrowse(browse=0, item=0, tier=0)",
+      "sent_payload_hex": "F5 00",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "description": "MarketCreateOffer(type=1, item=7620, tier=0, amount=0, price=500, anon=false)",
+      "sent_payload_hex": "F6 01 C4 1D 00 00 00 F4 01 00 00 00 00 00 00 00",
+      "response_packets": []
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+name: cast_different_groups_no_crosstalk
+description: |
+  COMBINATORIAL: attack-group cooldown must NOT affect support-group
+  cooldown. We cast an attack spell (exori, group ATTACK) then immediately
+  cast a support spell (utamo vita, group SUPPORT). The support cast must
+  succeed even though the attack group is still on cooldown.
+
+  Regressions this guards against:
+    - global cooldown bucket used for all groups (instead of per-group)
+    - exhausted flag mirrored across groups
+    - support spell accidentally re-using attack cooldown slot
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 1500
+
+  # Attack spell — consumes ATTACK group cooldown
+  - type: say
+    channel: 0
+    text: "exori"
+  - type: wait
+    ms: 300
+
+  # Support spell — must succeed immediately (different group)
+  - type: say
+    channel: 0
+    text: "utamo vita"
+  - type: wait
+    ms: 1500
+
+  - type: say
+    text: "/test_cleanup_monsters 15"
+  - type: wait
+    ms: 500

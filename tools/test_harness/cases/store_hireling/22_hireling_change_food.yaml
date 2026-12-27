@@ -1,0 +1,40 @@
+name: hireling_change_food
+description: |
+  BLOCKED (double): the "change food skill" for a hireling is a paid
+  reskill offer billed via the GameStore. At the wire level it is a
+  regular 0xFC StorePurchase with an `offerType` that references the
+  hireling skill-change offer, so it depends on:
+
+    1. Modules system loading `data/modules/gamestore/gamestore.lua` (0xFA-0xFE)
+    2. `store_purchase` action variant in action.rs
+    3. The hireling itself already existing (see `20_hireling_set_name.yaml`)
+
+  Intended wire format once unblocked (same 0xFC purchase shape):
+      u8  opcode   = 0xFC
+      u32 offer_id (one of the hireling-skill-change offers defined in
+                    gamestore.lua — e.g. "Hireling Change Food: Fishing")
+      u8  offer_type
+      u32 hireling_id
+
+  Expected S2C:
+      0xFD SERVER_STORE_COMPLETE_PURCHASE + refreshed hireling list.
+
+  See `04_store_purchase.yaml` — this is the same packet with a different
+  offer payload; documented separately only to make the hireling feature
+  coverage table in `_README.md` readable.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # PLACEHOLDER — would be:
+  #   - type: store_purchase
+  #     offer_id: 42      # whatever gamestore.lua assigns to "Change Food"
+  #     offer_type: 0
+  - type: wait
+    ms: 50
+
+  - type: wait
+    ms: 400

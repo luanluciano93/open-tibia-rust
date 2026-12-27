@@ -1,0 +1,45 @@
+name: trade_request_cancel
+description: |
+  Player A requests a trade with B. B cancels (0x80 TradeCancel) without
+  accepting. Both clients should see the trade window close and receive
+  the FYI "Trade cancelled" MESSAGE_FAILURE.
+
+actors:
+  - id: seller
+    character: th_walker
+    account: th_testbot@test.local
+    password: test
+  - id: buyer
+    character: th_item_tester
+    account: th_item_tester@test.local
+    password: test
+
+start_at: [32369, 32241, 7]
+
+actions:
+  - type: wait
+    ms: 500
+
+  - actor: seller
+    type: trade_request
+    pos: [65535, 3, 0]
+    sprite_id: 2389
+    stack_pos: 0
+    target_creature_id: 900002
+
+  - type: wait
+    ms: 400
+
+  # Buyer cancels immediately.
+  - actor: buyer
+    type: trade_cancel
+
+  - type: wait
+    ms: 400
+
+  # Seller cancels on their side too (idempotent after B already cancelled).
+  - actor: seller
+    type: trade_cancel
+
+  - type: wait
+    ms: 300

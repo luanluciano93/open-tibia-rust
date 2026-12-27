@@ -1,0 +1,31 @@
+name: market_browse_category
+description: |
+  Browse the player's own history tab in the Market. Opcode 0xF5
+  MarketBrowse, browse_id = 1 (MARKETREQUEST_OWN_HISTORY).
+
+  This is the 2nd browse packet the client sends after entering the
+  market (case 30). It fetches the player's past completed transactions
+  from both the `market_offers` and `market_history` DB tables.
+
+  Wire format (parse.rs:1701):
+    [u8 opcode=0xF5][u8 browse_id=1]
+    (no item_id / tier because browse_id < 2)
+
+  Rust handler: game.rs::handle_market_browse — dispatches to
+  market_helpers to build 0xF8 SERVER_MARKET_BROWSE response with the
+  history rows. A regression that e.g. sends the wrong timestamp field
+  for history rows would diff immediately.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: market_browse
+    browse_id: 1          # MARKETREQUEST_OWN_HISTORY
+    item_id: 0
+    tier: 0
+
+  - type: wait
+    ms: 400

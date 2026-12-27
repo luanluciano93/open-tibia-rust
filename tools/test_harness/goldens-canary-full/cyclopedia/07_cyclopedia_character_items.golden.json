@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "script_name": "cyclopedia_character_items",
+  "recorded_against": "canary",
+  "recorded_at": 1776571423,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "CyclopediaCharacterInfo(char=0, type=6, epp=0, page=0)",
+      "sent_payload_hex": "E5 00 00 00 00 06",
+      "response_packets": [
+        {
+          "opcode": "0xDA",
+          "len": 3,
+          "hex": "DA 06 00"
+        }
+      ]
+    }
+  ]
+}

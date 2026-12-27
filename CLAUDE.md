@@ -1,0 +1,208 @@
+# CLAUDE.md — Open Tibia Rust
+
+Reescrita em Rust do [Canary OT Server](https://github.com/opentibiabr/canary) (C++).
+**192.198 LOC Rust, 157 arquivos, 5.489 scripts Lua.**
+
+---
+
+## Estado Atual (05/2026)
+
+**Beta: codigo completo, validacao operacional pendente.** Codigo limpo, testado, byte-a-byte compativel com C++ Canary. Sessoes recentes (15-17/05) focaram em hardening de estabilidade pos-soak (lua_mem leak, creature accumulation, SIGABRT em pairs).
+
+| Metrica | Valor |
+|---------|-------|
+| Build | `cargo build --release` — 0 warnings |
+| Unit tests | **5661 PASS / 0 FAIL** |
+| Lua bindings | **100%** (2659/2659) |
+| Cross-val byte-a-byte vs C++ Canary | **100%** (404/404 MATCH, 0 DIVERGE) |
+| C2S packets | 106/106 |
+| S2C variants | 70/70 |
+| `unimplemented!()` no codigo | 0 |
+| TODOs/FIXMEs residuais em codigo | 16 (contextuais, nenhum bloqueante) |
+
+**Operacional: validacao em curso.** Concluido:
+- Docker multi-stage + docker-compose (deploy/server/, deploy/docker-compose.yml)
+- CI/CD GitHub Actions (build + test + clippy + datapack-startup + coverage)
+- Observabilidade: Prometheus exporter (deploy/observability/) + dashboards Grafana
+- Estabilidade hardening: panic hook + mutex poison recovery + RUST_BACKTRACE=full
+- Soak v6-v13: 200-400 bots, ate ~12h; SIGABRTs identificados e corrigidos (lua_mem leak, generateLootRoll, db.escapeString, players_online drift)
+
+**Faltam:**
+- Soak 24h+ continuo apos hardening v14 (validar fixes de 15-17/05)
+- Stress 300+ bots concorrentes em ambiente de producao real
+- Migration test de DB Canary C++ existente
+- Pre-launch sign-off (`docs/launch_checklist.md`)
+
+**Roadmap detalhado: [plan.md](plan.md).**
+
+---
+
+## Documentacao
+
+```
+CLAUDE.md (este arquivo)         — entrada, regras globais, ponteiros
+plan.md                          — roadmap das proximas etapas
+README.md                        — overview publico do projeto
+AUDIT_FINAL.md                   — pendencias fora-de-escopo (false positives, ops)
+docs/VALIDATION_PLAN.md          — 6 fases de validacao operacional (paridade C++)
+docs/archive/                    — docs historicos (PROTOCOL_AUDIT.md)
+src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
+```
+
+**Antes de implementar:**
+1. Ler este arquivo (visao geral, regras)
+2. Consultar `plan.md` (proximas etapas, prioridades)
+3. Ler `src/rust/<modulo>/CLAUDE.md` do alvo
+4. Ler codigo C++ de referencia (paths abaixo)
+5. **Ler o codigo Rust atual primeiro** — muitos sistemas ja existem
+
+**Apos cada mudanca significativa:**
+1. `cargo build --release` (zero warnings obrigatorio)
+2. Atualizar `src/rust/<modulo>/CLAUDE.md` (LOC, gaps resolvidos)
+3. Atualizar `plan.md` se mudou prioridade ou fechou item
+
+---
+
+## Regras Globais
+
+- **IGNORAR `oldProtocol`** — somente protocolo mais recente
+- **Login via HTTP** (Znote AAC porta 80) — nao TCP 7171
+- **NAO alterar**: API Lua, protocolo de rede, schema MySQL, config.lua, OTBM/XML
+- **Sem `unsafe`** | **items.otb NAO necessario** — usar appearances.dat
+- **Responder em pt-BR** | **Rodar servidor apos mudancas sem perguntar**
+- **Erros Lua**: nunca esconder — sempre logar com arquivo, linha, stack trace
+
+## Portas
+
+| Servico | Porta |
+|---------|-------|
+| Game TCP | 7173 |
+| Status | 7171 |
+| MySQL | 3306 |
+| HTTP Login (Znote AAC clientes nativos) | 80 |
+| HTTP Login (nexus-login-server, deploy/login wrapper) | **7779** |
+
+## Comandos
+
+```bash
+cargo build --release
+RUST_LOG=info cargo run --release -- --config config.lua
+cargo test --release    # 5661 tests
+```
+
+## Estrutura
+
+```
+open-tibia-rust/
+├── CLAUDE.md              — este arquivo
+├── plan.md                — roadmap
+├── README.md              — overview
+├── AUDIT_FINAL.md         — snapshot de status (audit fora-de-escopo)
+├── docs/archive/          — docs historicos
+├── Cargo.toml/lock        — build Rust
+├── config.lua(.dist)      — configuracao do servidor
+├── schema.sql             — schema MySQL (nao alterar)
+├── data/                  — datapack Lua (5.462 scripts)
+├── data-otservbr-global/  — datapack global
+├── deploy/
+│   ├── server/            — Dockerfile multi-stage do engine Rust
+│   ├── docker-compose.yml — stack engine + MySQL (multi-instancia)
+│   ├── nexus/             — wrapper docker do NexusAAC (site/AAC)
+│   └── login/             — wrapper docker do nexus-login-server (login HTTP)
+├── tools/
+│   ├── fuzz/              — protocol fuzzer (cargo-fuzz)
+│   ├── lua_audit/         — auditoria de bindings Lua
+│   ├── stress_test/       — bot pool tokio
+│   └── test_harness/      — replay harness vs C++ Canary
+└── src/
+    ├── config/            — 2 arquivos C++ (include_str! no compile)
+    └── rust/              — 157 arquivos, 192.198 linhas
+```
+
+### Deploy auxiliar (Docker)
+
+Dois wrappers acompanham o engine. Cada um consome um checkout upstream
+compartilhado, multi-instancia (project-name + porta parametrizadas via `.env`).
+
+| Wrapper | Upstream | Funcao | Porta default (host) |
+|---------|----------|--------|---------------------:|
+| [`deploy/nexus/`](deploy/nexus/README.md) | [NexusAAC](https://github.com/luanluciano93/NexusAAC) | Site + AAC + admin (Node/React + nginx + mariadb + redis) | 8090 / 8453 |
+| [`deploy/login/`](deploy/login/README.md) | [nexus-login-server](https://github.com/luanluciano93/nexus-login-server) | Login HTTP/JSON em Go (substitui login.php) | 7779 |
+
+Multi-instancia: ambos suportam rodar dev + staging em paralelo via `INSTANCE`
+distinto + porta diferente no `.env`. O login se integra opcionalmente a
+network do NexusAAC (`NEXUS_NETWORK`) para alcancar `mariadb` por DNS interno.
+
+### Modulos Rust
+
+| Modulo | LOC | Funcao Principal |
+|--------|----:|-----------------|
+| `lua/` | 59.528 | VM Lua, 2659 bindings, eventos, refs, macros |
+| `game/` | 50.748 | GameWorld, handlers C2S, combate, AI, NPC, houses, items |
+| `server/` | 25.939 | TCP, parse C2S (106), send S2C (70), game_loop |
+| `creatures/` | 20.127 | Player, Monster, NPC, Wheel, Bestiary, Forge, Prey |
+| `io/` | 8.173 | OTBM, XML, appearances.dat, spawns, prescan |
+| `items/` | 6.977 | Item, Container, ItemType |
+| `database/` | 4.291 | 114 queries async, 24 tabelas MySQL |
+| `world/` | 4.180 | Map, Tile, A* pathfinding, Houses |
+| `network/` | 2.131 | OutputMessage, NetworkMessage buffers |
+| `enums/` | 1.506 | 881 enums (combat, creature, item, player) |
+| `utils/` | 1.431 | Position, Direction, constants |
+| `crypto/` | 1.370 | XTEA, RSA, SHA1, Argon2id PHC |
+| `protobuf/` | 1.205 | appearances.dat structs |
+| `config/` | 1.129 | config.lua parser |
+| `metrics/` | 1.104 | ServerMetrics + histograma + Prometheus exporter |
+| `combat/` | 985 | CombatDamage, CombatArea, formulas |
+
+## Protocolo de Rede
+
+```
+Client -> TCP (7173) -> [Header 2B][Checksum 4B][XTEA decrypt]
+  -> [zlib decompress] -> [Opcode 1B][Data]
+  -> parse.rs -> game_loop.rs -> game.rs -> send.rs -> Client
+```
+
+| Parametro | Valor |
+|-----------|-------|
+| XTEA | 128-bit, 32 rounds, delta 0x61C88647 |
+| Compressao | zlib raw (window -15), threshold >= 128 bytes |
+| Checksum | Adler32 (login), sequence counter (game) |
+| addDouble | precision(u8) + ((value * 10^precision) + 0x7FFFFFFF) as u32 |
+
+## Constantes
+
+| Constante | Valor |
+|-----------|-------|
+| Server tick | 50ms (20 ticks/s) |
+| Decay | 250ms (4 buckets) |
+| Auto-save | 10 min |
+| Lua GC | 10 min (incremental) |
+
+## Tooling
+
+| Ferramenta | Pasta | Uso |
+|-----------|-------|-----|
+| Test harness | `tools/test_harness/` | Record-replay vs C++ Canary, byte-a-byte (404 cases) |
+| Stress test | `tools/stress_test/` | Bot pool tokio, metricas (latencia, RSS, throughput) |
+| Lua audit | `tools/lua_audit/` | Scan + run de bindings via talkaction `/test_lua_bindings` |
+| Fuzz | `tools/fuzz/` | cargo-fuzz no parser C2S (4 modos: dumb/opcode/mutation/mix) |
+
+## Referencias C++
+
+| Projeto | Caminho | Uso |
+|---------|---------|-----|
+| **Canary C++** | `../canary-cpp/` | Comparar logica server, validar handlers C2S/S2C |
+| **TibiaTrace** | `../TibiaTrace/` | Sniffer; arquivos `.oxr`. Sempre que houver duvida sobre bytes em pacotes |
+| **OTClient** | `../otclient/` | O que o client espera receber |
+
+### Regras de uso do TibiaTrace
+
+- **Arquivos `.oxr`** sao formato proprietario binario (header `OXR1` + frames com timestamps). Para parsear: consultar `SessionRecorder` em `TibiaTrace/src/`.
+- **Logs `.log` em `TibiaTrace/build/.../Release/logs/`** mostram parse errors em texto plain com offset, opcode, bytes hex/ASCII.
+- **Em duvida sobre bytes em pacotes** (ordem de leitura, tamanho de campo, opcode desconhecido, encoding): verificar **primeiro** no codigo do TibiaTrace em `src/parser/`, `src/protocol/`, `include/`.
+
+## Historico
+
+Detalhes de sessoes 1-73 estao em `git log`. Nao manter timeline acumulada em docs:
+a fonte da verdade e o codigo + commits. Pendencias fora-de-escopo consolidadas
+em `AUDIT_FINAL.md`.

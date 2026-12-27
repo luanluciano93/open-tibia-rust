@@ -1,0 +1,31 @@
+name: bestiary_monster_rat
+description: |
+  Opens the detailed monster page for "rat". Sends C2S 0xE3
+  BestiarySendMonsterData:
+
+      u16 race_id = 21
+
+  The rat monster has `monster.raceId = 21` in
+  `data-otservbr-global/monster/mammals/rat.lua`. Server replies with
+  S2C 0xD7 ServerBestiaryMonsterData containing:
+    - monster name + kill count
+    - loot table (visible at higher unlock tiers)
+    - attack types and element/resist bars
+    - spawn zones
+
+  This is the canonical "happy path" bestiary data request — any
+  divergence in loot ordering, element packing or tier gating shows
+  up as a diff here. rat.lua is intentionally simple (one unlock
+  stage, single attack type) so the golden stays stable.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: bestiary_monster_data
+    race_id: 21              # rat — data-otservbr-global/monster/mammals/rat.lua
+
+  - type: wait
+    ms: 400

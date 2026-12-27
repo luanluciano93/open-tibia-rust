@@ -1,0 +1,39 @@
+name: highscores_magic_druid
+description: |
+  Magic Level highscores filtered to Druid vocation base-id 2. Exercises
+  the category + vocation filter path through the Highscores pipeline.
+
+  Sends C2S 0xB1 RequestHighscores:
+
+      u8  type              = 0              (HIGHSCORE_GETENTRIES)
+      u8  category          = 8              (HighscoreCategories_t::MAGIC_LEVEL)
+      u32 vocation          = 2              (Druid base id — see _README.md)
+      str world             = "(all)"
+      u8  game_world_cat    = 0
+      u8  battleye_world    = 0
+      u16 page              = 1
+      u8  entries_per_page  = 20
+
+  Server must reply with the Highscores frame filtered to druids
+  (selected_vocation in the S2C payload should equal 2, and the
+  returned entries should all have vocation base = 2). If the
+  filter path drops the vocation byte, Canary and Rust will
+  either return different entry counts or a different
+  selected_vocation echo.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: request_highscores
+    highscore_type: 0
+    category: 8                  # MAGIC_LEVEL
+    vocation: 2                  # Druid base id
+    world: "(all)"
+    page: 1
+    entries_per_page: 20
+
+  - type: wait
+    ms: 400

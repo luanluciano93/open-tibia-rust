@@ -1,0 +1,106 @@
+{
+  "title": "Canary — Overview",
+  "uid": "canary-overview",
+  "tags": ["canary", "soak"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Players Online",
+      "gridPos": {"x": 0, "y": 0, "w": 4, "h": 4},
+      "targets": [{"expr": "canary_players_online", "refId": "A"}],
+      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 250}, {"color": "red", "value": 500}]}}}
+    },
+    {
+      "id": 2, "type": "stat", "title": "Uptime",
+      "gridPos": {"x": 4, "y": 0, "w": 4, "h": 4},
+      "targets": [{"expr": "canary_uptime_seconds", "refId": "A"}],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "id": 3, "type": "stat", "title": "Lua Memory (KB)",
+      "gridPos": {"x": 8, "y": 0, "w": 4, "h": 4},
+      "targets": [{"expr": "canary_lua_memory_kb", "refId": "A"}],
+      "fieldConfig": {"defaults": {"unit": "deckbytes"}}
+    },
+    {
+      "id": 4, "type": "stat", "title": "Tokio Tasks",
+      "gridPos": {"x": 12, "y": 0, "w": 4, "h": 4},
+      "targets": [{"expr": "canary_tokio_alive_tasks", "refId": "A"}]
+    },
+    {
+      "id": 5, "type": "stat", "title": "Active Creatures",
+      "gridPos": {"x": 16, "y": 0, "w": 4, "h": 4},
+      "targets": [{"expr": "canary_creatures_active", "refId": "A"}]
+    },
+    {
+      "id": 6, "type": "stat", "title": "Msg/s",
+      "gridPos": {"x": 20, "y": 0, "w": 4, "h": 4},
+      "targets": [{"expr": "rate(canary_messages_processed_total[1m])", "refId": "A"}],
+      "fieldConfig": {"defaults": {"unit": "ops"}}
+    },
+    {
+      "id": 10, "type": "timeseries", "title": "Tick Duration (last vs max)",
+      "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "canary_tick_duration_seconds", "refId": "A", "legendFormat": "current"},
+        {"expr": "canary_tick_max_duration_seconds", "refId": "B", "legendFormat": "max (lifetime)"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "id": 11, "type": "timeseries", "title": "TCP Write Duration (p50/p95/p99)",
+      "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "canary_tcp_write_seconds{quantile=\"0.5\"}", "refId": "A", "legendFormat": "p50"},
+        {"expr": "canary_tcp_write_seconds{quantile=\"0.95\"}", "refId": "B", "legendFormat": "p95"},
+        {"expr": "canary_tcp_write_seconds{quantile=\"0.99\"}", "refId": "C", "legendFormat": "p99"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "id": 20, "type": "timeseries", "title": "TCP Writes — slow buckets (rate/min)",
+      "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "rate(canary_tcp_writes_gt_20ms_total[1m]) * 60", "refId": "A", "legendFormat": "> 20ms"},
+        {"expr": "rate(canary_tcp_writes_gt_100ms_total[1m]) * 60", "refId": "B", "legendFormat": "> 100ms"},
+        {"expr": "rate(canary_tcp_writes_gt_500ms_total[1m]) * 60", "refId": "C", "legendFormat": "> 500ms"}
+      ]
+    },
+    {
+      "id": 21, "type": "timeseries", "title": "Tick Wall-Gap (OS stall detector)",
+      "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "canary_tick_wall_gap_seconds{quantile=\"0.95\"}", "refId": "A", "legendFormat": "p95"},
+        {"expr": "canary_tick_wall_gap_seconds{quantile=\"0.99\"}", "refId": "B", "legendFormat": "p99"},
+        {"expr": "canary_tick_wall_gap_seconds_max", "refId": "C", "legendFormat": "max"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "id": 30, "type": "timeseries", "title": "Phase Durations (last tick)",
+      "gridPos": {"x": 0, "y": 20, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "canary_phase_incoming_seconds", "refId": "A", "legendFormat": "incoming"},
+        {"expr": "canary_phase_combat_seconds", "refId": "B", "legendFormat": "combat"},
+        {"expr": "canary_phase_conditions_seconds", "refId": "C", "legendFormat": "conditions"},
+        {"expr": "canary_phase_monster_ai_seconds", "refId": "D", "legendFormat": "monster_ai"},
+        {"expr": "canary_phase_scheduler_seconds", "refId": "E", "legendFormat": "scheduler"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    },
+    {
+      "id": 31, "type": "timeseries", "title": "Lua GC Pause (p95/p99/max)",
+      "gridPos": {"x": 12, "y": 20, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "canary_lua_gc_collect_seconds{quantile=\"0.95\"}", "refId": "A", "legendFormat": "p95"},
+        {"expr": "canary_lua_gc_collect_seconds{quantile=\"0.99\"}", "refId": "B", "legendFormat": "p99"},
+        {"expr": "canary_lua_gc_collect_seconds_max", "refId": "C", "legendFormat": "max"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "s"}}
+    }
+  ]
+}

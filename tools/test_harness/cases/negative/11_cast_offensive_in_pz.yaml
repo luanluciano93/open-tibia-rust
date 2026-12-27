@@ -1,0 +1,49 @@
+name: negative_cast_offensive_in_pz
+description: |
+  NEGATIVE TEST: cast an offensive spell ("exori") while standing in a
+  protection zone. Expected:
+    - 0xB4 MESSAGE_FAILURE (type 21) with "This action is not permitted
+      in a protection zone." (RETURNVALUE_ACTIONNOTPERMITTEDINPROTECTIONZONE)
+    - NO damage dealt, NO spell effect broadcast
+
+  Bugs this guards against:
+    - PZ check bypassed for certain offensive spell categories
+    - silent failure (spell consumes mana but does nothing visible)
+    - spell cooldown incorrectly armed on rejected cast
+
+  th_combat spawns at (32369, 32241, 7) which IS protection zone
+  (Thais temple). This is the canonical PZ-offensive-spell test.
+
+  NOTE: differs from `combat/24_cast_offensive_in_pz.yaml` in that this
+  version explicitly asserts absence of spell side-effects via the
+  /test_assert_no_mana_spent helper sentinel.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 400
+
+  # Snapshot mana via helper assert talkaction
+  - type: say
+    text: "/test_assert_no_mana_spent begin"
+  - type: wait
+    ms: 300
+
+  # Offensive spell in PZ
+  - type: say
+    channel: 0
+    text: "exori"
+  - type: wait
+    ms: 1000
+
+  # Verify mana not spent
+  - type: say
+    text: "/test_assert_no_mana_spent verify"
+  - type: wait
+    ms: 400

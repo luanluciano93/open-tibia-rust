@@ -1,0 +1,33 @@
+name: quick_loot_all_nearby
+description: |
+  Sends 0x8F QuickLoot with `variant=1`, the "loot all nearby corpses"
+  branch in the current parser.
+
+  On the wire this still carries `position + item_id + stack_pos`; the parser
+  derives `loot_all_corpses=true` from `variant==1`.
+
+  Assumes `/test_spawn_corpse` created at least one nearby rat corpse (`5964`)
+  and left the corpse on `(32373, 32240, 7)` as the top movable item.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  # ── Preamble: spawn corpse at the expected position ──
+  - type: say
+    text: "/test_spawn_corpse 32373,32240,7"
+  - type: wait
+    ms: 1000
+
+  - type: wait
+    ms: 500
+
+  - type: quick_loot
+    variant: 1
+    pos: [32373, 32240, 7]
+    sprite_id: 5964
+    stack_pos: 1
+    loot_all_corpses: true
+    auto_loot: false
+
+  - type: wait
+    ms: 400

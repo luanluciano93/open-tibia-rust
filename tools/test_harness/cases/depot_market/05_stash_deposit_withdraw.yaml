@@ -1,0 +1,53 @@
+name: stash_deposit_withdraw
+description: |
+  Stash lifecycle: deposit a stack, verify via stash open, withdraw a
+  smaller quantity, confirm remainder. Exercises opcode 0x28 StashAction
+  for actions STOW_ITEM (0) and WITHDRAW (2).
+
+  Expected sequence:
+    1. StashAction action=0 (STOW_ITEM): 10 gold nuggets from inventory → stash
+    2. StashAction action=2 (STOW_STACK): 5 more nuggets deposited
+    3. StashAction action=3 (WITHDRAW): 8 nuggets stash → inventory
+    4. Stash final count = 7
+
+  Regressions (sessão 12):
+    - withdraw fails silently when stash doesn't have the requested count
+    - deposit removes inventory items but stash map never updated
+    - 0xEB snapshot out of sync with actual stash map
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Deposit 10 gold nuggets (STOW_ITEM = 0)
+  - type: stash_action
+    action: 0             # STOW_ITEM
+    pos: [32344, 32224, 7]
+    sprite_id: 3028       # gold nugget
+    stack_pos: 1
+    count: 10
+
+  - type: wait
+    ms: 600
+
+  # Deposit another 5 nuggets via STOW_STACK (action=2)
+  - type: stash_action
+    action: 2             # STOW_STACK
+    pos: [32344, 32224, 7]
+    sprite_id: 3028
+    stack_pos: 1
+    count: 5
+
+  - type: wait
+    ms: 600
+
+  # Withdraw 8 nuggets — action=3 uses u16 item_id + u32 count
+  - type: stash_action
+    action: 3             # WITHDRAW
+    item_id: 3028
+    count: 8
+
+  - type: wait
+    ms: 800

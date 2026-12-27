@@ -1,0 +1,14 @@
+name: request_channels
+description: |
+  Request the available channel list with opcode 0x97.
+  Expected server-side effect is a channels dialog (0xAB) listing the static
+  and player-specific channels available to th_chatter.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: request_channels
+  - type: wait
+    ms: 400

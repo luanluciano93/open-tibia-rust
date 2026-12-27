@@ -1,0 +1,25 @@
+name: bestiary_races
+description: |
+  Requests the full Bestiary race-class list. Sends C2S 0xE1
+  (BestiarySendRaces) — zero payload, just the opcode byte.
+
+  Server replies with S2C 0xD5 ServerBestiaryRaces carrying every
+  bestiary class string with its total monster count and the player's
+  kill-count progress per class. The datapack exposes the 21 classes
+  listed in _README.md. Mismatches here mean either a seed desync
+  (different datapack loaded on both servers) or a bug in our Rust
+  bestiary loader.
+
+  This is the entry point for the Bestiary UI — the client sends
+  this the first time the player opens the Cyclopedia → Bestiary.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: bestiary_races
+
+  - type: wait
+    ms: 400

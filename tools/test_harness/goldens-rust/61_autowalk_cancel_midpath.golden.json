@@ -1,0 +1,49 @@
+{
+  "version": 2,
+  "script_name": "autowalk_cancel_midpath",
+  "recorded_against": "canary",
+  "recorded_at": 1776532915,
+  "notes": "",
+  "login_burst_count": 6,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "AutoWalk(10 steps)",
+      "sent_payload_hex": "64 0A 01 01 01 01 01 03 03 03 03 03",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 3B 82 AA 7C 09 01 61 00 00 00 00 00 0E 06 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "StopAutoWalk",
+      "sent_payload_hex": "69",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 D7 D7 EF 0A 03"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_teleport 32369,32241,7\")",
+      "sent_payload_hex": "96 01 1C 00 2F 74 65 73 74 5F 74 65 6C 65 70 6F\n72 74 20 33 32 33 36 39 2C 33 32 32 34 31 2C 37",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 4E 82 AA 7C 09 01 61 00 00 00 00 00 12 06 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    }
+  ]
+}

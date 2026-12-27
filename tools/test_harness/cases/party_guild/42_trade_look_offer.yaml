@@ -1,0 +1,25 @@
+name: trade_look_offer
+description: |
+  Inspect an item inside an active trade window using opcode 0x7E LookInTrade.
+
+  Wire shape:
+    0x7E + u8 counter_offer + u8 index
+
+  This variant asks to inspect the first item from the counter-offer side.
+
+  BLOCKED (Session 6): requires an already-open live trade session with at
+  least one item visible in the offer list.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # BLOCKED: needs an already-open live trade session.
+  - type: trade_look
+    counter_offer: true
+    index: 0
+
+  - type: wait
+    ms: 400

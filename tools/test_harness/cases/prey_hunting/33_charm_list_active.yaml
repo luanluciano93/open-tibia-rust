@@ -1,0 +1,115 @@
+name: charm_list_active
+description: |
+  Read back the player's currently-assigned charm runes. AMBIGUOUS —
+  Canary has NO "list active charms" C2S opcode. `IOBestiary::
+  sendCharmData` (the packet carrying the full charm state) is
+  pushed by the server on specific events (charm screen open,
+  unlock, assign, remove) with no matching client request.
+
+  AMBIGUOUS fallback: 0xE5 CyclopediaCharacterInfo character_id=0
+  (self sentinel) info_type=2 (COMBATSTATS). The combat stats reply
+  includes the active charm bonus table (damage-on-trigger rows,
+  active rune ids) in its tail — the closest read-only path to
+  "list active charms".
+
+  Expected Canary reply:
+    - 0xDA ServerCyclopediaCharacterInfo frame with info_type=2,
+      including `unlockedRunesBit` and `charmPoints` in the tail
+      (C++ `sendCyclopediaCharacterCombatStats` in
+      protocolgame.cpp near line 8100).
+
+  PROMOTED from MATCH-coincidental (see SCOREBOARD.md "Regra
+  primordial"). The previous version had zero charm state on both
+  servers (seed chars start at charm_points=0, unlockedRunes=0), so
+  the combat stats reply had an empty charm tail and the MATCH was
+  coincidental — it proved nothing except that both handlers
+  consistently emit empty charm bytes when there are no charms.
+
+  Pre-state pinned by this revision:
+
+    1. /test_charm_points 10000           — fund unlock (Canary only)
+    2. /test_charm_unlock 0               — also funds, declares intent
+    3. /test_bestiary_progress 21 2500    — rat kills for assign gate
+    4. bestiary_buy_charm action=0 charm=0  — unlock Wound rune via C2S
+    5. bestiary_buy_charm action=1 charm=0 race=21 — assign Wound→rat
+
+  Why rat (raceId 21) and Wound (charm_id 0): rat is the only seed
+  monster with a low bestiary `bestiaryToUnlock` threshold (see
+  cyclopedia/_README.md) — 2500 kills is well above the
+  Mammal-difficulty third threshold, so the race is fully "completed"
+  and the assign path passes the "bestiary unlocked" gate. Wound is
+  the cheapest Major offensive charm in the default datapack (600
+  points at tier 0), so 10000 charm points comfortably covers it.
+
+  KNOWN GAP (open-tibia-rust): charm points are not exposed in Lua, so
+  /test_charm_points and /test_charm_unlock are no-ops on the Rust
+  side. The bestiary_buy_charm action=0 payload will still reach the
+  Rust handler, but the insufficient-points check will fail there
+  and the server will emit an error message instead of the unlock
+  success bytes. Rust's combat stats reply will therefore show zero
+  charms in the tail, while Canary shows the real Wound→rat binding.
+  The DIVERGE is expected and exposes the real Rust gap — see
+  tools/test_harness/promotion_notes/cosmetics_charm_boss.md.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Pre-state step 1: fund charm points (Canary only — Rust no-op).
+  - type: say
+    text: "/test_charm_points 10000"
+
+  - type: wait
+    ms: 100
+
+  # Pre-state step 2: declare unlock intent for charm id 0 (Wound).
+  # The talkaction top-ups charm points again (redundant with step 1
+  # but harmless); the actual rune-bit flip happens in step 4 via the
+  # bestiary_buy_charm action=0 payload.
+  - type: say
+    text: "/test_charm_unlock 0"
+
+  - type: wait
+    ms: 100
+
+  # Pre-state step 3: seed rat bestiary kills so the
+  # bestiary_buy_charm action=1 assign path passes the "race
+  # unlocked" gate. 2500 > Mammal third threshold (500 for Harmless,
+  # 1000 for Trivial, etc.).
+  - type: say
+    text: "/test_bestiary_progress 21 2500"
+
+  - type: wait
+    ms: 150
+
+  # Pre-state step 4: unlock the Wound rune itself via C2S 0xE4
+  # action=0 (sendBuyCharmRune unlock/upgrade branch).
+  - type: bestiary_buy_charm
+    action: 0
+    charm_id: 0
+
+  - type: wait
+    ms: 150
+
+  # Pre-state step 5: assign the Wound rune to rat via C2S 0xE4
+  # action=1 charm_id=0 race_id=21.
+  - type: bestiary_buy_charm
+    action: 1
+    charm_id: 0
+    race_id: 21
+
+  - type: wait
+    ms: 200
+
+  # The actual protocol coverage case: read back combat stats
+  # (charm bonuses live in the tail of this frame).
+  # 0xE5 CyclopediaCharacterInfo: character_id=0 (self),
+  # info_type=2 COMBATSTATS.
+  - type: cyclopedia_character_info
+    character_id: 0
+    info_type: 2
+
+  - type: wait
+    ms: 400

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "script_name": "depot_close_search",
+  "recorded_against": "canary",
+  "recorded_at": 1776045008,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "description": "CloseDepotSearch",
+      "sent_payload_hex": "93",
+      "response_packets": []
+    }
+  ]
+}

@@ -1,0 +1,120 @@
+name: say_flood
+description: |
+  Sends 20 local-say packets over 500ms: one 0x96 say every 25ms.
+
+  Regression pointers:
+    - https://github.com/luanluciano93/open-tibia-rust/commit/4689c1c8c116d6190f434486566fe47c05c0661d
+    - PROTOCOL_AUDIT.md Fase 6 (functional dispatch edge cases)
+
+  This is a chat-path flood regression. The important part is not the chat
+  content but the fact that local say uses the fixed no-extra-u16 wire layout.
+  Expected Canary outcome: ACCEPT with 20 creature-say echoes and no kick.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: 0
+    text: "flood-01"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-02"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-03"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-04"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-05"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-06"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-07"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-08"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-09"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-10"
+  - type: wait
+    ms: 25
+
+  - type: say
+    channel: 0
+    text: "flood-11"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-12"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-13"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-14"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-15"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-16"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-17"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-18"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-19"
+  - type: wait
+    ms: 25
+  - type: say
+    channel: 0
+    text: "flood-20"
+
+  - type: wait
+    ms: 400

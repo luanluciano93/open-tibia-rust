@@ -1,0 +1,52 @@
+name: store_history
+description: |
+  STILL BLOCKED (action.rs + module system). See
+  `tools/test_harness/promotion_notes/store_hireling.md`.
+
+  0xFE StoreHistory has no action variant in
+  `tools/test_harness/src/action.rs` and no parse.rs branch on the Rust
+  side. Canary routes it through
+  `gamestore.lua::parseOpenTransactionHistory`.
+
+  NOTE: the test in `parse.rs:2080` currently uses 0xFE as an "unknown
+  opcode" sanity check. That test MUST be retargeted (e.g. to 0xBB)
+  once 0xFE gains a real branch.
+
+  Pre-state added:
+    * `/test_clear_store_history` — the 0xFE response is built from
+      `SELECT * FROM store_history WHERE account_id = ?`. Without a
+      deterministic starting point the paginated reply drifts every
+      time any earlier case records a purchase.
+
+  NOTE this case intentionally records the EMPTY-HISTORY happy path.
+  Once promoted the golden will be a single 0xFE header with `count=0`
+  — a tight deterministic oracle. A second variant that seeds fake
+  history rows could be added later but is out of scope here.
+
+  Intended wire format (per `parseOpenTransactionHistory`):
+      u8  opcode           = 0xFE
+      u8  entries_per_page
+
+  Expected S2C once promoted:
+      0xFD SERVER_STORE_TRANSACTION_HISTORY (list of past purchases).
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # ─── Pre-state: force the history table to an empty state
+  - type: say
+    text: "/test_clear_store_history"
+  - type: wait
+    ms: 300
+
+  # ─── Real action (BLOCKED: needs action.rs variant + modules system)
+  #   - type: store_history
+  #     entries_per_page: 20
+  - type: wait
+    ms: 50
+
+  - type: wait
+    ms: 400

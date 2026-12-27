@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "script_name": "inspect_market_item",
+  "recorded_against": "canary",
+  "recorded_at": 1775908983,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "InspectObject(type=2, pos=None, item=3264, count=1)",
+      "sent_payload_hex": "CD 02 C0 0C 01",
+      "response_packets": []
+    }
+  ]
+}

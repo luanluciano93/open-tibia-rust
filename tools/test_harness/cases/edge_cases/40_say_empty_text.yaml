@@ -1,0 +1,23 @@
+name: say_empty_text
+description: |
+  Sends 0x96 local say with an empty string payload.
+
+  Regression pointers:
+    - https://github.com/luanluciano93/open-tibia-rust/commit/4689c1c8c116d6190f434486566fe47c05c0661d
+    - PROTOCOL_AUDIT.md Fase 6 (malformed-but-valid client input)
+
+  This is valid at the protocol layer even if the official client UI would not
+  normally generate it. The important guarantee is no desync and no crash.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: 0
+    text: ""
+
+  - type: wait
+    ms: 400

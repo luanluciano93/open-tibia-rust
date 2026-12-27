@@ -1,0 +1,34 @@
+name: collect_daily_reward
+description: |
+  Sends 0xDA CollectDailyReward using the exact payload shape documented in
+  `PROTOCOL_AUDIT.md` Phase 2:
+
+      u8 reward_type
+      u8 raw_second_byte
+      N * (u16 item_id + u8 count)
+
+  In the current daily-reward Lua module (`Player.selectDailyReward`) that
+  second byte behaves as `columnsPicked` / selected item-pair count, not as a
+  semantic inventory slot. This YAML keeps the field name `slot_id` only to
+  match the requested future `action.rs` proposal; when serialized, it should
+  equal `items.len()`.
+
+  `reward_type=1` models the Tibia-panel path (0 would be shrine).
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: collect_daily_reward
+    reward_type: 1
+    slot_id: 2
+    items:
+      - item_id: 3031
+        count: 10
+      - item_id: 3607
+        count: 1
+
+  - type: wait
+    ms: 400

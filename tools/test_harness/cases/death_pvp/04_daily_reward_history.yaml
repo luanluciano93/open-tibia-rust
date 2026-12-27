@@ -1,0 +1,18 @@
+name: daily_reward_history
+description: |
+  Opens the daily reward history surface via 0xD9. In the datapack Lua this is
+  the same "reward history" button exposed from the daily reward wall.
+
+  Rust currently parses this as a no-payload opcode and acknowledges it in the
+  protocol loop without extra world-side behavior.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: daily_reward_history
+
+  - type: wait
+    ms: 400

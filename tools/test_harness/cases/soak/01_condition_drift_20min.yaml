@@ -1,0 +1,88 @@
+name: soak_condition_drift_20min
+description: |
+  SOAK (20min): verifica que uma condition (poison) expira limpa sem drift.
+
+  Fluxo:
+    1. Aplicar poison 300s (5min) via talkaction helper.
+    2. Aguardar 20 minutos totais — poison deve expirar por volta do
+       minuto 5, deixando os ~15 minutos finais para observar que o server
+       NAO re-arma o timer, NAO re-emite 0xA3 icon bar com poison, e NAO
+       continua enviando 0xB4 MESSAGE_DAMAGE_DEALT "You lose N hitpoints
+       due to poison".
+    3. Pings periodicos a cada 60s mantem a conexao viva e servem como
+       heartbeat no golden.
+    4. Apos expiry, um "look self" confirma que o condition icon nao
+       aparece mais.
+
+  Regression targets:
+    - Timer nao re-armado (DOT infinito apos 5min = BUG).
+    - Icon nao limpo no 0xA3 apos expiry (client ainda mostra poison).
+    - Leak de memoria em condition list (size nao volta ao inicial).
+    - Spam de 0xB4 indefinido drena CPU/banda.
+
+  Pre-requisitos:
+    - Talkaction /test_apply_condition precisa estar registrada no server.
+      Se faltar, este caso sera FAIL silencioso no golden (sem DOT no trace).
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Aplicar poison por 300s (5 minutos)
+  - type: say
+    text: "/test_apply_condition poison 300"
+  - type: wait
+    ms: 60000   # 1min — poison ativo, DOT ticks
+
+  - type: ping
+  - type: wait
+    ms: 60000   # 2min
+
+  - type: ping
+  - type: wait
+    ms: 60000   # 3min
+
+  - type: ping
+  - type: wait
+    ms: 60000   # 4min
+
+  - type: ping
+  - type: wait
+    ms: 60000   # 5min — poison deve expirar aqui
+
+  # Pos-expiry: 15 minutos observando que NAO ha mais DOT/icon
+  - type: ping
+  - type: wait
+    ms: 120000  # 7min
+
+  - type: ping
+  - type: wait
+    ms: 120000  # 9min
+
+  - type: ping
+  - type: wait
+    ms: 120000  # 11min
+
+  - type: ping
+  - type: wait
+    ms: 120000  # 13min
+
+  - type: ping
+  - type: wait
+    ms: 120000  # 15min
+
+  - type: ping
+  - type: wait
+    ms: 120000  # 17min
+
+  - type: ping
+  - type: wait
+    ms: 120000  # 19min
+
+  # Final look pra capturar estado do char (condition bits devem estar zero)
+  - type: say
+    text: "/test_cleanup_monsters 5"
+  - type: wait
+    ms: 60000   # 20min total

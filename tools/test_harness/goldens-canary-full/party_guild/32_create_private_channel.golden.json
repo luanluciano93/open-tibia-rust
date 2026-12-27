@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "script_name": "create_private_channel",
+  "recorded_against": "canary",
+  "recorded_at": 1776572398,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "CreatePrivateChannel",
+      "sent_payload_hex": "AA",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 28 D7 EF 14 03"
+        },
+        {
+          "opcode": "0xB2",
+          "len": 3,
+          "hex": "B2 64 00"
+        }
+      ]
+    }
+  ]
+}

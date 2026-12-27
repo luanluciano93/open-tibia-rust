@@ -1,0 +1,26 @@
+name: spell_conjure_sd
+description: |
+  Sends 0x96 normal say for the SD rune conjure spell "adori gran mort".
+  Captures: spell cast echo, rune creation in inventory (blank rune -> SD rune),
+  mana/soul deduction. May fail if character lacks requirements (sorcerer vocation,
+  blank rune, mana 985, soul 5, level 45).
+  Recording assumptions:
+    - th_combat must be sorcerer/master sorcerer vocation (seeded as knight —
+      requires temp vocation change or dedicated sorcerer test character)
+    - holds blank rune (3147) in inventory
+    - has sufficient mana (985) and soul (5)
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Conjure sudden death rune
+  - type: say
+    speak_type: 1
+    text: "adori gran mort"
+
+  # Wait for conjure result (success or failure message)
+  - type: wait
+    ms: 1000

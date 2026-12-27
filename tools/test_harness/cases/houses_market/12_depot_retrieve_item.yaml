@@ -1,0 +1,43 @@
+name: depot_retrieve_item
+description: |
+  Retrieve a specific item stack from the depot into the player's
+  inbox via the depot search UI. Opcode 0x29 RetrieveDepotSearch.
+
+  C++ Canary + Rust parse.rs format (see parse.rs:672-687):
+    [u8 opcode=0x29][u16 item_id][u8? tier][u8 retrieve_type]
+
+  The tier byte is CONDITIONAL — present only for items with
+  upgrade_classification > 0. Rust uses `if msg.remaining() >= 2` to
+  decide whether to read tier before retrieve_type, matching the C++
+  upgrade-classification lookup. PROTOCOL_AUDIT.md Fase 1 documents a
+  previous desync bug here (tier was being read for non-tier items),
+  fixed in session 9.
+
+  retrieve_type values (Canary DepotSearch_t):
+    0 = RETRIEVE_FIRST_STACK  (stack count byte sent instead of retrieve_type? no, still 0 in current protocol)
+    1 = RETRIEVE_ALL_STACKS   (all matching items in every depot box)
+    2 = RETRIEVE_INBOX_ONLY   (just pull what's already in the inbox)
+
+  We use 1 = retrieve all stacks of dragon shield from every depot
+  box into the inbox. Dragon shield has upgrade_classification = 0 in
+  the shipped OTServBR-Global items.xml, so tier is omitted and the
+  server takes the `remaining() < 2` branch (tier=0, retrieve_type=1).
+
+  A regression that re-introduced the session-9 bug would read the
+  tier byte (0x01 below) as tier and then hit EOF trying to read
+  retrieve_type — producing a parse-error packet asymmetric between
+  the two servers and a clean byte-0 divergence.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: retrieve_depot_search
+    item_id: 3416        # dragon shield
+    tier: 0              # omitted on the wire (non-tier item)
+    retrieve_type: 1     # RETRIEVE_ALL_STACKS
+
+  - type: wait
+    ms: 400

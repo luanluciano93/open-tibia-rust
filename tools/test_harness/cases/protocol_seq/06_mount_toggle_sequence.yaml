@@ -1,0 +1,53 @@
+name: protocol_seq_mount_toggle
+description: |
+  Validate packet ORDER for mount toggle ON → then OFF.
+
+  Scenario: `th_walker` presses mount hotkey (0xD4 ToggleMount, mounted=1),
+  waits, then toggles back to unmounted. Both transitions must emit the
+  same packet choreography to all spectators including self.
+
+  Expected ordered sequence for mount-ON:
+
+    1. 0x8E CreatureOutfit — outfit broadcast with mount field set.
+       Clients in range re-render the creature with the mount sprite.
+    2. 0x8D CreatureLight — IF the mount is a lit mount (e.g. some
+       dragons, nightmares); otherwise skipped.
+    3. 0xA0 PlayerStats — speed bonus from mount applied (Canary pushes
+       updated max speed here).
+    4. 0xA3 PlayerConditions — if mount grants a condition (rare).
+
+  Expected ordered sequence for mount-OFF:
+
+    5. 0x8E CreatureOutfit — outfit broadcast with mount=0.
+    6. 0x8D CreatureLight — if a light was added in step 2, removal
+       packet restores base light.
+    7. 0xA0 PlayerStats — speed bonus reverted.
+
+  Regression target (sessions 10 + CLAUDE sessao 15):
+    - Mount reactivation on outfit change (commit a5491ba) — this test
+      doesn't trigger the outfit-change path, but it confirms the plain
+      toggle path still emits outfit BEFORE speed.
+    - Unlocked-mounts check — if the player has no unlocked mounts and
+      isn't a GM, the server must short-circuit WITHOUT emitting any of
+      the packets above. That is a valid golden outcome.
+
+  Pre-req: seed at least one unlocked mount for `th_walker` so the golden
+  captures a meaningful sequence. See `cosmetics/_README.md`.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Mount on
+  - type: toggle_mount
+    mounted: true
+  - type: wait
+    ms: 600
+
+  # Mount off
+  - type: toggle_mount
+    mounted: false
+  - type: wait
+    ms: 600

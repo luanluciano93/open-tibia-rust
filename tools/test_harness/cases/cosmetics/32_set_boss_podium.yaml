@@ -1,0 +1,36 @@
+name: set_boss_podium
+description: |
+  Configure a podium with a bosstiary boss race id. The current Rust parser for
+  0x9F still names the field `monster_race_id`, but boss podiums in the
+  datapack also use race-like ids.
+
+  Chosen boss example:
+      data-otservbr-global/monster/bosses/the_evil_eye.lua
+      bossRaceId = 210
+
+  So this case keeps the same wire shape as the normal monster podium case,
+  only changing the selected race id to a real boss entry.
+
+  Placeholder podium setup:
+      pos       = [32369, 32240, 7]
+      sprite_id = 38707   # podium of vigour
+      stack_pos = 1
+      direction = 2       # south
+      visible   = true
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: set_monster_podium
+    pos: [32369, 32240, 7]
+    sprite_id: 38707
+    stack_pos: 1
+    race_id: 210
+    direction: 2
+    is_visible: true
+
+  - type: wait
+    ms: 400

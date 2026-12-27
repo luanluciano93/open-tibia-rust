@@ -1,0 +1,47 @@
+name: negative_cast_without_mana
+description: |
+  NEGATIVE TEST: drain player mana to 0, then cast a spell that
+  requires mana. Expected:
+    - 0xB4 MESSAGE_FAILURE / RETURNVALUE_NOTENOUGHMANA
+    - NO spell effect, NO damage
+    - spell cooldown NOT armed (can retry once mana is restored)
+
+  Bugs this guards against:
+    - mana cost deducted before the check (underflow to a huge value)
+    - spell cooldown incorrectly armed on failed cast
+    - rune-based analogue: equivalent behavior for conjure runes with
+      insufficient mana reserve
+
+  Recording prerequisite:
+    - /test_assert_drain_mana sets mana to 0 deterministically
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 400
+
+  # Drain mana to 0
+  - type: say
+    text: "/test_assert_drain_mana"
+  - type: wait
+    ms: 500
+
+  # Attempt offensive spell that costs mana
+  - type: say
+    channel: 0
+    text: "exori mas"
+  - type: wait
+    ms: 1000
+
+  # Attempt a different spell (conjure) to verify cooldown not armed
+  - type: say
+    channel: 0
+    text: "exevo gran mas vis"
+  - type: wait
+    ms: 1000

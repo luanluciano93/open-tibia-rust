@@ -1,0 +1,35 @@
+name: task_hunting_claim_reward
+description: |
+  Claim the reward for a completed task hunting slot. AMBIGUOUS — no
+  C2S opcode exists in Canary C++ for task hunting claim.
+  `IOPrey::parseTaskHuntingAction` defines `PreyTaskAction_Claim = 5`
+  (`src/io/ioprey.hpp:81`) but the parser is never wired.
+
+  AMBIGUOUS — pending parse.rs verification. Using a talkaction
+  fallback: the replay sends a chat packet that a
+  `/test_task_hunting_claim` GM command is expected to consume.
+
+  Happy-path prerequisites (not guaranteed by the seed):
+    - slot 0 must be in `PreyDataState_Selection` with
+      `required_kills` hit — requires running a monster kill
+      loop first, which cannot be done in a single harness case
+    - the reward has not been claimed yet
+
+  Because none of those are guaranteed, the expected Canary reply on
+  a stock seed replay is a `sendFYIBox` error. This case locks in
+  the error branch of the claim talkaction.
+
+  Fallback payload: 0x96 Say `/test_task_hunting_claim 0`.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # AMBIGUOUS fallback — see description.
+  - type: say
+    text: "/test_task_hunting_claim 0"
+
+  - type: wait
+    ms: 400

@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "script_name": "bestiary_races",
+  "recorded_against": "canary",
+  "recorded_at": 1776578168,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "BestiaryRaces",
+      "sent_payload_hex": "E1",
+      "response_packets": [
+        {
+          "opcode": "0xD5",
+          "len": 1,
+          "hex": "D5"
+        }
+      ]
+    }
+  ]
+}

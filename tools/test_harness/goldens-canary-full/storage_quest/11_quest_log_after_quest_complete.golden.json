@@ -1,0 +1,36 @@
+{
+  "version": 2,
+  "script_name": "quest_log_after_quest_complete",
+  "recorded_against": "canary",
+  "recorded_at": 1776573676,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_set_storage 1000 2\")",
+      "sent_payload_hex": "96 01 18 00 2F 74 65 73 74 5F 73 65 74 5F 73 74\n6F 72 61 67 65 20 31 30 30 30 20 32",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 59,
+          "hex": "6A 22 80 4D 7E 0F 01 61 00 00 00 00 00 2E 0D 00\n10 01 0F 00 43 6F 75 6E 74 65 73 73 20 53 6F 72\n72 6F 77 64 02 F1 00 14 00 00 00 00 00 00 03 CB\nC8 00 00 00 00 00 01 00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "QuestLog",
+      "sent_payload_hex": "F0",
+      "response_packets": [
+        {
+          "opcode": "0xF0",
+          "len": 1,
+          "hex": "F0"
+        }
+      ]
+    }
+  ]
+}

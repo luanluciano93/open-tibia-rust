@@ -1,0 +1,59 @@
+name: parcel_send_depot_inbox
+description: |
+  Ship a parcel via the mailbox → depot inbox pipeline.
+
+  Flow modelled here (the minimum subset that uses only existing
+  action.rs variants — NO patch required for this case):
+    1. Assume th_walker already has a PRE-ADDRESSED parcel in the
+       inventory backpack. "Pre-addressed" means a previous setup step
+       (manual or talkaction-driven) wrote the recipient name on the
+       parcel's label via 0x89 TextWindow. That opcode is not in
+       action.rs yet and is out of scope for this YAML set; the
+       operator is expected to seed the parcel with a known recipient
+       (see _README.md).
+    2. Move the parcel from backpack slot 0 onto the mailbox tile.
+       Canary's MoveEvent on the mailbox triggers the parcel delivery
+       Lua script which:
+         - reads the addressee from the parcel label
+         - looks up the recipient's depot_inbox
+         - consumes the parcel and moves its contents into that inbox
+         - emits a 0x28 "your parcel was delivered" chat message path
+
+  Wire format: standard 0x78 ThrowItem (MoveObject). No new opcodes.
+
+  Source (parcel in backpack cid=0 slot=0):
+    from_pos = [0xFFFF, 0x40 | 0, 0]  = [65535, 64, 0]
+  Destination (mailbox tile at placeholder coordinate — see _README.md):
+    to_pos   = [32346, 32224, 7]
+
+  Sprite id 2595 is the generic parcel sprite in OTServBR-Global. The
+  full stack is moved with count = 1 (parcels are non-stackable).
+
+  Expected server reaction:
+    - 0x6C / 0x6A map delta removing the parcel from the backpack
+    - 0x7D or 0xB4 "parcel delivered" text message (Canary emits both
+      a private message to the sender and an event message to the
+      recipient if they're online)
+    - 0x70 inbox container update on the RECIPIENT connection (not
+      visible to th_walker — only on the other connection)
+
+  Regression target: missing mailbox MoveEvent dispatch. During the
+  session-10 audit, several MoveEvent hooks were silently no-ops
+  because of the EventCallback name-mismatch bug (cd29890). This case
+  is a direct oracle for "mailbox still delivers parcels correctly".
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: move_item
+    from_pos: [65535, 64, 0]    # backpack cid=0 slot=0 (pre-addressed parcel)
+    from_sprite: 2595           # parcel
+    from_stack: 0
+    to_pos: [32346, 32224, 7]   # Thais depot-room mailbox (placeholder)
+    count: 1
+
+  - type: wait
+    ms: 400

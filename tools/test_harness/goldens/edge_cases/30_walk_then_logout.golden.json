@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "walk_then_logout",
+  "recorded_against": "canary",
+  "recorded_at": 1776044933,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "description": "Walk(North)",
+      "sent_payload_hex": "65",
+      "response_packets": [
+        {
+          "opcode": "0x6D",
+          "len": 213,
+          "hex": "6D 71 7E F1 7D 07 00 71 7E F0 7D 07 65 98 01 24\n19 00 FF 68 00 00 FF 68 00 0E 05 00 FF 99 01 00\nFF 99 01 00 FF 99 01 00 FF 99 01 00 FF 99 01 00\nFF 99 01 00 FF 99 01 00 FF 99 01 00 FF 99 01 00\nFF 99 01 00 FF 99 01 00 FF 99 01 15 05 00 FF A3\n11 01 05 5B 0B 00 FF 98 01 00 FF 98 01 00 FF BA\n01 6D 08 00 FF 0E 05 01 FF 69 08 07 FF 69 08 01\nFF 15 05 00 FF 06 05 00 FF 98 01 1F 14 00 FF 98\n01 1F 14 00 FF 98 01 1F 14 00 FF 85 04 00 FF 86\n04 00 FF 86 04 00 FF 86 04 00 FF 86 04 00 FF 86\n04 00 FF 89 04 00 FF 87 04 00 FF 87 04 00 FF 87\n04 00 FF 87 04 00 FF 87 04 00 FF 87 04 00 FF 88\n04 BE 13 00 FF BC 13 00 FF BC 13 00 FF BC 13 00\nFF BC 13 5A FF"
+        }
+      ]
+    }
+  ]
+}

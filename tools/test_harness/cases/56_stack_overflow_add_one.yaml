@@ -1,0 +1,49 @@
+name: stack_overflow_add_one
+description: |
+  COMBINATORIAL: start with a stack of gold at max-stack - 1 (e.g. 99),
+  then attempt to move 1 more coin into the same slot. Expected:
+    - server splits the new coin into a neighbor slot, OR
+    - merges cleanly to 100 (max for stack_size=100)
+
+  The intent is to exercise the stack-capping behavior on add: Canary
+  uses ITEM_STACK_SIZE (typically 100 for coins) and diverging behavior
+  here would cause "duplicated coin" or "lost coin" bugs.
+
+  NOTE: Requires test_prepare_stash helper (not yet present) to seed
+  exact counts. For now this is authored as a best-effort probe: it
+  splits 1 coin off slot 0, then tries to re-merge it into slot 0 to
+  observe the overflow/cap behavior.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Open backpack
+  - type: use_item
+    pos: [65535, 3, 0]
+    sprite_id: 1988
+    stack_pos: 0
+  - type: wait
+    ms: 300
+
+  # Split: 1 coin from slot 0 -> slot 3 (empty slot)
+  - type: move_item
+    from_pos: [65535, 64, 0]
+    from_sprite: 3031
+    from_stack: 0
+    to_pos: [65535, 64, 3]
+    count: 1
+  - type: wait
+    ms: 300
+
+  # Re-merge: 1 coin from slot 3 -> slot 0
+  - type: move_item
+    from_pos: [65535, 64, 3]
+    from_sprite: 3031
+    from_stack: 0
+    to_pos: [65535, 64, 0]
+    count: 1
+  - type: wait
+    ms: 500

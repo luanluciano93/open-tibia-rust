@@ -1,0 +1,112 @@
+[package]
+name = "open-tibia-rust"
+version = "0.1.0"
+edition = "2021"
+description = "High-performance Open Tibia Server written in Rust"
+license = "GPL-2.0"
+
+[[bin]]
+name = "open-tibia-rust"
+path = "src/rust/main.rs"
+
+[lib]
+name = "canary"
+path = "src/rust/lib.rs"
+
+[dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# Database (async MySQL)
+sqlx = { version = "0.8", features = ["runtime-tokio", "mysql", "macros"] }
+
+# Parallelism
+rayon = "1.10"
+
+# Global allocator
+mimalloc = { version = "0.1", default-features = false }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Error handling
+thiserror = "2"
+anyhow = "1"
+
+# HTTP client (for Discord webhooks)
+ureq = "3"
+
+# Crypto
+rsa = "0.9"
+argon2 = "0.5"
+base64 = "0.22"
+num-bigint-dig = "0.8"
+num-traits = "0.2"
+
+# Compression (zlib compatible)
+flate2 = "1"
+
+# Network helpers
+adler32 = "1"
+bytes = "1"
+# Low-level socket configuration (SO_REUSEADDR, SO_KEEPALIVE, listen backlog).
+# Required by server/tcp_listener.rs to harden the accept loop against
+# slowloris/socket-exhaustion. Already pulled in transitively by tokio,
+# now declared explicitly so we own the API surface we use.
+socket2 = "0.6"
+
+# Protobuf
+prost = "0.13"
+
+# XML parsing
+quick-xml = "0.37"
+
+# Hash maps (fast)
+fxhash = "0.2"
+dashmap = "6"
+
+# Fast synchronization primitives (used for Arc<RwLock<Map>>)
+parking_lot = "0.12"
+
+# Arena allocator
+bumpalo = "3"
+
+# CLI argument parsing
+clap = { version = "4", features = ["derive"] }
+
+# Enum utilities
+num_enum = "0.7"
+rand = { version = "0.8", features = ["small_rng"] }
+subtle = "2.6.1"
+getrandom = "0.2"
+
+# Lua scripting — LuaJIT on Linux (production), Lua 5.4 on Windows (dev)
+# LuaJIT vendored build fails on Windows MSVC (msvcbuild.bat subprocess bug)
+[target.'cfg(not(windows))'.dependencies]
+mlua = { version = "0.10", features = ["luajit", "vendored", "serialize"] }
+
+[target.'cfg(windows)'.dependencies]
+mlua = { version = "0.10", features = ["lua54", "vendored", "serialize"] }
+
+[build-dependencies]
+prost-build = "0.13"
+
+[dev-dependencies]
+tokio-test = "0.4"
+# Property-based testing (Fase 8a — sessao 35a). Dev-only, no release impact.
+proptest = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "warn"
+unused_attributes = "warn"

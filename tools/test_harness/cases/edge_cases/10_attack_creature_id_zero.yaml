@@ -1,0 +1,54 @@
+name: attack_creature_id_zero
+description: |
+  Attack a real creature FIRST, then send 0xA1 with creature_id=0 to cancel
+  the target. The earlier shape of this case only sent a single `Attack cid=0`
+  against no active target, which both servers ignored uniformly — producing a
+  "MATCH coincidente" that proved nothing (see SCOREBOARD.md regra primordial).
+
+  New shape (promoted from coincident MATCH):
+
+    1. Wait for the world to settle after login.
+    2. `Attack cid=900001` — placeholder for a live creature spawned near
+       `th_combat`. Both the Rust and Canary sides should emit the normal
+       attack-selection trace (0xA3 CancelTarget is not expected here; the
+       server installs the target and begins the swing cycle).
+    3. Wait 150ms so the first attack tick is visible.
+    4. `Attack cid=0` — this is the real edge case: cancel the in-flight
+       attack. Both servers should respond with 0xA3 CancelTarget(0), i.e.
+       the path is NOT empty, which is what turns a MATCH into a real
+       behavioral verification instead of "both servers ignored input".
+    5. Final wait to capture the cancel response.
+
+  Recording prerequisite:
+    - Replace creature_id 900001 with a spawned monster cid near th_combat
+      (same placeholder convention as cases/combat/04_cancel_attack.yaml and
+      cases/edge_cases/31_attack_then_cancel_mid_swing.yaml).
+
+  Regression pointers:
+    - https://github.com/luanluciano93/open-tibia-rust/commit/4689c1c8c116d6190f434486566fe47c05c0661d
+    - https://github.com/luanluciano93/open-tibia-rust/commit/74aebed19d780f8f4683dcfaba9cc6d31c3d6c36
+
+  Canary-faithful intent: once an attack is installed, cid=0 must be treated
+  as "cancel attack" and should emit SERVER_CANCEL_TARGET (0xA3) on both
+  servers, proving the cancel path is wired symmetrically.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Install a real target first — placeholder cid, replace with a live
+  # spawned rat/monster cid near th_combat before recording.
+  - type: attack
+    creature_id: 900001
+
+  - type: wait
+    ms: 150
+
+  # The actual edge under test: cancel the in-flight attack with cid=0.
+  - type: attack
+    creature_id: 0
+
+  - type: wait
+    ms: 400

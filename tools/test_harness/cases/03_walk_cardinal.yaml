@@ -1,0 +1,28 @@
+name: walk_cardinal
+description: |
+  Walk a full square: north, east, south, west — returning to the original position.
+  Each walk should produce exactly one 0x6D creature move + one map strip (0x65/0x66/0x67/0x68).
+  After 4 walks the char should be back at the start. Tests that each direction's
+  map scroll is computed the same way.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 400
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 400
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 400
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 400

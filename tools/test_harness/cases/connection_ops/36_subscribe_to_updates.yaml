@@ -1,0 +1,27 @@
+name: subscribe_to_updates
+description: |
+  BLOCKED by action.rs only. The Rust parser already treats 0xC6
+  `SubscribeToUpdates` as a pure drain packet, then `game_loop.rs` answers
+  with an empty local response.
+
+  Intended wire format for this case:
+      u8 opcode = 0xC6
+      u8[] raw  = 01 00 00 00
+
+  The payload bytes are opaque here; they are only present so replay keeps
+  the exact client-side layout stable.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # PLACEHOLDER - would be:
+  #   - type: subscribe_to_updates
+  #     data_hex: "01 00 00 00"
+  - type: wait
+    ms: 50
+
+  - type: wait
+    ms: 400

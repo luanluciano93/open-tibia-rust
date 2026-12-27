@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "mount_level_blocked",
+  "recorded_against": "canary",
+  "recorded_at": 1776385669,
+  "notes": "",
+  "login_burst_count": 11,
+  "actions": [
+    {
+      "index": 1,
+      "description": "ToggleMount(true)",
+      "sent_payload_hex": "D4 01",
+      "response_packets": [
+        {
+          "opcode": "0xC8",
+          "len": 1,
+          "hex": "C8"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+name: vip_edit
+description: |
+  Edit VIP metadata using opcode 0xDE EditVip.
+
+  Important protocol note: the current parser does NOT carry a nickname field.
+  The exact current wire contract is:
+    0xDE + u32 guid + string description + u32 icon + u8 notify
+         + u8 group_count + group_count * u8 group_id
+
+  So this case edits description/icon/notify/groups only.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: edit_vip
+    guid: 900001
+    description: "th harness vip note"
+    icon: 0
+    notify: true
+    groups: []
+
+  - type: wait
+    ms: 400

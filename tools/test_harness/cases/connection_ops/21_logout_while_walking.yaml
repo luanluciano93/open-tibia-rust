@@ -1,0 +1,25 @@
+name: logout_while_walking
+description: |
+  BLOCKED by action.rs only. This case is intentionally shaped so the future
+  0x14 `Logout` packet is sent immediately after a movement opcode, probing
+  the "logout while a walk is in flight" edge case.
+
+  Intended wire sequence:
+      0x65 walk north
+      0x14 logout
+
+  Canary may reject, queue, or delay the logout depending on movement/combat
+  state. The exact point of the YAML is to lock down that behavior once the
+  `logout` action exists.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: walk
+    dir: north
+
+  # PLACEHOLDER - would be:
+  #   - type: logout

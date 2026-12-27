@@ -1,0 +1,44 @@
+name: set_outfit_podium_mount
+description: |
+  Exercise the `outfit_type = 2` podium/show-off branch of 0xD3 SetOutfit.
+
+  This variant is the most visually specific one in `parse.rs`: after the
+  normal outfit block it reads:
+      Position show_off_pos
+      u16      show_off_item_id
+      u8       show_off_stack_pos
+      u16      mount_id
+      u8       mount_head
+      u8       mount_body
+      u8       mount_legs
+      u8       mount_feet
+      u8       show_off_direction
+      u8       show_off_visible
+
+  Placeholder podium tile used in this directory:
+      pos      = [32369, 32240, 7]   # north tile from spawn
+      item_id  = 38707               # podium of vigour
+      stack    = 1
+      mount_id = 17                  # War Horse
+      dir      = 2                   # south
+      visible  = true
+
+  Full payload after `outfit_type = 2`:
+      80 00 4E 4E 4E 4E 00
+      71 7E F0 7D 07
+      33 97 01
+      11 00 00 00 00 00
+      02 01
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: set_outfit
+    outfit_type: 2
+    payload_hex: "80 00 4E 4E 4E 4E 00 71 7E F0 7D 07 33 97 01 11 00 00 00 00 00 02 01"
+
+  - type: wait
+    ms: 400

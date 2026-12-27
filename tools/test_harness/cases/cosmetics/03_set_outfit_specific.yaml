@@ -1,0 +1,36 @@
+name: set_outfit_specific
+description: |
+  Exercise the `outfit_type = 1` branch of 0xD3 SetOutfit using the canonical
+  male Citizen outfit id 128.
+
+  `parse.rs` always reads the common outfit block first:
+      u16 look_type
+      u8 head
+      u8 body
+      u8 legs
+      u8 feet
+      u8 addons
+
+  Then type 1 reads and discards one extra u32. The task brief calls that
+  value `outfit_id`, so this case uses 128 in both places for clarity.
+
+  Payload bytes after `outfit_type = 1`:
+      80 00    look_type = 128
+      4E 4E 4E 4E
+               colors = 78/78/78/78
+      00       addons = 0
+      80 00 00 00
+               extra u32 = 128
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: set_outfit
+    outfit_type: 1
+    payload_hex: "80 00 4E 4E 4E 4E 00 80 00 00 00"
+
+  - type: wait
+    ms: 400

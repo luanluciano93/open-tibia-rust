@@ -1,0 +1,39 @@
+name: forge_enter_transfer
+description: |
+  TRANSFER forge — action_type = 1. Moves tier from `first_item` (donor)
+  to `second_item` (receiver). Parse in parse.rs:1307.
+
+  Byte layout (shorter than fusion — no use_core / reduce_tier_loss):
+    0xBF                  opcode
+    0x01                  action_type = TRANSFER
+    0x00                  convergence = false (transfers are never convergent)
+    u16 first_item_id     donor (becomes tier-1)
+    u8  tier              donor's current tier (must be >= 2)
+    u16 second_item_id    receiver (must be tier 0 and same classification)
+
+  Prereqs (th_item_tester):
+    - 1x mastermind shield at tier 2+ (donor) — /test_give_forgeable 2514 1 tier=2
+    - 1x mastermind shield at tier 0 (receiver)
+    - forge dust >= transfer cost (default 400)
+    - player level 250+ (forge unlock)
+    - compatibility: both items must share upgradeClassification
+
+  Expected S2C: 0xBE ForgingResult with the new tiers, or error via 0xB4.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: forge_enter
+    action_type: 1        # TRANSFER
+    convergence: false
+    first_item:  2514
+    tier:        2
+    second_item: 2514
+    use_core:        false   # ignored for TRANSFER
+    reduce_tier_loss: false  # ignored for TRANSFER
+
+  - type: wait
+    ms: 500

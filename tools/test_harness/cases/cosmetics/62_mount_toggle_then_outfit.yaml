@@ -1,0 +1,42 @@
+name: mount_toggle_then_outfit
+description: |
+  COMBINATORIAL: toggle mount OFF from a mounted state, then change
+  outfit. Verify mount stays OFF (no accidental remount on outfit apply).
+
+  Sequence:
+    1. Unlock mount 17 and mount up.
+    2. Toggle mount OFF.
+    3. Change outfit.
+    4. Expect: player unmounted AFTER outfit change (no remount).
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Preamble
+  - type: say
+    text: "/test_unlock_mount 17"
+  - type: wait
+    ms: 300
+
+  # Mount up
+  - type: toggle_mount
+    mounted: true
+  - type: wait
+    ms: 300
+
+  # Immediately dismount
+  - type: toggle_mount
+    mounted: false
+  - type: wait
+    ms: 300
+
+  # Now change outfit — mount must stay OFF
+  - type: set_outfit
+    outfit_type: 1
+    payload_hex: "80 00 4E 4E 4E 4E 00 80 00 00 00"
+
+  - type: wait
+    ms: 500

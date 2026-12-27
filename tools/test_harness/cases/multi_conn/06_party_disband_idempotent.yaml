@@ -1,0 +1,57 @@
+name: party_disband_idempotent
+description: |
+  Leader forms a party with one member, disbands, then issues disband again.
+  The second disband should be a silent no-op (or at most produce a single
+  MESSAGE_FAILURE), not a crash or double-update flood. Exposes state-cleanup
+  bugs in party.rs — these have historically shipped leaks where a disbanded
+  party kept references in GameWorld.parties.
+
+actors:
+  - id: leader
+    character: th_walker
+  - id: member
+    character: th_hunter
+    account: th_hunter@test.local
+    password: test
+
+start_at: [32369, 32241, 7]
+
+actions:
+  - type: wait
+    ms: 500
+
+  # Form + fill.
+  - actor: leader
+    type: party_invite
+    creature_id: 900002
+
+  - type: wait
+    ms: 300
+
+  - actor: member
+    type: party_join
+    creature_id: 900001
+
+  - type: wait
+    ms: 400
+
+  # First disband — should tear down the party and push 0xA6 updates to both.
+  - actor: leader
+    type: disband_party
+
+  - type: wait
+    ms: 400
+
+  # Second disband — should be idempotent (no crash, minimal packets).
+  - actor: leader
+    type: disband_party
+
+  - type: wait
+    ms: 400
+
+  # Third disband on the ex-member for good measure.
+  - actor: member
+    type: disband_party
+
+  - type: wait
+    ms: 400

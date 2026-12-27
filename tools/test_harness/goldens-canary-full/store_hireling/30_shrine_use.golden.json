@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "script_name": "shrine_use",
+  "recorded_against": "canary",
+  "recorded_at": 1776573817,
+  "notes": "",
+  "login_burst_count": 4,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "UseItem(pos=[32368,32240,7], sprite=29023, stack=1)",
+      "sent_payload_hex": "82 70 7E F0 7D 07 5F 71 01 FF",
+      "response_packets": []
+    }
+  ]
+}

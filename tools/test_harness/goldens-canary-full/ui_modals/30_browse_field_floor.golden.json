@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "script_name": "browse_field_floor",
+  "recorded_against": "canary",
+  "recorded_at": 1776573934,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "BrowseField(pos=[32369,32242,7])",
+      "sent_payload_hex": "CB 71 7E F2 7D 07",
+      "response_packets": []
+    }
+  ]
+}

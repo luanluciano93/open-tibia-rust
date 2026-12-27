@@ -1,0 +1,29 @@
+name: spell_sd_rune_self
+description: |
+  Sends 0x83 UseItemEx from a held sudden death rune to the player's own tile.
+  from_pos uses the hotkey location [0xFFFF, 0, 0], so the server resolves the
+  first held item with sprite 3155 before applying the rune on self position.
+  Captures: rune use animation, death damage on self, health change.
+  Recording assumptions:
+    - th_combat holds at least one SD rune (item 3155) in inventory
+    - th_combat level 45, magic level 15 (Canary rune requirements)
+    - to_pos is the player's start_at position
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Use SD rune on self (start_at position)
+  - type: use_item_ex
+    from_pos: [65535, 0, 0]
+    from_sprite: 3155
+    from_stack: 0
+    to_pos: [32369, 32241, 7]
+    to_sprite: 0
+    to_stack: 0
+
+  # Wait for rune effect + damage
+  - type: wait
+    ms: 1500

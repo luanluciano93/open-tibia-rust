@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "script_name": "open_reward_history",
+  "recorded_against": "canary",
+  "recorded_at": 1776044804,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "description": "DailyRewardHistory",
+      "sent_payload_hex": "D9",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 FF D7 EF 12 18"
+        },
+        {
+          "opcode": "0xED",
+          "len": 35,
+          "hex": "ED 14 1F 00 59 6F 75 20 64 6F 6E 27 74 20 68 61\n76 65 20 61 6E 79 20 65 6E 74 72 69 65 73 20 79\n65 74 2E"
+        }
+      ]
+    }
+  ]
+}

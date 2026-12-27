@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "task_hunting_dashboard",
+  "recorded_against": "canary",
+  "recorded_at": 1776045301,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "RequestResourceBalance(type=50)",
+      "sent_payload_hex": "ED 32",
+      "response_packets": [
+        {
+          "opcode": "0xEE",
+          "len": 10,
+          "hex": "EE 32 00 00 00 00 00 00 00 00"
+        }
+      ]
+    }
+  ]
+}

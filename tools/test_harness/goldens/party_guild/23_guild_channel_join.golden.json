@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "guild_channel_join",
+  "recorded_against": "canary",
+  "recorded_at": 1776045190,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "JoinChannel(0)",
+      "sent_payload_hex": "98 00 00",
+      "response_packets": [
+        {
+          "opcode": "0x6C",
+          "len": 7,
+          "hex": "6C 71 7E F1 7D 07 01"
+        }
+      ]
+    }
+  ]
+}

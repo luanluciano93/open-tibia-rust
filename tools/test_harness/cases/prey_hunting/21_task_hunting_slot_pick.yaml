@@ -1,0 +1,39 @@
+name: task_hunting_slot_pick
+description: |
+  Pick a monster for task hunting slot 0. AMBIGUOUS — no C2S opcode
+  exists in Canary C++ for task hunting selection. `IOPrey::
+  parseTaskHuntingAction` defines `PreyTaskAction_MonsterSelection =
+  3` (`src/io/ioprey.hpp:79`) with a `u8 upgrade + u16 raceId` tail,
+  but the parser is never called from any opcode dispatch.
+
+  AMBIGUOUS — pending parse.rs verification. Using a talkaction
+  fallback: the replay sends a chat packet that a
+  `/test_task_hunting_pick` GM command is expected to consume.
+
+  Fallback payload: 0x96 Say `/test_task_hunting_pick 0 rat`.
+  This relies on a talkaction that does not yet exist in
+  `data/scripts/talkactions/gm/` — see _README.md "Required
+  talkactions" for the full list.
+
+  Expected Canary reply (once the talkaction exists):
+    - 0xBB ServerTaskHuntingData frame for slot 0 with
+      state=Active, race=21 (rat), upgrade=false
+    - `sendResourceBalance(RESOURCE_TASK_HUNTING, N)` debit
+
+  Prereqs:
+    - th_combat is GM → `/test_*` gates allow it
+    - `/test_task_hunting_pick` DOES NOT EXIST yet — this is a
+      placeholder
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # AMBIGUOUS fallback — see description.
+  - type: say
+    text: "/test_task_hunting_pick 0 rat"
+
+  - type: wait
+    ms: 400

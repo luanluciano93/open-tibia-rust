@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "depot_open",
+  "recorded_against": "canary",
+  "recorded_at": 1776044993,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "description": "UseItem(pos=[32344,32224,7], sprite=3502, stack=1)",
+      "sent_payload_hex": "82 58 7E E0 7D 07 AE 0D 01 FF",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 31,
+          "hex": "B4 15 1B 00 59 6F 75 20 63 61 6E 6E 6F 74 20 75\n73 65 20 74 68 69 73 20 6F 62 6A 65 63 74 2E"
+        }
+      ]
+    }
+  ]
+}

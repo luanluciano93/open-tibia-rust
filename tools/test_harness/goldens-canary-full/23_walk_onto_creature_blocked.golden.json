@@ -1,0 +1,54 @@
+{
+  "version": 2,
+  "script_name": "walk_onto_creature_blocked",
+  "recorded_against": "canary",
+  "recorded_at": 1776570624,
+  "notes": "",
+  "login_burst_count": 4,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Walk(West)",
+      "sent_payload_hex": "68",
+      "response_packets": [
+        {
+          "opcode": "0x6D",
+          "len": 1,
+          "hex": "6D"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Walk(West)",
+      "sent_payload_hex": "68",
+      "response_packets": [
+        {
+          "opcode": "0xA9",
+          "len": 45,
+          "hex": "A9 01 00 1E 00 52 65 73 74 69 6E 67 20 41 72 65\n61 20 28 6E 6F 20 61 63 74 69 76 65 20 62 6F 6E\n75 73 29 A2 00 40 00 00 00 00 00 00 00"
+        },
+        {
+          "opcode": "0x6D",
+          "len": 1,
+          "hex": "6D"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "Walk(NorthWest)",
+      "sent_payload_hex": "6D",
+      "response_packets": [
+        {
+          "opcode": "0x6D",
+          "len": 1,
+          "hex": "6D"
+        }
+      ]
+    }
+  ]
+}

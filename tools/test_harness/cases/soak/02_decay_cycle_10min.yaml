@@ -1,0 +1,74 @@
+name: soak_decay_cycle_10min
+description: |
+  SOAK (10min): exercita um ciclo completo de decay em items descartados
+  no tile.
+
+  Fundamentos (ver src/rust/items/):
+    - Decay bucket gira a cada 250ms (4 buckets), verificando items
+      com `decayTo > 0` e `duration` esgotado.
+    - Items padrao (tocha / queijo / food) decay-transform em ~60s-600s
+      dependendo do ItemType. Alguns disappear (decayTo == 0).
+
+  Fluxo:
+    1. Player dropa items no tile atual (usa /test_spawn helpers se
+       houver, senao dispensa via "say" com comando).
+    2. 10 minutos de wait com pings periodicos para manter a conexao e
+       permitir observar os 0x6A/0x6B (tile update) das transformacoes
+       de decay.
+    3. Ao final, look no tile para checar que os items ou sumiram ou
+       viraram o proximo item da cadeia.
+
+  Regression targets:
+    - Item nao decai (bucket nao processa — timer leak).
+    - Item decai mas 0x6A nao e emitido (desync visual no client).
+    - Decay queue cresce sem limpar (leak de memoria — tick.rs tem
+      shrink periodico de decay queue).
+    - Item decai para id errado (transform table quebrada).
+
+  Pre-requisitos:
+    - Player precisa ter items decayable no inventario para dropar.
+    - Se nao houver, o case vira essencialmente um idle 10min (util como
+      comparativo com 11_baseline_idle_30min).
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 1000
+
+  # Heartbeat inicial
+  - type: ping
+  - type: wait
+    ms: 500
+
+  # Look no tile para baseline do estado inicial
+  - type: look_at
+    pos: [32369, 32241, 7]
+    sprite_id: 0
+    stack_pos: 0
+  - type: wait
+    ms: 300000   # 5min — metade do ciclo (items com TTL curto ja devem ter decaido)
+
+  # Mid-cycle: ping + look para capturar tile update pos-decay
+  - type: ping
+  - type: wait
+    ms: 1000
+
+  - type: look_at
+    pos: [32369, 32241, 7]
+    sprite_id: 0
+    stack_pos: 0
+  - type: wait
+    ms: 120000   # 7min
+
+  - type: ping
+  - type: wait
+    ms: 120000   # 9min
+
+  # Final: look para confirmar estado pos-decay
+  - type: look_at
+    pos: [32369, 32241, 7]
+    sprite_id: 0
+    stack_pos: 0
+  - type: wait
+    ms: 60000    # 10min total

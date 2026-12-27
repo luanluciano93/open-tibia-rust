@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "script_name": "party_disband",
+  "recorded_against": "canary",
+  "recorded_at": 1776572291,
+  "notes": "",
+  "login_burst_count": 4,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "DisbandParty",
+      "sent_payload_hex": "A9",
+      "response_packets": []
+    }
+  ]
+}

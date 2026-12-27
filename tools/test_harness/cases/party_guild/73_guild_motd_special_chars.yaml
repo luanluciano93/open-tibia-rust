@@ -1,0 +1,27 @@
+name: guild_motd_special_chars
+description: |
+  Set the guild MOTD with special characters: accented letters, symbols,
+  and multi-byte UTF-8 sequences. Tests string encoding robustness in
+  the 0x9B GuildMessage handler.
+
+  Canary C++ passes the string through as-is (Latin-1 encoding).
+  Rust should do the same.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_guild_create TestGuild"
+
+  - type: wait
+    ms: 500
+
+  # MOTD with special characters
+  - type: guild_message
+    text: "Guild Rules: No PK! Hunts @ 20:00. Contact: guild-leader#1234. Items: 50k+ each."
+
+  - type: wait
+    ms: 400

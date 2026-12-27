@@ -1,0 +1,53 @@
+name: fight_mode_cycle_then_attack
+description: |
+  COMBINATORIAL: cycle fight modes (offensive -> defensive ->
+  balanced) AND THEN attack. The final damage output should reflect
+  the LAST fight mode set, not an intermediate value.
+
+  Bugs this guards against:
+    - fight mode not persisting across the 3 consecutive 0xA0 packets
+    - attack using stale combat params (damage modifier from earlier
+      mode)
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 1500
+
+  # Fight mode: offensive
+  - type: fight_mode
+    fight_mode: 1
+    chase_mode: 0
+    secure_mode: 1
+  - type: wait
+    ms: 100
+
+  # Fight mode: defensive
+  - type: fight_mode
+    fight_mode: 3
+    chase_mode: 0
+    secure_mode: 1
+  - type: wait
+    ms: 100
+
+  # Fight mode: balanced
+  - type: fight_mode
+    fight_mode: 2
+    chase_mode: 0
+    secure_mode: 1
+  - type: wait
+    ms: 200
+
+  # Attack using the (latest) balanced mode
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 3000
+
+  - type: say
+    text: "/test_cleanup_monsters 15"
+  - type: wait
+    ms: 500

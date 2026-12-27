@@ -1,0 +1,54 @@
+name: forge_tier_upgrade_fail
+description: |
+  FUSION attempt on a higher tier (tier=3 → tier=4 is a sub-50%
+  chance even with preservation) to exercise the failure branch.
+  Pairs with 02_forge_tier_upgrade_success — same packet shape, but
+  different odds to push the roll toward a fail outcome.
+
+  `reduce_tier_loss = true` is the "preservation" flag — on failure,
+  the item keeps its current tier instead of dropping one.
+
+  Flow:
+    1. /test_set_player_level 250
+    2. /test_give_forge_resources 50000 100 200  — heavy stock
+    3. /test_give_tiered_item 2514 3 2 0         — 2 tier-3 swords
+    4. ForgeEnter FUSION:
+         first_item=2514  tier=3
+         second_item=2514
+         use_core=true
+         reduce_tier_loss=true   ← preservation
+
+  Expected S2C: 0xBE ForgingResult either success or failure; on
+  failure with preservation the tier stays at 3 (no drop).
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_set_player_level 250"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_give_forge_resources 50000 100 200"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_give_tiered_item 2514 3 2 0"
+  - type: wait
+    ms: 400
+
+  - type: forge_enter
+    action_type: 0
+    convergence: false
+    first_item: 2514
+    tier: 3
+    second_item: 2514
+    use_core: true
+    reduce_tier_loss: true
+  - type: wait
+    ms: 600

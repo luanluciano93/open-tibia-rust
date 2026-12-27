@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "script_name": "join_aggression",
+  "recorded_against": "canary",
+  "recorded_at": 1776044828,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "JoinAggression",
+      "sent_payload_hex": "8E",
+      "response_packets": []
+    }
+  ]
+}

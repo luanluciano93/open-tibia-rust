@@ -1,0 +1,35 @@
+name: depot_open
+description: |
+  Open the depot locker by using (0x82 UseItem) the depot chest that
+  stands next to the Thais depot NPC. This is the entry point for the
+  whole depot/market/stash ecosystem — using the chest triggers the
+  depot_container open action server-side and sends back:
+    - 0x6E OpenContainer (the depot locker)
+    - 0x70 containers for the inbox/depot boxes
+    - 0xE9 SERVER_DEPOT_ITEM_SUMMARY (for depot search hint)
+
+  Depot chest item id is 3502 (client id) in the OTServBR-Global data
+  (see items.xml → "depot chest" → class 1 -- 16 chests). The sprite id
+  is the same as item id in the current appearance system. The tile
+  position below is a placeholder — see _README.md for the exact chest
+  coordinate the test operator should pre-position th_walker next to.
+
+  Uses ONLY existing action types (use_item is already in action.rs);
+  no patch required to author this case.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Use the depot chest on the ground. The stack_pos is taken from a
+  # typical depot-room tile — adjust when recording if the chest sits
+  # on a different stack offset at that position.
+  - type: use_item
+    pos: [32344, 32224, 7]
+    sprite_id: 3502
+    stack_pos: 1
+
+  - type: wait
+    ms: 400

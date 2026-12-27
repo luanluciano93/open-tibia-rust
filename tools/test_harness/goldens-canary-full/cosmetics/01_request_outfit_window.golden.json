@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "script_name": "request_outfit_window",
+  "recorded_against": "canary",
+  "recorded_at": 1776571242,
+  "notes": "",
+  "login_burst_count": 5,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "RequestOutfit",
+      "sent_payload_hex": "D2",
+      "response_packets": [
+        {
+          "opcode": "0xC8",
+          "len": 1,
+          "hex": "C8"
+        }
+      ]
+    }
+  ]
+}

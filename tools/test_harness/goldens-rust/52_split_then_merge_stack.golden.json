@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "script_name": "split_then_merge_stack",
+  "recorded_against": "canary",
+  "recorded_at": 1776532856,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "UseItem(pos=[65535,3,0], sprite=1988, stack=0)",
+      "sent_payload_hex": "82 FF FF 03 00 00 C4 07 00 FF",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "MoveItem(from=[65535,64,0] sprite=3031 stack=0 → to=[65535,64,2] count=25)",
+      "sent_payload_hex": "78 FF FF 40 00 00 D7 0B 00 FF FF 40 00 02 19",
+      "response_packets": []
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "MoveItem(from=[65535,64,2] sprite=3031 stack=0 → to=[65535,64,0] count=25)",
+      "sent_payload_hex": "78 FF FF 40 00 02 D7 0B 00 FF FF 40 00 00 19",
+      "response_packets": []
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+name: death_in_arena
+description: |
+  Death inside a no-skull/no-stat-loss arena zone. Canary supports
+  TileFlags like NOLOGOUT, NOPVPZONE, NO_EXP_LOSS for arena-style tiles.
+  Dying on such a tile should:
+    - NOT lose XP
+    - NOT lose items
+    - NOT lose skills
+    - Respawn at arena entrance (or configured arena respawn) rather
+      than normal temple
+
+  Flow:
+    1. Teleport to arena tile via /test_teleport (operator-configured
+       location) — placeholder coords below
+    2. Spawn rat and die
+    3. Verify cyclopedia stats unchanged
+
+  NOTE: requires a known arena tile position (configurable). The exact
+  coordinates depend on the running datapack; use /test_teleport with
+  the arena coords before recording. Without a helper this case is
+  blocked on choosing a canonical arena tile.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Teleport to arena tile (placeholder — needs canonical arena coords)
+  - type: say
+    text: "/test_teleport 32260 32836 7"
+  - type: wait
+    ms: 1500
+
+  - type: cyclopedia_character_info
+    character_id: 0
+    info_type: 1
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 1500
+
+  - type: wait
+    ms: 15000
+
+  - type: cyclopedia_character_info
+    character_id: 0
+    info_type: 1
+  - type: wait
+    ms: 800
+
+  - type: say
+    text: "/test_cleanup_monsters 15"
+  - type: wait
+    ms: 500

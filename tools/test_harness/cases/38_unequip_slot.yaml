@@ -1,0 +1,39 @@
+name: unequip_slot
+description: |
+  Move an item OUT of an inventory slot into the open backpack. This is the
+  reverse of HotkeyEquip: drag from `[0xFFFF, slot, 0]` to a container slot.
+
+  Unequipping the helmet (CONST_SLOT_HEAD = 1) into the main backpack slot 0
+  exercises:
+    - `handle_throw_item` source decoding for `pos.x == 0xFFFF && !(y & 0x40)`
+      → `ItemLocation::Inventory { slot }`
+    - destination decoding into the backpack container slot
+    - 0x78 InventoryItem S2C for the now-empty helmet slot
+    - 0x70 ContainerAddItem S2C for the backpack
+
+  If the helmet slot is empty, both servers reply with the same failure.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Open backpack → cid=0
+  - type: use_item
+    pos: [65535, 3, 0]
+    sprite_id: 1988
+    stack_pos: 0
+  - type: wait
+    ms: 200
+
+  # Move helmet (slot 1) → backpack slot 0
+  - type: move_item
+    from_pos: [65535, 1, 0]    # CONST_SLOT_HEAD
+    from_sprite: 3354           # leather helmet
+    from_stack: 0
+    to_pos: [65535, 64, 0]     # 0xFFFF, 0x40|0, slot 0
+    count: 1
+
+  - type: wait
+    ms: 400

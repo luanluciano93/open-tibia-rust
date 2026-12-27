@@ -1,0 +1,47 @@
+name: protocol_seq_use_item
+description: |
+  Validate packet ORDER for a self-use rune / potion (0x83 UseItemEx on
+  own position).
+
+  Scenario: drink a small health potion. Inventory slot CONST_SLOT_AMMO
+  (10), target = caster's own tile. This path flows through
+  `Actions::useItemEx` → rune callback → heal.
+
+  Expected ordered sequence:
+
+    1. 0x6C RemoveTileItem — the potion/vial removed from ammo slot
+       (`parseRemoveContainerItem` or `0x78 InventoryItem` with the
+       resulting empty vial, depending on Actions.xml).
+    2. 0x78 InventoryItem — ammo slot update (either empty vial or no
+       item if full-consume).
+    3. 0x83 MagicEffect — heal animation at caster tile.
+    4. 0xA3 CreatureHealthUpdate — new HP value.
+    5. 0xA0 PlayerStats — HP bar resync.
+    6. 0xB4 TextMessage — "You heal X hp." in MESSAGE_HEALED channel.
+
+  Charge decrement sub-case: for a rune with N charges, after the first
+  use we expect 0x78 InventoryItem carrying the new charge count rather
+  than the remove/add pair of a fully-consumed vial.
+
+  What this test catches:
+    - Stats packet sent BEFORE the inventory update (client briefly
+      shows full HP while item still present).
+    - Message before effect (text appears before animation).
+    - Charges not decremented (regression in `ItemAttribute::Charges`).
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: use_item_ex
+    from_pos: [65535, 10, 0]   # CONST_SLOT_AMMO
+    from_sprite: 266           # small health potion
+    from_stack: 0
+    to_pos: [32371, 32241, 7]  # th_item_tester's spawn tile (self)
+    to_sprite: 0
+    to_stack: 0
+
+  - type: wait
+    ms: 800

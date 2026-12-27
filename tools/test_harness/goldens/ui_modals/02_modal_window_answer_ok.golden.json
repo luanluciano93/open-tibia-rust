@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "modal_window_answer_ok",
+  "recorded_against": "canary",
+  "recorded_at": 1776045589,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "Say(ch=0, \"/modal_test_create\")",
+      "sent_payload_hex": "96 01 12 00 2F 6D 6F 64 61 6C 5F 74 65 73 74 5F\n63 72 65 61 74 65",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "description": "ModalWindowAnswer(win=1000, button=1, choice=0)",
+      "sent_payload_hex": "F9 E8 03 00 00 01 00",
+      "response_packets": []
+    }
+  ]
+}

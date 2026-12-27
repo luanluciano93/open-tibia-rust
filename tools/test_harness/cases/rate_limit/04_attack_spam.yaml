@@ -1,0 +1,136 @@
+name: rate_limit_attack_spam
+description: |
+  50 consecutive 0xA1 Attack opcodes toggling between a valid creature_id
+  and 0 (cancel). This hammers the attack state-change path more than the
+  damage path (server clamps attack ticks to combat interval in
+  `combat_system.rs`), so it's a good packet-frequency stress that won't
+  be masked by combat cooldowns.
+
+  Why toggle rather than all-attack? 50 identical `attack creature_id`
+  packets are deduplicated by the server into a single attack target, so
+  the rate limiter never sees them as distinct work. Alternating with
+  `creature_id = 0` (cancel) forces the server to actually process each
+  incoming packet.
+
+  Expected:
+    - 50 opcode parses succeed (well under 100 pps).
+    - No disconnect.
+    - Damage packets (0xB4, 0x8C) arrive at the natural combat interval,
+      NOT once per 0xA1 packet — Rust must match Canary's cadence.
+
+  The spawned rat is optional (attack on an invalid cid still parses),
+  but we spawn one so the golden captures realistic down-stream behaviour.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 1500
+
+  # 50 attack packets: alternating attack(rat) / cancel(0)
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+  - type: attack
+    creature_id: 900001
+  - type: attack
+    creature_id: 0
+
+  # Drain combat/packet pipeline
+  - type: wait
+    ms: 3000

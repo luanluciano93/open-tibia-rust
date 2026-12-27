@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "script_name": "rotate_item",
+  "recorded_against": "canary",
+  "recorded_at": 1775961426,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "description": "UseItem(pos=[65535,3,0], sprite=1988, stack=0)",
+      "sent_payload_hex": "82 FF FF 03 00 00 C4 07 00 FF",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 31,
+          "hex": "B4 15 1B 00 59 6F 75 20 63 61 6E 6E 6F 74 20 75\n73 65 20 74 68 69 73 20 6F 62 6A 65 63 74 2E"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "description": "MoveItem(from=[65535,64,0] sprite=2573 stack=0 → to=[32372,32241,7] count=1)",
+      "sent_payload_hex": "78 FF FF 40 00 00 0D 0A 00 74 7E F1 7D 07 01",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 24,
+          "hex": "B4 15 14 00 53 6F 72 72 79 2C 20 6E 6F 74 20 70\n6F 73 73 69 62 6C 65 2E"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "description": "RotateItem(pos=[32372,32241,7], sprite=2573, stack=1)",
+      "sent_payload_hex": "85 74 7E F1 7D 07 0D 0A 01",
+      "response_packets": []
+    }
+  ]
+}

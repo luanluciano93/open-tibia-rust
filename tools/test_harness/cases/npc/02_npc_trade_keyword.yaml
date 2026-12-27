@@ -1,0 +1,22 @@
+name: npc_trade_keyword
+description: |
+  Opens a merchant window through dialogue keywords only.
+  Assumes th_walker is already standing adjacent to Gorn at
+  (32377, 32200, 7); movement setup is intentionally out of scope.
+  Expected flow: "hi" focuses Gorn, then "trade" opens the shop list.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: say
+    channel: npc
+    text: "hi"
+  - type: wait
+    ms: 400
+  - type: say
+    channel: npc
+    text: "trade"
+  - type: wait
+    ms: 400

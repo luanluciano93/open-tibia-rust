@@ -1,0 +1,47 @@
+name: modal_window_spawn_via_talkaction
+description: |
+  Spawn a modal window on the player by issuing a "/modal_test_create"
+  talkaction. This is a PROBE case — it does not produce any C2S traffic
+  beyond the 0x96 Say packet, but it drives the server to emit a
+  0xFA SERVER_MODAL_DIALOG (send_modal_window) that subsequent cases
+  (02/03/04) can answer with 0xF9 ModalWindowAnswer.
+
+  REQUIRES A TEST TALKACTION HELPER:
+    data/scripts/talkactions/gm/modal_test_create.lua (MISSING)
+
+  The helper should unconditionally create a deterministic modal with:
+    - modalWindowId = 1000
+    - title   = "test_harness modal"
+    - message = "choose one"
+    - buttons:
+        id=1 "OK"     (default enter)
+        id=0 "Cancel" (default escape)
+    - choices:
+        id=10 "alpha"
+        id=11 "beta"
+        id=12 "gamma"
+
+  Scripts 02/03/04 depend on the server echoing those exact ids back.
+
+  Alternative (no talkaction): drive ModalWindow via a concrete in-game
+  entry point — e.g. the Wisdom of Solitude questline, the outfit room
+  NPC, or the house access-list "Set Access List" right-click. For a
+  dedicated harness probe, the talkaction is cheaper and deterministic.
+
+  If the helper is not installed, the case records a golden containing
+  only the standard "unknown talkaction" server nack and a default
+  CreatureSay echo — still useful to catch protocol regressions on the
+  say path itself, but USELESS for exercising 0xF9.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: 0        # TALKTYPE_SAY — talkactions are parsed from local say
+    text: "/modal_test_create"
+
+  - type: wait
+    ms: 600           # give the server time to emit 0xFA

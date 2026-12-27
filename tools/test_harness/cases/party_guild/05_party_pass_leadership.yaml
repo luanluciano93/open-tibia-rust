@@ -1,0 +1,20 @@
+name: party_pass_leadership
+description: |
+  Pass party leadership to another member using:
+    0xA6 + u32 member_creature_id
+
+  BLOCKED (Session 6): the happy path requires a two-player party with the
+  target member online and already joined.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # BLOCKED: needs party of 2 and runtime cid for th_combat.
+  - type: party_pass_leadership
+    creature_id: 900002
+
+  - type: wait
+    ms: 400

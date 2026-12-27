@@ -1,0 +1,809 @@
+name: soak_mem_channel_join_leave_100x
+description: |
+  SOAK (memoria): 100 ciclos de join + leave no mesmo channel para
+  verificar que o channel state nao vaza.
+
+  Fundamentos (ver src/rust/game/chat_system.rs):
+    - Channel membership e armazenado por channel -> HashSet<player_id>.
+    - Join adiciona entry; leave remove. Leak aqui = HashSet cresce sem
+      limpar OU o opposite (entries fantasmas apos leave).
+    - 0xAC envia "open channel" em cada join; 0xB3 em leave.
+    - tick.rs retem/descarta channels vazios periodicamente.
+
+  Fluxo:
+    1. 100x: join_channel 9 (Help) + 200ms + leave_channel 9 + 200ms.
+    2. 10s de idle ao final para observar retain/clean.
+
+  Runtime: ~100 ciclos * 400ms = ~40s + 10s idle + overhead = ~60s.
+  Nao e "longo" por duracao, mas e soak por VOLUME de operacoes.
+
+  Regression targets:
+    - HashSet de members do channel 9 fica com 100 entries fantasmas.
+    - Channel 9 nao e descartado apos vazio (stays in map forever).
+    - Cada join realoca mem sem reuso.
+    - 0xB3 leave nao enviado quando eh o ultimo membro.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Bloco 1-10
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 150
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 500
+
+  # Nota: 20 ciclos feitos acima. Para chegar aos 100, repete os proximos
+  # blocos abaixo.
+
+  # Bloco 11-30 (20 ciclos condensados com waits 100ms)
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 500
+
+  # Bloco 31-60 (30 ciclos com 100ms)
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 500
+
+  # Bloco 61-100 (40 ciclos)
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 100
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 500
+
+  # 10s de idle para retain processar channels vazios
+  - type: ping
+  - type: wait
+    ms: 5000
+  - type: ping
+  - type: wait
+    ms: 5000

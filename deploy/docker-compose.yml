@@ -1,0 +1,89 @@
+# Open Tibia Rust — stack base
+#
+# Sobe 2 services: mariadb + open-tibia-rust.
+# Project name e portas vem de .env (gerenciado pelo deploy/up.sh).
+#
+# Uso:
+#   ./deploy/up.sh dev               # offset 100
+#   ./deploy/up.sh agentA 200        # offset 200
+#
+# Comandos diretos (sem helper):
+#   docker compose -p canary-dev --env-file deploy/.env up -d
+#   docker compose -p canary-dev logs -f open-tibia-rust
+#   docker compose -p canary-dev down
+
+name: canary-${INSTANCE:-dev}
+
+services:
+  mariadb:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-changeme_root}
+      MARIADB_DATABASE: ${MYSQL_DATABASE:-canary}
+      MARIADB_USER: ${MYSQL_USER:-canary}
+      MARIADB_PASSWORD: ${MYSQL_PASSWORD:-changeme_app}
+    ports:
+      # Exposto no host para AAC externo / HeidiSQL / MySQL Workbench.
+      - "${PORT_MYSQL:-3406}:3306"
+    volumes:
+      # Dados persistentes (volume named — nao bind mount, melhor perf no Win/WSL)
+      - mysql_data:/var/lib/mysql
+      # Schema importado no primeiro boot (volume novo). Bind mount read-only do
+      # schema.sql da raiz do projeto.
+      - ../schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      # Init custom adicional (seeds, migrations) — pasta opcional, ignorada se vazia
+      - ./mysql/init:/docker-entrypoint-initdb.d/extra:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - default
+
+  open-tibia-rust:
+    build:
+      context: ..
+      dockerfile: deploy/server/Dockerfile
+    image: open-tibia-rust:${INSTANCE:-dev}
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    environment:
+      # Conexao com MariaDB (resolvido via DNS do compose: hostname = service name)
+      MYSQL_HOST: mariadb
+      MYSQL_PORT: 3306
+      MYSQL_USER: ${MYSQL_USER:-canary}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-changeme_app}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-canary}
+      # Logging
+      RUST_LOG: ${RUST_LOG:-info}
+      # Backtrace completo em qualquer panic (incluindo Lua callbacks, scheduler
+      # callbacks, Mutex poison). main.rs ja seta este default mas explicitar
+      # aqui garante visibilidade caso o env do container substitua.
+      RUST_BACKTRACE: ${RUST_BACKTRACE:-full}
+      # Quanto tempo o entrypoint espera o DB responder antes de abortar
+      WAIT_FOR_DB_SECONDS: 90
+    ports:
+      - "${PORT_GAME:-7273}:7173"
+      - "${PORT_STATUS:-7271}:7171"
+    volumes:
+      # Datapack montado read-only (hot edits do host pegam reload Lua via /reload).
+      # Se voce trabalha com datapack mutavel, pode tirar o :ro.
+      - ${DATAPACK_PATH:-../data}:/app/data:ro
+      - ${DATAPACK_GLOBAL_PATH:-../data-otservbr-global}:/app/data-otservbr-global:ro
+    networks:
+      - default
+
+networks:
+  default:
+    # Network name compose-padrao: canary-${INSTANCE}_default
+    # Outros stacks (ex: AAC) podem se conectar declarando esta network como external.
+    name: canary-${INSTANCE:-dev}_default
+
+volumes:
+  mysql_data:
+    name: canary-${INSTANCE:-dev}_mysql_data

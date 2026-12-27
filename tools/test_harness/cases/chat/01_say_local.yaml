@@ -1,0 +1,19 @@
+name: say_local
+description: |
+  Local chat smoke test for opcode 0x96 using the default/local channel.
+  Intended wire shape:
+    0x96 + TALKTYPE_SAY (0x01) + string text
+
+  The semantic `channel: 0` here means local/default speech and should not
+  serialize an extra u16 channel id before the string payload.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: say
+    channel: 0
+    text: "th local hello"
+  - type: wait
+    ms: 400

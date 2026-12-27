@@ -1,0 +1,40 @@
+name: trade_buy_simple
+description: |
+  Minimal NPC buy flow variant: buy 1 rope (item 3003, 50 gold) from
+  Gorn, then do NOT close the shop — leaving the shop window open tests
+  that the trade window persists across the buy transaction.
+
+  Complementary to npc/03_npc_shop_buy.yaml (which closes). This case
+  focuses on:
+    - buy packet acceptance
+    - gold decrement in inventory
+    - updated 0x7B shop-update packet still carrying the shop offers
+
+  NOTE: requires th_walker adjacent to Gorn at (32377, 32200, 7). Use
+  /test_teleport to pre-position before recording the golden.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: say
+    channel: npc
+    text: "hi"
+  - type: wait
+    ms: 400
+  - type: say
+    channel: npc
+    text: "trade"
+  - type: wait
+    ms: 600
+
+  - type: buy_item
+    item_id: 3003
+    count: 1
+    amount: 1
+    ignore_cap: false
+    in_backpacks: false
+
+  - type: wait
+    ms: 800

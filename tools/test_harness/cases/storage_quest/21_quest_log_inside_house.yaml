@@ -1,0 +1,15 @@
+name: quest_log_inside_house
+description: |
+  Request C2S 0xF0 QuestLog from a house tile instead of the default
+  temple spawn. Uses a Theater Avenue 7, Flat 04 coordinate.
+
+character: th_walker
+start_at: [32348, 31780, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: quest_log
+
+  - type: wait
+    ms: 400

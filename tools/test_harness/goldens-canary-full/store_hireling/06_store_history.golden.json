@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "script_name": "store_history",
+  "recorded_against": "canary",
+  "recorded_at": 1776573789,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_clear_store_history\")",
+      "sent_payload_hex": "96 01 19 00 2F 74 65 73 74 5F 63 6C 65 61 72 5F\n73 74 6F 72 65 5F 68 69 73 74 6F 72 79",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 54,
+          "hex": "6A FB 7F F3 7D 0F 01 61 00 00 00 00 00 10 0E 00\n10 01 0A 00 4D 72 2E 20 50 75 6E 69 73 68 64 02\nEA 00 00 00 00 00 00 00 00 00 00 EB 00 00 00 00\n00 01 00 FF 00 01"
+        }
+      ]
+    }
+  ]
+}

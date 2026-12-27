@@ -1,0 +1,38 @@
+name: modal_window_with_choices
+description: |
+  Answer a modal window while also selecting one of its radio-button
+  choices. Tibia modal windows support BOTH:
+    - a list of buttons (one of which is clicked to submit)
+    - an optional list of "choices" (single-select radio group)
+  The 0xF9 wire frame carries `button` and `choice` as two independent
+  u8 fields; the Lua callback receives both and can branch on either.
+
+  This case picks:
+    button = 1 (OK)
+    choice = 11 (beta)  ← middle entry of the helper's 3 choices
+
+  It also probes a boundary: the server must tolerate `choice = 255`
+  (a client sending garbage) without crashing. That edge is covered by
+  an informal follow-up (see _README.md "Known gaps — 0xF9 coverage").
+  Here we just verify the happy path.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: 0
+    text: "/modal_test_create"
+
+  - type: wait
+    ms: 400
+
+  - type: modal_window_answer
+    window_id: 1000
+    button: 1          # OK
+    choice: 11         # beta
+
+  - type: wait
+    ms: 400

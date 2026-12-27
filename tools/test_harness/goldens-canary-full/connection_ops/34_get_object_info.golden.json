@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "script_name": "get_object_info",
+  "recorded_against": "canary",
+  "recorded_at": 1776571215,
+  "notes": "",
+  "login_burst_count": 4,
+  "actions": []
+}

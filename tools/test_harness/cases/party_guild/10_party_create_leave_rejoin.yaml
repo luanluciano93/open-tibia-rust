@@ -1,0 +1,53 @@
+name: party_create_leave_rejoin
+description: |
+  COMBINATORIAL: invite -> leave -> rejoin cycle.
+
+  BLOCKED: requires a second live connection (th_combat) for the invited
+  player. Single-connection harness limitation. Authored here for
+  scaffolding; runnable once multi-player harness support lands.
+
+  Steps once unblocked:
+    1. th_walker sends InviteToParty targeting th_combat (0xA3).
+    2. th_combat accepts (0xA4 JoinParty) — requires a 2nd connection.
+    3. th_combat leaves (0xA7 LeaveParty).
+    4. th_walker sends another InviteToParty targeting th_combat.
+    5. th_combat accepts again.
+
+  Expected: consistent party-state messages across both cycles (invite,
+  join, leave, invite, join). Party state should NOT carry over from
+  the first cycle (e.g. shared-exp toggle reset to default, etc.).
+
+  For the single-connection version below, we only exercise the
+  inviter side: the golden will capture the repeated invite message
+  sequence + cancel/expire behavior.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Invite 1 (hardcoded cid 900002 — replaced at runtime if SPAWNED_CID
+  # support expands to online players)
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 800
+
+  # Revoke (simulates the leave path from inviter side)
+  - type: party_revoke
+    creature_id: 900002
+  - type: wait
+    ms: 800
+
+  # Invite again
+  - type: party_invite
+    creature_id: 900002
+  - type: wait
+    ms: 800
+
+  # Revoke again to leave clean state
+  - type: party_revoke
+    creature_id: 900002
+  - type: wait
+    ms: 500

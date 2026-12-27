@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "script_name": "walk_into_wall_recover",
+  "recorded_against": "canary",
+  "recorded_at": 1776385609,
+  "notes": "",
+  "login_burst_count": 8,
+  "actions": [
+    {
+      "index": 1,
+      "description": "Walk(West)",
+      "sent_payload_hex": "68",
+      "response_packets": [
+        {
+          "opcode": "0xA0",
+          "len": 61,
+          "hex": "A0 1F 00 00 00 F4 01 00 00 00 00 00 00 D0 7B EF\n00 00 00 00 00 64 00 00 00 64 00 00 00 00 00 64\n00 F6 00 00 00 F4 01 00 00 B8 D8 09 DC 05 00 00\n00 00 00 00 00 00 00 00 00 00 00 00 00"
+        },
+        {
+          "opcode": "0x6D",
+          "len": 1,
+          "hex": "6D"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "description": "Walk(North)",
+      "sent_payload_hex": "65",
+      "response_packets": [
+        {
+          "opcode": "0x6D",
+          "len": 1,
+          "hex": "6D"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "description": "Walk(South)",
+      "sent_payload_hex": "67",
+      "response_packets": [
+        {
+          "opcode": "0x6D",
+          "len": 1,
+          "hex": "6D"
+        }
+      ]
+    }
+  ]
+}

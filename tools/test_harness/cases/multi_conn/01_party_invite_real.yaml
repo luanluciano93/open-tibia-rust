@@ -1,0 +1,75 @@
+name: party_invite_real
+description: |
+  Real multi-connection party invite flow. Two characters log in on separate
+  TCP connections. Leader invites invitee; invitee sees the 0xA4 update and
+  joins; leader sees invitee appear in the party; leader disbands.
+
+  This case is the showcase for the multi-actor YAML form — see
+  tools/test_harness/MULTI_CONN.md for full grammar.
+
+  The creature_id placeholders (900001/900002) are expected to be resolved
+  at runtime once name→cid resolution lands (currently documented in the
+  MULTI_CONN Future Work section). For the first record, prefer running
+  the two chars at a known location (start_at) and supplying concrete
+  creature_ids via a `/test_whoami` talkaction if available; otherwise
+  this case records but cannot stably replay.
+
+actors:
+  - id: leader
+    character: th_walker
+    # account/password fall back to CLI --account/--password
+  - id: invitee
+    character: th_hunter
+    account: th_hunter@test.local
+    password: test
+
+start_at: [32369, 32241, 7]
+
+actions:
+  # Give both clients a moment to settle after their login bursts.
+  - type: wait
+    ms: 500
+
+  # Both chars greet locally so the golden captures each actor emitting a
+  # 0xAA creature-say packet independently (useful sanity check that the
+  # two connections really are separate).
+  - actor: leader
+    type: say
+    channel: 0
+    text: "leader ready"
+
+  - actor: invitee
+    type: say
+    channel: 0
+    text: "invitee ready"
+
+  - type: wait
+    ms: 300
+
+  # Leader invites. The real creature_id for th_hunter must be plugged in
+  # by the operator today (no runtime lookup yet); 900002 is a sentinel
+  # that will be resolved in a follow-up. Until then the golden captures
+  # whatever response the server produces (usually MESSAGE_FAILURE).
+  - actor: leader
+    type: party_invite
+    creature_id: 900002
+
+  - type: wait
+    ms: 300
+
+  # Invitee joins — same caveat about the creature_id of the leader.
+  - actor: invitee
+    type: party_join
+    creature_id: 900001
+
+  - type: wait
+    ms: 300
+
+  # Leader leaves the party. This must ALWAYS produce an update to both
+  # clients' party widget — good coverage even without creature-id
+  # resolution working yet.
+  - actor: leader
+    type: party_leave
+
+  - type: wait
+    ms: 300

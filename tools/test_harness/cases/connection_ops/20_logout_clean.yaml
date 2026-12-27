@@ -1,0 +1,21 @@
+name: logout_clean
+description: |
+  BLOCKED by action.rs only. The Rust parser already recognizes 0x14
+  `Logout`, and the server side routes it through the world loop instead of
+  treating it as a no-op.
+
+  Intended wire format:
+      u8 opcode = 0x14
+
+  Record this only from an idle, out-of-combat state. Once the harness gains
+  a `logout` action, keep this as the final action in the script because the
+  connection is expected to close immediately after the packet is processed.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # PLACEHOLDER - would be:
+  #   - type: logout

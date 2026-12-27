@@ -1,0 +1,30 @@
+name: depot_search_by_name
+description: |
+  Variant of houses_market/11_depot_search.yaml. Queries a DIFFERENT
+  item id (platinum coin 3035) to assert the depot search correctly
+  reports a stackable currency.
+
+  Platinum coins are stackable with high counts in any depot; the search
+  should return the aggregate count across every depot box + inbox. This
+  exercises the "stackable aggregation" branch of build_depot_search_detail
+  separately from the "non-stackable enumeration" branch covered by the
+  dragon shield search (case 11).
+
+  Regressions:
+    - stackable aggregation double-counting
+    - inbox count excluded
+    - wrong item icon / tier byte written for stackables
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Precondition: depot already open (operator runs case 10 first)
+  - type: depot_search_item_request
+    item_id: 3035         # platinum coin — stackable
+    tier: 0
+
+  - type: wait
+    ms: 400

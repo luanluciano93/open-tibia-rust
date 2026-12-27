@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "npc_quest_mission",
+  "recorded_against": "canary",
+  "recorded_at": 1776045113,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "Say(ch=npc, \"hi\")",
+      "sent_payload_hex": "96 0A 00 00 02 00 68 69",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "description": "Say(ch=npc, \"mission\")",
+      "sent_payload_hex": "96 0A 00 00 07 00 6D 69 73 73 69 6F 6E",
+      "response_packets": []
+    }
+  ]
+}

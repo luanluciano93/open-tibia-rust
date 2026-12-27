@@ -1,0 +1,38 @@
+name: container_drop_on_tile
+description: |
+  Open the backpack (cid=0), then drop the first item (slot 0) onto the
+  tile north of th_item_tester's spawn (32371, 32240, 7).
+
+  This exercises the container→ground path in `handle_throw_item` and the
+  resulting 0x6A AddTileItem broadcast. Map updates + creature visibility
+  are sensitive to stack_pos — a regression here was the original door-crash
+  bug fixed in session 10.
+
+  Spawn of th_item_tester: (32371, 32241, 7).
+  Target tile: (32371, 32240, 7) — one step north, expected walkable temple
+  floor on both servers.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Open backpack
+  - type: use_item
+    pos: [65535, 3, 0]
+    sprite_id: 1988
+    stack_pos: 0
+  - type: wait
+    ms: 200
+
+  # Drop backpack slot 0 onto the tile north of spawn
+  - type: move_item
+    from_pos: [65535, 64, 0]   # backpack cid=0, slot 0
+    from_sprite: 0
+    from_stack: 0
+    to_pos: [32371, 32240, 7]
+    count: 1
+
+  - type: wait
+    ms: 400

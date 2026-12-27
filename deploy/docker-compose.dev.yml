@@ -1,0 +1,46 @@
+# Override de DESENVOLVIMENTO local.
+#
+# Aplica em CIMA do docker-compose.yml base. Diferencas:
+# - Datapack montado read-WRITE (Lua hot-edit no host, server faz /reload)
+# - RUST_LOG default = debug (mais verbose)
+# - schema.sql via bind mount RW (deixa rodar SQL adhoc se necessario)
+#
+# Uso:
+#   ./deploy/up.sh dev --dev          # offset 100 + override dev
+#   ./deploy/up.sh agentA 200 --dev   # offset 200 + override dev
+#
+# Note: este file NAO sobe sozinho — sempre combina com o base.
+# O up.sh injeta -f docker-compose.yml -f docker-compose.dev.yml automaticamente
+# quando voce passa --dev.
+#
+# Para rebuild apos mudar src/Rust:
+#   ./deploy/up.sh dev --dev --build
+#
+# Para hot-reload Lua sem restart:
+#   docker compose -p canary-dev exec open-tibia-rust /app/open-tibia-rust --reload
+#   (ou via talkaction /reload no client se voce tiver permissao GM)
+
+services:
+  open-tibia-rust:
+    environment:
+      # Override: debug por default
+      RUST_LOG: ${RUST_LOG:-debug,canary::network=info,canary::game::tick=info}
+    volumes:
+      # Tira o :ro — datapack mutavel (server pode escrever, voce edita do host)
+      - ${DATAPACK_PATH:-../data}:/app/data
+      - ${DATAPACK_GLOBAL_PATH:-../data-otservbr-global}:/app/data-otservbr-global
+      # Mount do schema pra rodar comandos adhoc (apenas referencia, nao executa)
+      - ../schema.sql:/app/schema.sql:ro
+    # Permite usar gdb/strace/perf attached ao container para debug
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - seccomp:unconfined
+
+  mariadb:
+    # Em dev expomos tambem a porta padrao do MariaDB pra ferramentas externas
+    # via localhost:${PORT_MYSQL} ja funciona — este block e so para deixar
+    # o usuario customizar mais facil sem mexer no base
+    environment:
+      # Sob dev, log mais verbose do MariaDB se quiser inspecionar slow queries
+      MARIADB_AUTO_UPGRADE: "1"

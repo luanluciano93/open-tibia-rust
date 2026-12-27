@@ -1,0 +1,45 @@
+name: negative_trade_out_of_range
+description: |
+  NEGATIVE TEST: attempt to trade with an NPC while standing outside
+  the NPC's interaction range. Expected:
+    - 0xB4 MESSAGE_FAILURE / RETURNVALUE_NOTPOSSIBLE
+    - NO shop window (0x7A response blob)
+    - NPC does not respond to keywords until in range
+
+  Bugs this guards against:
+    - range check bypassed for shop-buy dispatch (0x7A)
+    - shop state leaks from a prior close_shop without clearing
+    - NPC auto-follows and engages outside its tether
+
+  Recording prerequisite:
+    - teleport to a tile far from Gorn (Gorn is at ~32377,32200,7)
+    - spawn-point at (32369,32241,7) is ~40 tiles south of Gorn,
+      comfortably out of range
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 400
+
+  # Far from Gorn. Shout "hi" (yell channel). NPC should NOT respond.
+  - type: say
+    channel: yell
+    text: "hi gorn"
+  - type: wait
+    ms: 500
+
+  # Attempt direct buy without being near an NPC — server must reject.
+  - type: buy_item
+    item_id: 3003
+    count: 1
+    amount: 1
+    ignore_cap: false
+    in_backpacks: false
+  - type: wait
+    ms: 500

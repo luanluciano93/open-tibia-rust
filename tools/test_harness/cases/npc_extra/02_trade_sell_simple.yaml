@@ -1,0 +1,39 @@
+name: trade_sell_simple
+description: |
+  Sell a single item via 0x7B SellItem to Gorn after the shop window is
+  open. th_walker seed inventory contains a few ropes (or any common
+  Gorn-buyable item); we sell one and observe the gold increment and
+  updated inventory packet.
+
+  Regression targets:
+    - sell amount > stack size returning error
+    - gold not credited
+    - item still present after sell
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: say
+    channel: npc
+    text: "hi"
+  - type: wait
+    ms: 400
+  - type: say
+    channel: npc
+    text: "trade"
+  - type: wait
+    ms: 600
+
+  - type: sell_item
+    item_id: 3003          # rope — Gorn buys these
+    count: 1
+    amount: 1
+    ignore_equipped: false
+
+  - type: wait
+    ms: 500
+  - type: close_shop
+  - type: wait
+    ms: 400

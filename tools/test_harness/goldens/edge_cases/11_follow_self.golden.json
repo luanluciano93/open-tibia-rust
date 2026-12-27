@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "script_name": "follow_self",
+  "recorded_against": "canary",
+  "recorded_at": 1776044891,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "description": "Follow(cid=900001)",
+      "sent_payload_hex": "A2 A1 BB 0D 00",
+      "response_packets": [
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "description": "Follow(cid=0)",
+      "sent_payload_hex": "A2 00 00 00 00",
+      "response_packets": []
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+name: party_join
+description: |
+  Accept a party invite using the current parser contract:
+    0xA4 + u32 leader_creature_id
+
+  This is the "join party" packet, not the initial invite packet.
+  The client sends the leader's creature id after receiving an invite.
+
+  BLOCKED (Session 6): requires a prior live invite from another
+  connection and the leader must still be online when the packet is sent.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # BLOCKED: needs prior invite from th_walker and runtime leader cid.
+  - type: party_join
+    creature_id: 900001
+
+  - type: wait
+    ms: 400

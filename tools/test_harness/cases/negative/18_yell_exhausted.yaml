@@ -1,0 +1,55 @@
+name: negative_yell_exhausted
+description: |
+  NEGATIVE TEST: send two yell (0x96 TALKTYPE_YELL) packets within
+  under 1 second. Expected:
+    - first yell broadcasts normally (0xAA TALKTYPE_YELL to spectators)
+    - second yell is rejected with 0xB4 MESSAGE_FAILURE "You are
+      exhausted." (RETURNVALUE_YOUAREEXHAUSTED) — Canary enforces
+      ~30s yell cooldown for non-GMs
+
+  Bugs this guards against:
+    - yell exhaustion timer not armed per-player
+    - GM bypass accidentally applied to non-GMs
+    - second yell leaks through as regular TALKTYPE_SAY (silent
+      downgrade)
+
+  Recording note:
+    - th_chatter IS gamemaster (GM can bypass yell cooldown). To
+      avoid coincident MATCH, this test uses /test_assert_demote_tmp
+      to temporarily strip GM group before the yells and restore after.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_assert_demote_tmp"
+  - type: wait
+    ms: 300
+
+  # First yell — should succeed
+  - type: say
+    channel: yell
+    text: "first yell loud"
+  - type: wait
+    ms: 200
+
+  # Second yell (under cooldown) — should be rejected with exhausted msg
+  - type: say
+    channel: yell
+    text: "second yell fast"
+  - type: wait
+    ms: 800
+
+  # Restore GM group
+  - type: say
+    text: "/test_assert_demote_tmp restore"
+  - type: wait
+    ms: 300

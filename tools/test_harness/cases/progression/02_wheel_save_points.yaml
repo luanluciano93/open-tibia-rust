@@ -1,0 +1,47 @@
+name: wheel_save_points
+description: |
+  Distribute wheel points across the first few slots. The client sends
+  0x62 `CLIENT_SAVE_WHEEL` with a raw payload of (slot_id u8, points u16 LE)
+  triplets packed sequentially — matches `PlayerWheel::save_slot_points`
+  in src/rust/creatures/player/wheel.rs:582.
+
+  th_combat is level 100 in the seed, which grants 50 wheel points
+  (`get_wheel_points(100) == 50`, from wheel.rs:217). We spend 8 points
+  across 4 slots leaving 42 unspent — recalculate() must not panic on
+  partial allocations.
+
+  Expected server-side effect:
+    - player.wheel.raw_data updated
+    - player.wheel.slot_points[1..=4] populated
+    - player.wheel.recalculate(vocation) runs
+    - NO S2C packet is sent in reply (SaveWheel is fire-and-forget)
+
+  The diff is therefore over the silence + any condition/stat refresh.
+
+  Prereqs:
+    - must have opened the wheel first (many implementations gate save
+      on window_open flag — call 01_wheel_open first or inline it)
+    - level >= 50 (th_combat is 100)
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Pre-open the window so the server accepts save (defensive).
+  - type: wheel_open
+    owner_id: 268449792  # PLACEHOLDER
+  - type: wait
+    ms: 300
+
+  # 0x62 CLIENT_SAVE_WHEEL — spend 2 points in each of slots 1..=4.
+  - type: wheel_save_points
+    slots:
+      - { slot: 1, points: 2 }
+      - { slot: 2, points: 2 }
+      - { slot: 3, points: 2 }
+      - { slot: 4, points: 2 }
+
+  - type: wait
+    ms: 400

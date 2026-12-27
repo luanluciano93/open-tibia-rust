@@ -1,0 +1,35 @@
+name: request_monster_podium
+description: |
+  Request the monster podium window by USING a real podium item on the ground.
+  The client-side response under test is S2C 0xC2 MonsterPodiumWindow, but the
+  C2S trigger is regular 0x82 UseItem on the podium tile.
+
+  This case intentionally uses only existing harness actions:
+      0x82 UseItem + Position + sprite_id + stack_pos
+
+  Placeholder setup used by the other cosmetics cases:
+      pos       = [32369, 32240, 7]  # north tile from spawn
+      sprite_id = 38707              # podium of vigour
+      stack_pos = 1
+
+  `seed_test_db.sql` does not spawn any podium items, so the operator must
+  place/spawn a real podium at this tile before recording.
+
+  Current Rust note:
+  `send_monster_podium_window()` exists in `send.rs`, but there is no obvious
+  call site on this branch. Expect either a divergence against Canary or no
+  podium window until that hook is wired.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: use_item
+    pos: [32369, 32240, 7]
+    sprite_id: 38707
+    stack_pos: 1
+
+  - type: wait
+    ms: 500

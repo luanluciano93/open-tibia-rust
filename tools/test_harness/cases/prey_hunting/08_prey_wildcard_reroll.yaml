@@ -1,0 +1,45 @@
+name: prey_wildcard_reroll
+description: |
+  Open the "all monsters" wildcard list on prey slot 0. Sends C2S
+  0xEB with:
+
+      u8 slot   = 0    (PreySlot_First)
+      u8 action = 3    (PreyAction_ListAll_Cards)
+
+  per `parse.rs:1660` and C++ `parsePreyAction:3238`. Action 3 has
+  NO extra payload — it purely asks the server to move the slot
+  into `PreyDataState_WildcardSelection` and send the full bestiary
+  monster list for free selection. Internally the server charges
+  `PREY_SELECTION_LIST_PRICE` wildcards (a separate resource from
+  normal prey cards — wildcards are tracked via the store and have
+  no dedicated `Resource_t` enum value in Canary).
+
+  `IOPrey::parsePreyAction:322` rejects the packet unless the player
+  has enough wildcards. `th_combat` starts with 0 wildcards, so the
+  expected Canary reply is an error text + no state transition.
+
+  The task brief numbered this as "action=7" — the real C++ enum
+  uses action=3 for `PreyAction_ListAll_Cards`. See _README.md.
+
+  The follow-up packet (`action=4` `PreyAction_ListAll_Selection`
+  with a u16 race_id) is NOT exercised here — it requires the
+  wildcard list to be populated first, and there is no way to
+  guarantee that order in a single harness case.
+
+  Expected Canary reply (with seed state):
+    - sendFYIBox "You don't have any Prey Wildcards available." or
+      equivalent error text, no 0xE9 prey update.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # 0xEB PreyAction: slot 0, action 3 = PreyAction_ListAll_Cards.
+  - type: prey_action
+    slot: 0
+    action: 3
+
+  - type: wait
+    ms: 400

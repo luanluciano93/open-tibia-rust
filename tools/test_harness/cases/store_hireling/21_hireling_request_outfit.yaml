@@ -1,0 +1,50 @@
+name: hireling_request_outfit
+description: |
+  Works today — this case uses the existing `say` action with
+  `channel: "npc"` (TALKTYPE_NPC_TO = 0x0A). The hireling rename / outfit /
+  food change flow in Canary is driven by the hireling NPC-like dialog in
+  `data/modules/hireling_lobby/` (or the equivalent Lua script under
+  `data/scripts/npcs/`), so at the wire level it is just ordinary
+  0x96 SAY with a channel=npc variant.
+
+  Cipsoft client flow the hireling UI triggers under the hood:
+      player says "hi"       → npc greets
+      player says "outfit"   → npc offers outfit list
+      player says "sellsword"→ npc applies outfit transformation
+
+  For this case to actually advance the dialog you need a hireling NPC
+  standing near the seeded position. Either:
+    1. spawn one via `/test_spawn_hireling th_combat` (preferred), OR
+    2. re-seed `th_combat` adjacent to an existing hireling spawn in
+       `data-otservbr-global/world/otservbr-spawn.xml`.
+
+  If neither is set up at record time, the capture will only contain the
+  server's "there is no one to talk to" response — still a valid golden
+  for the opcode itself, just not a full scenario.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: npc
+    text: "hi"
+
+  - type: wait
+    ms: 300
+
+  - type: say
+    channel: npc
+    text: "outfit"
+
+  - type: wait
+    ms: 300
+
+  - type: say
+    channel: npc
+    text: "sellsword"
+
+  - type: wait
+    ms: 400

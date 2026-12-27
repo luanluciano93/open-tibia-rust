@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "script_name": "ping",
+  "recorded_against": "canary",
+  "recorded_at": 1776570563,
+  "notes": "",
+  "login_burst_count": 4,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Ping",
+      "sent_payload_hex": "1D",
+      "response_packets": [
+        {
+          "opcode": "0x1E",
+          "len": 1,
+          "hex": "1E"
+        }
+      ]
+    }
+  ]
+}

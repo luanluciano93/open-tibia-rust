@@ -1,0 +1,37 @@
+name: reward_chest_collect
+description: |
+  Populate the reward chest with multiple stacks, then collect one
+  slot. Duplicate of quest_boss/05 but lives here to keep the
+  boss_quest combinatorial batch self-contained.
+
+  Flow:
+    1. /test_populate_rewards 2160 10 2  — seed 2 slots × 10 cc
+    2. 0xFF RewardChestCollect on slot 1 — collect first stack
+    3. 0xFF RewardChestCollect on slot 2 — collect second stack
+
+  Expected S2C: 0xB4 confirmation + inventory / depot inbox updates.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_populate_rewards 2160 10 2"
+  - type: wait
+    ms: 400
+
+  - type: reward_chest_collect
+    pos: [32369, 32241, 7]
+    item_id: 2160
+    stack_pos: 1
+  - type: wait
+    ms: 300
+
+  - type: reward_chest_collect
+    pos: [32369, 32241, 7]
+    item_id: 2160
+    stack_pos: 2
+  - type: wait
+    ms: 500

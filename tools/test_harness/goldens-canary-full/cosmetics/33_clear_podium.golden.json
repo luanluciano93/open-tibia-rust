@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "script_name": "clear_podium",
+  "recorded_against": "canary",
+  "recorded_at": 1776571299,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "SetMonsterPodium(pos=[32369,32240,7], sprite=38707, stack=1, race=0, dir=2, visible=false)",
+      "sent_payload_hex": "9F 71 7E F0 7D 07 33 97 01 00 00 02 00 00",
+      "response_packets": []
+    }
+  ]
+}

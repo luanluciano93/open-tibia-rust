@@ -1,0 +1,762 @@
+{
+  "config": {
+    "n_bots": 100,
+    "duration_s": 60,
+    "ramp_up_s": 15,
+    "ramp_down_s": 15,
+    "host": "127.0.0.1",
+    "port": 7173,
+    "login_url": "http://127.0.0.1:8765/",
+    "account_prefix": "stress_bot_"
+  },
+  "summary": {
+    "bots_spawned": 100,
+    "bots_connected": 100,
+    "bots_completed": 100,
+    "bots_failed": 0,
+    "total_actions": 3772,
+    "total_packets": 19808,
+    "total_bytes": 920344,
+    "actions_per_sec": 48.22265645170345,
+    "avg_latency_ms": 207.9759469173348,
+    "p50_latency_ms": 178.0,
+    "p95_latency_ms": 383.0,
+    "p99_latency_ms": 749.0,
+    "max_latency_ms": 1874,
+    "errors": {
+      "timeout": 9
+    },
+    "actions_by_kind": {
+      "fight_mode": 202,
+      "look_around": 393,
+      "request_channels": 195,
+      "say": 757,
+      "stop_auto_walk": 200,
+      "turn": 414,
+      "walk": 1611
+    },
+    "wall_time_s": 78.2204938
+  },
+  "timeline": [
+    {
+      "t_ms": 1,
+      "bots_connected": 0,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 0.0,
+      "packets_per_sec": 0.0,
+      "avg_latency_ms": 0.0
+    },
+    {
+      "t_ms": 1007,
+      "bots_connected": 7,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 0.0,
+      "packets_per_sec": 0.0,
+      "avg_latency_ms": 0.0
+    },
+    {
+      "t_ms": 2006,
+      "bots_connected": 13,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 1.0,
+      "packets_per_sec": 0.0,
+      "avg_latency_ms": 0.0
+    },
+    {
+      "t_ms": 3006,
+      "bots_connected": 19,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 6.0,
+      "packets_per_sec": 9.0,
+      "avg_latency_ms": 177.2
+    },
+    {
+      "t_ms": 4007,
+      "bots_connected": 25,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 7.0,
+      "packets_per_sec": 19.0,
+      "avg_latency_ms": 213.0
+    },
+    {
+      "t_ms": 5006,
+      "bots_connected": 32,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 13.0,
+      "packets_per_sec": 28.0,
+      "avg_latency_ms": 172.53846153846155
+    },
+    {
+      "t_ms": 6006,
+      "bots_connected": 38,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 18.0,
+      "packets_per_sec": 23.0,
+      "avg_latency_ms": 175.47058823529412
+    },
+    {
+      "t_ms": 7005,
+      "bots_connected": 44,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 14.0,
+      "packets_per_sec": 20.0,
+      "avg_latency_ms": 175.33333333333334
+    },
+    {
+      "t_ms": 8006,
+      "bots_connected": 50,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 27.0,
+      "packets_per_sec": 29.0,
+      "avg_latency_ms": 176.9047619047619
+    },
+    {
+      "t_ms": 9006,
+      "bots_connected": 57,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 27.0,
+      "packets_per_sec": 33.0,
+      "avg_latency_ms": 178.46153846153845
+    },
+    {
+      "t_ms": 10006,
+      "bots_connected": 63,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 34.0,
+      "packets_per_sec": 45.0,
+      "avg_latency_ms": 181.67741935483872
+    },
+    {
+      "t_ms": 11006,
+      "bots_connected": 70,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 33.0,
+      "packets_per_sec": 29.0,
+      "avg_latency_ms": 179.9090909090909
+    },
+    {
+      "t_ms": 12007,
+      "bots_connected": 76,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 30.0,
+      "packets_per_sec": 46.0,
+      "avg_latency_ms": 175.91176470588235
+    },
+    {
+      "t_ms": 13007,
+      "bots_connected": 82,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 52.0,
+      "packets_per_sec": 65.0,
+      "avg_latency_ms": 177.04444444444445
+    },
+    {
+      "t_ms": 14006,
+      "bots_connected": 88,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 31.0,
+      "packets_per_sec": 102.0,
+      "avg_latency_ms": 179.15151515151516
+    },
+    {
+      "t_ms": 15006,
+      "bots_connected": 95,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 53.0,
+      "packets_per_sec": 139.0,
+      "avg_latency_ms": 177.54545454545453
+    },
+    {
+      "t_ms": 16007,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 50.0,
+      "packets_per_sec": 140.0,
+      "avg_latency_ms": 195.54901960784315
+    },
+    {
+      "t_ms": 17006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 48.0,
+      "packets_per_sec": 124.0,
+      "avg_latency_ms": 184.7608695652174
+    },
+    {
+      "t_ms": 18000,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 57.0,
+      "packets_per_sec": 210.0,
+      "avg_latency_ms": 208.58928571428572
+    },
+    {
+      "t_ms": 19005,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 60.0,
+      "packets_per_sec": 232.0,
+      "avg_latency_ms": 192.7843137254902
+    },
+    {
+      "t_ms": 20007,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 61.0,
+      "packets_per_sec": 393.0,
+      "avg_latency_ms": 218.05
+    },
+    {
+      "t_ms": 21008,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 47.0,
+      "packets_per_sec": 295.0,
+      "avg_latency_ms": 196.47058823529412
+    },
+    {
+      "t_ms": 22006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 62.0,
+      "packets_per_sec": 289.0,
+      "avg_latency_ms": 195.96774193548387
+    },
+    {
+      "t_ms": 23006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 55.0,
+      "packets_per_sec": 422.0,
+      "avg_latency_ms": 231.94230769230768
+    },
+    {
+      "t_ms": 24006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 52.0,
+      "packets_per_sec": 382.0,
+      "avg_latency_ms": 223.5
+    },
+    {
+      "t_ms": 25007,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 58.0,
+      "packets_per_sec": 385.0,
+      "avg_latency_ms": 231.92727272727274
+    },
+    {
+      "t_ms": 26000,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 53.0,
+      "packets_per_sec": 349.0,
+      "avg_latency_ms": 207.2
+    },
+    {
+      "t_ms": 27005,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 55.0,
+      "packets_per_sec": 243.0,
+      "avg_latency_ms": 216.03846153846155
+    },
+    {
+      "t_ms": 28006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 59.0,
+      "packets_per_sec": 291.0,
+      "avg_latency_ms": 210.14814814814815
+    },
+    {
+      "t_ms": 29006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 55.0,
+      "packets_per_sec": 300.0,
+      "avg_latency_ms": 228.44230769230768
+    },
+    {
+      "t_ms": 30007,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 59.0,
+      "packets_per_sec": 354.0,
+      "avg_latency_ms": 234.94915254237287
+    },
+    {
+      "t_ms": 31006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 46.0,
+      "packets_per_sec": 234.0,
+      "avg_latency_ms": 217.12244897959184
+    },
+    {
+      "t_ms": 32007,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 57.0,
+      "packets_per_sec": 311.0,
+      "avg_latency_ms": 224.53333333333333
+    },
+    {
+      "t_ms": 33006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 46.0,
+      "packets_per_sec": 445.0,
+      "avg_latency_ms": 225.57894736842104
+    },
+    {
+      "t_ms": 34006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 59.0,
+      "packets_per_sec": 562.0,
+      "avg_latency_ms": 254.0
+    },
+    {
+      "t_ms": 35003,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 63.0,
+      "packets_per_sec": 493.0,
+      "avg_latency_ms": 216.28333333333333
+    },
+    {
+      "t_ms": 36006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 48.0,
+      "packets_per_sec": 405.0,
+      "avg_latency_ms": 244.0
+    },
+    {
+      "t_ms": 37006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 59.0,
+      "packets_per_sec": 359.0,
+      "avg_latency_ms": 257.61224489795916
+    },
+    {
+      "t_ms": 38006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 51.0,
+      "packets_per_sec": 359.0,
+      "avg_latency_ms": 229.52941176470588
+    },
+    {
+      "t_ms": 39006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 58.0,
+      "packets_per_sec": 388.0,
+      "avg_latency_ms": 209.91525423728814
+    },
+    {
+      "t_ms": 40006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 57.0,
+      "packets_per_sec": 430.0,
+      "avg_latency_ms": 221.19298245614036
+    },
+    {
+      "t_ms": 41006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 49.0,
+      "packets_per_sec": 160.0,
+      "avg_latency_ms": 189.875
+    },
+    {
+      "t_ms": 42006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 68.0,
+      "packets_per_sec": 363.0,
+      "avg_latency_ms": 204.40579710144928
+    },
+    {
+      "t_ms": 43001,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 60.0,
+      "packets_per_sec": 180.0,
+      "avg_latency_ms": 200.84782608695653
+    },
+    {
+      "t_ms": 44006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 55.0,
+      "packets_per_sec": 280.0,
+      "avg_latency_ms": 195.85
+    },
+    {
+      "t_ms": 45007,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 53.0,
+      "packets_per_sec": 409.0,
+      "avg_latency_ms": 208.7450980392157
+    },
+    {
+      "t_ms": 46006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 56.0,
+      "packets_per_sec": 467.0,
+      "avg_latency_ms": 229.45454545454547
+    },
+    {
+      "t_ms": 47006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 52.0,
+      "packets_per_sec": 321.0,
+      "avg_latency_ms": 214.77358490566039
+    },
+    {
+      "t_ms": 48006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 60.0,
+      "packets_per_sec": 262.0,
+      "avg_latency_ms": 193.10204081632654
+    },
+    {
+      "t_ms": 49002,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 57.0,
+      "packets_per_sec": 317.0,
+      "avg_latency_ms": 206.51785714285714
+    },
+    {
+      "t_ms": 50002,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 54.0,
+      "packets_per_sec": 350.0,
+      "avg_latency_ms": 231.35294117647058
+    },
+    {
+      "t_ms": 51006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 51.0,
+      "packets_per_sec": 268.0,
+      "avg_latency_ms": 215.32
+    },
+    {
+      "t_ms": 52006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 65.0,
+      "packets_per_sec": 436.0,
+      "avg_latency_ms": 199.484375
+    },
+    {
+      "t_ms": 53006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 51.0,
+      "packets_per_sec": 231.0,
+      "avg_latency_ms": 176.64
+    },
+    {
+      "t_ms": 54006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 54.0,
+      "packets_per_sec": 326.0,
+      "avg_latency_ms": 200.37254901960785
+    },
+    {
+      "t_ms": 55006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 54.0,
+      "packets_per_sec": 356.0,
+      "avg_latency_ms": 192.44642857142858
+    },
+    {
+      "t_ms": 56006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 58.0,
+      "packets_per_sec": 373.0,
+      "avg_latency_ms": 227.92
+    },
+    {
+      "t_ms": 57006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 48.0,
+      "packets_per_sec": 209.0,
+      "avg_latency_ms": 194.42
+    },
+    {
+      "t_ms": 58006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 64.0,
+      "packets_per_sec": 316.0,
+      "avg_latency_ms": 190.2941176470588
+    },
+    {
+      "t_ms": 59003,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 53.0,
+      "packets_per_sec": 316.0,
+      "avg_latency_ms": 223.24489795918367
+    },
+    {
+      "t_ms": 60006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 61.0,
+      "packets_per_sec": 188.0,
+      "avg_latency_ms": 203.33898305084745
+    },
+    {
+      "t_ms": 61006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 56.0,
+      "packets_per_sec": 383.0,
+      "avg_latency_ms": 228.62264150943398
+    },
+    {
+      "t_ms": 62006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 59.0,
+      "packets_per_sec": 264.0,
+      "avg_latency_ms": 200.78181818181818
+    },
+    {
+      "t_ms": 63006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 49.0,
+      "packets_per_sec": 234.0,
+      "avg_latency_ms": 189.48076923076923
+    },
+    {
+      "t_ms": 64006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 56.0,
+      "packets_per_sec": 300.0,
+      "avg_latency_ms": 199.31578947368422
+    },
+    {
+      "t_ms": 65001,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 55.0,
+      "packets_per_sec": 306.0,
+      "avg_latency_ms": 202.3877551020408
+    },
+    {
+      "t_ms": 66007,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 61.0,
+      "packets_per_sec": 402.0,
+      "avg_latency_ms": 198.84126984126985
+    },
+    {
+      "t_ms": 67003,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 51.0,
+      "packets_per_sec": 158.0,
+      "avg_latency_ms": 201.69767441860466
+    },
+    {
+      "t_ms": 68006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 54.0,
+      "packets_per_sec": 237.0,
+      "avg_latency_ms": 199.8148148148148
+    },
+    {
+      "t_ms": 69006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 62.0,
+      "packets_per_sec": 364.0,
+      "avg_latency_ms": 233.4126984126984
+    },
+    {
+      "t_ms": 70006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 48.0,
+      "packets_per_sec": 158.0,
+      "avg_latency_ms": 189.8235294117647
+    },
+    {
+      "t_ms": 71006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 59.0,
+      "packets_per_sec": 306.0,
+      "avg_latency_ms": 207.83050847457628
+    },
+    {
+      "t_ms": 72006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 48.0,
+      "packets_per_sec": 136.0,
+      "avg_latency_ms": 182.6046511627907
+    },
+    {
+      "t_ms": 73006,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 64.0,
+      "packets_per_sec": 246.0,
+      "avg_latency_ms": 204.24193548387098
+    },
+    {
+      "t_ms": 74005,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 49.0,
+      "packets_per_sec": 180.0,
+      "avg_latency_ms": 192.51063829787233
+    },
+    {
+      "t_ms": 75001,
+      "bots_connected": 100,
+      "bots_completed": 0,
+      "bots_failed": 0,
+      "actions_per_sec": 47.0,
+      "packets_per_sec": 267.0,
+      "avg_latency_ms": 204.95833333333334
+    },
+    {
+      "t_ms": 76006,
+      "bots_connected": 64,
+      "bots_completed": 36,
+      "bots_failed": 0,
+      "actions_per_sec": 57.0,
+      "packets_per_sec": 177.0,
+      "avg_latency_ms": 179.7037037037037
+    },
+    {
+      "t_ms": 77006,
+      "bots_connected": 18,
+      "bots_completed": 82,
+      "bots_failed": 0,
+      "actions_per_sec": 41.0,
+      "packets_per_sec": 398.0,
+      "avg_latency_ms": 244.525
+    },
+    {
+      "t_ms": 78006,
+      "bots_connected": 2,
+      "bots_completed": 98,
+      "bots_failed": 0,
+      "actions_per_sec": 12.0,
+      "packets_per_sec": 123.0,
+      "avg_latency_ms": 196.875
+    },
+    {
+      "t_ms": 78220,
+      "bots_connected": 0,
+      "bots_completed": 100,
+      "bots_failed": 0,
+      "actions_per_sec": 0.0,
+      "packets_per_sec": 59.0,
+      "avg_latency_ms": 1670.0
+    }
+  ]
+}

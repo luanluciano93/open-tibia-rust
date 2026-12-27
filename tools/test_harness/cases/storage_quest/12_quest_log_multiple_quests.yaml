@@ -1,0 +1,28 @@
+name: quest_log_multiple_quests
+description: |
+  Set several synthetic quest storages (1000, 1001, 1002) via
+  /test_set_storage, then request C2S 0xF0 QuestLog. Verify the
+  quest list ordering and multi-quest aggregation.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_set_storage 1000 1"
+
+  - type: say
+    text: "/test_set_storage 1001 2"
+
+  - type: say
+    text: "/test_set_storage 1002 1"
+
+  - type: wait
+    ms: 150
+
+  - type: quest_log
+
+  - type: wait
+    ms: 400

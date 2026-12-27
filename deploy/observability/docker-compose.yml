@@ -1,0 +1,57 @@
+# ============================================================================
+# Observability stack — Prometheus + Grafana
+# ============================================================================
+# Coleta as metricas do open-tibia-rust via /metrics (CANARY_PROMETHEUS_BIND).
+#
+# Uso:
+#   1. Servidor canary com CANARY_PROMETHEUS_BIND=0.0.0.0:9090 (ou IP visivel
+#      ao Docker — em WSL: gateway 172.29.176.1; nativo Linux: host network)
+#   2. cd deploy/observability && docker compose up -d
+#   3. Acesse Grafana em http://127.0.0.1:3000 (admin/admin)
+#      Datasource Prometheus auto-provisionado em http://prometheus:9090
+#
+# Para parar: docker compose down  (ou -v para apagar dados persistidos).
+# ============================================================================
+
+name: canary-observability
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    container_name: canary-prometheus
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9091:9090"  # 9091 host -> 9090 container (evita colidir com exporter)
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+    extra_hosts:
+      # Permite scrape do exporter rodando no host (Windows/WSL).
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: canary-grafana
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  prometheus-data:
+  grafana-data:

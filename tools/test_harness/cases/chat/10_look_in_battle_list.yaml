@@ -1,0 +1,19 @@
+name: look_in_battle_list
+description: |
+  Inspect a visible creature from the battle list with opcode 0x8D.
+  The raw packet needs a runtime creature_id, so this YAML uses a symbolic
+  target reference that the action layer should resolve to th_walker current
+  creature id before serializing the payload.
+
+  th_walker spawns near th_chatter in the seed data, so the target should be
+  present in view without any preparatory movement.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: look_in_battle_list
+    target: th_walker
+  - type: wait
+    ms: 400

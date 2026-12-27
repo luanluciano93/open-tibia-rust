@@ -1,0 +1,174 @@
+name: ping_flood
+description: |
+  Sends 50 pings over 500ms on one connection: 0x1D followed by a 10ms wait,
+  repeated 50 times.
+
+  Regression pointers:
+    - https://github.com/luanluciano93/open-tibia-rust/commit/fec06e58f4613f91f82c9ebbb30f6d2d2bafe779
+    - PROTOCOL_AUDIT.md Fase 5 item 4 (rate limiter semantics)
+
+  The expected Canary path is ACCEPT with 50 pong replies and no kick. This is
+  a boundary-rate case: 50 frames in 500ms should still survive once the
+  coarse C++ elapsed-time bucket reaches 2 seconds worth of allowance.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+  - type: wait
+    ms: 10
+  - type: ping
+
+  - type: wait
+    ms: 400

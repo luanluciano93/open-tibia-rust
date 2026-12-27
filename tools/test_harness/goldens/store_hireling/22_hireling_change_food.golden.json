@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "script_name": "hireling_change_food",
+  "recorded_against": "canary",
+  "recorded_at": 1776045565,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": []
+}

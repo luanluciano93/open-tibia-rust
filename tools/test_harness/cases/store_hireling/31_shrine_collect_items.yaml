@@ -1,0 +1,42 @@
+name: shrine_collect_items
+description: |
+  Works today — uses the existing `collect_daily_reward` action with
+  `reward_type: 0` (shrine path) rather than `1` (Tibia-panel path used
+  in `death_pvp/03_collect_daily_reward.yaml`).
+
+  The wire shape is identical for both variants:
+
+      u8 opcode       = 0xDA
+      u8 reward_type  (0 = shrine, 1 = panel)
+      u8 count        (items.len() — the harness encodes this automatically)
+      N * (u16 item_id + u8 amount)
+
+  Per `CollectDailyReward` docs in `action.rs`, the Rust handler calls
+  that second byte `bonus_shrine`, but the Cipsoft client always sends
+  0 or 1 here, so the semantic name used in YAML is `reward_type`.
+
+  This case seeds a minimal reward selection — one stack of 10 gold
+  coins + one backpack — the exact items matter only for the golden
+  file's diff, not for protocol validity.
+
+  PREREQUISITE: the player must be eligible to collect a reward today.
+  Use `/test_reset_daily_reward th_combat` to zero the cooldown before
+  recording.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: collect_daily_reward
+    reward_type: 0
+    slot_id: 2
+    items:
+      - item_id: 3031
+        count: 10
+      - item_id: 2854
+        count: 1
+
+  - type: wait
+    ms: 400

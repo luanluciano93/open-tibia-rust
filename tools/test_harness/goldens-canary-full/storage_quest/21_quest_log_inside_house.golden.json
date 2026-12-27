@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "script_name": "quest_log_inside_house",
+  "recorded_against": "canary",
+  "recorded_at": 1776573692,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "QuestLog",
+      "sent_payload_hex": "F0",
+      "response_packets": [
+        {
+          "opcode": "0xF0",
+          "len": 1,
+          "hex": "F0"
+        }
+      ]
+    }
+  ]
+}

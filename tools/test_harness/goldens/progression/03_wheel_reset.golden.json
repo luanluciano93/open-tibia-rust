@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "wheel_reset",
+  "recorded_against": "canary",
+  "recorded_at": 1776045353,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "description": "WheelOpen(owner=268449792)",
+      "sent_payload_hex": "61 00 38 00 10",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "description": "WheelSavePoints(36 slots)",
+      "sent_payload_hex": "62 01 00 00 02 00 00 03 00 00 04 00 00 05 00 00\n06 00 00 07 00 00 08 00 00 09 00 00 0A 00 00 0B\n00 00 0C 00 00 0D 00 00 0E 00 00 0F 00 00 10 00\n00 11 00 00 12 00 00 13 00 00 14 00 00 15 00 00\n16 00 00 17 00 00 18 00 00 19 00 00 1A 00 00 1B\n00 00 1C 00 00 1D 00 00 1E 00 00 1F 00 00 20 00\n00 21 00 00 22 00 00 23 00 00 24 00 00",
+      "response_packets": []
+    }
+  ]
+}

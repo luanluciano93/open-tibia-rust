@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "script_name": "storage_get_via_talkaction",
+  "recorded_against": "canary",
+  "recorded_at": 1776573710,
+  "notes": "",
+  "login_burst_count": 4,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_get_storage 1000\")",
+      "sent_payload_hex": "96 01 16 00 2F 74 65 73 74 5F 67 65 74 5F 73 74\n6F 72 61 67 65 20 31 30 30 30",
+      "response_packets": []
+    }
+  ]
+}

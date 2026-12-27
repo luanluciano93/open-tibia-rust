@@ -1,0 +1,21 @@
+name: trade_cancel
+description: |
+  Cancel or close an active player-to-player trade using opcode 0x80.
+
+  parse.rs currently names this CloseTrade; opcodes.rs names it
+  CLIENT_REJECT_TRADE. The semantic action here is "cancel the current trade".
+
+  BLOCKED (Session 6): requires an already-open live trade session so the
+  server emits the close-trade response to both sides.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # BLOCKED: needs an already-open live trade session.
+  - type: trade_cancel
+
+  - type: wait
+    ms: 400

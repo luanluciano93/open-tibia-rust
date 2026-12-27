@@ -1,0 +1,41 @@
+# Override OPCIONAL — modo "DB unificado".
+#
+# Aplicar SOMENTE quando o stack do engine (canary-dev / outro) ja estiver
+# rodando E voce quiser que o NexusAAC backend use a MESMA tabela `accounts`
+# do engine. Beneficio: registro no site do AAC cria conta utilizavel
+# direto pelo client/login-server sem sync.
+#
+# Pre-requisitos:
+#   1. Stack do engine subido com `accounts`/`players` populadas.
+#   2. Migrations do AAC ja aplicadas no DB do engine (rodar
+#      `nexus-tibia-rust-backend migrate up` apontando ENGINE_DB_*).
+#   3. `.env` deste stack contendo:
+#        ENGINE_DB_HOST=canary-dev-mariadb-1
+#        ENGINE_DB_PORT=3306
+#        ENGINE_DB_NAME=rust2026
+#        ENGINE_DB_USER=canary
+#        ENGINE_DB_PASSWORD=changeme_app
+#        ENGINE_DB_NETWORK=canary-dev_default
+#
+# Aplicacao via up.sh:
+#   UNIFIED=1 ./deploy/nexus/up.sh up -d
+#
+# Aplicacao manual:
+#   docker compose ... -f override.yml -f unified.yml up -d
+
+services:
+  backend:
+    environment:
+      DB_HOST: "${ENGINE_DB_HOST:?ENGINE_DB_HOST e obrigatorio para modo unificado}"
+      DB_PORT: ${ENGINE_DB_PORT:-3306}
+      DB_NAME: "${ENGINE_DB_NAME:?ENGINE_DB_NAME e obrigatorio para modo unificado}"
+      DB_USER: "${ENGINE_DB_USER:?ENGINE_DB_USER e obrigatorio para modo unificado}"
+      DB_PASSWORD: "${ENGINE_DB_PASSWORD:?ENGINE_DB_PASSWORD e obrigatorio para modo unificado}"
+    networks:
+      - default
+      - engine-shared
+
+networks:
+  engine-shared:
+    name: "${ENGINE_DB_NETWORK:?ENGINE_DB_NETWORK e obrigatorio (ex canary-dev_default) para modo unificado}"
+    external: true

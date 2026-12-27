@@ -1,0 +1,42 @@
+{
+  "version": 2,
+  "script_name": "forge_increase_limit",
+  "recorded_against": "canary",
+  "recorded_at": 1776572712,
+  "notes": "",
+  "login_burst_count": 5,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_set_player_level 250\")",
+      "sent_payload_hex": "96 01 1A 00 2F 74 65 73 74 5F 73 65 74 5F 70 6C\n61 79 65 72 5F 6C 65 76 65 6C 20 32 35 30",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_give_forge_resources 1000 0 0\")",
+      "sent_payload_hex": "96 01 23 00 2F 74 65 73 74 5F 67 69 76 65 5F 66\n6F 72 67 65 5F 72 65 73 6F 75 72 63 65 73 20 31\n30 30 30 20 30 20 30",
+      "response_packets": []
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "ForgeEnter(type=4, conv=false, first=0@T0, second=0, core=false, reduceLoss=false)",
+      "sent_payload_hex": "BF 04",
+      "response_packets": [
+        {
+          "opcode": "0xED",
+          "len": 1,
+          "hex": "E8"
+        },
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 50 82 6C 7C 09 01 61 00 00 00 00 00 BD 05 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+{
+  "version": 2,
+  "script_name": "join_leave_rejoin_channel",
+  "recorded_against": "canary",
+  "recorded_at": 1776570952,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "RequestChannels",
+      "sent_payload_hex": "97",
+      "response_packets": [
+        {
+          "opcode": "0xEF",
+          "len": 3,
+          "hex": "EF 00 00"
+        },
+        {
+          "opcode": "0xAB",
+          "len": 144,
+          "hex": "AB 09 02 00 05 00 54 75 74 6F 72 03 00 0A 00 57\n6F 72 6C 64 20 43 68 61 74 04 00 0C 00 45 6E 67\n6C 69 73 68 20 43 68 61 74 05 00 0B 00 41 64 76\n65 72 74 69 73 69 6E 67 06 00 15 00 41 64 76 65\n72 74 69 73 69 6E 67 2D 52 6F 6F 6B 67 61 61 72\n64 07 00 04 00 48 65 6C 70 08 00 0A 00 47 61 6D\n65 6D 61 73 74 65 72 0B 00 0D 00 47 75 69 6C 64\n20 4C 65 61 64 65 72 73 FF FF 14 00 50 72 69 76\n61 74 65 20 43 68 61 74 20 43 68 61 6E 6E 65 6C"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "JoinChannel(7)",
+      "sent_payload_hex": "98 07 00",
+      "response_packets": [
+        {
+          "opcode": "0xAC",
+          "len": 3,
+          "hex": "AC 07 00"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "Say(ch=7, \"hello help channel\")",
+      "sent_payload_hex": "96 07 07 00 12 00 68 65 6C 6C 6F 20 68 65 6C 70\n20 63 68 61 6E 6E 65 6C",
+      "response_packets": [
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        },
+        {
+          "opcode": "0xAA",
+          "len": 43,
+          "hex": "AA 00 00 00 00 0A 00 74 68 5F 63 68 61 74 74 65\n72 00 00 00 08 07 00 12 00 00 00 00 00 00 00 00\n00 00 00 00 00 00 00 00 00 00 00"
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "actor": "default",
+      "description": "LeaveChannel(7)",
+      "sent_payload_hex": "99 07 00",
+      "response_packets": []
+    },
+    {
+      "index": 9,
+      "actor": "default",
+      "description": "JoinChannel(7)",
+      "sent_payload_hex": "98 07 00",
+      "response_packets": [
+        {
+          "opcode": "0xAC",
+          "len": 3,
+          "hex": "AC 07 00"
+        }
+      ]
+    },
+    {
+      "index": 11,
+      "actor": "default",
+      "description": "Say(ch=7, \"back again\")",
+      "sent_payload_hex": "96 07 07 00 0A 00 62 61 63 6B 20 61 67 61 69 6E",
+      "response_packets": [
+        {
+          "opcode": "0xAA",
+          "len": 35,
+          "hex": "AA 00 00 00 00 0A 00 74 68 5F 63 68 61 74 74 65\n72 00 00 00 08 07 00 0A 00 00 00 00 00 00 00 00\n00 00 00"
+        }
+      ]
+    },
+    {
+      "index": 13,
+      "actor": "default",
+      "description": "LeaveChannel(7)",
+      "sent_payload_hex": "99 07 00",
+      "response_packets": []
+    }
+  ]
+}

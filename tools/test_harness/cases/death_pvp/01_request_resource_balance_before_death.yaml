@@ -1,0 +1,21 @@
+name: request_resource_balance_before_death
+description: |
+  Requests the player's resource balance immediately before forcing a death
+  sequence. In the current Rust parser this is the C2S resource-balance
+  request at opcode 0xED (`SendResourceBalance { resource_type }`), even
+  though some older audit notes still mention 0xDD.
+
+  Uses `resource_type=0` to cover the common gold / bank balance path.
+  Pair this with `/test_kill_self` if you want a before-death baseline.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: request_resource_balance
+    resource_type: 0
+
+  - type: wait
+    ms: 400

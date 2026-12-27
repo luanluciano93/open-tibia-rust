@@ -1,0 +1,128 @@
+name: Datapack startup test
+
+# Sobe a stack docker (open-tibia-rust + mariadb), aguarda startup completo, e
+# falha se houver QUALQUER `Lua error` ou `[ERROR]` nos logs do server.
+#
+# Pega regressoes do tipo:
+#   - Binding Lua removido sem atualizar datapack
+#   - Novo script com typo / referencia a global nao registrado
+#   - Drift entre Rust e datapack (ex: Tile:getTopDownItem hoje)
+#   - Schema MySQL incompativel com queries do server
+#
+# NAO valida gameplay (que conta = valida; que mapa carregou) — so que o
+# server boot ate "Server startup complete" sem ERROR.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: datapack-startup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  startup:
+    name: Server boots without Lua errors (informativo)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Informativo — datapack tem 5 erros conhecidos (DAILY_REWARD_NOTCOLLECTED,
+    # Monster:createLoot, setAttribute, Feroxa, weekly_progress_finished schema
+    # dup). Erros viram aviso no Step Summary mas o job termina 0 pra nao
+    # mostrar X vermelho na lista de commits. Quando esses 5 forem fixados,
+    # trocar o wrapping `if [...]; then` por `exit 1` direto e job bloqueia.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up env file (default valores do .env.example)
+        working-directory: deploy
+        run: |
+          cp .env.example .env
+          echo "INSTANCE=ci" >> .env
+
+      - name: Build open-tibia-rust image
+        working-directory: deploy
+        run: |
+          docker compose -p canary-ci --env-file .env \
+            -f docker-compose.yml \
+            build open-tibia-rust
+
+      - name: Start stack (mariadb + open-tibia-rust)
+        working-directory: deploy
+        run: |
+          docker compose -p canary-ci --env-file .env \
+            -f docker-compose.yml \
+            up -d
+
+      - name: Wait for server startup (max 5 min)
+        working-directory: deploy
+        run: |
+          # Aguarda log "Server startup complete" ou timeout 300s
+          for i in {1..60}; do
+            if docker compose -p canary-ci logs open-tibia-rust 2>&1 \
+                 | grep -q "Server startup complete"; then
+              echo "✓ Startup completo em ${i}*5s"
+              exit 0
+            fi
+            echo "[$i/60] aguardando startup..."
+            sleep 5
+          done
+          echo "ERRO: timeout esperando 'Server startup complete'"
+          docker compose -p canary-ci logs open-tibia-rust | tail -100
+          exit 1
+
+      - name: Report any Lua error or [ERROR] log (informativo)
+        working-directory: deploy
+        run: |
+          # Capture todos os logs ate este ponto.
+          LOGS=$(docker compose -p canary-ci logs open-tibia-rust 2>&1)
+
+          # Conta erros relevantes. WARN intencionalmente NAO conta — datapack
+          # tem warns inofensivos (config drift, etc).
+          # Patterns:
+          #   "Lua error" — erro de runtime em script (refs.rs warn)
+          #   "[ERROR]"   — log level Error do tracing
+          #   "panic"     — qualquer panic do binario
+          ERR_COUNT=$(echo "$LOGS" \
+            | grep -cE "Lua error|^\s*\[?ERROR\]?\s|panicked at|fatal:" \
+            || true)
+
+          if [ "$ERR_COUNT" -gt 0 ]; then
+            {
+              echo "## ⚠️ ${ERR_COUNT} erros nos logs do server (informativo)"
+              echo ""
+              echo "Datapack tem 5 erros conhecidos. Novos erros precisam triagem."
+              echo ""
+              echo "<details><summary>Primeiras 40 linhas com error/panic/Lua error</summary>"
+              echo ""
+              echo '```'
+              echo "$LOGS" | grep -E "Lua error|^\s*\[?ERROR\]?\s|panicked at|fatal:" | head -40
+              echo '```'
+              echo ""
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+            # Step termina 0 pra job marcar success. Quando os 5 erros conhecidos
+            # forem fixados, trocar para `exit 1` e o job vira bloqueante.
+          else
+            echo "## ✅ Server startou sem erros" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Show startup log summary
+        if: always()
+        working-directory: deploy
+        run: |
+          echo "=== Container status ==="
+          docker compose -p canary-ci ps
+          echo ""
+          echo "=== Server log highlights ==="
+          docker compose -p canary-ci logs open-tibia-rust 2>&1 \
+            | grep -E "INFO  open_tibia_rust|loaded|tick|listening" \
+            | head -40
+
+      - name: Cleanup
+        if: always()
+        working-directory: deploy
+        run: |
+          docker compose -p canary-ci down -v --remove-orphans || true

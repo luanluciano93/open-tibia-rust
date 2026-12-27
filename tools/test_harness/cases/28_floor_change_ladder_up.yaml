@@ -1,0 +1,74 @@
+name: floor_change_ladder_up
+description: |
+  Uses a ladder item to go UP one floor (z decreases by 1). Exercises:
+
+    - `game/item_system.rs::handle_use_item` — the `flags.floor_change`
+      branch that replaced the Lua-only handler in session 10 fix #10
+    - `game.rs::LADDER_IDS` — the HashSet pre-populated from items.xml
+      in session 10 fix #11 (15 entries). If this is empty the fallback
+      path fires instead and the test fails.
+    - `world/teleport.rs::teleport_player` — must emit the full
+      floor-change packet sequence: 0xBE (floor up), partial map
+      description for the upper floor, then CreatureMove with old
+      and new position differing only in z.
+
+  Historical bugs this would catch:
+    - Session 11 #1: `item.itemid` legacy field. Before the fix, ladders
+      taught the player DOWN instead of UP because the Lua script read
+      `item.itemid` as 0 and fell through to the wrong branch.
+    - Session 11 #10: `item:getPosition()` returned a plain table
+      without the Position metatable, so `:moveUpstairs()` failed.
+    - Session 11 #11: `item:transform()` hardcoded `stack_pos=1`,
+      corrupting the tile stack when the ladder wasn't the first item.
+
+  TESTING REFERENCE: this is T017 in `TESTING.md` ("Subir escada").
+  T017 does not pin a specific position — the map is large and there
+  are many ladders. For now we hardcode a well-known ladder position;
+  adjust if your map is different.
+
+  SETUP REQUIRED
+  --------------
+  th_walker spawns at (32369, 32241, 7) in Thais temple. There is no
+  ladder inside the temple, so this case needs one of:
+
+    (A) a `/test_teleport` talkaction to position th_walker next to a
+        known ladder, OR
+    (B) pre-positioning th_walker's DB row to a ladder tile, OR
+    (C) hardcoding a ladder position that exists on the map.
+
+  Option (C) is used here. POSITION AND SPRITE ARE PLACEHOLDERS — they
+  must be updated before the golden is recorded, otherwise the server
+  will respond with "Object not found" and the golden will be useless.
+
+  Placeholder: ladder at (32369, 32242, 7) with sprite 1948 (standard
+  rope-ladder item id). Adjust after verifying on your map.
+
+  Expected packet sequence (per Canary reference):
+    1. MoveCreature packet for the walker — player animates stepping onto
+       the ladder tile (may be collapsed with the floor change)
+    2. 0xBE MapFloorChangeUp (floor z decreased)
+    3. Partial 0x66/0x67/0x68 map strips for the newly visible upper floor
+    4. 0xA0/0xA1 stats/skills re-send if crossing underground↔surface
+    5. 0xB4 cancel walk if the use failed
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Walk to the ladder tile (placeholder: south of spawn). Adjust the
+  # number of walks once the real ladder position is pinned.
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 500
+
+  # Use the ladder. sprite_id 1948 is a placeholder — replace with the
+  # actual ladder item id at the chosen position.
+  - type: use_item
+    pos: [32369, 32242, 7]
+    sprite_id: 1948
+    stack_pos: 1
+  - type: wait
+    ms: 800

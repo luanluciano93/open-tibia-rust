@@ -1,0 +1,78 @@
+name: soak_regen_cycle_5min
+description: |
+  SOAK (5min): observa um ciclo completo de HP/mana regen do zero ate o
+  maximo.
+
+  Fundamentos (ver src/rust/creatures/player.rs + conditions regen):
+    - REGEN tick padrao ~3000-6000ms (vocation dependent).
+    - HP gain default: 1 HP por tick (gain_hp_amount) ate hp_max.
+    - Mana gain: 1 MP por tick ate mana_max.
+    - Tick roda dentro do condition system (CONDITION_REGENERATION).
+    - 0xA0 stats packet emitido sempre que hp/mana muda.
+
+  Fluxo:
+    1. /test_apply_condition drain — se existir — reduz HP para 1 para
+       forcar o regen cycle. Se nao, o teste ainda serve como baseline
+       de HP estavel (nenhum 0xA0 deveria ser emitido em idle total).
+    2. Aguardar 5 minutos para observar a subida completa de HP/mana.
+    3. Pings periodicos a cada 30s como heartbeat.
+
+  Regression targets:
+    - Regen tick trava (HP fica em 1 indefinidamente).
+    - Regen overshoots hp_max (HP > hp_max = BUG).
+    - Regen continua tickando quando hp == hp_max (CPU leak).
+    - 0xA0 nao e emitido em cada mudanca (desync client).
+    - Regen nao re-arma depois de condition expirar.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Drain HP (helper opcional — se faltar, teste vira baseline idle)
+  - type: say
+    text: "/test_apply_condition drain 5"
+  - type: wait
+    ms: 5000
+
+  # 5 minutos de observacao com pings a cada 30s
+  - type: ping
+  - type: wait
+    ms: 30000    # 0:30
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 1:00
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 1:30
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 2:00
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 2:30
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 3:00
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 3:30
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 4:00
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 4:30
+
+  - type: ping
+  - type: wait
+    ms: 30000    # 5:00 — HP/mana devem estar no maximo, sem mais ticks de regen

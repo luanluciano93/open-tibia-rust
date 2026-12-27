@@ -1,0 +1,23 @@
+name: join_channel_invalid_id
+description: |
+  Sends 0x98 JoinChannel with channel_id=9999.
+
+  Regression pointers:
+    - https://github.com/luanluciano93/open-tibia-rust/commit/4689c1c8c116d6190f434486566fe47c05c0661d
+    - PROTOCOL_AUDIT.md Fase 6 (channel-system edge cases)
+
+  Canary intent is inferred as IGNORE for an invalid dynamic channel id. The
+  current Rust implementation is permissive and opens a generic "Channel"
+  window for unknown ids, so this case is kept as a regression sentinel.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: join_channel
+    channel_id: 9999
+
+  - type: wait
+    ms: 400

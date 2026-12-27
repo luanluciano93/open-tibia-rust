@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "script_name": "wheel_gem_activate",
+  "recorded_against": "canary",
+  "recorded_at": 1776572632,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "WheelOpen(owner=268449792)",
+      "sent_payload_hex": "61 00 38 00 10",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 28 D7 EF 17 36"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "WheelGem(action=4, data=13 bytes)",
+      "sent_payload_hex": "E7 04 00 0B 74 65 73 74 2D 67 65 6D 2D 61 61",
+      "response_packets": []
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+name: modal_window_answer_ok
+description: |
+  Answer a previously-spawned modal window by clicking the OK button.
+  Wire shape of 0xF9 ModalWindowAnswer per parse.rs:1762 —
+    0xF9 + u32 window_id + u8 button + u8 choice
+
+  This case depends on ui_modals/01 having just spawned the deterministic
+  test modal (window_id=1000, buttons=[OK id=1, Cancel id=0], choices
+  [alpha=10, beta=11, gamma=12]). When run in isolation it still exercises
+  the parse path — the server will log a warning about answering a
+  non-existent window_id, but the bytes on the wire are the same.
+
+  Expected server reaction (from Canary game.cpp::parsePlayerModalAnswer
+  via lua/functions/modalwindow_functions.rs):
+    - lookup window by window_id on the player's active-modal stash
+    - invoke the Lua callback bound to the button pressed
+    - clear the modal so subsequent 0xF9 for the same id are ignored
+
+  NEW ACTION needed (see _README.md PATCH PROPOSAL):
+    - type: modal_window_answer
+      window_id: <u32>
+      button:    <u8>   # button id the modal script assigned
+      choice:    <u8>   # choice id, or 0 if no radio selection
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Re-use the same talkaction helper as case 01 so this file is
+  # self-contained when recorded in isolation.
+  - type: say
+    channel: 0
+    text: "/modal_test_create"
+
+  - type: wait
+    ms: 400
+
+  - type: modal_window_answer
+    window_id: 1000
+    button: 1          # OK
+    choice: 0          # no selection
+
+  - type: wait
+    ms: 400

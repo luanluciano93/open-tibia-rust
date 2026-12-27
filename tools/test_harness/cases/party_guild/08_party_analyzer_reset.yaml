@@ -1,0 +1,22 @@
+name: party_analyzer_reset
+description: |
+  Reset the party analyzer using opcode 0x2B with action 0
+  (PARTYANALYZERACTION_RESET).
+
+  Current parse.rs contract:
+    0x2B + u8 action
+  with no trailing payload for RESET and PRICETYPE.
+
+  This requires th_walker to already be the leader of an existing party.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: party_analyzer_action
+    action: 0
+
+  - type: wait
+    ms: 400

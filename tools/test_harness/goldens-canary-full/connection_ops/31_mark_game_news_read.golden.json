@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "script_name": "mark_game_news_read",
+  "recorded_against": "canary",
+  "recorded_at": 1776571206,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": []
+}

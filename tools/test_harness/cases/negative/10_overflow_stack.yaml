@@ -1,0 +1,48 @@
+name: negative_overflow_stack
+description: |
+  NEGATIVE TEST: attempt to merge 100 gold coins + 1 gold coin into a
+  single stack (max stack size in Tibia is 100). Expected:
+    - server either creates a new stack in an adjacent slot OR
+    - 0xB4 MESSAGE_FAILURE / RETURNVALUE_NOTENOUGHROOM
+
+  Must NOT create a stack of 101 (wrap-around to 1, or hidden overflow).
+
+  Bugs this guards against:
+    - u8 count overflow (100 + 1 = 101 silently truncated to 101 or 1)
+    - merged-count written without checking MAX_STACK
+    - client-trusted "amount" field producing stacks > 100
+
+  Recording prerequisite:
+    - /test_assert_give_100_coins spawns exactly 100 gold coins in slot
+      and 1 extra coin to attempt merging
+    - this test is about the merge attempt producing a clean reject,
+      not a malformed final stack
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_assert_give_100_coins"
+  - type: wait
+    ms: 500
+
+  # Try to move the loose 1-coin stack onto the 100-coin stack.
+  # Both live inside the backpack (slot 3, container cid 0).
+  # Canary's inventory coords for container contents:
+  #   x=65535, y=0x40|cid, z=slot_in_container
+  - type: move_item
+    from_pos: [65535, 64, 1]
+    from_sprite: 2148
+    from_stack: 0
+    to_pos: [65535, 64, 0]
+    count: 1
+  - type: wait
+    ms: 500

@@ -1,0 +1,3107 @@
+{
+  "summary": {
+    "total_candidates": 216,
+    "already_catalogued": 88,
+    "new_findings": 128
+  },
+  "findings": [
+    {
+      "class": "Player",
+      "method": "isPlayer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 1339,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "isMonster",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 1340,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "isNpc",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 1341,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "isCreature",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 1342,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "getMaster",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 3550,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "loadDailyRewardBonuses",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 3947,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setSpecialContainersAvailable",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 3986,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "makeCoinTransaction",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 3989,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "{             Ok(true)         }"
+    },
+    {
+      "class": "Player",
+      "method": "resetCharmsBestiary",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4204,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "unlockAllCharmRunes",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4205,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "resetOldCharms",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4206,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "addNewHireling",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4285,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "{             Ok(true)         }"
+    },
+    {
+      "class": "Player",
+      "method": "sendBannerType",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4431,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendCreatureAppear",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4432,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendBlessStatus",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4433,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendNormalIcons",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4434,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendIconBakragore",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4435,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "removeIconBakragore",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4436,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendButtonIndication",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4437,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendUpdateContainer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4438,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendWeeklyTaskData",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4439,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendBountyTaskData",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4440,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendTaskBoardResourceBalance",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4441,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendHuntingTaskShopData",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4442,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendVipStatus",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4444,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendAmbientSoundEffect",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4445,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendMusicSoundEffect",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4510,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendTakeScreenshot",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4512,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendTakeScreenshotUm",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4513,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendTakeScreenshotDois",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4514,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendTakeScreenshotTres",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4515,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendBosstiaryCooldownTimer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4517,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "resetTaintConditions",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4568,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setBountyTaskState",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4607,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setBountyTaskDifficulty",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4608,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "clearBountyCreatureList",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4609,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setBountyActiveTask",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4610,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setBountyRerollTokens",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4611,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setBountyRerollTimestamp",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4612,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "generateBountyCreatureList",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4629,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "addBountyCreature",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4630,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "weeklyTaskExpansion",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4690,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "canStartTask",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4691,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "resetWeeklyTasks",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4692,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "generateWeeklyTasks",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4693,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setWeeklyDifficulty",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4694,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setWeeklyKillTaskProgress",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4695,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setWeeklyDeliveryTaskProgress",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4696,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setWeeklyAnyCreatureProgress",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4697,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setWeeklyCompletedTasks",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4698,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setWeeklyDifficultyMultiplier",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4699,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setWeeklyDeliveryUnknowns",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4700,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setWeeklyProgressFinished",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4701,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setWeeklyRewards",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4702,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setWeeklyRewardExp",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4703,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "onAddVip",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4737,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "onRemoveVip",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4738,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "canFightBoss",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4791,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "canGetReward",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4794,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "canBuyOffer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4806,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "canReceiveStoreItems",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4809,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "getFinalLowLevelBonus",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4864,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u32)"
+    },
+    {
+      "class": "Player",
+      "method": "updateStorage",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4891,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "upgradeSpellsWOD",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4894,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "instantSkillWOD",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4895,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "getWheelSpellAdditionalArea",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4896,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "getWheelSpellAdditionalTarget",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4897,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u32)"
+    },
+    {
+      "class": "Player",
+      "method": "getWheelSpellAdditionalDuration",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4898,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u32)"
+    },
+    {
+      "class": "Player",
+      "method": "wheelUnlockScroll",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4899,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setEditHouse",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4902,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "getReward",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4905,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "setFiendish",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4948,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setSummon",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4951,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "getMonster",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4952,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "getHarmony",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4953,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u32)"
+    },
+    {
+      "class": "Player",
+      "method": "setLight",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4956,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "getThing",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5154,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "feed",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5157,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setBaseXpGain",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5160,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setStaminaXpBoost",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5161,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "setRemoveBossTime",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5164,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "updateKillTracker",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5216,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendWaste",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5217,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "updateConcoction",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5220,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "initializeLoyaltySystem",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5223,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "doCheckBossRoom",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5226,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendExtendedOpcode",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5240,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "questIsStarted",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5249,
+      "pattern": "hardcoded_bool",
+      "kind": "other",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "createTransactionSummary",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5250,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "resetTrackedMissions",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5251,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "findItemInInbox",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5255,
+      "pattern": "hardcoded_bool",
+      "kind": "other",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "onClearAllImbuementsOnEtcher",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5258,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "applyImbuementScrollToItem",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5259,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "removeCoinsBalance",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5292,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "getBossCooldown",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5293,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u64)"
+    },
+    {
+      "class": "Player",
+      "method": "sendTrackedQuests",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5295,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendUpdateTrackedQuest",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5296,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendRemoveTrackedQuest",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5297,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Creature",
+      "method": "isCreature",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5437,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Creature",
+      "method": "isInGhostMode",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6018,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "isMonster",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6564,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "isPlayer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6565,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "isNpc",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6566,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "setStorageValue",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6631,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "{             Ok(true)         }"
+    },
+    {
+      "class": "Monster",
+      "method": "isCreature",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6670,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "getPlayer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7096,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(LuaNil)"
+    },
+    {
+      "class": "Monster",
+      "method": "sendCancelMessage",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7138,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "isInGhostMode",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7179,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "addDefense",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7182,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "{             Ok(true)         }"
+    },
+    {
+      "class": "Monster",
+      "method": "getNpc",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7239,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(LuaNil)"
+    },
+    {
+      "class": "Monster",
+      "method": "getZoneType",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7284,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u8)"
+    },
+    {
+      "class": "Monster",
+      "method": "getSlotItem",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7349,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(LuaNil)"
+    },
+    {
+      "class": "Monster",
+      "method": "isTeleport",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7352,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "isItem",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7353,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "isContainer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7354,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "getParent",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7379,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(LuaNil)"
+    },
+    {
+      "class": "Monster",
+      "method": "getTopParent",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7380,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(LuaNil)"
+    },
+    {
+      "class": "Monster",
+      "method": "beginSharedLife",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7383,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "handleCobraOnSpawn",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7384,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "setRewardBoss",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7385,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "onThinkMegalomaniaWhiteTiles",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7386,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "increaseHatredDamageMultiplier",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7387,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "resetHatredDamageMultiplier",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7388,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "createSoulWarWhiteTiles",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7389,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "goshnarsDefenseIncrease",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7390,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "onThinkGoshnarTormentCounter",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7391,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "increaseAspectOfPowerDeathCount",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7392,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "removeGoshnarsMegalomaniaMonsters",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7393,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "inSharedLife",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7394,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Npc",
+      "method": "isNpc",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 8456,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Npc",
+      "method": "isPlayer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 8457,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Npc",
+      "method": "isMonster",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 8458,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Npc",
+      "method": "isCreature",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 8653,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Condition",
+      "method": "setTicks",
+      "file": "src\\rust\\lua\\functions\\combat_functions.rs",
+      "line": 28,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             c.ticks = v;             Ok(true)         }"
+    },
+    {
+      "class": "Combat",
+      "method": "setFormula",
+      "file": "src\\rust\\lua\\functions\\combat_functions.rs",
+      "line": 243,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "{             Ok(true)         }"
+    },
+    {
+      "class": "ItemType",
+      "method": "familiar",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 108,
+      "pattern": "trivial_zero",
+      "kind": "other",
+      "body_preview": "Ok(0u32)"
+    },
+    {
+      "class": "ItemType",
+      "method": "getSummonList",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 110,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(lua.create_table()?)"
+    },
+    {
+      "class": "ItemType",
+      "method": "isStoreItem",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 158,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "ItemType",
+      "method": "getFluidSource",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 167,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u8)"
+    },
+    {
+      "class": "ItemType",
+      "method": "getManaCost",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 168,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u32)"
+    },
+    {
+      "class": "ItemType",
+      "method": "getTargetDistance",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 169,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u8)"
+    },
+    {
+      "class": "ItemType",
+      "method": "remove",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 183,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "ItemType",
+      "method": "setStorageValue",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 184,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "ItemType",
+      "method": "getBossReward",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 186,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "ItemType",
+      "method": "isConvinceable",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 189,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "ItemType",
+      "method": "isForgeCreature",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 190,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "addButton",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 84,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             mw.buttons.push((id, text));             Ok(true)         }"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "addChoice",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 88,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             mw.choices.push((id, text));             Ok(true)         }"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "clearButtons",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 160,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             mw.buttons.clear();             Ok(true)         }"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "clearChoices",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 164,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             mw.choices.clear();             Ok(true)         }"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "callButton",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 177,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "callChoice",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 178,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "setDefaultCallback",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 181,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setType",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 64,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(name) = name { s.name = name; }             Ok(true..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setScriptName",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 68,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(n) = n { s.script_name = n; }             Ok(true) ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setChance",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 72,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.chance = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setInterval",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 76,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.interval = v; }             Ok(true)    ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setMinDamage",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 80,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.min_damage = v; }             Ok(true)  ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setMaxDamage",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 84,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.max_damage = v; }             Ok(true)  ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setRange",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 88,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.range = v; }             Ok(true)         }"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatType",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 92,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.combat_type = v; }             Ok(true) ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setEffect",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 96,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.effect = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setShootEffect",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 100,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.shoot_effect = v; }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setNeedTarget",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 104,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.need_target = v; }             Ok(true) ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setNeedDirection",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 108,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.need_direction = v; }             Ok(tru..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setSpread",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 112,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.spread = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setLength",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 116,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.length = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setRadius",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 120,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.radius = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setRing",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 124,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.ring = v; }             Ok(true)         }"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setSpeedChange",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 128,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.speed_change = v; }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setDuration",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 132,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.duration = v; }             Ok(true)    ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setAggressive",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 136,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.is_aggressive = v; }             Ok(true..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setOutfit",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 140,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.outfit = Some(v); }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setConditionType",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 144,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.condition_type = v; }             Ok(tru..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatValue",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 148,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.condition_value = v; }             Ok(tr..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setConditionDuration",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 152,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.condition_ticks = v; }             Ok(tr..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatEffect",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 161,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.effect = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setConditionSpeedChange",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 165,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.speed_change = v; }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setConditionTickInterval",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 169,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.condition_ticks = v; }             Ok(tr..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setMinCombatValue",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 180,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.min_damage = v; }             Ok(true)  ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setMaxCombatValue",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 184,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.max_damage = v; }             Ok(true)  ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setTarget",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 188,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.need_target = v; }             Ok(true) ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "castSound",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 193,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCastSound",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 194,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "impactSound",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 195,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setImpactSound",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 196,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatShootEffect",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 210,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.shoot_effect = v; }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatSpread",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 214,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.spread = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatLength",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 218,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.length = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatRadius",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 222,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.radius = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setConditionDamage",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 226,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.condition_value = v; }             Ok(tr..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setOutfitItem",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 230,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.outfit = Some(v); }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setOutfitMonster",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 234,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "{             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addByte",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 174,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             msg.write_u8(v);             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addU16",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 178,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             msg.write_u16(v);             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addU32",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 182,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             msg.write_u32(v);             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addU64",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 186,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             msg.write_u64(v.unwrap_or(0));             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addPosition",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 213,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             msg.write_position(&pos);             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addItem",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 218,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addItemId",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 219,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "delete",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 280,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "skipBytes",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 283,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "lower",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 287,
+      "pattern": "trivial_zero",
+      "kind": "other",
+      "body_preview": "Ok(String::new())"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "sub",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 288,
+      "pattern": "trivial_zero",
+      "kind": "other",
+      "body_preview": "Ok(String::new())"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "gsub",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 289,
+      "pattern": "trivial_zero",
+      "kind": "other",
+      "body_preview": "Ok(String::new())"
+    },
+    {
+      "class": "Position",
+      "method": "sendSingleSoundEffect",
+      "file": "src\\rust\\lua\\functions\\position_functions.rs",
+      "line": 270,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "setMonsterVariant",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 103,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "removePlayers",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 205,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "removeMonsters",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 206,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "removeNpcs",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 207,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "blockFamiliars",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 208,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "setRemoveDestination",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 209,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "refresh",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 210,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "addMonster",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 211,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "{             Ok(true)         }"
+    },
+    {
+      "class": "Zone",
+      "method": "addNpc",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 214,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "trapMonsters",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 322,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    }
+  ],
+  "new_findings": [
+    {
+      "class": "Player",
+      "method": "isPlayer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 1339,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "isMonster",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 1340,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "isNpc",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 1341,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "isCreature",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 1342,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "getMaster",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 3550,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "getMonster",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 4952,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Player",
+      "method": "removeCoinsBalance",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5292,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "getBossCooldown",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5293,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u64)"
+    },
+    {
+      "class": "Player",
+      "method": "sendTrackedQuests",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5295,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendUpdateTrackedQuest",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5296,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Player",
+      "method": "sendRemoveTrackedQuest",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5297,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Creature",
+      "method": "isCreature",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 5437,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Creature",
+      "method": "isInGhostMode",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6018,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "isMonster",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6564,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "isPlayer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6565,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "isNpc",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6566,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "setStorageValue",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6631,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "{             Ok(true)         }"
+    },
+    {
+      "class": "Monster",
+      "method": "isCreature",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 6670,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "getPlayer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7096,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(LuaNil)"
+    },
+    {
+      "class": "Monster",
+      "method": "sendCancelMessage",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7138,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "isInGhostMode",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7179,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "getNpc",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7239,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(LuaNil)"
+    },
+    {
+      "class": "Monster",
+      "method": "getZoneType",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7284,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u8)"
+    },
+    {
+      "class": "Monster",
+      "method": "getSlotItem",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7349,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(LuaNil)"
+    },
+    {
+      "class": "Monster",
+      "method": "isTeleport",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7352,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "isItem",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7353,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "isContainer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7354,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Monster",
+      "method": "getParent",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7379,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(LuaNil)"
+    },
+    {
+      "class": "Monster",
+      "method": "getTopParent",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7380,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(LuaNil)"
+    },
+    {
+      "class": "Monster",
+      "method": "beginSharedLife",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7383,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "handleCobraOnSpawn",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7384,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "setRewardBoss",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7385,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "onThinkMegalomaniaWhiteTiles",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7386,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "increaseHatredDamageMultiplier",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7387,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "resetHatredDamageMultiplier",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7388,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "createSoulWarWhiteTiles",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7389,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "goshnarsDefenseIncrease",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7390,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "onThinkGoshnarTormentCounter",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7391,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "increaseAspectOfPowerDeathCount",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7392,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "removeGoshnarsMegalomaniaMonsters",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7393,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Monster",
+      "method": "inSharedLife",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 7394,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Npc",
+      "method": "isNpc",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 8456,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Npc",
+      "method": "isPlayer",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 8457,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Npc",
+      "method": "isMonster",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 8458,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "Npc",
+      "method": "isCreature",
+      "file": "src\\rust\\lua\\refs.rs",
+      "line": 8653,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Condition",
+      "method": "setTicks",
+      "file": "src\\rust\\lua\\functions\\combat_functions.rs",
+      "line": 28,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             c.ticks = v;             Ok(true)         }"
+    },
+    {
+      "class": "Combat",
+      "method": "setFormula",
+      "file": "src\\rust\\lua\\functions\\combat_functions.rs",
+      "line": 243,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "{             Ok(true)         }"
+    },
+    {
+      "class": "ItemType",
+      "method": "familiar",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 108,
+      "pattern": "trivial_zero",
+      "kind": "other",
+      "body_preview": "Ok(0u32)"
+    },
+    {
+      "class": "ItemType",
+      "method": "getSummonList",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 110,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(lua.create_table()?)"
+    },
+    {
+      "class": "ItemType",
+      "method": "isStoreItem",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 158,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "ItemType",
+      "method": "getFluidSource",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 167,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u8)"
+    },
+    {
+      "class": "ItemType",
+      "method": "getManaCost",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 168,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u32)"
+    },
+    {
+      "class": "ItemType",
+      "method": "getTargetDistance",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 169,
+      "pattern": "getter_trivial_zero",
+      "kind": "getter",
+      "body_preview": "Ok(0u8)"
+    },
+    {
+      "class": "ItemType",
+      "method": "remove",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 183,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "ItemType",
+      "method": "setStorageValue",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 184,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "ItemType",
+      "method": "getBossReward",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 186,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "ItemType",
+      "method": "isConvinceable",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 189,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "ItemType",
+      "method": "isForgeCreature",
+      "file": "src\\rust\\lua\\functions\\itemtype_functions.rs",
+      "line": 190,
+      "pattern": "hardcoded_bool",
+      "kind": "getter",
+      "body_preview": "Ok(false)"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "addButton",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 84,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             mw.buttons.push((id, text));             Ok(true)         }"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "addChoice",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 88,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             mw.choices.push((id, text));             Ok(true)         }"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "clearButtons",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 160,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             mw.buttons.clear();             Ok(true)         }"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "clearChoices",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 164,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             mw.choices.clear();             Ok(true)         }"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "callButton",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 177,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "callChoice",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 178,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "ModalWindow",
+      "method": "setDefaultCallback",
+      "file": "src\\rust\\lua\\functions\\modalwindow_functions.rs",
+      "line": 181,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setType",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 64,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(name) = name { s.name = name; }             Ok(true..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setScriptName",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 68,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(n) = n { s.script_name = n; }             Ok(true) ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setChance",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 72,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.chance = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setInterval",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 76,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.interval = v; }             Ok(true)    ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setMinDamage",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 80,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.min_damage = v; }             Ok(true)  ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setMaxDamage",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 84,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.max_damage = v; }             Ok(true)  ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setRange",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 88,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.range = v; }             Ok(true)         }"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatType",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 92,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.combat_type = v; }             Ok(true) ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setEffect",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 96,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.effect = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setShootEffect",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 100,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.shoot_effect = v; }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setNeedTarget",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 104,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.need_target = v; }             Ok(true) ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setNeedDirection",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 108,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.need_direction = v; }             Ok(tru..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setSpread",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 112,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.spread = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setLength",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 116,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.length = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setRadius",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 120,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.radius = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setRing",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 124,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.ring = v; }             Ok(true)         }"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setSpeedChange",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 128,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.speed_change = v; }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setDuration",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 132,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.duration = v; }             Ok(true)    ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setAggressive",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 136,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.is_aggressive = v; }             Ok(true..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setOutfit",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 140,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.outfit = Some(v); }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setConditionType",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 144,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.condition_type = v; }             Ok(tru..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatValue",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 148,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.condition_value = v; }             Ok(tr..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setConditionDuration",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 152,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.condition_ticks = v; }             Ok(tr..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatEffect",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 161,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.effect = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setConditionSpeedChange",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 165,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.speed_change = v; }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setConditionTickInterval",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 169,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.condition_ticks = v; }             Ok(tr..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setMinCombatValue",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 180,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.min_damage = v; }             Ok(true)  ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setMaxCombatValue",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 184,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.max_damage = v; }             Ok(true)  ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setTarget",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 188,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.need_target = v; }             Ok(true) ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "castSound",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 193,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCastSound",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 194,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "impactSound",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 195,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setImpactSound",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 196,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatShootEffect",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 210,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.shoot_effect = v; }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatSpread",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 214,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.spread = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatLength",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 218,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.length = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setCombatRadius",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 222,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.radius = v; }             Ok(true)      ..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setConditionDamage",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 226,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.condition_value = v; }             Ok(tr..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setOutfitItem",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 230,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             if let Some(v) = v { s.outfit = Some(v); }             Ok(true)..."
+    },
+    {
+      "class": "MonsterSpell",
+      "method": "setOutfitMonster",
+      "file": "src\\rust\\lua\\functions\\monsterspell_functions.rs",
+      "line": 234,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "{             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addByte",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 174,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             msg.write_u8(v);             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addU16",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 178,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             msg.write_u16(v);             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addU32",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 182,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             msg.write_u32(v);             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addU64",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 186,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             msg.write_u64(v.unwrap_or(0));             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addPosition",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 213,
+      "pattern": "setter_bare_ok_true",
+      "kind": "setter",
+      "body_preview": "{             msg.write_position(&pos);             Ok(true)         }"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addItem",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 218,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "addItemId",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 219,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "delete",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 280,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "skipBytes",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 283,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "lower",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 287,
+      "pattern": "trivial_zero",
+      "kind": "other",
+      "body_preview": "Ok(String::new())"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "sub",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 288,
+      "pattern": "trivial_zero",
+      "kind": "other",
+      "body_preview": "Ok(String::new())"
+    },
+    {
+      "class": "OutputMessage",
+      "method": "gsub",
+      "file": "src\\rust\\lua\\functions\\network_functions.rs",
+      "line": 289,
+      "pattern": "trivial_zero",
+      "kind": "other",
+      "body_preview": "Ok(String::new())"
+    },
+    {
+      "class": "Position",
+      "method": "sendSingleSoundEffect",
+      "file": "src\\rust\\lua\\functions\\position_functions.rs",
+      "line": 270,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "setMonsterVariant",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 103,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "removePlayers",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 205,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "removeMonsters",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 206,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "removeNpcs",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 207,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "blockFamiliars",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 208,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "setRemoveDestination",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 209,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "refresh",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 210,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "addMonster",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 211,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "{             Ok(true)         }"
+    },
+    {
+      "class": "Zone",
+      "method": "addNpc",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 214,
+      "pattern": "ok_true_trivial",
+      "kind": "setter",
+      "body_preview": "Ok(true)"
+    },
+    {
+      "class": "Zone",
+      "method": "trapMonsters",
+      "file": "src\\rust\\lua\\functions\\zone_functions.rs",
+      "line": 322,
+      "pattern": "ok_true_trivial",
+      "kind": "other",
+      "body_preview": "Ok(true)"
+    }
+  ]
+}

@@ -1,0 +1,192 @@
+==============================================================================
+  STUB / NOOP DETECTION REPORT
+==============================================================================
+  Total findings: 40
+  STUB: 0 | SUSPECT: 40 | FALLBACK: 0
+  CRITICAL: 0 | HIGH: 3 | MEDIUM: 3 | LOW: 34
+==============================================================================
+
+------------------------------------------------------------------------------
+  [HIGH] (3 findings)
+------------------------------------------------------------------------------
+
+  [SUSPECT] MonsterType:register() (1748 calls in datapack)
+    File: refs.rs:3986
+    Reason: short method returning true without logic
+
+  [SUSPECT] NPC:sellItem() (306 calls in datapack)
+    File: refs.rs:4592
+    Reason: short method returning true without logic
+
+  [SUSPECT] Player:isPlayer() (88 calls in datapack)
+    File: refs.rs:1148
+    Reason: short method returning true without logic
+
+------------------------------------------------------------------------------
+  [MEDIUM] (3 findings)
+------------------------------------------------------------------------------
+
+  [SUSPECT] Game:loadMap() (14 calls in datapack)
+    File: game_functions.rs:1186
+    Reason: one-liner noop function
+
+  [SUSPECT] Player:registerEvent() (13 calls in datapack)
+    File: refs.rs:1810
+    Reason: short method returning true without logic
+
+  [SUSPECT] Monster:registerEvent() (12 calls in datapack)
+    File: refs.rs:3157
+    Reason: short method returning true without logic
+
+------------------------------------------------------------------------------
+  [LOW] (34 findings)
+------------------------------------------------------------------------------
+
+  [SUSPECT] Player:removeIcon() (8 calls in datapack)
+    File: refs.rs:2585
+    Reason: short method returning true without logic
+
+  [SUSPECT] Game:setGameState() (8 calls in datapack)
+    File: game_functions.rs:419
+    Reason: one-liner noop function
+
+  [SUSPECT] Player:isCreature() (7 calls in datapack)
+    File: refs.rs:1151
+    Reason: short method returning true without logic
+
+  [SUSPECT] Player:save() (6 calls in datapack)
+    File: refs.rs:1766
+    Reason: short method returning true without logic
+
+  [SUSPECT] Monster:isMonster() (6 calls in datapack)
+    File: refs.rs:3143
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:registerEvent() (4 calls in datapack)
+    File: refs.rs:3927
+    Reason: short method returning true without logic
+
+  [SUSPECT] Player:unregisterEvent() (3 calls in datapack)
+    File: refs.rs:1811
+    Reason: short method returning true without logic
+
+  [SUSPECT] Game:getWorldType() (3 calls in datapack)
+    File: game_functions.rs:420
+    Reason: one-liner noop function
+
+  [SUSPECT] Creature:isCreature() (1 calls in datapack)
+    File: refs.rs:2722
+    Reason: short method returning true without logic
+
+  [SUSPECT] Monster:isCreature() (1 calls in datapack)
+    File: refs.rs:3222
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:isAttackable() (1 calls in datapack)
+    File: refs.rs:3553
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:addAttack() (1 calls in datapack)
+    File: refs.rs:3959
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:addDefense() (1 calls in datapack)
+    File: refs.rs:3962
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:addElement() (1 calls in datapack)
+    File: refs.rs:3965
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:addReflect() (1 calls in datapack)
+    File: refs.rs:3968
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:addHealing() (1 calls in datapack)
+    File: refs.rs:3971
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:addVoice() (1 calls in datapack)
+    File: refs.rs:3974
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:addSummon() (1 calls in datapack)
+    File: refs.rs:3980
+    Reason: short method returning true without logic
+
+  [SUSPECT] NPC:isNpc() (1 calls in datapack)
+    File: refs.rs:4070
+    Reason: short method returning true without logic
+
+  [SUSPECT] NPC:isCreature() (1 calls in datapack)
+    File: refs.rs:4267
+    Reason: short method returning true without logic
+
+  [SUSPECT] Game:getGameState() (1 calls in datapack)
+    File: game_functions.rs:418
+    Reason: one-liner noop function
+
+  [SUSPECT] MonsterType:eventType() (unused in datapack)
+    File: refs.rs:3930
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:onThink() (unused in datapack)
+    File: refs.rs:3933
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:onAppear() (unused in datapack)
+    File: refs.rs:3936
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:onDisappear() (unused in datapack)
+    File: refs.rs:3939
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:onMove() (unused in datapack)
+    File: refs.rs:3942
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:onSay() (unused in datapack)
+    File: refs.rs:3945
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:onPlayerAttack() (unused in datapack)
+    File: refs.rs:3948
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:onSpawn() (unused in datapack)
+    File: refs.rs:3951
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:addLoot() (unused in datapack)
+    File: refs.rs:3977
+    Reason: short method returning true without logic
+
+  [SUSPECT] MonsterType:canSpawn() (unused in datapack)
+    File: refs.rs:3983
+    Reason: short method returning true without logic
+
+  [SUSPECT] Combat:create() (unused in datapack)
+    File: combat_functions.rs:662
+    Reason: one-liner noop function
+
+  [SUSPECT] Container:getById() (unused in datapack)
+    File: container_functions.rs:65
+    Reason: one-liner noop function
+
+  [SUSPECT] Global:MAX_LOOTCHANCE() (unused in datapack)
+    File: global_functions.rs:1198
+    Reason: one-liner noop function
+
+==============================================================================
+  STUBS BY CLASS
+==============================================================================
+  MonsterType           STUB=  0  SUSPECT= 20  usage=  1760
+  Player                STUB=  0  SUSPECT=  6  usage=   125
+  Game                  STUB=  0  SUSPECT=  4  usage=    26
+  NPC                   STUB=  0  SUSPECT=  3  usage=   308
+  Monster               STUB=  0  SUSPECT=  3  usage=    19
+  Creature              STUB=  0  SUSPECT=  1  usage=     1
+  Combat                STUB=  0  SUSPECT=  1  usage=     0
+  Container             STUB=  0  SUSPECT=  1  usage=     0
+  Global                STUB=  0  SUSPECT=  1  usage=     0

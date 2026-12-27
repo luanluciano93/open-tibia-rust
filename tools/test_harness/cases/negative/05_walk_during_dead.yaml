@@ -1,0 +1,43 @@
+name: negative_walk_during_dead
+description: |
+  NEGATIVE TEST: player dies (via /test_kill talkaction helper), then
+  immediately sends walk packets. Expected:
+    - server ignores walk input while death window is active
+    - 0xB4 CancelWalk or complete silence on the 0x65/0x67 opcodes
+    - NO 0x6D CreatureMove emitted
+
+  Bugs this guards against:
+    - is_dead flag not checked on walk dispatch
+    - zombie-walking during the death animation
+    - crash when attempting to move a corpse creature_id
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 400
+
+  # Kill the test character (helper assertion talkaction)
+  - type: say
+    text: "/test_assert_kill_self"
+  - type: wait
+    ms: 800
+
+  # Try to walk — must be rejected / silenced
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 300
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 300
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 800

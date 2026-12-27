@@ -1,0 +1,50 @@
+name: pz_entry_while_mounted
+description: |
+  COMBINATORIAL: enter protection zone while mounted. Verify the mount
+  state does NOT auto-dismount on PZ entry (Canary mechanics: PZ does
+  not force-dismount — that's a configuration-only behavior toggled by
+  `config.lua::removeMountInPz`, which is off by default).
+
+  Flow:
+    1. Unlock + toggle mount ON at spawn (temple interior, already PZ).
+    2. Teleport outside the temple (non-PZ tile).
+    3. Teleport back to spawn (PZ tile).
+    4. Expect mount to remain ON throughout.
+
+  This is a negative test: no dismount should happen; both servers
+  should emit creature-move + floor-of packets with look_mount != 0.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Preamble: unlock + mount up at spawn (PZ)
+  - type: say
+    text: "/test_unlock_mount 17"
+  - type: wait
+    ms: 300
+
+  - type: toggle_mount
+    mounted: true
+  - type: wait
+    ms: 400
+
+  # Teleport to a non-PZ tile (1 tile south of spawn is outside temple)
+  - type: say
+    text: "/test_teleport 32369,32242,7"
+  - type: wait
+    ms: 600
+
+  # Teleport back to spawn (PZ)
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 600
+
+  # Cleanup
+  - type: toggle_mount
+    mounted: false
+  - type: wait
+    ms: 300

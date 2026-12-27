@@ -1,0 +1,41 @@
+name: write_book
+description: |
+  Write into an already-open book / scroll via 0x89 TextWindow.
+  Wire shape per parse.rs:1018 —
+    0x89 + u32 window_text_id + string new_text
+
+  The opcode here is 0x89 (NOT 0x88 as the task prompt suggested —
+  0x88 is UpArrowContainer, see parse.rs:1012). The action alias for
+  0x89 already exists in action.rs as `TextWindowWrite { window_text_id,
+  new_text }`, so no patch is needed for this case.
+
+  Flow replayed:
+    1. Server previously sent 0xAE SERVER_TEXT_WINDOW with:
+         - window_id   = <runtime> (we echo back as window_text_id=1)
+         - item_id     = book/scroll sprite
+         - max_length  = e.g. 255
+         - text        = "" (empty or previous contents)
+         - writer      = "" / date = ""
+    2. Client sends 0x89 with the new body.
+
+  The test_harness cannot yet read the window_id from the server's
+  prior 0xAE response automatically (no stateful resolver) — we fake
+  it as 1. If Canary's allocator diverges, normalize in diff.rs like
+  statement_id.
+
+  ASSUMPTION: th_walker has a writable book in a container that has
+  been pre-opened out-of-band, or the test seed spawns one in inventory.
+  See _README.md for which sprites on the seed map are writable.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: text_window_write
+    window_text_id: 1
+    new_text: "Chapter 1: the test harness walks into a temple."
+
+  - type: wait
+    ms: 400

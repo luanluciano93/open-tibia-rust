@@ -1,0 +1,40 @@
+name: apply_to_non_imbuable
+description: |
+  Negative path: try to open the imbuement window pointing at an item
+  that cannot be imbued (e.g. a plain wand with no imbuement slots).
+
+  Wand of Dragonbreath (id 2190) has zero imbuement slots in the
+  default datapack; the server's `canImbueItem()` check should reject
+  before opening the window.
+
+  Flow:
+    1. /test_reset_inventory
+    2. /test_give_tiered_item 2190 0 1 6   — plain wand, slot 6
+    3. 0xB2 ImbuementWindow type=1          — try to select
+
+  Expected S2C: 0xB4 error "This item cannot be imbued" (or a silent
+  no-op where the server just doesn't emit the imbuement window).
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_reset_inventory"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_give_tiered_item 2190 0 1 6"
+  - type: wait
+    ms: 400
+
+  - type: imbuement_window
+    imbuement_type: 1
+    pos: [65535, 6, 0]
+    item_id: 2190
+    stack_pos: 0
+  - type: wait
+    ms: 500

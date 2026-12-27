@@ -1,0 +1,25 @@
+name: look_at_far_tile
+description: |
+  Sends 0x8C LookAt at a tile 40 tiles east of the fixed teleport position.
+
+  Regression pointers:
+    - https://github.com/luanluciano93/open-tibia-rust/commit/74aebed19d780f8f4683dcfaba9cc6d31c3d6c36
+    - PROTOCOL_AUDIT.md Fase 6 (safe handling of edge-case dispatch)
+
+  The main goal is robustness: very large in-range deltas must not crash the
+  look path. Current Rust does not range-check look-at and will fall back to a
+  generic description if nothing resolves; Canary is expected to ACCEPT too.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: look_at
+    pos: [32409, 32241, 7]
+    sprite_id: 0
+    stack_pos: 0
+
+  - type: wait
+    ms: 400

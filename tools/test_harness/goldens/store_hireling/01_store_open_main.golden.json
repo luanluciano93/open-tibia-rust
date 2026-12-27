@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "script_name": "store_open_main",
+  "recorded_against": "canary",
+  "recorded_at": 1776045498,
+  "notes": "",
+  "login_burst_count": 4,
+  "actions": [
+    {
+      "index": 1,
+      "description": "Say(ch=local, \"/test_clear_store_history\")",
+      "sent_payload_hex": "96 01 19 00 2F 74 65 73 74 5F 63 6C 65 61 72 5F\n73 74 6F 72 65 5F 68 69 73 74 6F 72 79",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "description": "Say(ch=local, \"/test_give_storecoins 5000\")",
+      "sent_payload_hex": "96 01 1A 00 2F 74 65 73 74 5F 67 69 76 65 5F 73\n74 6F 72 65 63 6F 69 6E 73 20 35 30 30 30",
+      "response_packets": [
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "description": "Say(ch=local, \"/test_set_daystreak 3\")",
+      "sent_payload_hex": "96 01 15 00 2F 74 65 73 74 5F 73 65 74 5F 64 61\n79 73 74 72 65 61 6B 20 33",
+      "response_packets": [
+        {
+          "opcode": "0xA0",
+          "len": 122,
+          "hex": "A0 F4 01 00 00 F4 01 00 00 40 42 0F 00 D0 7B EF\n00 00 00 00 00 64 00 00 00 64 00 00 00 00 00 64\n00 84 00 00 00 F4 01 00 00 3D D8 09 DC 05 00 00\nD0 02 00 00 01 00 00 00 00 00 00 00 00 A0 F4 01\n00 00 F4 01 00 00 40 42 0F 00 D0 7B EF 00 00 00\n00 00 64 00 00 00 64 00 00 00 00 00 64 00 84 00\n00 00 F4 01 00 00 3D D8 09 DC 05 00 00 D0 00 00\n00 00 00 00 00 00 00 00 00 00"
+        }
+      ]
+    }
+  ]
+}

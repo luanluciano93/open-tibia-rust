@@ -1,0 +1,39 @@
+# Override aplicado por cima de $NEXUS_DIR/docker-compose.yml.
+#
+# Desde o commit a5c3100 do NexusAAC o upstream ja:
+#   - Removeu todos os `container_name:` hardcoded
+#   - Parametrizou as portas do nginx via WEB_HTTP_PORT / WEB_HTTPS_PORT
+#
+# Logo, o stack roda multi-instancia SEM este override — basta `--project-name`
+# distinto e .env com WEB_HTTP_PORT/WEB_HTTPS_PORT diferentes.
+#
+# Mantemos este override APENAS para forcar **nomes deterministicos** dos
+# containers (nexus-tibia-rust-mariadb em vez de nexus-tibia-rust-mariadb-1).
+# Ajuda dashboards/scripts que esperam nome estavel. Se nao precisar, pode
+# remover este arquivo e o `-f override` em up.sh.
+#
+# Para apontar o backend pro DB do engine (modo "DB unificado" onde NexusAAC,
+# login-server e engine compartilham `accounts`/`players`), aplicar tambem
+# `docker-compose.unified.yml` por cima — ver up.sh para auto-detect.
+#
+# Volumes (mariadb_data, redis_data) e network (nexusaac-net) ja sao
+# namespaced automaticamente pelo Compose com base em --project-name.
+
+services:
+  mariadb:
+    container_name: nexus-${INSTANCE}-mariadb
+
+  redis:
+    container_name: nexus-${INSTANCE}-redis
+
+  backend:
+    container_name: nexus-${INSTANCE}-backend
+
+  frontend:
+    container_name: nexus-${INSTANCE}-frontend
+
+  nginx:
+    container_name: nexus-${INSTANCE}-nginx
+
+  certbot:
+    container_name: nexus-${INSTANCE}-certbot

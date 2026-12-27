@@ -1,0 +1,37 @@
+name: store_view_offer
+description: |
+  Request the description of a specific store offer (0xE8
+  OfferDescription + u32 offer_id). Canary's gamestore module returns
+  the offer's long-form description + icon + price.
+
+  offer_id=1 is the first canonical entry in the datapack's
+  gamestore.lua registry — almost always present.
+
+  Flow:
+    1. /test_give_storecoins 100  — baseline funds
+    2. 0xFA OpenStore             — open the panel
+    3. 0xE8 OfferDescription 1    — fetch details for offer 1
+
+  Expected S2C: 0xE9 SERVER_STORE_OFFER_DESCRIPTION or similar
+  payload with the offer metadata.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_give_storecoins 100"
+  - type: wait
+    ms: 300
+
+  - type: open_store
+    service_type: 0
+  - type: wait
+    ms: 400
+
+  - type: offer_description
+    offer_id: 1
+  - type: wait
+    ms: 500

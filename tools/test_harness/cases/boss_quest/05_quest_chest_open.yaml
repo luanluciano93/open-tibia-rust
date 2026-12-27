@@ -1,0 +1,41 @@
+name: quest_chest_open
+description: |
+  Exercise the quest chest / text window path twice: once with an
+  empty quest log and once after requesting it.
+
+  Quest chests in OTServBR are scripted via storage values — using a
+  real chest from the datapack requires map knowledge the harness
+  doesn't have. This case focuses on the packet surface:
+
+    1. QuestLog (0xF0)            — request the full quest list
+    2. QuestLine 0x0001           — details for a known quest id
+    3. QuestLog again             — second call should be idempotent
+
+  Expected S2C:
+    - 0xF0 SERVER_QUEST_LOG (list)
+    - 0xF1 SERVER_QUEST_LINE (per quest)
+
+  This is the closest "quest chest open" sentinel we have without a
+  specific chest position. Full happy-path needs:
+
+    /test_populate_rewards for the chest slot OR a known chest at a
+    fixed map position for use with UseItem on a chest sprite.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: quest_log
+  - type: wait
+    ms: 400
+
+  - type: quest_line
+    quest_id: 1
+  - type: wait
+    ms: 400
+
+  - type: quest_log
+  - type: wait
+    ms: 400

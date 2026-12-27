@@ -1,0 +1,62 @@
+name: autowalk_unreachable
+description: |
+  Sends an autowalk path whose first few steps immediately collide with
+  a wall. The client normally handles "unreachable" locally and prints
+  "There is no way" without emitting 0x64 at all — but the server must
+  still gracefully handle a path it cannot execute (e.g. if the client
+  computed against a stale map, or the path was blocked between the
+  click and the network hop).
+
+  Expected behavior (from Canary reference):
+    - Start processing the walk queue normally
+    - On the first blocked step, send a CancelWalk (0xB4) with
+      "There is no way." text message
+    - Clear the walk_queue so remaining steps are dropped silently
+
+  In Rust, this path goes through:
+    - `game.rs::AutoWalk` — push all steps into `walk_queue`
+    - `tick.rs::process_autowalk` — calls `player_walk` which returns
+      an error on the blocked step
+    - `send.rs::send_cancel_walk` with `RETURN_NOT_POSSIBLE` text
+
+  Diff catches: wrong text message, missing 0xB4, residual queued
+  steps, or different packet ordering.
+
+  NOTE: as with case 08 (walk_into_wall), the exact wall position is
+  map-dependent. We walk south repeatedly because Thais temple has a
+  wall to the south of the spawn tile. Adjust path if your map has the
+  spawn differently surrounded.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Autowalk straight into the southern temple wall. Server should
+  # bail out on the first (or first few) blocked step(s).
+  - type: auto_walk
+    path:
+      - south
+      - south
+      - south
+      - south
+      - south
+      - south
+      - south
+      - south
+
+  - type: wait
+    ms: 2000
+
+  # Confirm no residual queue: a single walk north should succeed
+  # cleanly (one CreatureMove + one map strip, no 0xB4).
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 600
+
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 400

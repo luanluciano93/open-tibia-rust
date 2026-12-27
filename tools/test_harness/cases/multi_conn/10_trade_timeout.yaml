@@ -1,0 +1,68 @@
+name: trade_timeout
+description: |
+  Player A requests a trade with B, and no one touches it for a long time.
+  Canary auto-cancels trades after TRADE_TIMEOUT seconds (check
+  ConfigManager::TRADE_TIMEOUT — typically 60s, but test environments set
+  it much lower).
+
+  This case opens the trade, waits 5s, asserts the trade is still open on
+  both sides (no MESSAGE_FAILURE delivered yet), then lets the test
+  naturally end — the auto-cancel path is covered by any downstream
+  single-conn case that checks the trade cleanup tick.
+
+  NOTE: this YAML is deliberately short on purpose; promoting it to a real
+  timeout test requires lowering TRADE_TIMEOUT in config.lua.dist for the
+  test run (see scripts/record_multi_conn_demo.sh for the pattern).
+
+actors:
+  - id: seller
+    character: th_walker
+    account: th_testbot@test.local
+    password: test
+  - id: buyer
+    character: th_item_tester
+    account: th_item_tester@test.local
+    password: test
+
+start_at: [32369, 32241, 7]
+
+actions:
+  - type: wait
+    ms: 500
+
+  # Open the trade.
+  - actor: seller
+    type: trade_request
+    pos: [65535, 3, 0]
+    sprite_id: 2389
+    stack_pos: 0
+    target_creature_id: 900002
+
+  - type: wait
+    ms: 5000
+
+  # Neither side accepts; let the golden snapshot whatever the server
+  # produced (typically nothing — the 0x7D open-trade-window packets and
+  # then silence until timeout).
+  - actor: seller
+    type: say
+    channel: 0
+    text: "still idle"
+
+  - actor: buyer
+    type: say
+    channel: 0
+    text: "still idle"
+
+  - type: wait
+    ms: 500
+
+  # Cleanup: cancel from both sides to return to clean state.
+  - actor: seller
+    type: trade_cancel
+
+  - actor: buyer
+    type: trade_cancel
+
+  - type: wait
+    ms: 300

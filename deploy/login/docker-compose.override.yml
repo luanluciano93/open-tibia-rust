@@ -1,0 +1,22 @@
+# Override aplicado por cima de $LOGIN_DIR/docker-compose.yml.
+#
+# Funcao deste arquivo:
+#   1. Forca container_name deterministico (login-${INSTANCE}).
+#   2. (Opcional) Junta o service `login` na network externa do NexusAAC,
+#      definida por NEXUS_NETWORK no .env. Isso permite DB_HOST=mariadb
+#      no .env, alcancado por DNS interno do docker.
+#
+# Se NEXUS_NETWORK nao for definido, comente o bloco de networks abaixo
+# para rodar standalone.
+
+services:
+  login:
+    container_name: login-${INSTANCE}
+    networks:
+      - default
+      - nexus-shared
+
+networks:
+  nexus-shared:
+    name: "${NEXUS_NETWORK:?NEXUS_NETWORK nao definido em .env. Setar como network do NexusAAC (ex nexus-tibia-rust_default) ou remover este override para standalone.}"
+    external: true

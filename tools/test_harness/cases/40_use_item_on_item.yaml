@@ -1,0 +1,38 @@
+name: use_item_on_item
+description: |
+  Use an item inside the backpack on an equipped inventory item. This is the
+  0x83 UseItemEx flow where both endpoints are virtual (container → inventory).
+
+  Concrete action: use a fishing rod (sprite 3483) from backpack slot 0 on
+  the ammo slot (CONST_SLOT_AMMO = 10). On most datapacks this will reply
+  "You can only use this on water." — the failure text is identical on both
+  servers and is the actual diff target.
+
+  The value of this test is the protocol parsing: both positions exercise
+  the 5-byte Position decode, both sprite+stack fields are read, and the
+  container cid mask `0x40` is validated.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Open backpack → cid=0
+  - type: use_item
+    pos: [65535, 3, 0]
+    sprite_id: 1988
+    stack_pos: 0
+  - type: wait
+    ms: 200
+
+  - type: use_item_ex
+    from_pos: [65535, 64, 0]   # 0xFFFF, 0x40|0, slot 0 (backpack)
+    from_sprite: 3483           # fishing rod
+    from_stack: 0
+    to_pos: [65535, 10, 0]     # CONST_SLOT_AMMO (inventory)
+    to_sprite: 3447             # arrow
+    to_stack: 0
+
+  - type: wait
+    ms: 400

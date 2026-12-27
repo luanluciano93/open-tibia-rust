@@ -1,0 +1,27 @@
+name: feature_event
+description: |
+  BLOCKED by action.rs only. The Rust parser currently handles 0xEA
+  `FeatureEvent` as `optional u8 + drain`, then acknowledges it locally with
+  an empty response.
+
+  Intended wire format for this case:
+      u8 opcode = 0xEA
+      u8[] data = 01 7F 00 02
+
+  The first byte exercises the optional leading byte branch and the trailing
+  bytes make sure the drain path is covered too.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # PLACEHOLDER - would be:
+  #   - type: feature_event
+  #     data_hex: "01 7F 00 02"
+  - type: wait
+    ms: 50
+
+  - type: wait
+    ms: 400

@@ -1,0 +1,51 @@
+name: wheel_gem_activate
+description: |
+  Activate (toggle) a previously-revealed gem into an affinity slot.
+  Client sends 0xE7 `CLIENT_WHEEL_GEM_ACTION` with action=4.
+
+  Payload layout (from game.rs:4831-4847):
+    u8 action      = 4
+    u8 affinity    = 0..=3 (the gem socket being filled)
+    u8 uuid_len
+    u8[uuid_len] uuid (ASCII)
+
+  If `uuid_len == 0` the server CLEARS that affinity slot (sets
+  player.wheel.active_gems[affinity] = None), then recalculates.
+
+  This case sends a placeholder UUID — the real one must come from a
+  previous reveal (either 04_wheel_gem_reveal's response or a seeded
+  gem inserted via /test_give_gem <affinity> <quality>). For spec-first
+  recording we use a fake uuid "test-gem-aa" (11 bytes) so at least
+  the byte layout is exercised.
+
+  Prereqs:
+    - gem with uuid "test-gem-aa" must exist in
+      player.wheel.revealed_gems before replay — add
+      /test_give_gem command that inserts a deterministic gem with
+      uuid="test-gem-aa", quality=1, basic_stat and supreme_stat
+      populated. Without this, the activate is a no-op (server's
+      find(uuid) returns None → active_gems[affinity] = None).
+
+  Byte layout of data_hex "00 0B 74 65 73 74 2D 67 65 6D 2D 61 61":
+    00          — affinity = 0
+    0B          — uuid_len = 11
+    74 65 73 74 2D 67 65 6D 2D 61 61 — "test-gem-aa"
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: wheel_open
+    owner_id: 268449792  # PLACEHOLDER
+  - type: wait
+    ms: 300
+
+  # 0xE7 action=4 toggle, affinity=0, uuid="test-gem-aa"
+  - type: wheel_gem
+    action: 4
+    data_hex: "000B746573742D67656D2D6161"
+
+  - type: wait
+    ms: 400

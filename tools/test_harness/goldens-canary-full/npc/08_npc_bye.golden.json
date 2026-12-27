@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "script_name": "npc_bye",
+  "recorded_against": "canary",
+  "recorded_at": 1776572202,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=npc, \"hi\")",
+      "sent_payload_hex": "96 0A 00 00 02 00 68 69",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Say(ch=npc, \"bye\")",
+      "sent_payload_hex": "96 0A 00 00 03 00 62 79 65",
+      "response_packets": []
+    }
+  ]
+}

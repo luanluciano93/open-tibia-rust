@@ -1,0 +1,53 @@
+name: negative_teleport_to_pz_in_combat
+description: |
+  NEGATIVE TEST: attempt to use a teleport-style item / enter a
+  protection-zone while in active combat (PZ-locked). Expected:
+    - 0xB4 MESSAGE_FAILURE with text like "You can't enter a protection
+      zone while in a fight." (RETURNVALUE_YOUAREPZLOCKED / 21)
+    - player position unchanged
+
+  The server MUST NOT silently teleport the player into PZ.
+
+  Bugs this guards against:
+    - pz_locked flag not respected on teleport/floor-change
+    - condition removal racing with teleport dispatch
+    - wrong return value (silent ignore instead of explicit fail)
+
+  Recording prerequisite:
+    - /test_spawn_rat_near to establish combat, then hit the rat once
+      so pz_locked timer arms. After that, try to walk back into the
+      temple tile (which is PZ).
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_cleanup_monsters"
+  - type: wait
+    ms: 300
+
+  # Move 1 tile south out of PZ (tile 32369,32242,7 is typically non-PZ)
+  - type: say
+    text: "/test_teleport 32369,32245,7"
+  - type: wait
+    ms: 400
+
+  # Spawn rat nearby and attack to trigger pz_locked
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 1500
+
+  - type: attack
+    creature_id: 900001
+  - type: wait
+    ms: 1200
+
+  # Now try to teleport back into PZ while pz_locked. Server should reject.
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 500

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "bosstiary_slot_select",
+  "recorded_against": "canary",
+  "recorded_at": 1776044723,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "BosstiarySlotSelect(slot=1, boss=0)",
+      "sent_payload_hex": "B0 01 00 00 00 00",
+      "response_packets": [
+        {
+          "opcode": "0x61",
+          "len": 174,
+          "hex": "61 19 00 64 00 2C 01 05 00 14 00 3C 00 01 00 03\n00 05 00 05 00 0F 00 1E 00 0A 00 1E 00 3C 00 0A\n00 1E 00 3C 00 62 00 00 00 00 0A 00 00 00 19 00\n1A 00 00 00 00 00 00 00 DC 05 00 00 01 CB 04 00\n00 01 00 00 00 00 FA 00 04 01 00 00 00 00 00 00\nEE 00 00 00 00 00 00 00 00 00 EE 01 00 00 00 00\n00 00 00 00 EE 0A 00 00 00 00 00 00 00 00 EE 32\n00 00 00 00 00 00 00 00 EE 46 00 00 00 00 00 00\n00 00 EE 47 00 00 00 00 00 00 00 00 EE 48 00 00\n00 00 00 00 00 00 EE 1E 18 47 00 00 EE 1F 5E 01\n00 00 EE 20 20 4E 00 00 EE 21 5E 01 00 00"
+        }
+      ]
+    }
+  ]
+}

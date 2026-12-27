@@ -1,0 +1,39 @@
+name: cyclopedia_house_auction_place_bid
+description: |
+  Place a bid on a house currently under auction via the Cyclopedia.
+  Opcode 0xAD CyclopediaHouseAuction, action_type = 1 (HOUSE_AUCTION_BID).
+
+  C++ Canary parseCyclopediaHouseAuction (action 1) reads:
+    [u8 action=1][u32 house_id][u64 bid_value]
+
+  The Rust handler in game_loop.rs currently drains the data and replies
+  with a stub 0xC7 empty list, so Canary and Rust will diverge byte-0
+  until the full handler is implemented (tracked under Fase 6 of
+  PROTOCOL_AUDIT.md — "CyclopediaHouseAuction — 8 sub-ações descartadas").
+
+  th_walker (GM, level 100, 1000 cap) does NOT need to be standing near
+  a house to place a bid — the whole auction flow is Cyclopedia-driven
+  and uses the player's bank balance. Seed requirement: enough bank
+  balance for `bid_value`. See _README.md.
+
+  Payload after action byte:
+    house_id   = 1          u32 LE = 01 00 00 00
+    bid_value  = 50_000     u64 LE = 50 C3 00 00 00 00 00 00
+
+  Using house_id=1 is a convention — the OTBM has at least one house
+  with id 1 ("Thais small #1"-ish), and the bid amount is well below the
+  1 000 000 gold the seed char is assumed to have (via /setbank or a
+  pre-seeded bank_balance column — see _README.md).
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: cyclopedia_house_auction
+    action: 1
+    data: "01 00 00 00 50 C3 00 00 00 00 00 00"
+
+  - type: wait
+    ms: 400

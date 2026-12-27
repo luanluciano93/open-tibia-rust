@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "script_name": "cast_in_pz_rejected",
+  "recorded_against": "canary",
+  "recorded_at": 1776573576,
+  "notes": "",
+  "login_burst_count": 5,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=0, \"exori\")",
+      "sent_payload_hex": "96 01 05 00 65 78 6F 72 69",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Say(ch=0, \"exori\")",
+      "sent_payload_hex": "96 01 05 00 65 78 6F 72 69",
+      "response_packets": []
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "Say(ch=0, \"exori\")",
+      "sent_payload_hex": "96 01 05 00 65 78 6F 72 69",
+      "response_packets": []
+    }
+  ]
+}

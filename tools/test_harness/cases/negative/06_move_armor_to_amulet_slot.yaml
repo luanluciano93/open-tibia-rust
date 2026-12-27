@@ -1,0 +1,41 @@
+name: negative_move_armor_to_amulet_slot
+description: |
+  NEGATIVE TEST: move an armor item (id 2487 / plate armor) to the
+  amulet slot (CONST_SLOT_NECKLACE = 2). Expected:
+    - 0xB4 MESSAGE_FAILURE ("You cannot put this object there" /
+      RETURNVALUE_CANNOTBEDRESSED)
+    - source slot unchanged, amulet slot empty
+
+  Bugs this guards against:
+    - slot_type check bypassed when moving from container to slot
+    - server silently accepts and places the armor in amulet slot
+    - slot sanity validation only done in helper, not in dispatch
+
+  The session 18 bugs around item slot validation motivate this case.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_assert_give_armor"
+  - type: wait
+    ms: 500
+
+  # Move armor (sprite 2487) from backpack slot 0 to amulet slot (2)
+  # Inventory coords: x=65535, y=<slot>, z=0
+  - type: move_item
+    from_pos: [65535, 3, 0]
+    from_sprite: 2487
+    from_stack: 0
+    to_pos: [65535, 2, 0]
+    count: 1
+  - type: wait
+    ms: 500

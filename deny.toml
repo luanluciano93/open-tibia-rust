@@ -1,0 +1,79 @@
+# cargo-deny configuration.
+#
+# Local check:
+#     cargo install --locked cargo-deny
+#     cargo deny check
+#
+# Inspired by suonengine/suon's deny.toml. Tuned for the GPL-2.0 umbrella
+# license of open-tibia-rust and the MySQL/sqlx + Tokio + LuaJIT dependency
+# tree. Schema follows cargo-deny v2.
+
+[graph]
+# Limit the dependency graph audit to platforms we ship to (Linux production
+# + Windows dev). Cuts noise from BSD/iOS-only crates pulled by socket2.
+targets = [
+  { triple = "x86_64-unknown-linux-gnu" },
+  { triple = "x86_64-pc-windows-msvc" },
+]
+
+[advisories]
+version = 2
+# RustSec Advisory DB. Anything listed there gets denied unless explicitly
+# ignored below — keep `ignore` empty until a concrete CVE forces a waiver.
+db-urls = ["https://github.com/rustsec/advisory-db"]
+yanked = "warn"
+ignore = []
+
+[licenses]
+version = 2
+# open-tibia-rust is GPL-2.0. The list below is what we actually pull in today
+# (verified against `cargo tree`). Add new licenses explicitly when a new
+# dependency surfaces them — never widen this list reflexively.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "Zlib",
+  "MPL-2.0",
+  "CC0-1.0",
+  "Unlicense",
+  "MIT-0",
+  "BSL-1.0",
+  "OpenSSL",
+]
+confidence-threshold = 0.93
+exceptions = [
+  # Project itself is GPL-2.0. Carve it out so cargo-deny does not flag the
+  # workspace crate against its own allow-list (we never want to "depend"
+  # on GPL-2.0 transitively from any third party — only from ourselves).
+  { allow = ["GPL-2.0"], crate = "open-tibia-rust" },
+]
+
+[[licenses.clarify]]
+# ring's license is non-SPDX; cargo-deny needs help identifying it.
+crate = "ring"
+expression = "MIT AND ISC AND OpenSSL"
+license-files = [{ path = "LICENSE", hash = 0xbd0eed23 }]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Crates we explicitly forbid at the dependency level. Empty for now — add
+# entries here when a transitive dep is known-bad (unmaintained, abandoned,
+# or replaced by a fork).
+deny = []
+# Skip diff-warnings for crates that legitimately appear in multiple versions
+# (e.g. socket2 being pulled by both tokio and our explicit dep).
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

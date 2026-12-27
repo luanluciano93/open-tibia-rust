@@ -1,0 +1,120 @@
+name: rate_limit_reset_after_login
+description: |
+  Regression coverage for session 10 fix (`reset_rate_limit()` after
+  login in `server/connection.rs` + `server/game_loop.rs`).
+
+  The original bug: login exchange itself consumed packet budget, so by
+  the time the player entered the world they had only a few packets left
+  in the current second — a normal walk burst right after login was
+  mis-classified as flood and produced 0xB4 CancelWalk.
+
+  Fix (commit from session 10): `conn.reset_rate_limit()` is invoked the
+  moment the player is admitted to the game loop, giving the client a
+  full 100 pps budget from t=0.
+
+  Test shape: the test harness drives login + bootstrap, which itself
+  takes several packets. Immediately after bootstrap completes we fire a
+  burst large enough to exceed the LOGIN budget on its own (~40 walks)
+  but well within a fresh post-login budget. If the reset regresses, the
+  burst will be throttled and the golden will diverge.
+
+  Expected:
+    - All 40 walks accepted → 40 × 0x6D CreatureMove.
+    - No 0xB4 CancelWalk.
+    - Ping at the end still pongs.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  # Minimum wait — we WANT to fire right on the heels of bootstrap so the
+  # budget is as close to just-reset as possible.
+  - type: wait
+    ms: 200
+
+  # 40 walks (5 full loops of 8 cardinal directions) → back to origin
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: east
+  - type: walk
+    dir: west
+  - type: walk
+    dir: north_east
+  - type: walk
+    dir: south_west
+  - type: walk
+    dir: south_east
+  - type: walk
+    dir: north_west
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: east
+  - type: walk
+    dir: west
+  - type: walk
+    dir: north_east
+  - type: walk
+    dir: south_west
+  - type: walk
+    dir: south_east
+  - type: walk
+    dir: north_west
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: east
+  - type: walk
+    dir: west
+  - type: walk
+    dir: north_east
+  - type: walk
+    dir: south_west
+  - type: walk
+    dir: south_east
+  - type: walk
+    dir: north_west
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: east
+  - type: walk
+    dir: west
+  - type: walk
+    dir: north_east
+  - type: walk
+    dir: south_west
+  - type: walk
+    dir: south_east
+  - type: walk
+    dir: north_west
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: east
+  - type: walk
+    dir: west
+  - type: walk
+    dir: north_east
+  - type: walk
+    dir: south_west
+  - type: walk
+    dir: south_east
+  - type: walk
+    dir: north_west
+
+  - type: wait
+    ms: 3000
+  - type: ping
+  - type: wait
+    ms: 300

@@ -1,0 +1,27 @@
+name: purchase_sorting_off
+description: |
+  BLOCKED by action.rs only. This is the disabled-side twin of
+  `11_purchase_sorting_on.yaml` and exercises the exact same 0x10
+  `PurchaseSorting` layout with the boolean flipped.
+
+  Intended wire format for this case:
+      u8 opcode  = 0x10
+      u8 enabled = 0
+
+  Like the "on" variant, this keeps the payload canonical at one byte even
+  though the parser will drain any unexpected trailer.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # PLACEHOLDER - would be:
+  #   - type: purchase_sorting
+  #     enabled: false
+  - type: wait
+    ms: 50
+
+  - type: wait
+    ms: 400

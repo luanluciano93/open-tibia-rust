@@ -1,0 +1,164 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+# Cancela runs anteriores no mesmo branch/PR pra economizar minutos
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: 10
+  RUST_BACKTRACE: short
+
+jobs:
+  # ============================================================================
+  # build: garante que cargo build --release passa.
+  # Usa cache de target/ e ~/.cargo/ para nao recompilar 240+ deps a cada PR.
+  # ============================================================================
+  build:
+    name: cargo build --release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build-release
+          # Inclui target/ no cache. Build incremental MUITO mais rapido em PRs.
+          cache-on-failure: true
+
+      - name: Install build deps (LuaJIT vendored precisa gcc/make/libssl)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libssl-dev pkg-config build-essential
+
+      - name: cargo build --release
+        run: cargo build --release --locked --bin open-tibia-rust
+
+  # ============================================================================
+  # test: cargo test --release (5659 tests).
+  # Em paralelo com build e clippy.
+  # ============================================================================
+  test:
+    name: cargo test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test
+          cache-on-failure: true
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libssl-dev pkg-config build-essential
+
+      - name: cargo test --release
+        # --release pra match com profile do binario; tests com debug podem ter
+        # comportamento diferente em alguns places (overflow checks).
+        run: cargo test --release --locked --workspace --no-fail-fast
+
+  # ============================================================================
+  # clippy: lints. INFORMATIVO — codebase de 191k LOC nunca foi clippy-ado
+  # consistentemente. Falhas viram aviso no Step Summary mas o job termina 0
+  # pra nao mostrar X vermelho na lista de commits.
+  # Quando codebase passar clippy limpo, trocar o `if !` por `cargo clippy ...`
+  # direto e o job vira bloqueante.
+  # ============================================================================
+  clippy:
+    name: cargo clippy (informativo)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (stable + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: clippy
+          cache-on-failure: true
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libssl-dev pkg-config build-essential
+
+      - name: cargo clippy
+        run: |
+          if ! cargo clippy --locked --all-targets -- -D warnings 2>&1 | tee clippy.log; then
+            {
+              echo "## ⚠️ clippy reportou warnings (informativo)"
+              echo ""
+              echo "Codebase de 191k LOC nunca foi clippy-ado consistentemente."
+              echo "Triar gradualmente. Veja o output completo nos logs do step."
+              echo ""
+              echo "<details><summary>Primeiras 80 linhas do output</summary>"
+              echo ""
+              echo '```'
+              head -80 clippy.log
+              echo '```'
+              echo ""
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## ✅ cargo clippy limpo" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # ============================================================================
+  # fmt: informativo, NAO bloqueia merge.
+  # Codebase historico nao foi `cargo fmt`-ado consistentemente (~2k hunks de
+  # diff). Quando houver vontade de fazer um PR de reformatacao em massa,
+  # trocar o `if !` por `cargo fmt --all -- --check` direto e o job bloqueia.
+  # ============================================================================
+  fmt:
+    name: cargo fmt --check (informativo)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (stable + rustfmt)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: cargo fmt --check
+        run: |
+          if ! cargo fmt --all -- --check; then
+            {
+              echo "## ⚠️ Drift de formatacao detectado (informativo)"
+              echo ""
+              echo "Rode \`cargo fmt --all\` localmente para alinhar."
+              echo ""
+              echo "Codebase historico (~2k hunks). Reformatacao em massa deferida."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## ✅ cargo fmt limpo" >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -1,0 +1,30 @@
+name: follow_creature
+description: |
+  Models "follow target" by enabling chase mode with 0xA0 after selecting a target.
+  Captures: target selection, chase mode activation, player movement toward target,
+  combat hits while following.
+  Recording assumptions:
+    - creature_id 900001 is resolved dynamically via SPAWNED_CID capture
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  # ── Preamble: spawn a rat 3 tiles north ──
+  - type: say
+    text: "/test_spawn_rat_near 3"
+  - type: wait
+    ms: 1500
+
+  # Select target
+  - type: attack
+    creature_id: 900001
+
+  # Enable chase mode — player should start moving toward rat
+  - type: fight_mode
+    fight_mode: 2
+    chase_mode: 1
+    secure_mode: 1
+
+  # Wait for chase movement + combat rounds
+  - type: wait
+    ms: 3000

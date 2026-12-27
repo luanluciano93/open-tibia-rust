@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "cast_spell_no_target_words",
+  "recorded_against": "canary",
+  "recorded_at": 1775960738,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "Say(ch=0, \"exori mas\")",
+      "sent_payload_hex": "96 01 09 00 65 78 6F 72 69 20 6D 61 73",
+      "response_packets": [
+        {
+          "opcode": "0x83",
+          "len": 108,
+          "hex": "83 71 7E F1 7D 07 06 01 52 04 00 A0 F4 01 00 00\nF4 01 00 00 40 42 0F 00 D0 7B EF 00 00 00 00 00\n64 00 00 00 64 00 00 00 00 00 64 00 63 00 00 00\nF4 01 00 00 12 D8 09 DC 05 00 00 D0 02 00 00 01\n00 00 00 00 00 00 00 00 AA 09 00 00 00 09 00 74\n68 5F 63 6F 6D 62 61 74 00 64 00 09 71 7E F1 7D\n07 09 00 65 78 6F 72 69 20 6D 61 73"
+        }
+      ]
+    }
+  ]
+}

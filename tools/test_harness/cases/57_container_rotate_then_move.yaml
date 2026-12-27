@@ -1,0 +1,56 @@
+name: container_rotate_then_move
+description: |
+  COMBINATORIAL: open backpack, attempt to rotate an item inside the
+  backpack (most items won't rotate; this should produce a clean "not
+  possible" cancel message on both servers), then move that same item
+  to another slot.
+
+  Exercises:
+    - `handle_rotate_item` on non-rotatable item (error path)
+    - Post-error move is NOT blocked (the rotate-failure didn't leave
+      the item in a broken state)
+
+  This is a defensive case that would catch a regression where a
+  failed rotate silently locks the item.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Open backpack
+  - type: use_item
+    pos: [65535, 3, 0]
+    sprite_id: 1988
+    stack_pos: 0
+  - type: wait
+    ms: 300
+
+  # Try to rotate slot 0 item (probably non-rotatable)
+  - type: rotate_item
+    pos: [65535, 64, 0]
+    sprite_id: 0
+    stack_pos: 0
+  - type: wait
+    ms: 300
+
+  # Move slot 0 -> slot 4 (should still work even if rotate failed)
+  - type: move_item
+    from_pos: [65535, 64, 0]
+    from_sprite: 0
+    from_stack: 0
+    to_pos: [65535, 64, 4]
+    count: 1
+  - type: wait
+    ms: 300
+
+  # Move it back
+  - type: move_item
+    from_pos: [65535, 64, 4]
+    from_sprite: 0
+    from_stack: 0
+    to_pos: [65535, 64, 0]
+    count: 1
+  - type: wait
+    ms: 400

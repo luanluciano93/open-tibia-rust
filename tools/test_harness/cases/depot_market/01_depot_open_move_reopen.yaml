@@ -1,0 +1,62 @@
+name: depot_open_move_reopen
+description: |
+  Variant of houses_market/54_depot_deposit_close_reopen.yaml. Instead of
+  depositing, this case opens the depot, walks one tile away (closes the
+  depot via distance check), then walks back and re-opens.
+
+  Exercises the "close on distance" path where the server tears down the
+  depot container UserData when the player moves too far from the chest.
+  Reopening should return the SAME state (items persist, stash persists).
+
+  Regressions:
+    - container leaks (not removed on distance)
+    - reopen shows stale/different items
+    - stash view resets on reopen
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Open depot (stand on chest tile if needed; Thais depot at 32344,32224,7)
+  # Use talkaction to ensure we're on the depot tile deterministically
+  - type: say
+    text: "/test_teleport 32344 32224 7"
+  - type: wait
+    ms: 1000
+
+  - type: use_item
+    pos: [32344, 32224, 7]
+    sprite_id: 3497        # depot chest
+    stack_pos: 1
+  - type: wait
+    ms: 800
+
+  # Walk 2 tiles away — server auto-closes depot
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 500
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 800
+
+  # Walk back
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 800
+
+  # Re-open depot
+  - type: use_item
+    pos: [32344, 32224, 7]
+    sprite_id: 3497
+    stack_pos: 1
+  - type: wait
+    ms: 800

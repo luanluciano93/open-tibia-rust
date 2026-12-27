@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "script_name": "quest_log_after_storage_set",
+  "recorded_against": "canary",
+  "recorded_at": 1776573667,
+  "notes": "",
+  "login_burst_count": 5,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_set_storage 1000 1\")",
+      "sent_payload_hex": "96 01 18 00 2F 74 65 73 74 5F 73 65 74 5F 73 74\n6F 72 61 67 65 20 31 30 30 30 20 31",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "QuestLog",
+      "sent_payload_hex": "F0",
+      "response_packets": [
+        {
+          "opcode": "0xF0",
+          "len": 1,
+          "hex": "F0"
+        }
+      ]
+    }
+  ]
+}

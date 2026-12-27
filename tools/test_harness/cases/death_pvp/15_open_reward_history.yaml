@@ -1,0 +1,18 @@
+name: open_reward_history
+description: |
+  There is no separate reward-chest-history C2S opcode in current `parse.rs`.
+  The only reward-history surface wired in the tree is the daily reward
+  history button (`0xD9`), named `OpenRewardHistory` in the Lua module.
+
+  This case therefore reuses 0xD9 on purpose.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: daily_reward_history
+
+  - type: wait
+    ms: 400

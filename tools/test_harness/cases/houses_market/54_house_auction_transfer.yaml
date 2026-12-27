@@ -1,0 +1,30 @@
+name: house_auction_transfer
+description: |
+  Request a house transfer via CyclopediaHouseAuction action=4.
+  The player must own the house being transferred.
+
+  Data payload for action=4: u32 house_id (LE) + string new_owner_name.
+  Since the test runs in isolation, we transfer to a known test character.
+
+  Prerequisite: player owns house 1.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_assign_house 1"
+
+  - type: wait
+    ms: 500
+
+  # CyclopediaHouseAuction action=4 (transfer)
+  # data = house_id=1 (u32 LE) + u16 string_len=9 + "th_combat" (9 bytes)
+  - type: cyclopedia_house_auction
+    action: 4
+    data: "01000000 0900 74685F636F6D626174"
+
+  - type: wait
+    ms: 500

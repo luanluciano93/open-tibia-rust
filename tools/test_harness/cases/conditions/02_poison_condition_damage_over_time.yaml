@@ -1,0 +1,33 @@
+name: poison_condition_damage_over_time
+description: |
+  Verify POISONED condition applies damage-over-time:
+    - 0xA3 SendIconBar includes the poison icon
+    - Every tick, 0xB4 MESSAGE_DAMAGE_DEALT "You lose N hitpoints due to poison"
+    - 0xA0 stats HP decremented per tick
+    - Condition expires after N ticks; icon removed from 0xA3
+
+  Flow:
+    1. `/test_apply_condition poison 15` applies 15s poison
+    2. Wait 10s — observe DOT packets
+    3. Wait for expiry — icon removed
+
+  Regression targets:
+    - DOT stops after first tick (timer not re-armed)
+    - Final tick overkills (player dies from poison but message says 0 dmg)
+    - Icon lingers after condition expires
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # BLOCKED: needs /test_apply_condition helper
+  - type: say
+    text: "/test_apply_condition poison 15"
+  - type: wait
+    ms: 12000
+
+  # Condition should be expiring around now
+  - type: wait
+    ms: 4000

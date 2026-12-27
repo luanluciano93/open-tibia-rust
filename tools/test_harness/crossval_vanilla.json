@@ -1,0 +1,666 @@
+{
+  "total": 392,
+  "match": 326,
+  "diverge": [
+    {
+      "case": "31_container_open_first_backpack.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "32_container_close.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "33_container_move_item_to_inventory.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "34_container_move_item_between_containers.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "35_container_drop_on_tile.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "36_stackable_split_stack.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "38_unequip_slot.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "40_use_item_on_item.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "41_rotate_item.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "50_inventory_move_slot_AB_BA.yaml",
+      "first_op": "?",
+      "canary_ops": "0x79",
+      "rust_ops": "0x79 0x79"
+    },
+    {
+      "case": "51_container_equip_close_reopen.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "52_split_then_merge_stack.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "53_drop_tile_then_pickup.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x79 0x79",
+      "rust_ops": "0x79 0x79"
+    },
+    {
+      "case": "54_depot_deposit_close_reopen.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "55_nested_container_parent_move.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "56_stack_overflow_add_one.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "57_container_rotate_then_move.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    },
+    {
+      "case": "chat_extra\\01_private_message_self.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xAA 0x00",
+      "rust_ops": "0xAA 0x00"
+    },
+    {
+      "case": "chat_extra\\03_yell_cooldown.yaml",
+      "first_op": "?",
+      "canary_ops": "0xAA 0x1C",
+      "rust_ops": "0xAA"
+    },
+    {
+      "case": "combat\\03_follow_creature.yaml",
+      "first_op": "?",
+      "canary_ops": "?",
+      "rust_ops": "?"
+    },
+    {
+      "case": "combat\\04_cancel_attack.yaml",
+      "first_op": "?",
+      "canary_ops": "0xA3 0xAA",
+      "rust_ops": "0xA3"
+    },
+    {
+      "case": "cosmetics\\20_toggle_mount_on.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xC8",
+      "rust_ops": "0xC8"
+    },
+    {
+      "case": "cosmetics\\21_toggle_mount_off.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xC8",
+      "rust_ops": "0xC8"
+    },
+    {
+      "case": "cosmetics\\61_outfit_change_while_mounted.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xC8",
+      "rust_ops": "0xC8"
+    },
+    {
+      "case": "cosmetics\\62_mount_toggle_then_outfit.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xC8",
+      "rust_ops": "0xC8"
+    },
+    {
+      "case": "cosmetics\\63_toggle_on_outfit_toggle_off_outfit.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xC8",
+      "rust_ops": "0xC8"
+    },
+    {
+      "case": "cosmetics\\64_outfit_addons_preserved_on_mount_toggle.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xC8",
+      "rust_ops": "0xC8"
+    },
+    {
+      "case": "cosmetics\\65_pz_entry_while_mounted.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xC8",
+      "rust_ops": "0xC8"
+    },
+    {
+      "case": "cosmetics\\67_mount_level_blocked.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xC8",
+      "rust_ops": "0xC8"
+    },
+    {
+      "case": "cosmetics\\69_mount_outfit_combo_sequence.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xC8",
+      "rust_ops": "0xC8"
+    },
+    {
+      "case": "death_pvp\\20_blessings_status_check.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xDA",
+      "rust_ops": "0xDA"
+    },
+    {
+      "case": "depot_market\\05_stash_deposit_withdraw.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x29",
+      "rust_ops": "0x29"
+    },
+    {
+      "case": "edge_cases\\03_say_flood.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xAA",
+      "rust_ops": "0xAA"
+    },
+    {
+      "case": "edge_cases\\41_say_very_long_text.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xAA",
+      "rust_ops": "0xAA"
+    },
+    {
+      "case": "imbuement\\01_apply_imbuement_success.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x79 0x79 0x79 0x79 0x79 0x79 0x79 0x79",
+      "rust_ops": "0x79 0x79 0x79 0x79 0x79 0x79 0x79 0x79"
+    },
+    {
+      "case": "imbuement\\02_apply_imbuement_insufficient_mana.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x79 0x79",
+      "rust_ops": "0x79 0x79"
+    },
+    {
+      "case": "imbuement\\03_clear_imbuement.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x79 0x79",
+      "rust_ops": "0x79 0x79"
+    },
+    {
+      "case": "imbuement\\04_apply_to_non_imbuable.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x79 0x79",
+      "rust_ops": "0x79 0x79"
+    },
+    {
+      "case": "imbuement\\05_imbuement_decay_expires.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x79 0x79",
+      "rust_ops": "0x79 0x79"
+    },
+    {
+      "case": "lua_bindings\\01_test_all_bindings.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xDD 0xAA 0xAA",
+      "rust_ops": "0xDD 0xAA 0xAA"
+    },
+    {
+      "case": "negative\\04_floor_change_without_ladder.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x79 0x79",
+      "rust_ops": "0x79 0x79"
+    },
+    {
+      "case": "negative\\07_move_weapon_to_feet.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x79 0x79",
+      "rust_ops": "0x79 0x79"
+    },
+    {
+      "case": "negative\\08_move_stackable_to_nonstackable_slot.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x79 0x79",
+      "rust_ops": "0x79 0x79"
+    },
+    {
+      "case": "negative\\13_attack_invincible_creature.yaml",
+      "first_op": "?",
+      "canary_ops": "0xA3",
+      "rust_ops": "\u001b[2m2026-04-20T03:44:37.170336Z\u001b[0m \u001b[31mERROR\u001b[0m \u001b[2mtest_"
+    },
+    {
+      "case": "negative\\18_yell_exhausted.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xAA",
+      "rust_ops": "0xAA"
+    },
+    {
+      "case": "negative\\20_channel_without_access.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xAA",
+      "rust_ops": "0xAA"
+    },
+    {
+      "case": "party_guild\\04_party_leave.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xB4",
+      "rust_ops": "0xB4"
+    },
+    {
+      "case": "party_guild\\11_shared_exp_toggle_combat.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xB4",
+      "rust_ops": "0xB4"
+    },
+    {
+      "case": "party_guild\\12_leader_disband_new_leader.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xB4",
+      "rust_ops": "0xB4"
+    },
+    {
+      "case": "party_guild\\13_pass_leadership_then_leave.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xB4",
+      "rust_ops": "0xB4"
+    },
+    {
+      "case": "party_guild\\20_guild_info_self.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xDA",
+      "rust_ops": "0xDA"
+    },
+    {
+      "case": "party_guild\\72_guild_channel_join_speak.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xAA",
+      "rust_ops": "0xAA"
+    },
+    {
+      "case": "party_guild\\74_guild_channel_leave_rejoin.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xAA",
+      "rust_ops": "0xAA"
+    },
+    {
+      "case": "prey_hunting\\33_charm_list_active.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xDA",
+      "rust_ops": "0xDA"
+    },
+    {
+      "case": "protocol_seq\\06_mount_toggle_sequence.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xC8",
+      "rust_ops": "0xC8"
+    },
+    {
+      "case": "rate_limit\\03_say_spam.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xAA",
+      "rust_ops": "0xAA"
+    },
+    {
+      "case": "spells\\05_cast_without_soul.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xAA",
+      "rust_ops": "0xAA"
+    },
+    {
+      "case": "spells\\07_runes_conjure.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0xAA",
+      "rust_ops": "0xAA"
+    },
+    {
+      "case": "ui_modals\\30_browse_field_floor.yaml",
+      "first_op": "?",
+      "canary_ops": "Rust   opcodes: 0x6E",
+      "rust_ops": "0x6E"
+    }
+  ],
+  "error": 7,
+  "missing": 45,
+  "rate": 83.16326530612244,
+  "by_category": {
+    "01_ping.yaml": {
+      "match": 1
+    },
+    "02_walk_north.yaml": {
+      "match": 1
+    },
+    "03_walk_cardinal.yaml": {
+      "match": 1
+    },
+    "04_open_door.yaml": {
+      "match": 1
+    },
+    "05_look_around.yaml": {
+      "match": 1
+    },
+    "20_walk_all_8_directions.yaml": {
+      "match": 1
+    },
+    "21_walk_diagonal_cost.yaml": {
+      "match": 1
+    },
+    "22_walk_into_wall.yaml": {
+      "missing": 1
+    },
+    "23_walk_onto_creature_blocked.yaml": {
+      "match": 1
+    },
+    "24_walk_queue_burst.yaml": {
+      "match": 1
+    },
+    "25_autowalk_A_star_10_tiles.yaml": {
+      "match": 1
+    },
+    "26_autowalk_unreachable.yaml": {
+      "match": 1
+    },
+    "27_turn_4_directions_no_move.yaml": {
+      "match": 1
+    },
+    "28_floor_change_ladder_up.yaml": {
+      "match": 1
+    },
+    "29_floor_change_hole_down.yaml": {
+      "match": 1
+    },
+    "30_inventory_open_all_slots.yaml": {
+      "match": 1
+    },
+    "31_container_open_first_backpack.yaml": {
+      "diverge": 1
+    },
+    "32_container_close.yaml": {
+      "diverge": 1
+    },
+    "33_container_move_item_to_inventory.yaml": {
+      "diverge": 1
+    },
+    "34_container_move_item_between_containers.yaml": {
+      "diverge": 1
+    },
+    "35_container_drop_on_tile.yaml": {
+      "diverge": 1
+    },
+    "36_stackable_split_stack.yaml": {
+      "diverge": 1
+    },
+    "37_equip_sword_from_backpack.yaml": {
+      "match": 1
+    },
+    "38_unequip_slot.yaml": {
+      "diverge": 1
+    },
+    "39_use_health_potion_self.yaml": {
+      "match": 1
+    },
+    "40_use_item_on_item.yaml": {
+      "diverge": 1
+    },
+    "41_rotate_item.yaml": {
+      "diverge": 1
+    },
+    "50_inventory_move_slot_AB_BA.yaml": {
+      "diverge": 1
+    },
+    "51_container_equip_close_reopen.yaml": {
+      "diverge": 1
+    },
+    "52_split_then_merge_stack.yaml": {
+      "diverge": 1
+    },
+    "53_drop_tile_then_pickup.yaml": {
+      "diverge": 1
+    },
+    "54_depot_deposit_close_reopen.yaml": {
+      "diverge": 1
+    },
+    "55_nested_container_parent_move.yaml": {
+      "diverge": 1
+    },
+    "56_stack_overflow_add_one.yaml": {
+      "diverge": 1
+    },
+    "57_container_rotate_then_move.yaml": {
+      "diverge": 1
+    },
+    "60_walk_teleport_walk_back.yaml": {
+      "match": 1
+    },
+    "61_autowalk_cancel_midpath.yaml": {
+      "match": 1
+    },
+    "62_floor_up_then_down.yaml": {
+      "match": 1
+    },
+    "63_walk_into_wall_recover.yaml": {
+      "match": 1
+    },
+    "boss_quest": {
+      "match": 6
+    },
+    "chat": {
+      "match": 10,
+      "missing": 1
+    },
+    "chat_extra": {
+      "diverge": 2,
+      "match": 2
+    },
+    "combat": {
+      "match": 14,
+      "diverge": 2
+    },
+    "conditions": {
+      "match": 2
+    },
+    "connection_ops": {
+      "match": 16,
+      "missing": 1
+    },
+    "cosmetics": {
+      "match": 14,
+      "diverge": 9
+    },
+    "cyclopedia": {
+      "match": 24
+    },
+    "death": {
+      "missing": 2,
+      "error": 3
+    },
+    "death_pvp": {
+      "match": 14,
+      "missing": 1,
+      "diverge": 1
+    },
+    "depot_market": {
+      "match": 4,
+      "diverge": 1
+    },
+    "edge_cases": {
+      "error": 2,
+      "diverge": 2,
+      "match": 15
+    },
+    "forge": {
+      "match": 5
+    },
+    "houses_market": {
+      "match": 26,
+      "missing": 1
+    },
+    "imbuement": {
+      "diverge": 5
+    },
+    "lua_bindings": {
+      "diverge": 1
+    },
+    "multi_conn": {
+      "missing": 16
+    },
+    "negative": {
+      "match": 10,
+      "diverge": 6,
+      "missing": 4
+    },
+    "npc": {
+      "match": 9
+    },
+    "npc_extra": {
+      "match": 5,
+      "missing": 1
+    },
+    "party_guild": {
+      "match": 26,
+      "diverge": 7,
+      "missing": 1
+    },
+    "prey": {
+      "match": 5
+    },
+    "prey_hunting": {
+      "match": 15,
+      "diverge": 1
+    },
+    "progression": {
+      "match": 18
+    },
+    "protocol_seq": {
+      "match": 5,
+      "diverge": 1,
+      "missing": 1
+    },
+    "quest_boss": {
+      "match": 8
+    },
+    "rate_limit": {
+      "missing": 2,
+      "diverge": 1,
+      "error": 2
+    },
+    "smoke_test_teleport.yaml": {
+      "match": 1
+    },
+    "soak": {
+      "missing": 12
+    },
+    "spells": {
+      "match": 6,
+      "diverge": 2
+    },
+    "storage_quest": {
+      "match": 17,
+      "missing": 1
+    },
+    "store_hireling": {
+      "match": 13
+    },
+    "store_reward": {
+      "match": 4
+    },
+    "ui_modals": {
+      "match": 11,
+      "diverge": 1
+    }
+  },
+  "top_diverge_opcodes": [
+    [
+      "?",
+      59
+    ]
+  ],
+  "errors": [
+    {
+      "case": "death\\02_death_bless_preserves_items.yaml",
+      "rc": -1,
+      "tail": [
+        "timeout"
+      ]
+    },
+    {
+      "case": "death\\03_death_no_bless_loses_items.yaml",
+      "rc": -1,
+      "tail": [
+        "timeout"
+      ]
+    },
+    {
+      "case": "death\\05_resurrect_at_temple.yaml",
+      "rc": -1,
+      "tail": [
+        "timeout"
+      ]
+    },
+    {
+      "case": "edge_cases\\01_walk_burst_26_packets.yaml",
+      "rc": -1,
+      "tail": [
+        "timeout"
+      ]
+    },
+    {
+      "case": "edge_cases\\02_ping_flood.yaml",
+      "rc": -1,
+      "tail": [
+        "timeout"
+      ]
+    },
+    {
+      "case": "rate_limit\\04_attack_spam.yaml",
+      "rc": -1,
+      "tail": [
+        "timeout"
+      ]
+    },
+    {
+      "case": "rate_limit\\05_rate_reset_login.yaml",
+      "rc": -1,
+      "tail": [
+        "timeout"
+      ]
+    }
+  ]
+}

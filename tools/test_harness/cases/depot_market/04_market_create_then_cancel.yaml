@@ -1,0 +1,46 @@
+name: market_create_then_cancel
+description: |
+  Full lifecycle: create a sell offer then immediately cancel it.
+  Exercises both 0xF6 MarketCreateOffer (type=SELL) and 0xF7
+  MarketCancelOffer end-to-end.
+
+  Expected sequence:
+    1. CreateOffer returns a new offer visible via market browse
+    2. CancelOffer removes it and refunds the stashed items
+    3. 0xEB stash snapshot update reflects refund
+
+  Regressions:
+    - cancel does not refund (items lost)
+    - cancel refunds twice (stash duplication)
+    - cancel succeeds but offer still appears in listings
+
+  NOTE: the `timestamp` and `counter` in the cancel packet must match
+  what the server assigned when the offer was created. The test_harness
+  doesn't yet read offer IDs from server replies, so we use placeholder
+  values — operator will patch after recording or the test will show
+  divergence at cancel time. This YAML is a spec for the desired shape.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: market_create_offer
+    offer_type: 1         # SELL
+    item_id: 3035         # platinum coin
+    tier: 0
+    amount: 10
+    price: 150
+    anonymous: false
+
+  - type: wait
+    ms: 1000
+
+  # Cancel the offer we just created — placeholder timestamp/counter
+  - type: market_cancel_offer
+    timestamp: 0
+    counter: 0
+
+  - type: wait
+    ms: 500

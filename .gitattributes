@@ -1,0 +1,54 @@
+# Forca line-endings corretos por tipo de arquivo, independente de
+# core.autocrlf do cliente. Critico para scripts que rodam no WSL/Linux.
+
+# Default: detecta como texto, normaliza no commit
+* text=auto
+
+# Shell scripts e Dockerfile DEVEM ser LF — mesmo em checkout Windows
+# com core.autocrlf=true.
+*.sh             text eol=lf
+*.bash           text eol=lf
+Dockerfile       text eol=lf
+*.dockerfile     text eol=lf
+.dockerignore    text eol=lf
+
+# YAML do compose tambem LF
+*.yml            text eol=lf
+*.yaml           text eol=lf
+
+# Lua datapack e formato compatible com Linux
+*.lua            text eol=lf
+
+# PowerShell DEVE ser CRLF
+*.ps1            text eol=crlf
+*.psm1           text eol=crlf
+*.psd1           text eol=crlf
+
+# Rust / Cargo
+*.rs             text eol=lf
+Cargo.toml       text eol=lf
+Cargo.lock       text eol=lf
+
+# Markdown / docs — LF (mais compativel com tools de doc)
+*.md             text eol=lf
+
+# SQL
+*.sql            text eol=lf
+
+# Binarios — nao normalizar
+*.png            binary
+*.jpg            binary
+*.jpeg           binary
+*.gif            binary
+*.ico            binary
+*.otbm           binary
+*.dat            binary
+*.spr            binary
+*.tar            binary
+*.gz             binary
+*.zip            binary
+*.7z             binary
+*.exe            binary
+*.dll            binary
+*.so             binary
+*.dylib          binary

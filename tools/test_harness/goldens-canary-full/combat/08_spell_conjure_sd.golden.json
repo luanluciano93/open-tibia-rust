@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "script_name": "spell_conjure_sd",
+  "recorded_against": "canary",
+  "recorded_at": 1776571035,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"adori gran mort\")",
+      "sent_payload_hex": "96 01 0F 00 61 64 6F 72 69 20 67 72 61 6E 20 6D\n6F 72 74",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        }
+      ]
+    }
+  ]
+}

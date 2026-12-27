@@ -1,0 +1,86 @@
+name: guild_leader_promote
+description: |
+  Guild leader promotes an existing member to a higher rank, then demotes
+  back. Canary modern protocol exposes promote/demote via Cyclopedia
+  (0xE5 subtypes); the harness drives it via test talkactions
+  (`/promote_guild_member`, `/demote_guild_member`) until first-class
+  Actions are added.
+
+  Setup (sessao 37b): seed_test_db.sql creates guild 100 with th_walker as
+  leader. The case bootstraps by joining th_hunter to that guild via
+  `/invite_to_guild` + `/join_guild` before the promote/demote flow.
+
+  Records the chat-cancel feedback from each talkaction and the
+  edit_guild_message (0x9C) round-trip the bumped member uses to verify
+  the promotion stuck.
+
+actors:
+  - id: leader
+    character: th_walker
+    account: th_testbot@test.local
+    password: test
+  - id: member
+    character: th_hunter
+    account: th_hunter@test.local
+    password: test
+
+start_at: [32369, 32241, 7]
+
+actions:
+  - type: wait
+    ms: 500
+
+  # ── Bootstrap: get th_hunter into guild 100 first. ────────────────
+  - actor: leader
+    type: say
+    channel: 0
+    text: "/invite_to_guild th_hunter"
+
+  - type: wait
+    ms: 400
+
+  - actor: member
+    type: say
+    channel: 0
+    text: "/join_guild"
+
+  - type: wait
+    ms: 400
+
+  # Leader promotes member: rank 1 (member) -> 2 (vice-leader).
+  - actor: leader
+    type: say
+    channel: 0
+    text: "/promote_guild_member th_hunter"
+
+  - type: wait
+    ms: 600
+
+  # Member exercises edit_guild_message (0x9C) — only ranks >= vice can
+  # set MOTD on most servers, so this round-trip exposes whether the
+  # promote actually persisted.
+  - actor: member
+    type: edit_guild_message
+    text: "promoted member speaking"
+
+  - type: wait
+    ms: 400
+
+  # Leader demotes back: 2 -> 1.
+  - actor: leader
+    type: say
+    channel: 0
+    text: "/demote_guild_member th_hunter"
+
+  - type: wait
+    ms: 400
+
+  # Cleanup: leader kicks member so the guild is back to its seed state
+  # and the next case starts deterministic.
+  - actor: leader
+    type: say
+    channel: 0
+    text: "/kick_from_guild th_hunter"
+
+  - type: wait
+    ms: 400

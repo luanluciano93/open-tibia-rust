@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "script_name": "depot_retrieve_item",
+  "recorded_against": "canary",
+  "recorded_at": 1776045002,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "RetrieveDepotSearch(item=3416, tier=0, retrieve_type=1)",
+      "sent_payload_hex": "29 58 0D 00 01",
+      "response_packets": []
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+name: request_quest_log
+description: |
+  Send C2S 0xF0 QuestLog with no payload and expect S2C 0xF0
+  with the current quest list for th_combat.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: quest_log
+
+  - type: wait
+    ms: 400

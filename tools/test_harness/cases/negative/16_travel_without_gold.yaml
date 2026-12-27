@@ -1,0 +1,52 @@
+name: negative_travel_without_gold
+description: |
+  NEGATIVE TEST: attempt NPC travel to Carlin via Captain Bluebear
+  with insufficient gold. Expected:
+    - NPC responds with "You do not have enough money." style text
+      (0xAA NPC private channel message)
+    - player position unchanged (NO teleport to Carlin)
+    - gold balance unchanged
+
+  Bugs this guards against:
+    - gold check done AFTER teleport (player arrives for free, then
+      server tries to charge and fails silently)
+    - partial gold deduction (charge half, then reject)
+    - "yes" keyword bypass when a prior travel dialogue was cached
+
+  Recording prerequisite:
+    - /test_assert_drain_gold removes all gold from th_walker
+    - teleport to captain bluebear (32310, 32209, 6)
+
+character: th_walker
+start_at: [32310, 32209, 6]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32310,32209,6"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_assert_drain_gold"
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: npc
+    text: "hi"
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: npc
+    text: "carlin"
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: npc
+    text: "yes"
+  - type: wait
+    ms: 800

@@ -1,0 +1,51 @@
+name: cast_without_soul
+description: |
+  Cast a conjure/rune spell when the player has insufficient soul points.
+  Expected: server rejects with "You do not have enough soul." error.
+
+  Every conjure spell (adura sio, adori mas vita, etc.) costs 3+ soul
+  points. th_combat seeds with 100 soul, so to exercise the "no soul"
+  path we conjure repeatedly until the pool is drained, then one more
+  time to capture the failure packet.
+
+  Bugs this guards against:
+    - soul not decremented on conjure
+    - rune conjured despite zero soul
+    - soul underflow (wraps to 255)
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Spam conjure — eventually drains soul
+  - type: say
+    channel: 0
+    text: "adura sio"
+  - type: wait
+    ms: 2500
+  - type: say
+    channel: 0
+    text: "adura sio"
+  - type: wait
+    ms: 2500
+
+  # Drop a couple more to exhaust soul pool
+  - type: say
+    channel: 0
+    text: "adori mas vita"
+  - type: wait
+    ms: 2500
+  - type: say
+    channel: 0
+    text: "adori mas vita"
+  - type: wait
+    ms: 2500
+
+  # This one should fail with "not enough soul" when soul reaches 0
+  - type: say
+    channel: 0
+    text: "adura sio"
+  - type: wait
+    ms: 1000

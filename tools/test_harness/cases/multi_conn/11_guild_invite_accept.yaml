@@ -1,0 +1,71 @@
+name: guild_invite_accept
+description: |
+  Guild leader invites a new member. In Canary modern protocol, guild
+  invite/accept/promote flows go through the Cyclopedia guild panel
+  (0xE5 with subtypes), not a dedicated opcode — so this case drives the
+  flow through talkaction helpers (`/invite_to_guild`) which the test
+  datapack provides.
+
+  If the `/invite_to_guild` talkaction is not registered in the test
+  environment, the server responds with MESSAGE_FAILURE and the golden
+  captures that — still useful coverage of the speak path.
+
+  Prerequisites:
+    - leader is in a guild (seed-inserted into `guild_membership`)
+    - invitee has no guild
+
+  Until `guild_invite` is modelled as a first-class Action, this case
+  records the happy path through chat commands only.
+
+actors:
+  - id: leader
+    character: th_walker
+    account: th_testbot@test.local
+    password: test
+    # Seed: guild 100 "TH Test Alpha" leader (see seed_test_db.sql sessao 37b).
+  - id: invitee
+    character: th_hunter
+    account: th_hunter@test.local
+    password: test
+
+start_at: [32369, 32241, 7]
+
+actions:
+  - type: wait
+    ms: 500
+
+  # Leader issues the invite via talkaction. Text layout matches the
+  # Canary test datapack convention: "/invite_to_guild <name>".
+  - actor: leader
+    type: say
+    channel: 0
+    text: "/invite_to_guild th_hunter"
+
+  - type: wait
+    ms: 600
+
+  # Invitee accepts via talkaction.
+  - actor: invitee
+    type: say
+    channel: 0
+    text: "/join_guild"
+
+  - type: wait
+    ms: 600
+
+  # Leader sets a MOTD — must succeed only after invitee joined.
+  - actor: leader
+    type: guild_message
+    text: "welcome new member"
+
+  - type: wait
+    ms: 400
+
+  # Cleanup: leader kicks the new member via talkaction.
+  - actor: leader
+    type: say
+    channel: 0
+    text: "/kick_from_guild th_hunter"
+
+  - type: wait
+    ms: 400

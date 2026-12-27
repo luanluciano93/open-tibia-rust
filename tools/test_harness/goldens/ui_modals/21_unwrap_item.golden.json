@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "script_name": "unwrap_item",
+  "recorded_against": "canary",
+  "recorded_at": 1776045633,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 0,
+      "description": "Say(ch=local, \"/test_give_wrapable_item 32370,32241,7,3912\")",
+      "sent_payload_hex": "96 01 2B 00 2F 74 65 73 74 5F 67 69 76 65 5F 77\n72 61 70 61 62 6C 65 5F 69 74 65 6D 20 33 32 33\n37 30 2C 33 32 32 34 31 2C 37 2C 33 39 31 32",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 101,
+          "hex": "6A 72 7E F1 7D 07 01 48 0F 83 72 7E F1 7D 07 03\n03 00 00 00 B4 12 4D 00 54 68 65 72 65 20 77 61\n73 20 61 20 70 72 6F 62 6C 65 6D 20 72 65 71 75\n65 73 74 69 6E 67 20 79 6F 75 72 20 6D 65 73 73\n61 67 65 2C 20 70 6C 65 61 73 65 20 63 6F 6E 74\n61 63 74 20 74 68 65 20 61 64 6D 69 6E 69 73 74\n72 61 74 6F 72"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "description": "WrapItem(pos=[32370,32241,7], sprite=3912, stack=1)",
+      "sent_payload_hex": "8B 72 7E F1 7D 07 48 0F 01",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 47,
+          "hex": "B4 15 2B 00 59 6F 75 20 6D 61 79 20 63 6F 6E 73\n74 72 75 63 74 20 74 68 69 73 20 6F 6E 6C 79 20\n69 6E 73 69 64 65 20 61 20 68 6F 75 73 65 2E"
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "description": "WrapItem(pos=[32370,32241,7], sprite=5811, stack=1)",
+      "sent_payload_hex": "8B 72 7E F1 7D 07 B3 16 01",
+      "response_packets": [
+        {
+          "opcode": "0xEF",
+          "len": 3,
+          "hex": "EF 00 00"
+        },
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        },
+        {
+          "opcode": "0xB4",
+          "len": 47,
+          "hex": "B4 15 2B 00 59 6F 75 20 6D 61 79 20 63 6F 6E 73\n74 72 75 63 74 20 74 68 69 73 20 6F 6E 6C 79 20\n69 6E 73 69 64 65 20 61 20 68 6F 75 73 65 2E"
+        }
+      ]
+    }
+  ]
+}

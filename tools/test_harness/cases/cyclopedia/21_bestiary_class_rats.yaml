@@ -1,0 +1,36 @@
+name: bestiary_class_rats
+description: |
+  Selects the "Mammal" bestiary class — the class rats belong to in the
+  data-otservbr-global datapack. Sends C2S 0xE2 BestiarySendCreatures
+  in the "by-name" variant:
+
+      u8  search = 0              (0 = search by class name)
+      str class_name = "Mammal"
+
+  Server replies with S2C 0xD6 ServerBestiaryOverview listing every
+  monster in that class with kill-count progress and occurrence rate.
+
+  !!! NAMING NOTE !!!
+  The original task brief named this file `*_rats.yaml` with
+  class="Vermin", but the Canary datapack puts rats under the Mammal
+  class (see `data-otservbr-global/monster/mammals/rat.lua`:
+  `class = "Mammal"`). There IS a separate "Vermin" class (crawlers,
+  centipedes, etc.) but it does not contain rats — we use "Mammal"
+  here to match the existing seed data. See _README.md for the full
+  class list.
+
+  The search=1 variant (search by race-id array) is not exercised by
+  this case — it requires the client to pre-know monster ids.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: bestiary_creatures
+    search: 0                # 0 = by class name
+    race_class: "Mammal"
+
+  - type: wait
+    ms: 400

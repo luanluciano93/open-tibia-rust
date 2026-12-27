@@ -1,0 +1,31 @@
+name: buy_then_close_shop_mid
+description: |
+  Sends 0x7A BuyItem immediately followed by 0x7C CloseShop, with no wait
+  between them.
+
+  Regression pointers:
+    - https://github.com/luanluciano93/open-tibia-rust/commit/4689c1c8c116d6190f434486566fe47c05c0661d
+    - PROTOCOL_AUDIT.md Fase 6 (NPC / dispatch edge cases)
+
+  In a fully-open shop context this is the real interrupted-flow race. In the
+  current single-connection harness, the fixed teleport means no shop is open,
+  so the standalone path still acts as a robustness fuzz case for out-of-order
+  shop opcodes on the same connection.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: buy_item
+    item_id: 3003
+    count: 1
+    amount: 1
+    ignore_cap: false
+    in_backpacks: false
+
+  - type: close_shop
+
+  - type: wait
+    ms: 400

@@ -1,0 +1,19 @@
+name: leave_channel
+description: |
+  Leave a previously opened channel with opcode 0x99.
+  This case is self-contained: it joins Help first, then leaves it, so the
+  close path is exercised from a known membership state.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 400
+  - type: leave_channel
+    channel_id: 9
+  - type: wait
+    ms: 400

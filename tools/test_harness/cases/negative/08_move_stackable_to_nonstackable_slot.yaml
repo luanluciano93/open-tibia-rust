@@ -1,0 +1,40 @@
+name: negative_move_stackable_to_nonstackable_slot
+description: |
+  NEGATIVE TEST: move a stack of gold coins (id 2148, stackable) to a
+  slot that does not accept stackable items of that kind (head slot,
+  CONST_SLOT_HEAD = 1). Expected:
+    - 0xB4 MESSAGE_FAILURE / RETURNVALUE_CANNOTBEDRESSED
+    - coins still in backpack, head slot empty
+
+  Bugs this guards against:
+    - stackable items bypass slot_type check
+    - split-count behavior silently accepts first coin as a "fake"
+      equipable item
+    - zero-count degeneration turning the move into a no-op MATCH
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_reset_inventory"
+  - type: wait
+    ms: 500
+
+  # Gold coins live inside the backpack (slot 3, stack_pos 0). Try
+  # to move 1 coin into head slot (1).
+  - type: move_item
+    from_pos: [65535, 3, 0]
+    from_sprite: 2148
+    from_stack: 0
+    to_pos: [65535, 1, 0]
+    count: 1
+  - type: wait
+    ms: 500

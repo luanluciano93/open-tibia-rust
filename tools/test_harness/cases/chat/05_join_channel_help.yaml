@@ -1,0 +1,15 @@
+name: join_channel_help
+description: |
+  Join the Help channel with opcode 0x98.
+  Uses CHANNEL_HELP = 9 from src/rust/game/chat_system.rs as the canonical id.
+  Expected server-side effect is an open-channel response (0xAC) for Help.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: join_channel
+    channel_id: 9
+  - type: wait
+    ms: 400

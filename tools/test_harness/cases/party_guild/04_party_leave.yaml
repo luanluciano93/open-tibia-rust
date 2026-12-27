@@ -1,0 +1,25 @@
+name: party_leave
+description: |
+  Leave an existing party using opcode 0xA7 LeaveParty.
+
+  This is a single-connection case once the world has been prepared with an
+  existing party membership for th_walker. A helper such as
+  /test_create_party th_walker,th_combat would make recording deterministic
+  without needing two harness-controlled sessions in the same case.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  # ── Preamble: create a party so we can leave it ──
+  - type: say
+    text: "/test_create_party"
+  - type: wait
+    ms: 1000
+
+  - type: wait
+    ms: 500
+
+  - type: party_leave
+
+  - type: wait
+    ms: 400

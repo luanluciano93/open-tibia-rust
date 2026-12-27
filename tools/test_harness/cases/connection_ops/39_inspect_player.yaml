@@ -1,0 +1,32 @@
+name: inspect_player
+description: |
+  BLOCKED by action.rs only. The Rust parser already handles 0xCE
+  `InspectPlayer` as `u8 inspection_type + optional u32 target_id + drain`.
+
+  Intended wire format for this case:
+      u8  opcode          = 0xCE
+      u8  inspection_type = 0
+      u32 creature_id     = 900001
+      u8[] raw            = AA BB
+
+  The parser only skips the optional `u32` for inspection types 6 and 7, so
+  this case deliberately uses type 0 to force the `u32` branch and a short
+  trailing drain. The creature id is a stable placeholder because the current
+  server path is acknowledge-only.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # PLACEHOLDER - would be:
+  #   - type: inspect_player
+  #     inspection_type: 0
+  #     creature_id: 900001
+  #     data_hex: "AA BB"
+  - type: wait
+    ms: 50
+
+  - type: wait
+    ms: 400

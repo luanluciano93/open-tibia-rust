@@ -1,0 +1,60 @@
+name: charm_assign_to_race
+description: |
+  Assign the Wound charm rune to bestiary race 21 (rat). Sends C2S
+  0xE4 with:
+
+      u8  action   = 1    (sendBuyCharmRune assign branch)
+      u8  charm_id = 0    (CHARM_MAJOR_WOUND)
+      u16 race_id  = 21   (rat — monster/mammals/rat.lua)
+
+  per `parse.rs:1583` and C++ `parseSendBuyCharmRune:2999-3000`.
+  Action 1 enters the `IOBestiary::sendBuyCharmRune:502` branch,
+  which:
+
+    1. Counts currently-used runes via `getCharmUsedRuneBitAll`
+       against `limitRunes` (2 for F2P, 6 for premium, 25 for
+       premium + Charm Expansion). `th_combat` is F2P → cap 2.
+    2. For Major charms, requires `bestiaryKillCount >=
+       mType->info.bestiaryToUnlock`. rat's `bestiaryToUnlock` is
+       ~200 kills in the default datapack. th_combat has 0 kills.
+    3. Checks that no other Major charm is already bound to this
+       race (via `getCharmFromTarget`).
+    4. On success, `setCharmRuneCreature` binds the race id into
+       `active_charms[charm_id]` and pushes `sendCharmData`.
+
+  `th_combat` seed state:
+    - `PlayerBestiary::default()` → `entries = {}` (0 rat kills)
+    - `active_charms = {}`
+    - `unlocked_runes` bitmask 0 → Wound is LOCKED, not unlocked
+
+  The unlock gate from step 3 (Wound not in unlocked runes bitmask)
+  actually fires first in the C++ flow because
+  `sendBuyCharmRune` fetches `charm` via `getBestiaryCharm(charmId)`
+  and then, for action=1, does NOT explicitly re-check unlocked
+  bits — it just checks kill count. This means the rat kill-count
+  error should fire on replay. If a future test seeds kills +
+  unlocked runes, the happy path can be re-recorded.
+
+  Expected Canary reply (seed state):
+    - sendFYIBox "You need to kill more monsters to unlock this
+      charm." (C++ ioprey:520)
+    - no charm data update
+
+  The task brief used `charm_id=1 race_id=21` — the real Wound id
+  is 0, not 1. See _README.md.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # 0xE4 BestiaryBuyCharm: action 1 (assign), charm_id 0 (Wound),
+  # race_id 21 (rat).
+  - type: bestiary_buy_charm
+    action: 1
+    charm_id: 0
+    race_id: 21
+
+  - type: wait
+    ms: 400

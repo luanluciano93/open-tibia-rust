@@ -1,0 +1,50 @@
+name: walk_onto_creature_blocked
+description: |
+  Attempts to walk onto a tile occupied by another creature. The expected
+  server behavior is to deny the movement and send a CancelWalk (0xB4)
+  with a "Sorry, not possible." message (same code path as a wall, but
+  taken earlier because of the creature presence check in
+  `world/tile.rs::queryAdd`).
+
+  SETUP REQUIRED
+  --------------
+  The test harness runs with exactly one connection, so the "other
+  creature" must be a server-side entity (NPC, monster, or statically
+  spawned creature). Thais temple has a priest NPC near the spawn tile;
+  walking ONTO the priest's tile is a creature-blocked attempt.
+
+  Unfortunately, the exact NPC position varies by map revision and we
+  don't yet have a `/test_spawn` talkaction to place a deterministic
+  blocker. So this case currently walks west 2 tiles (toward the temple
+  priest area). If Canary is positioned correctly, one of the walks will
+  hit the NPC and produce a 0xB4; otherwise both walks succeed. The
+  golden captures the reality.
+
+  TODO: replace with `/test_spawn 1 dummy_blocker` once the talkaction
+  exists, so the creature is always at the same position.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Step 1: walk west toward the temple priest area
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 500
+
+  # Step 2: try to walk onto the NPC tile (expected 0xB4 if the NPC is
+  # here; just a normal walk otherwise)
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 500
+
+  # Step 3: try the diagonal approach too (covers different code path
+  # in queryAdd — diagonals have extra "top item" checks)
+  - type: walk
+    dir: north_west
+  - type: wait
+    ms: 400

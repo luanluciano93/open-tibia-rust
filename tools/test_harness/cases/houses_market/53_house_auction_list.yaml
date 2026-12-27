@@ -1,0 +1,22 @@
+name: house_auction_list
+description: |
+  Request the house list for a town via CyclopediaHouseAuction action=0.
+  This exercises opcode 0xAD with action_type=0 (list), which should
+  return 0xC7 sendCyclopediaHouseList with all houses for the given town.
+
+  The data payload for action=0 is: u32 town_id (LE).
+  Town 1 is typically Thais in most OT maps.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  # CyclopediaHouseAuction action=0 (list), data = town_id=1 (u32 LE)
+  - type: cyclopedia_house_auction
+    action: 0
+    data: "01000000"
+
+  - type: wait
+    ms: 500

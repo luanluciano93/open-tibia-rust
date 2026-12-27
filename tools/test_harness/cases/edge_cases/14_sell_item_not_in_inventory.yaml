@@ -1,0 +1,27 @@
+name: sell_item_not_in_inventory
+description: |
+  Sends 0x7B SellItem for a large rope count that th_combat should not carry.
+
+  Regression pointers:
+    - https://github.com/luanluciano93/open-tibia-rust/commit/4689c1c8c116d6190f434486566fe47c05c0661d
+    - PROTOCOL_AUDIT.md Fase 6 (game-loop / NPC edge handling)
+
+  In a fully-open shop context this should hit the "not enough of this item"
+  guard. As a standalone one-connection fuzz case, it still stress-tests the
+  invalid-state path because no NPC trade window exists after the forced
+  teleport. Expected Canary outcome is inferred as silent ignore.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: sell_item
+    item_id: 3003
+    count: 200
+    amount: 200
+    ignore_equipped: false
+
+  - type: wait
+    ms: 400

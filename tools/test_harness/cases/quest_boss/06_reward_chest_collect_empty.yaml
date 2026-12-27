@@ -1,0 +1,32 @@
+name: reward_chest_collect_empty
+description: |
+  Attempt to collect from an empty reward chest. The server should
+  respond with an error message or empty response since there are
+  no reward items in storage.
+
+  Flow:
+    1. Clear reward storage (set all to -1)
+    2. RewardChestCollect on empty chest
+    3. Expect error message or minimal response.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  # Ensure reward chest is empty by populating with 0 slots
+  - type: say
+    text: "/test_populate_rewards 2160 1 0"
+
+  - type: wait
+    ms: 500
+
+  # Try to collect from empty reward chest
+  - type: reward_chest_collect
+    pos: [32369, 32241, 7]
+    item_id: 2472
+    stack_pos: 1
+
+  - type: wait
+    ms: 500

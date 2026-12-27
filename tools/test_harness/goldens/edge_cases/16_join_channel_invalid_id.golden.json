@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "script_name": "join_channel_invalid_id",
+  "recorded_against": "canary",
+  "recorded_at": 1776044917,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "JoinChannel(9999)",
+      "sent_payload_hex": "98 0F 27",
+      "response_packets": []
+    }
+  ]
+}

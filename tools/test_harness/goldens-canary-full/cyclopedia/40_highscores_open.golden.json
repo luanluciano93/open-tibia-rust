@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "script_name": "highscores_open",
+  "recorded_against": "canary",
+  "recorded_at": 1776578206,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "RequestHighscores(type=0, cat=0, voc=4294967295, world=\"(all)\", page=1, epp=20)",
+      "sent_payload_hex": "B1 00 00 FF FF FF FF 05 00 28 61 6C 6C 29 00 00\n01 00 14",
+      "response_packets": [
+        {
+          "opcode": "0xEF",
+          "len": 3,
+          "hex": "EF 00 00"
+        },
+        {
+          "opcode": "0xB1",
+          "len": 1,
+          "hex": "B1"
+        }
+      ]
+    }
+  ]
+}

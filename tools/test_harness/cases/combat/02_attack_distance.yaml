@@ -1,0 +1,24 @@
+name: attack_distance
+description: |
+  Sends 0xA1 Attack against a ranged PvE target (Rat, 4 tiles away).
+  Captures: target selection, ranged shot, projectile effect, health change, death.
+  Recording assumptions:
+    - th_combat has a bow equipped + arrows/bolts in ammo slot
+    - creature_id 900001 is resolved dynamically via SPAWNED_CID capture
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  # ── Preamble: spawn a rat 4 tiles north for ranged attack ──
+  - type: say
+    text: "/test_spawn_rat_near 4"
+  - type: wait
+    ms: 1500
+
+  # Attack the spawned rat at range
+  - type: attack
+    creature_id: 900001
+
+  # Wait for ranged combat rounds: shot -> projectile -> hit -> death -> loot
+  - type: wait
+    ms: 4000

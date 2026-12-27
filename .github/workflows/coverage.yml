@@ -1,0 +1,97 @@
+name: Coverage
+
+# Mede cobertura de unit tests com cargo-tarpaulin.
+#
+# Runs:
+#   - manual (workflow_dispatch)
+#   - semanal (Sunday 06:00 UTC)
+#
+# Nao roda em cada PR pq tarpaulin re-instrumenta o build (~25-40 min).
+# Saida: relatorio HTML como artifact.
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    # Domingo 06:00 UTC = 03:00 BRT
+    - cron: "0 6 * * 0"
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: short
+
+jobs:
+  coverage:
+    name: cargo-tarpaulin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: coverage
+          cache-on-failure: true
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libssl-dev pkg-config build-essential
+
+      - name: Install cargo-tarpaulin
+        run: cargo install cargo-tarpaulin --locked
+
+      - name: Run tarpaulin
+        # --workspace: cobre lib + bin
+        # --release: match com profile real (overflow checks idem)
+        # --skip-clean: aproveita cache do target/
+        # --timeout 600: alguns testes longos
+        # --out Html Xml: gera relatorios em formatos uteis
+        # --output-dir coverage: pasta que vamos artifact-ar
+        # Exclusoes:
+        #   tools/*                   — sub-crates de QA/fuzz/stress, nao prod
+        #   src/rust/database/*       — queries precisam de MySQL ao vivo
+        #   src/rust/protobuf/*       — codigo gerado a partir de appearances.proto
+        # Memoria: compilar lib e testes instrumentados ao mesmo tempo, com LTO,
+        # passa de 7,5 GB e o runner e derrubado (exit 143). Um crate por vez e sem
+        # LTO cabe em um runner de 7 GB; a cobertura medida nao muda.
+        env:
+          CARGO_BUILD_JOBS: "1"
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          mkdir -p coverage
+          cargo tarpaulin \
+            --workspace \
+            --release \
+            --locked \
+            --skip-clean \
+            --timeout 600 \
+            --out Html \
+            --out Xml \
+            --output-dir coverage \
+            --engine llvm \
+            --exclude-files "tools/*" "src/rust/database/*" "src/rust/protobuf/*"
+
+      - name: Show summary
+        if: always()
+        run: |
+          if [ -f coverage/cobertura.xml ]; then
+            # Extrai linha "line-rate=X.XXX" do xml
+            RATE=$(grep -m1 'line-rate=' coverage/cobertura.xml | grep -oP 'line-rate="\K[^"]+')
+            PCT=$(awk "BEGIN { printf \"%.1f\", $RATE * 100 }")
+            echo "::notice::Cobertura de linha: ${PCT}%"
+            echo "## Coverage: ${PCT}%" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Upload coverage report (HTML)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-html
+          path: coverage/
+          retention-days: 30

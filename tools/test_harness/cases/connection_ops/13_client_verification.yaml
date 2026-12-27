@@ -1,0 +1,27 @@
+name: client_verification
+description: |
+  BLOCKED by action.rs only. The Rust parser already consumes 0x44
+  `ClientVerification` by reading a Tibia string and returning an empty
+  acknowledge-only response.
+
+  Intended wire format for this case:
+      u8     opcode     = 0x44
+      string identifier = "test_harness v1"
+
+  On the wire the string is a Tibia string (`u16 length + UTF-8 bytes`).
+  For "test_harness v1" the length prefix is 15 (`0F 00`).
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # PLACEHOLDER - would be:
+  #   - type: client_verification
+  #     identifier: "test_harness v1"
+  - type: wait
+    ms: 50
+
+  - type: wait
+    ms: 400

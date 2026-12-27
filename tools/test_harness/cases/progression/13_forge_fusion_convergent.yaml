@@ -1,0 +1,45 @@
+name: forge_fusion_convergent
+description: |
+  Convergent fusion — action_type = 0 with convergence flag set. This
+  path is shorter than non-convergent fusion because parse.rs only reads
+  `use_core` and `reduce_tier_loss` when convergence == false
+  (parse.rs:1316-1326).
+
+  Byte layout:
+    0xBF                  opcode
+    0x00                  action_type = FUSION
+    0x01                  convergence = true
+    u16 first_item_id
+    u8  tier
+    u16 second_item_id
+
+  Convergence fusion has its own dust / core cost table and typically
+  higher success chance. Canary's ForgeSystem looks up the cost at
+  runtime; the golden records whatever chain of packets the server
+  emits for success or failure.
+
+  Prereqs (th_item_tester):
+    - 2x identical forgeable items (same tier, same classification)
+    - forge dust at the convergent tier threshold
+    - player level 250+ (forge unlock)
+    - a convergence unlock: /test_forge_unlock convergent
+
+  Expected S2C: 0xBE ForgingResult on success.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: forge_enter
+    action_type: 0       # FUSION
+    convergence: true
+    first_item:  2514
+    tier:        0
+    second_item: 2514
+    use_core:        false  # ignored when convergence=true (not read)
+    reduce_tier_loss: false # ignored when convergence=true (not read)
+
+  - type: wait
+    ms: 500

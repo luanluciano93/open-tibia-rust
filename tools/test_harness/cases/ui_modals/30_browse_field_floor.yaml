@@ -1,0 +1,36 @@
+name: browse_field_floor
+description: |
+  Browse a tile via the 0xCB BrowseField opcode. This is the packet
+  the client sends when the player right-clicks an empty floor tile
+  and picks "Browse Field" from the context menu — the server
+  responds with a virtual container listing every Thing on that
+  tile (ground, corpses, stacked items, etc.).
+
+  Wire shape per parse.rs:1379 —
+    0xCB + Position pos
+
+  There IS a dedicated opcode here (0xCB), so the task prompt's
+  "falls back to 0x8C LookAt" alternative is NOT used. BrowseField
+  and LookAt are distinct packets and trigger different server
+  responses (OpenContainer vs TextMessage).
+
+  NEW ACTION needed (see _README.md PATCH PROPOSAL):
+    - type: browse_field
+      pos: [x, y, z]
+
+  Target tile: one step south of th_walker's default start position
+  in the Thais temple — guaranteed to have at least the ground
+  ground-tile object, so the server will emit a non-empty
+  OpenContainer reply.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: browse_field
+    pos: [32369, 32242, 7]
+
+  - type: wait
+    ms: 400

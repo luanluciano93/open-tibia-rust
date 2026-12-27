@@ -1,0 +1,56 @@
+name: party_kick_member
+description: |
+  Leader invites a member, member joins, then leader revokes / kicks the
+  member via 0xA4 PartyRevoke. Exercises the forced-removal path (distinct
+  from voluntary PartyLeave in case 02).
+
+actors:
+  - id: leader
+    character: th_walker
+  - id: member
+    character: th_hunter
+    account: th_hunter@test.local
+    password: test
+
+start_at: [32369, 32241, 7]
+
+actions:
+  - type: wait
+    ms: 500
+
+  - actor: leader
+    type: party_invite
+    creature_id: 900002
+
+  - type: wait
+    ms: 300
+
+  - actor: member
+    type: party_join
+    creature_id: 900001
+
+  - type: wait
+    ms: 400
+
+  # Leader kicks the member.
+  - actor: leader
+    type: party_revoke
+    creature_id: 900002
+
+  - type: wait
+    ms: 500
+
+  # Kicked member tries to re-join — should fail because invite was revoked.
+  - actor: member
+    type: party_join
+    creature_id: 900001
+
+  - type: wait
+    ms: 400
+
+  # Cleanup.
+  - actor: leader
+    type: disband_party
+
+  - type: wait
+    ms: 300

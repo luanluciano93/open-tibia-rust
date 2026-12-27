@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "move_item_cross_map",
+  "recorded_against": "canary",
+  "recorded_at": 1776044927,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "description": "MoveItem(from=[65535,3,0] sprite=1988 stack=0 → to=[32409,32281,7] count=1)",
+      "sent_payload_hex": "78 FF FF 03 00 00 C4 07 00 99 7E 19 7E 07 01",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 24,
+          "hex": "B4 15 14 00 53 6F 72 72 79 2C 20 6E 6F 74 20 70\n6F 73 73 69 62 6C 65 2E"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+name: prey_list_active
+description: |
+  Exercise all three prey slots by sending ListReroll (action=0) on
+  each. The server replies with the current state of each slot
+  independently — covers the "list 3 prey slots" surface.
+
+  Useful for catching slot-index off-by-one bugs and verifying that
+  each slot's PreyDataState is honored. Slot 2 is typically locked
+  on low-level seeds and should produce a "slot locked" error.
+
+  Expected S2C: three 0xE8 SERVER_PREY_DATA packets (one per slot)
+  with state/monster list. Slot 2 may error with "slot locked".
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: prey_action
+    slot: 0
+    action: 0
+  - type: wait
+    ms: 400
+
+  - type: prey_action
+    slot: 1
+    action: 0
+  - type: wait
+    ms: 400
+
+  - type: prey_action
+    slot: 2
+    action: 0
+  - type: wait
+    ms: 500

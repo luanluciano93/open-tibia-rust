@@ -1,0 +1,15 @@
+name: quest_log_in_pz
+description: |
+  Request C2S 0xF0 QuestLog while standing on the default Thais
+  temple tile (Protection Zone baseline).
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: quest_log
+
+  - type: wait
+    ms: 400

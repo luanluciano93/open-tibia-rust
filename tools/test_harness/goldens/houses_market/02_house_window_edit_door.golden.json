@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "script_name": "house_window_edit_door",
+  "recorded_against": "canary",
+  "recorded_at": 1776044970,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "HouseWindowWrite(door=1, window=2, text=\"th_walker\")",
+      "sent_payload_hex": "8A 01 02 00 00 00 09 00 74 68 5F 77 61 6C 6B 65\n72",
+      "response_packets": []
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+name: wheel_gem_reveal
+description: |
+  Reveal a new gem in the Gem Atelier. The client sends 0xE7
+  `CLIENT_WHEEL_GEM_ACTION` (NOT 0xC0 — 0xC0 is ForgeBrowseHistory).
+  Parse lives in parse.rs:1641 and the handler in game.rs:4791.
+
+  Payload format is opaque raw bytes — the harness sends them as a
+  single hex blob and the server's match on `data[0]` dispatches:
+    0 = reveal (no extra data — just the action byte)
+    1 = lock (action + uuid_len u8 + uuid bytes)
+    2 = unlock (same as 1)
+    3 = destroy (same as 1)
+    4 = toggle active (action + affinity u8 + uuid_len u8 + uuid)
+
+  This case sends action 0 with NO extra bytes — the `wheel_gem` variant
+  serializes to: 0xE7 then the u8 action then the raw hex payload.
+
+  Prereqs:
+    - level 50+ (th_combat is 100)
+    - charm points > 0 (reveal cost — the seed gives 0 charms so the
+      server may reject the reveal; golden will still record that path)
+    - talkaction /test_wheel_charms 100 to stock charms before recording
+
+  Reveal cost and RNG make this case non-deterministic — the golden
+  will lock one specific RNG seed. To make this reproducible, either:
+    a) seed the RNG via `/test_rng_seed 42`, or
+    b) normalize the reveal response (uuid + stats) in diff.rs.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: wheel_open
+    owner_id: 268449792  # PLACEHOLDER
+  - type: wait
+    ms: 300
+
+  # 0xE7 WheelGemAction: action=0 (reveal), no extra payload.
+  - type: wheel_gem
+    action: 0
+    data_hex: ""
+
+  - type: wait
+    ms: 500

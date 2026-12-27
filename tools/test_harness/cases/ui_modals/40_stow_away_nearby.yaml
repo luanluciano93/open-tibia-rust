@@ -1,0 +1,37 @@
+name: stow_away_nearby
+description: |
+  Stow every stashable item on the floor under / next to the player
+  via the "/stow all" talkaction. This supplements the dedicated
+  stash cases in houses_market/2x_stash_*.yaml, which drive 0x28
+  StashAction directly: here we go through the Lua talkaction path
+  instead, which is what real players use most often.
+
+  Wire traffic produced (by the client):
+    - 0x96 Say + TALKTYPE_SAY + "/stow all"
+  Wire traffic produced (by the SERVER as reaction):
+    - any number of 0xF6 SERVER_SUPPLY_STASH updates
+    - 0xB4 TextMessage confirmations
+    - possibly 0xEE PlayerDataContainers snapshot refresh
+
+  The golden for this case is therefore a "server reaction" oracle —
+  it does NOT exercise 0x28 on the wire at all.
+
+  The talkaction ships in data-otservbr-global/scripts/talkactions/
+  (see player/stow.lua) — it is NOT a test-only helper.
+
+  Alternative also worth capturing: "/stow container" (the currently
+  open backpack) and "/stow <item_id>". Those are left as follow-up
+  cases 41/42 to keep this file minimal.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: 0
+    text: "/stow all"
+
+  - type: wait
+    ms: 600

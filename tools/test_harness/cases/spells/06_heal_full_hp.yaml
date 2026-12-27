@@ -1,0 +1,31 @@
+name: heal_full_hp
+description: |
+  Cast a heal spell (exura) while at full HP. Canary's behavior is to
+  still consume mana+cooldown and emit the heal effect, but the HP stat
+  does not change. The client receives the magic effect + stats update
+  with unchanged HP.
+
+  Bugs this guards against:
+    - healing OVER max_hp (stat inflation)
+    - no packet emitted at all (client missing feedback)
+    - mana not consumed (free healing as a no-op)
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Cast exura at full HP
+  - type: say
+    channel: 0
+    text: "exura"
+  - type: wait
+    ms: 1500
+
+  # Cast again after cooldown
+  - type: say
+    channel: 0
+    text: "exura"
+  - type: wait
+    ms: 1500

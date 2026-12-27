@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "script_name": "inventory_open_all_slots",
+  "recorded_against": "canary",
+  "recorded_at": 1776044298,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "description": "LookAt(pos=[65535,1,0], sprite=3354, stack=0)",
+      "sent_payload_hex": "8C FF FF 01 00 00 1A 0D 00",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 126,
+          "hex": "B4 16 7A 00 59 6F 75 20 73 65 65 20 61 20 62 72\n61 73 73 20 68 65 6C 6D 65 74 20 28 41 72 6D 3A\n33 29 2E 0A 43 6C 61 73 73 69 66 69 63 61 74 69\n6F 6E 3A 20 31 20 54 69 65 72 3A 20 30 0A 49 74\n20 77 65 69 67 68 73 20 32 37 2E 30 30 20 6F 7A\n2E 0A 43 6C 69 65 6E 74 20 49 44 3A 20 33 33 35\n34 0A 50 6F 73 69 74 69 6F 6E 3A 20 49 6E 20 79\n6F 75 72 20 69 6E 76 65 6E 74 6F 72 79 2E"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "description": "LookAt(pos=[65535,2,0], sprite=3084, stack=0)",
+      "sent_payload_hex": "8C FF FF 02 00 00 0C 0C 00",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 92,
+          "hex": "B4 16 58 00 59 6F 75 20 73 65 65 20 61 20 73 63\n61 72 66 20 28 41 72 6D 3A 31 29 2E 0A 49 74 20\n77 65 69 67 68 73 20 32 2E 30 30 20 6F 7A 2E 0A\n43 6C 69 65 6E 74 20 49 44 3A 20 33 35 37 32 0A\n50 6F 73 69 74 69 6F 6E 3A 20 49 6E 20 79 6F 75\n72 20 69 6E 76 65 6E 74 6F 72 79 2E"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "description": "LookAt(pos=[65535,3,0], sprite=1988, stack=0)",
+      "sent_payload_hex": "8C FF FF 03 00 00 C4 07 00",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 124,
+          "hex": "B4 16 78 00 59 6F 75 20 73 65 65 20 61 20 62 61\n63 6B 70 61 63 6B 20 28 56 6F 6C 3A 32 30 29 2E\n0A 49 6D 62 75 65 6D 65 6E 74 73 3A 20 28 45 6D\n70 74 79 20 53 6C 6F 74 29 2E 0A 49 74 20 77 65\n69 67 68 73 20 31 37 35 2E 30 30 20 6F 7A 2E 0A\n43 6C 69 65 6E 74 20 49 44 3A 20 32 38 35 34 0A\n50 6F 73 69 74 69 6F 6E 3A 20 49 6E 20 79 6F 75\n72 20 69 6E 76 65 6E 74 6F 72 79 2E"
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "description": "LookAt(pos=[65535,4,0], sprite=3361, stack=0)",
+      "sent_payload_hex": "8C FF FF 04 00 00 21 0D 00",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 125,
+          "hex": "B4 16 79 00 59 6F 75 20 73 65 65 20 61 20 62 72\n61 73 73 20 61 72 6D 6F 72 20 28 41 72 6D 3A 38\n29 2E 0A 43 6C 61 73 73 69 66 69 63 61 74 69 6F\n6E 3A 20 31 20 54 69 65 72 3A 20 30 0A 49 74 20\n77 65 69 67 68 73 20 38 30 2E 30 30 20 6F 7A 2E\n0A 43 6C 69 65 6E 74 20 49 44 3A 20 33 33 35 39\n0A 50 6F 73 69 74 69 6F 6E 3A 20 49 6E 20 79 6F\n75 72 20 69 6E 76 65 6E 74 6F 72 79 2E"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "description": "LookAt(pos=[65535,5,0], sprite=3412, stack=0)",
+      "sent_payload_hex": "8C FF FF 05 00 00 54 0D 00",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 103,
+          "hex": "B4 16 63 00 59 6F 75 20 73 65 65 20 61 20 64 77\n61 72 76 65 6E 20 73 68 69 65 6C 64 20 28 44 65\n66 3A 32 36 29 2E 0A 49 74 20 77 65 69 67 68 73\n20 35 35 2E 30 30 20 6F 7A 2E 0A 43 6C 69 65 6E\n74 20 49 44 3A 20 33 34 32 35 0A 50 6F 73 69 74\n69 6F 6E 3A 20 49 6E 20 79 6F 75 72 20 69 6E 76\n65 6E 74 6F 72 79 2E"
+        }
+      ]
+    },
+    {
+      "index": 6,
+      "description": "LookAt(pos=[65535,6,0], sprite=3264, stack=0)",
+      "sent_payload_hex": "8C FF FF 06 00 00 C0 0C 00",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 132,
+          "hex": "B4 16 80 00 59 6F 75 20 73 65 65 20 61 20 73 74\n65 65 6C 20 61 78 65 20 28 41 74 6B 3A 32 31 2C\n20 44 65 66 3A 31 30 29 2E 0A 43 6C 61 73 73 69\n66 69 63 61 74 69 6F 6E 3A 20 31 20 54 69 65 72\n3A 20 30 0A 49 74 20 77 65 69 67 68 73 20 34 31\n2E 30 30 20 6F 7A 2E 0A 43 6C 69 65 6E 74 20 49\n44 3A 20 37 37 37 33 0A 50 6F 73 69 74 69 6F 6E\n3A 20 49 6E 20 79 6F 75 72 20 69 6E 76 65 6E 74\n6F 72 79 2E"
+        },
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "description": "LookAt(pos=[65535,7,0], sprite=3559, stack=0)",
+      "sent_payload_hex": "8C FF FF 07 00 00 E7 0D 00",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 122,
+          "hex": "B4 16 76 00 59 6F 75 20 73 65 65 20 62 72 61 73\n73 20 6C 65 67 73 20 28 41 72 6D 3A 35 29 2E 0A\n43 6C 61 73 73 69 66 69 63 61 74 69 6F 6E 3A 20\n31 20 54 69 65 72 3A 20 30 0A 49 74 20 77 65 69\n67 68 73 20 33 38 2E 30 30 20 6F 7A 2E 0A 43 6C\n69 65 6E 74 20 49 44 3A 20 33 33 37 32 0A 50 6F\n73 69 74 69 6F 6E 3A 20 49 6E 20 79 6F 75 72 20\n69 6E 76 65 6E 74 6F 72 79 2E"
+        }
+      ]
+    },
+    {
+      "index": 8,
+      "description": "LookAt(pos=[65535,8,0], sprite=3552, stack=0)",
+      "sent_payload_hex": "8C FF FF 08 00 00 E0 0D 00",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 150,
+          "hex": "B4 16 92 00 59 6F 75 20 73 65 65 20 6C 65 61 74\n68 65 72 20 62 6F 6F 74 73 20 28 41 72 6D 3A 31\n29 2E 0A 49 6D 62 75 65 6D 65 6E 74 73 3A 20 28\n45 6D 70 74 79 20 53 6C 6F 74 29 2E 0A 43 6C 61\n73 73 69 66 69 63 61 74 69 6F 6E 3A 20 31 20 54\n69 65 72 3A 20 30 0A 49 74 20 77 65 69 67 68 73\n20 39 2E 30 30 20 6F 7A 2E 0A 43 6C 69 65 6E 74\n20 49 44 3A 20 33 35 35 32 0A 50 6F 73 69 74 69\n6F 6E 3A 20 49 6E 20 79 6F 75 72 20 69 6E 76 65\n6E 74 6F 72 79 2E"
+        }
+      ]
+    },
+    {
+      "index": 9,
+      "description": "LookAt(pos=[65535,9,0], sprite=3098, stack=0)",
+      "sent_payload_hex": "8C FF FF 09 00 00 1A 0C 00",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 24,
+          "hex": "B4 15 14 00 53 6F 72 72 79 2C 20 6E 6F 74 20 70\n6F 73 73 69 62 6C 65 2E"
+        }
+      ]
+    },
+    {
+      "index": 10,
+      "description": "LookAt(pos=[65535,10,0], sprite=3447, stack=0)",
+      "sent_payload_hex": "8C FF FF 0A 00 00 77 0D 00",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 24,
+          "hex": "B4 15 14 00 53 6F 72 72 79 2C 20 6E 6F 74 20 70\n6F 73 73 69 62 6C 65 2E"
+        }
+      ]
+    }
+  ]
+}

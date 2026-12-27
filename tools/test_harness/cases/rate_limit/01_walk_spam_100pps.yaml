@@ -1,0 +1,238 @@
+name: rate_limit_walk_spam_100pps
+description: |
+  Exercise the 100 packets/s rate limiter at its EXACT budget.
+
+  The server budget (session 12, commit 9b46c9f in server/connection.rs) is
+  `MAX_PACKETS_PER_SECOND = 100`. The C++-derived formula
+  `max(1, elapsed + 1)` allows short bursts, but a sustained 100 packets
+  within the same window is the advertised ceiling — every one of them
+  must be accepted and routed without disconnect.
+
+  Pattern used: 100 walks alternating N/S/N/S... so the player stays in
+  roughly the same spot (tile cost is irrelevant; we only care that the
+  rate limiter accepts every incoming opcode). Walks are queued in
+  `creatures/player/mod.rs` and drained during tick.rs, so this also
+  smoke-tests the walk queue under heavy load.
+
+  Expected:
+    - Every 0x65..0x68 walk opcode is accepted (no rate-limit log line).
+    - No 0xB4 CancelWalk(type=SORRY_NOT_POSSIBLE).
+    - Connection remains alive after the burst (final ping pongs).
+
+  If the budget regresses below 100, the diff will show fewer 0x6D moves
+  on the Rust side and/or a CancelWalk where the golden has none.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # 100 walks back-to-back (50 N/S pairs → net zero displacement)
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+
+  # Drain + confirm connection alive
+  - type: wait
+    ms: 3000
+  - type: ping
+  - type: wait
+    ms: 300

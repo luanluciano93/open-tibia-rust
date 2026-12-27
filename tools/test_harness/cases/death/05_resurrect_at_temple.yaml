@@ -1,0 +1,64 @@
+name: resurrect_at_temple
+description: |
+  Verify the respawn location after death. th_combat's temple is Thais
+  (32369, 32241, 7). After dying anywhere, the player should respawn at
+  exactly that tile.
+
+  Flow:
+    1. Walk a few tiles away from temple
+    2. Spawn rat, die
+    3. Check player position via lookAt on self / turn packets
+    4. Expected respawn at (32369, 32241, 7)
+
+  We don't have a direct "get my position" C2S opcode; the server sends
+  the map stream with the new position embedded, which the golden
+  captures. A look-at the tile where we died (distant from temple)
+  should return the "You see nothing" tile content, confirming we're
+  no longer there.
+
+  Regression targets:
+    - Respawn at wrong coordinates (town_id mis-resolved)
+    - Respawn at last-used depot/house instead of temple
+    - Respawn floor wrong (z offset)
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Walk 3 tiles south
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 500
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_spawn_rat_near"
+  - type: wait
+    ms: 1500
+
+  # Die to rat
+  - type: wait
+    ms: 15000
+
+  # After respawn, look at the temple tile (we should be on it)
+  - type: look_at
+    pos: [32369, 32241, 7]
+    sprite_id: 0
+    stack_pos: 0
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_cleanup_monsters 15"
+  - type: wait
+    ms: 500

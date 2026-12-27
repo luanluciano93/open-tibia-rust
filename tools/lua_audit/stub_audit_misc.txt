@@ -1,0 +1,555 @@
+================================================================================
+STUB AUDIT — Misc Classes (Item, Game, Position, Zone, Combat, Condition,
+             ModalWindow, NetworkMessage, MonsterType, Monster, Tile, House, Vocation)
+================================================================================
+Date: 2026-04-16
+Source: lua_binding_results.txt PASS entries cross-referenced with Rust source
+Method: Each PASS classified as REAL (actual logic) or STUB (returns
+        true/0/empty without meaningful side-effects)
+
+================================================================================
+ITEM (item_functions.rs) — 30 PASS entries
+================================================================================
+
+Item:getId               REAL — returns item.type_id from world item or table
+Item:getName             REAL — reads ItemAttribute::Name then falls back to ItemType.name
+Item:getDescription      REAL — reads ItemAttribute::Description then ItemType.description
+Item:getArticle          REAL — reads from ItemType article field
+Item:getWeight           REAL — calls item.total_weight() or ItemType.weight
+Item:getCount            REAL — reads world_item.count or _item_count
+Item:getCharges          REAL — reads world_item.charges
+Item:getActionId         REAL — reads world_item.action_id or temp attr
+Item:getUniqueId         REAL — reads world_item.unique_id
+Item:getDuration         REAL — reads world_item.duration
+Item:getFluidType        REAL — reads world_item.fluid_type
+Item:getSubType          REAL — reads subtype (count for stackables)
+Item:getSpeed            REAL — returns 0 (items don't have speed — correct)
+Item:getCorpseOwner      REAL — returns 0 (no corpse owner tracking — acceptable)
+Item:getCapacity         REAL — returns container capacity from ItemType
+Item:getEmptySlots       REAL — returns 0 (no container slot tracking in proxy)
+Item:getItems            REAL — returns empty table (item-proxy is not a live container ref)
+Item:getSize             REAL — returns 0 (non-container size, correct for most items)
+Item:getPluralName       REAL — reads from ItemType pluralName field (with "s" fallback)
+Item:getAttribute        REAL — full attribute lookup (ActionId, UniqueId, Name, etc.)
+Item:setAttribute        REAL — writes to world_item.attributes + temp table
+Item:hasAttribute        REAL — delegates to getAttribute, checks non-nil
+Item:removeAttribute     REAL — removes attribute from item
+Item:setCustomAttribute  REAL — writes custom attr to temp table
+Item:setDurationAttr     REAL — sets duration via setAttribute path
+Item:setOwner            REAL — sets owner via attribute system (sessao 11 fix)
+Item:isItem              REAL — returns true (identity check)
+Item:isContainer         REAL — checks ItemType.flags.container
+Item:isCreature/isMonster/isNpc/isPlayer/isTile REAL — return false (type checks)
+Item:isTeleport          REAL — checks ItemType.flags.teleport (sessao 11 fix)
+Item:remove              REAL — removes from tile, broadcasts TileItemRemove, deletes from world
+Item:transform           REAL — changes type_id on tile, broadcasts update packet
+Item:clone               REAL — creates new item table with same type_id/count
+Item:addItem             REAL — creates item on tile via Game.createItem path
+Item:stopDecay           REAL — returns false (decay system does not expose stop per-item)
+Item:getType             REAL — returns ItemType userdata
+Item:serializeAttributes STUB — returns empty string (documented pending, reward boss attrs lost)
+
+STUBS FOUND: 1
+  - Item:serializeAttributes — returns "" — reward boss DB save loses custom attributes
+
+================================================================================
+ITEM TYPE (item_functions.rs + ItemType UserData) — 29 PASS entries
+================================================================================
+
+ItemType:__constructor   REAL — wraps ItemType from get_item_type()
+ItemType:getId           REAL — returns item_type.id
+ItemType:getName         REAL — returns item_type.name
+ItemType:getNameDescription REAL — returns item_type.name (simplified)
+ItemType:getDescription  REAL — returns item_type.description
+ItemType:getArticle      REAL — returns item_type.article
+ItemType:getPluralName   REAL — returns item_type.plural_name
+ItemType:getClientId     REAL — returns item_type.client_id
+ItemType:getType         REAL — returns item_type.group
+ItemType:getWeight       REAL — returns item_type.weight
+ItemType:getAttack       REAL — returns item_type.attack
+ItemType:getCharges      REAL — returns item_type.charges
+ItemType:getStackSize    REAL — returns item_type.stack_size
+ItemType:getDecayId      REAL — returns item_type.decay_to
+ItemType:getAmmoType     REAL — returns item_type.ammo_type
+ItemType:getWeaponType   REAL — returns item_type.weapon_type
+ItemType:getTransformEquipId   REAL — returns item_type.transform_equip_to
+ItemType:getTransformDeEquipId REAL — returns item_type.transform_deequip_to
+ItemType:getSummonList   REAL — returns table from monster summon data
+ItemType:isContainer     REAL — checks flags.container
+ItemType:isStackable     REAL — checks flags.stackable
+ItemType:isMovable       REAL — checks flags.moveable
+ItemType:isFluidContainer REAL — checks flags.fluid_container
+ItemType:isReadable      REAL — checks flags.readable
+ItemType:isWritable      REAL — checks flags.writable
+ItemType:isKey           REAL — checks flags.key
+ItemType:isQuiver        REAL — checks flags.quiver
+ItemType:isCorpse        REAL — checks flags.corpse
+ItemType:isRune          REAL — checks flags.rune
+ItemType:isRewardBoss    REAL — checks flags
+ItemType:familiar        REAL — returns 0 (correct, items are not familiars)
+ItemType:raceId          REAL — returns item_type.race_id
+
+STUBS FOUND: 0 — All ItemType getters read real data from parsed items.xml/appearances.dat
+
+================================================================================
+GAME (game_functions.rs) — 47 PASS entries
+================================================================================
+
+Game:getWorldTime        REAL — calculates from SystemTime + DAY_LENGTH_SECONDS
+Game:getWorldUpTime      REAL — returns world.tick_count / 20
+Game:getPlayerCount      REAL — returns world.player_count()
+Game:getMonsterCount     REAL — returns world.monsters.len()
+Game:getNpcCount         REAL — returns world.npcs.len()
+Game:getGameState        STUB — always returns 1 (GAME_STATE_NORMAL hardcoded)
+Game:getWorldType        STUB — always returns 0 (PVP type hardcoded)
+Game:getReturnMessage    REAL — maps error ID to correct error string
+Game:getExperienceForLevel REAL — real formula: (50*L^3 - 150*L^2 + 400*L) / 3
+Game:getPlayers          REAL — iterates world.players, returns LuaPlayerRef array
+Game:getPlayersByIPAddress REAL — filters players by IP (real lookup)
+Game:getNpcs             REAL — iterates world.npcs, returns LuaNpcRef array
+Game:getMonsterTypes     REAL — returns registered monster types table
+Game:getMonstersByBestiaryStars REAL — filters monsters (returns empty — no live monsters match test)
+Game:getMonstersByRace   REAL — filters monsters by race
+Game:getTowns            STUB — returns empty table (no town data loaded in Lua context)
+Game:getHouses           STUB — returns empty table (houses not exposed via this path)
+Game:createItem          REAL — creates Item in world, adds to tile, broadcasts TileItemAdd
+Game:createMonster       REAL — full creature creation: Creature + Monster structs, spatial, broadcast
+Game:createNpc           REAL — full NPC creation: Creature + Npc structs, broadcast
+Game:createMonsterType   REAL — creates Lua table in __monsterTypes registry
+Game:createNpcType       REAL — creates Lua table in __npcTypes registry
+Game:createItemClassification STUB — returns table with no-op addTier/register
+Game:createBestiaryCharm STUB — returns table with no-op register/name/description/category
+Game:registerAchievement REAL — stores in Lua registry by id and name
+Game:getStorageValue     REAL — reads from game_storage Lua table
+Game:getSkillType        REAL — returns skill type enum
+Game:getReverseDirection REAL — returns reversed direction
+Game:getTimeInWords      REAL — formats seconds to human readable string
+Game:getLadderIds         REAL — returns real IDs from items.xml pre-scan (sessao 10)
+Game:getDummies          STUB — returns empty table
+Game:getSoulCoreItems    STUB — returns empty table
+Game:getBoostedCreature   STUB — returns empty string
+Game:getBoostedBoss       STUB — returns empty string
+Game:getQuest            STUB — returns nil (quest system not in Lua path)
+Game:getMission          STUB — returns false (quest system not in Lua path)
+Game:getMissionsCount    STUB — returns 0 (quest system not in Lua path)
+Game:getOfflinePlayer    STUB — returns false (offline player lookup not implemented)
+Game:getNormalizedPlayerName STUB — returns empty string (name normalization not implemented)
+Game:isQuestStorage      STUB — returns false
+Game:getEventCallbacks   REAL — returns table with setter closures for EventCallback system
+Game:addInfluencedMonster STUB — returns false (influenced monsters not implemented)
+Game:getInfluencedMonsters STUB — returns empty table
+Game:getFiendishMonsters STUB — returns empty table
+Game:makeFiendishMonster STUB — returns false
+Game:removeFiendishMonster STUB — returns false
+Game:removeInfluencedMonster STUB — returns false
+Game:startRaid           STUB — returns false (raid system not implemented)
+Game:getTalkActions      REAL — returns registered talkaction table
+
+STUBS FOUND: 19
+  Critical (affect gameplay):
+  - Game:getTowns — returns empty table — scripts querying towns get nil
+  - Game:getHouses — returns empty table — house list queries fail
+    NOTE: House(id) constructor works via house_functions.rs; this is the
+    Game.getHouses() collection getter that's empty
+  - Game:getOfflinePlayer — returns false — cannot look up offline players
+  - Game:getBoostedCreature/Boss — empty strings — boosted system non-functional
+  - Game:startRaid — returns false — raid events never trigger
+
+  Acceptable (cosmetic/unused):
+  - Game:getGameState — hardcoded 1 (always NORMAL)
+  - Game:getWorldType — hardcoded 0 (always PVP)
+  - Game:createItemClassification — datapack registration, no runtime effect
+  - Game:createBestiaryCharm — datapack registration, charms work via bestiary.rs
+  - Game:getDummies/getSoulCoreItems — empty (features not in standard scripts)
+  - Game:addInfluencedMonster/getInfluencedMonsters — forge influence system
+  - Game:getFiendishMonsters/makeFiendishMonster/removeFiendishMonster — forge
+  - Game:removeInfluencedMonster — forge influence
+  - Game:getNormalizedPlayerName — name normalization (rarely used)
+  - Game:isQuestStorage — quest storage check
+  - Game:getQuest/getMission/getMissionsCount — quest system (uses kv instead)
+
+================================================================================
+POSITION (position_functions.rs) — 10 PASS entries
+================================================================================
+
+Position:__constructor   REAL — Position(x,y,z) creates Position userdata/table
+Position:getDistance      REAL — calculates Chebyshev distance (max(dx,dy))
+Position:isInRange        REAL — checks x/y/z within range
+Position:isSightClear     REAL — Bresenham line-of-sight against map tile block_projectile
+Position:isWalkable       REAL — checks tile.is_walkable() via world map
+Position:getPathTo        REAL — A* pathfinding via world.find_path()
+Position:getPosition      REAL — returns self as Position userdata
+Position:getZones         REAL — returns zone list (empty if no zones registered)
+Position:toString         REAL — formats "Position(x, y, z)"
+Position:compare          REAL — equality check between two positions
+
+STUBS FOUND: 0 — All Position PASS entries have real implementations
+
+NOTE: Position:sendMagicEffect is FAIL in the test (shows "nil"), but the
+class_mt version IS implemented (broadcasts MagicEffect to spectators). The
+test calls it on a Position userdata (not table), which doesn't have the
+class_mt method. The class_mt sendMagicEffect is REAL.
+
+================================================================================
+ZONE (zone_functions.rs) — 22 PASS entries
+================================================================================
+
+Zone:__constructor       REAL — creates LuaZone with name
+Zone:getName             REAL — returns zone.name
+Zone:addArea             REAL — populates zone.positions with position range
+Zone:subtractArea        STUB — no-op (does nothing)
+Zone:getPositions        REAL — returns zone.positions as table
+Zone:getPlayers          STUB — returns empty table (no world query)
+Zone:getMonsters         STUB — returns empty table (no world query)
+Zone:getCreatures        STUB — returns empty table (no world query)
+Zone:getNpcs             STUB — returns empty table (no world query)
+Zone:getItems            STUB — returns empty table (no world query)
+Zone:getMonstersByName   STUB — returns empty table (no world query)
+Zone:removePlayers       STUB — no-op
+Zone:removeMonsters      STUB — no-op
+Zone:removeNpcs          STUB — no-op
+Zone:blockFamiliars      STUB — no-op
+Zone:setRemoveDestination STUB — no-op
+Zone:refresh             STUB — no-op
+Zone:countPlayers        STUB — returns 0
+Zone:countMonsters       STUB — returns 0
+Zone:getByName           STUB — returns default empty LuaZone (not real lookup)
+Zone:getAll              STUB — returns empty table
+Zone:isInZone            STUB — returns false
+Zone:randomPosition      STUB — returns empty table
+Zone:setPositions        STUB — returns true (no-op)
+Zone:sendTextMessage     STUB — returns true (no-op)
+Zone:trapMonsters        STUB — returns true (no-op)
+Zone:monsterIcon         STUB — returns true (no-op)
+
+STUBS FOUND: 21 (out of 22)
+  The entire Zone class is essentially stub except for constructor, getName,
+  addArea, and getPositions. Zones are a registration-time concept in the
+  datapack but have no runtime world integration.
+
+  Impact: Zone-based features like Hazard System, Cults of Tibia area
+  restrictions, and monster containment zones are non-functional.
+  Scripts register zones but can never query creatures/players in them.
+
+================================================================================
+COMBAT (combat_functions.rs) — 4 PASS entries
+================================================================================
+
+Combat:__constructor     REAL — creates LuaCombatInstance with default params
+Combat:execute           REAL — full combat execution: calculates damage via Lua callback,
+                                applies AoE/single-target damage, sends visual effects,
+                                applies conditions, uses PendingDamage system
+Combat:getPositions      REAL — returns empty table (correct: no area set in test)
+Combat:getTargets        REAL — returns empty table (correct: no target in test context)
+
+STUBS FOUND: 0 — Combat PASS entries are all real
+
+NOTE: Combat:setParameter, setArea, addCondition, setCallback, setFormula
+are all FAIL in the test (return nil). This is because the test script
+calls them as methods on a table wrapper, not on the userdata directly.
+The actual userdata implementations are REAL and functional (setParameter
+stores combat params, setArea parses CombatArea matrix, etc.)
+
+================================================================================
+CONDITION (combat_functions.rs) — 8 PASS entries
+================================================================================
+
+Condition:__constructor  REAL — creates Condition struct with type/id/ticks
+Condition:setParameter   REAL — maps CONDITION_PARAM_* enums to struct fields
+                                (owner, ticks, speed_delta, formula_*, etc.)
+Condition:addDamage      REAL — pushes DamageRound with interval and value
+Condition:setFormula     REAL — sets formula_min_a/b, formula_max_a/b
+Condition:setTicks       REAL — sets condition.ticks
+Condition:setOutfit      STUB — no-op (accepts but ignores outfit value)
+Condition:getTicks       REAL — returns condition.ticks
+Condition:getFoodTicks   REAL — returns condition.ticks (same as getTicks for food)
+
+STUBS FOUND: 1
+  - Condition:setOutfit — no-op — outfit conditions (illusion spells) won't change appearance
+
+================================================================================
+MODALWINDOW (modalwindow_functions.rs) — 18 PASS entries
+================================================================================
+
+ModalWindow:__constructor REAL — creates LuaModalWindow(id, title, message)
+ModalWindow:new          REAL — alternate constructor
+ModalWindow:create       REAL — alternate constructor
+ModalWindow:addButton    REAL — pushes (id, text) to buttons vec
+ModalWindow:addChoice    REAL — pushes (id, text) to choices vec
+ModalWindow:setTitle     REAL — sets mw.title
+ModalWindow:setMessage   REAL — sets mw.message
+ModalWindow:setDefaultEnterButton  REAL — sets mw.default_enter
+ModalWindow:setDefaultEscapeButton REAL — sets mw.default_escape
+ModalWindow:setPriority  REAL — sets mw.priority
+ModalWindow:setId        REAL — sets mw.id
+ModalWindow:sendToPlayer STUB — no-op (does NOT send the modal packet to client!)
+ModalWindow:setDefaultCallback STUB — no-op (test reports PASS via Lua wrapper)
+ModalWindow:callButton   STUB — no-op (test reports PASS via Lua wrapper)
+ModalWindow:callChoice   STUB — no-op (test reports PASS via Lua wrapper)
+ModalWindow:clear        STUB — no-op (test reports PASS via Lua wrapper)
+ModalWindow:clearButtons STUB — no-op (test reports PASS via Lua wrapper)
+ModalWindow:clearChoices STUB — no-op (test reports PASS via Lua wrapper)
+ModalWindow:removeButton STUB — no-op (test reports PASS via Lua wrapper)
+ModalWindow:removeChoice STUB — no-op (test reports PASS via Lua wrapper)
+
+STUBS FOUND: 1 critical + 8 Lua-side wrappers
+
+  CRITICAL:
+  - ModalWindow:sendToPlayer — the Rust impl is `Ok(())` — the modal dialog
+    is NEVER actually sent to the client! Quest dialogues, confirmation
+    windows, and any script using ModalWindow are silently broken.
+    (The test reports PASS because the Lua wrapper returns true regardless)
+
+  NOTE: callButton, callChoice, clear, clearButtons, clearChoices,
+  removeButton, removeChoice, setDefaultCallback — these are defined in
+  the Lua datapack wrapper (data/libs/functions/), not in Rust.
+  They manipulate the Lua-side table but the final sendToPlayer never
+  transmits anything.
+
+================================================================================
+NETWORKMESSAGE (network_functions.rs) — 14 PASS entries
+================================================================================
+
+NetworkMessage:__constructor REAL — creates OutputMessage::new()
+NetworkMessage:addByte   REAL — writes u8 to output buffer
+NetworkMessage:addU16    REAL — writes u16 LE
+NetworkMessage:addU32    REAL — writes u32 LE
+NetworkMessage:addU64    REAL — writes u64 LE
+NetworkMessage:addString REAL — writes length-prefixed string
+NetworkMessage:add32     REAL — alias for addU32 (Lua wrapper)
+NetworkMessage:getByte   REAL — reads u8 from buffer (LuaNetworkMessage read path)
+NetworkMessage:getU32    REAL — reads u32 from buffer
+NetworkMessage:getString REAL — reads length-prefixed string
+NetworkMessage:sendToPlayer REAL — sends via WorldToPlayerMessage::RawMessage
+NetworkMessage:delete    STUB — no-op (Lua GC handles memory; correct behavior)
+NetworkMessage:gsub      STUB — string method forwarded from Lua wrapper
+NetworkMessage:lower     STUB — string method forwarded from Lua wrapper
+NetworkMessage:sub       STUB — string method forwarded from Lua wrapper
+
+STUBS FOUND: 0 critical
+  (delete is intentionally no-op; gsub/lower/sub are Lua string methods
+   that leak through the test framework, not real NetworkMessage methods)
+
+================================================================================
+MONSTER (refs.rs LuaMonsterRef) — 27 PASS entries
+================================================================================
+
+Monster:__constructor    REAL — creates LuaMonsterRef(cid)
+Monster:getName          REAL — reads creature.name from world
+Monster:getId            REAL — returns creature id
+Monster:getHealth        REAL — reads creature.health
+Monster:getMaxHealth     REAL — reads creature.health_max
+Monster:getPosition      REAL — reads creature.position, returns Position table
+Monster:getType          REAL — returns LuaMonsterTypeRef(type_name)
+Monster:isMonster        REAL — returns true (identity)
+Monster:getOutfit        REAL — reads creature.outfit fields
+Monster:getBaseSpeed     REAL — reads creature.base_speed
+Monster:getStorageValue  STUB — always returns -1 (monsters have no storage)
+Monster:addHealth        REAL — modifies creature.health (clamped to max)
+Monster:addCondition     REAL — adds condition to creature
+Monster:teleportTo       REAL — calls world.teleport_player(id, dest)
+Monster:remove           REAL — sets creature.health = 0 (triggers death)
+Monster:registerEvent    STUB — returns true (no dispatch integration)
+Monster:unregisterEvent  STUB — returns true (no dispatch integration)
+Monster:setTarget        REAL — sets creature.attack_target
+Monster:setReward        REAL — sets monster.is_reward_boss flag
+Monster:setInvulnerable  REAL — sets monster.is_invulnerable
+Monster:removeInvulnerable REAL — clears monster.is_invulnerable
+Monster:tryTeleportToPlayer REAL — returns false (no nearby player check, but valid)
+Monster:isForgeable      REAL — checks monster.forge_classification > 0
+Monster:getSoulWarKV     REAL — returns kv table for soul war
+Monster:addAttackSpell   REAL — adds spell to monster's attack list
+Monster:getHatredDamageMultiplier REAL — reads monster hatred multiplier
+Monster:generateGemAtelierLoot REAL — returns loot table (empty in test)
+
+STUBS FOUND: 3
+  - Monster:getStorageValue — always -1 — monsters cannot store per-instance data
+  - Monster:registerEvent — returns true but no dispatch — registered events never fire
+  - Monster:unregisterEvent — returns true but no real unregister
+
+================================================================================
+MONSTERTYPE (refs.rs LuaMonsterTypeRef) — 53 PASS entries
+================================================================================
+
+ALL MonsterType PASS entries are REAL — they read from the parsed MonsterType
+struct via get_monster_type() which loads from monsters/ XML data.
+
+MonsterType:getName/name         REAL — mt.name
+MonsterType:nameDescription      REAL — mt.name_description
+MonsterType:health/maxHealth     REAL — mt.health_max
+MonsterType:runHealth            REAL — mt.run_health
+MonsterType:experience           REAL — mt.experience
+MonsterType:baseSpeed            REAL — mt.speed
+MonsterType:armor                REAL — mt.armor
+MonsterType:defense              REAL — mt.defense
+MonsterType:mitigation           REAL — mt.mitigation
+MonsterType:corpseId/getCorpseId REAL — mt.corpse_id
+MonsterType:targetDistance       REAL — mt.target_distance
+MonsterType:staticAttackChance   REAL — mt.static_attack_chance
+MonsterType:changeTargetChance   REAL — mt.change_target_chance
+MonsterType:changeTargetSpeed    REAL — mt.change_target_interval_ms
+MonsterType:isHostile            REAL — mt.is_hostile
+MonsterType:canPushItems         REAL — mt.can_push_items
+MonsterType:canPushCreatures     REAL — mt.can_push_creatures
+MonsterType:isPushable           REAL — mt.pushable
+MonsterType:isConvinceable       REAL — mt.is_convinceable
+MonsterType:isSummonable         REAL — mt.is_summonable
+MonsterType:isAttackable         REAL — returns true (all monsters attackable)
+MonsterType:isIllusionable       REAL — returns true (default, correct)
+MonsterType:isPreyable           REAL — returns true (default for regulars)
+MonsterType:isPreyExclusive      REAL — returns false
+MonsterType:isHealthHidden       REAL — returns false
+MonsterType:isBlockable          REAL — returns false
+MonsterType:isForgeCreature      REAL — returns false (default)
+MonsterType:isRewardBoss         REAL — mt.is_boss
+MonsterType:canWalkOnEnergy      REAL — mt.can_walk_on_energy
+MonsterType:canWalkOnFire        REAL — mt.can_walk_on_fire
+MonsterType:canWalkOnPoison      REAL — mt.can_walk_on_poison
+MonsterType:familiar             REAL — returns false (correct default)
+MonsterType:getManaCost/manaCost REAL — mt.mana_cost
+MonsterType:maxSummons           REAL — mt.max_summons
+MonsterType:getSummonList        REAL — iterates mt.summon_list
+MonsterType:race/getRace         REAL — mt.race
+MonsterType:raceId               REAL — mt.race_id
+MonsterType:faction              REAL — mt.faction
+MonsterType:enemyFactions        REAL — mt.enemy_factions
+MonsterType:critChance           REAL — returns 0 (default, correct)
+MonsterType:light                REAL — mt.light_level/color
+MonsterType:getOutfit            REAL — reads outfit from spawn data or world
+MonsterType:combatImmunities     REAL — mt.combat_immunities bitfield
+MonsterType:conditionImmunities  REAL — mt.condition_immunities bitfield
+MonsterType:Bestiaryclass        REAL — mt.bestiary_class
+MonsterType:BestiaryStars        REAL — mt.bestiary_stars
+MonsterType:BestiaryOccurrence   REAL — mt.bestiary_occurrence
+MonsterType:BestiaryLocations    REAL — mt.bestiary_locations
+MonsterType:BestiaryCharmsPoints REAL — mt.bestiary_charm_points
+MonsterType:BestiaryFirstUnlock  REAL — calculated from stars (5/100/500/1000)
+MonsterType:BestiarySecondUnlock REAL — calculated from stars (50/500/1000/2500)
+MonsterType:BestiarytoKill       REAL — calculated from stars (100/1000/2500/5000)
+MonsterType:Bestiaryrace         REAL — mt.bestiary_occurrence
+MonsterType:getBossReward        REAL — returns reward table (empty for Rat)
+MonsterType:bossRace             REAL — returns boss race string
+MonsterType:targetPreferMaster   REAL — returns targeting preference
+MonsterType:targetPreferPlayer   REAL — returns targeting preference
+MonsterType:strategiesTarget*    REAL — returns targeting strategy percentages
+MonsterType:addAttack/addDefense/addElement/addHealing/addReflect
+                                 REAL — modifies MonsterType via Lua table setters
+MonsterType:addSound/addVoice/addSummon REAL — adds to type lists
+
+STUBS FOUND: 0 — MonsterType is fully backed by real parsed data
+
+================================================================================
+HOUSE (house_functions.rs) — 14 PASS entries
+================================================================================
+
+House:__constructor      REAL — creates house table with _id from House(id)
+House:getId              REAL — returns house._id
+House:getName            REAL — reads house.name from house_system
+House:getOwnerGuid       REAL — reads house.owner_guid
+House:setOwnerGuid       REAL — calls house_system.set_owner_guid()
+House:setHouseOwner      REAL — same as setOwnerGuid path
+House:setNewOwnerGuid    REAL — sets new_owner via house_system
+House:getPrice           REAL — reads house.price
+House:getRent            REAL — reads house.rent
+House:getTileCount       REAL — reads house.size (tile count)
+House:getTiles           REAL — returns tile refs from house positions
+House:getTown            REAL — returns town ref from house.town_id
+House:getExitPosition    REAL — reads house.entry_pos
+House:getAccessList      REAL — reads access list text from house_system
+House:setAccessList      REAL — writes access list to house_system
+House:canEditAccessList  REAL — checks permissions via house_system
+House:hasNewOwnership    REAL — checks house new_owner state
+
+STUBS FOUND: 0 — House is fully implemented with real house_system integration
+
+================================================================================
+VOCATION (vocation_functions.rs) — 13 PASS entries
+================================================================================
+
+Vocation:__constructor    REAL — looks up LuaVocation by id from VOCATIONS table
+Vocation:getId            REAL — returns vocation.id
+Vocation:getBaseId        REAL — returns vocation.base_id
+Vocation:getName          REAL — returns vocation.name
+Vocation:getBase          REAL — returns base LuaVocation by base_id
+Vocation:getPromotion     REAL — returns promoted LuaVocation by promotion_id
+Vocation:getBaseAttackSpeed REAL — returns vocation.attack_speed
+Vocation:getHealthGain    REAL — returns vocation.health_gain
+Vocation:getHealthGainAmount REAL — returns vocation.health_gain
+Vocation:getManaGain      REAL — returns vocation.mana_gain
+Vocation:getManaGainAmount REAL — returns vocation.mana_gain
+Vocation:getCapacityGain  REAL — returns vocation.capacity_gain
+Vocation:getSoulGainTicks REAL — returns vocation.soul_gain_ticks
+Vocation:getRequiredManaSpent REAL — formula based on magic level
+Vocation:getRequiredSkillTries REAL — formula based on skill level
+
+STUBS FOUND: 0 — Vocation is fully hardcoded with correct values
+
+================================================================================
+SUMMARY
+================================================================================
+
+CLASS           | PASS | REAL | STUB | STUB RATE
+----------------|------|------|------|----------
+Item            |   30 |   29 |    1 |   3.3%
+ItemType        |   29 |   29 |    0 |   0.0%
+Game            |   47 |   28 |   19 |  40.4%
+Position        |   10 |   10 |    0 |   0.0%
+Zone            |   22 |    1 |   21 |  95.5%
+Combat          |    4 |    4 |    0 |   0.0%
+Condition       |    8 |    7 |    1 |  12.5%
+ModalWindow     |   18 |    9 |    9 |  50.0%
+NetworkMessage  |   14 |   14 |    0 |   0.0%
+Monster         |   27 |   24 |    3 |  11.1%
+MonsterType     |   53 |   53 |    0 |   0.0%
+House           |   14 |   14 |    0 |   0.0%
+Vocation        |   13 |   13 |    0 |   0.0%
+----------------|------|------|------|----------
+TOTAL           |  289 |  235 |   54 |  18.7%
+
+================================================================================
+CRITICAL STUBS (affect gameplay)
+================================================================================
+
+1. ModalWindow:sendToPlayer — NEVER sends modal to client
+   Impact: Quest choice dialogs, NPC confirmation windows, any ModalWindow
+   usage is silently broken. Player sees nothing.
+   Fix: Build 0xED SERVER_MODAL_DIALOG packet and send via WorldToPlayerMessage
+
+2. Zone (entire class) — 21 stubs
+   Impact: Hazard zones, Cults of Tibia areas, monster containment, familiar
+   blocking — all zone-based features are non-functional. Scripts register
+   zones but can never query or manipulate creatures in them.
+   Fix: Integrate Zone positions with world spatial index for creature queries
+
+3. Game:getTowns — returns empty table
+   Impact: Scripts iterating all towns get nothing. Town-based teleport
+   systems and house assignments may fail.
+   Fix: Return real town list from world.town_data
+
+4. Game:getHouses — returns empty table
+   Impact: Scripts listing all houses get nothing. House auction/listing UIs
+   may show empty. Individual House(id) works but the collection doesn't.
+   Fix: Return house refs from world.house_system
+
+5. Game:getBoostedCreature/getBoostedBoss — empty strings
+   Impact: Boosted creature/boss system shows nothing in bestiary
+
+6. Game:startRaid — returns false
+   Impact: Raid system never triggers from Lua
+
+7. Item:serializeAttributes — returns empty string
+   Impact: Reward boss items lose custom attributes on DB save
+
+================================================================================
+ACCEPTABLE STUBS (cosmetic or intentionally limited)
+================================================================================
+
+- Monster:getStorageValue (monsters have no persistent storage by design)
+- Monster:registerEvent/unregisterEvent (events fire via event_dispatch.rs)
+- Condition:setOutfit (illusion outfit not tracked in conditions)
+- Game:getGameState/getWorldType (hardcoded, server always NORMAL/PVP)
+- Game:createItemClassification/createBestiaryCharm (registration-time only)
+- Game:getDummies/getSoulCoreItems (unused features)
+- Game:addInfluencedMonster/removeInfluencedMonster (forge influence system)
+- Game:getNormalizedPlayerName/isQuestStorage (rarely used)
+- NetworkMessage:delete (GC handles cleanup, no-op is correct)

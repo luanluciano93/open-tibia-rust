@@ -1,0 +1,31 @@
+name: task_hunting_cancel
+description: |
+  Cancel an active task hunting slot. AMBIGUOUS — no C2S opcode
+  exists in Canary C++ for task hunting cancellation.
+  `IOPrey::parseTaskHuntingAction` defines `PreyTaskAction_Cancel = 4`
+  (`src/io/ioprey.hpp:80`) but the parser is never wired.
+
+  AMBIGUOUS — pending parse.rs verification. Using a talkaction
+  fallback: the replay sends a chat packet that a
+  `/test_task_hunting_cancel` GM command is expected to consume.
+
+  On a stock seed the task hunting slots are all empty, so the
+  expected Canary reply is a `sendFYIBox` error ("No active task
+  to cancel.") — the happy path (slot in `Active` state →
+  cancellation fee deducted → slot back to `Selection`) requires
+  state not reachable from a single YAML.
+
+  Fallback payload: 0x96 Say `/test_task_hunting_cancel 0`.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # AMBIGUOUS fallback — see description.
+  - type: say
+    text: "/test_task_hunting_cancel 0"
+
+  - type: wait
+    ms: 400

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "charm_assign_to_race",
+  "recorded_against": "canary",
+  "recorded_at": 1776045327,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "description": "BestiaryBuyCharm(action=1, charm=0, race=21)",
+      "sent_payload_hex": "E4 01 00 15 00",
+      "response_packets": [
+        {
+          "opcode": "0x15",
+          "len": 55,
+          "hex": "15 34 00 59 6F 75 20 6E 65 65 64 20 74 6F 20 6B\n69 6C 6C 20 6D 6F 72 65 20 6D 6F 6E 73 74 65 72\n73 20 74 6F 20 75 6E 6C 6F 63 6B 20 74 68 69 73\n20 63 68 61 72 6D 2E"
+        }
+      ]
+    }
+  ]
+}

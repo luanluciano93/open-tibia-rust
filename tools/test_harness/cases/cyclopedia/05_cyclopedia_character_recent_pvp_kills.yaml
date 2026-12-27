@@ -1,0 +1,34 @@
+name: cyclopedia_character_recent_pvp_kills
+description: |
+  Opens the "Recent PvP Kills" tab (page 1, 10 entries per page). Sends
+  C2S 0xE5 with info_type = CYCLOPEDIA_CHARACTERINFO_RECENTPVPKILLS (4).
+
+  Same pagination surface as RECENTDEATHS (type 3): entries_per_page is
+  clamped 5..30, page is clamped >= 1. Both values go on the wire
+  even on page 1 — the client always sends them for types 3/4.
+
+      u32 character_id
+      u8  info_type
+      u16 entries_per_page
+      u16 page
+
+  This case is also affected by the parse.rs off-by-one described in
+  04_cyclopedia_character_recent_deaths.yaml — type 4 happens to be one
+  of the two values our Rust parser currently accepts (4|5), so this
+  particular case parses OK on Rust today. It's still useful as the
+  "matched pair" to 04 for diff comparisons.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: cyclopedia_character_info
+    character_id: 0
+    info_type: 4             # CYCLOPEDIA_CHARACTERINFO_RECENTPVPKILLS
+    entries_per_page: 10
+    page: 1
+
+  - type: wait
+    ms: 400

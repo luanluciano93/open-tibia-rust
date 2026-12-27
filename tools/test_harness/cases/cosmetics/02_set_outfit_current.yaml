@@ -1,0 +1,42 @@
+name: set_outfit_current
+description: |
+  Re-send the current appearance via 0xD3 SetOutfit with `outfit_type = 0`
+  (normal outfit change). This is meant to be a semantic no-op for
+  `th_walker`, which the seed creates as:
+
+      look_type = 128  (male Citizen)
+      colors    = 78/78/78/78
+      addons    = 0
+      mount     = 0
+      familiar  = 0
+      random    = 0
+
+  Payload bytes after the `outfit_type` byte:
+      80 00    look_type = 128
+      4E 4E 4E 4E
+               head/body/legs/feet = 78
+      00       addons = 0
+      00 00    mount_id = 0
+      00 00 00 00
+               mount colors = 0/0/0/0
+      00       is_mounted = false
+      00 00    familiar = 0
+      00       random_mount = false
+
+  Current harness gap: `action.rs` does not have `set_outfit` yet. The
+  proposed variant for this directory is:
+
+      set_outfit { outfit_type: u8, payload_hex: "..." }
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: set_outfit
+    outfit_type: 0
+    payload_hex: "80 00 4E 4E 4E 4E 00 00 00 00 00 00 00 00 00 00 00"
+
+  - type: wait
+    ms: 400

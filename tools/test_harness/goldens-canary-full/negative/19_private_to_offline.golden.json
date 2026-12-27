@@ -1,0 +1,58 @@
+{
+  "version": 2,
+  "script_name": "negative_private_to_offline",
+  "recorded_against": "canary",
+  "recorded_at": 1776572135,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_teleport 32369,32241,7\")",
+      "sent_payload_hex": "96 01 1C 00 2F 74 65 73 74 5F 74 65 6C 65 70 6F\n72 74 20 33 32 33 36 39 2C 33 32 32 34 31 2C 37",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Say(ch=private → Nonexistent_Target_Zzz_9999, \"private to offline\")",
+      "sent_payload_hex": "96 04 1B 00 4E 6F 6E 65 78 69 73 74 65 6E 74 5F\n54 61 72 67 65 74 5F 5A 7A 7A 5F 39 39 39 39 12\n00 70 72 69 76 61 74 65 20 74 6F 20 6F 66 66 6C\n69 6E 65",
+      "response_packets": [
+        {
+          "opcode": "0xD3",
+          "len": 1,
+          "hex": "D3"
+        },
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        },
+        {
+          "opcode": "0xD3",
+          "len": 1,
+          "hex": "D3"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "Say(ch=private → AkaraysOnCarlin, \"second pm offline\")",
+      "sent_payload_hex": "96 04 0F 00 41 6B 61 72 61 79 73 4F 6E 43 61 72\n6C 69 6E 11 00 73 65 63 6F 6E 64 20 70 6D 20 6F\n66 66 6C 69 6E 65",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        },
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 44 82 9B 7C 09 01 61 00 00 00 00 00 3D 01 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    }
+  ]
+}

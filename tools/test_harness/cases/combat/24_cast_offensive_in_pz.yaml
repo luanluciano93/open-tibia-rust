@@ -1,0 +1,36 @@
+name: cast_offensive_in_pz
+description: |
+  COMBINATORIAL: attempt to cast an offensive spell while standing in
+  a protection zone. Expected: server rejects with "You cannot cast
+  spells here." TextMessage (type 21, MESSAGE_FAILURE).
+
+  th_combat spawns at (32369,32241,7) which is PZ (Thais temple). The
+  rat target is irrelevant because the spell should be rejected BEFORE
+  combat resolution.
+
+  Bugs this guards against:
+    - PZ check bypassed for certain spell categories (heal + attack
+      combos, conjure spells)
+    - silent failure instead of explicit cancel message
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Cast offensive instant spell inside PZ
+  - type: say
+    channel: 0
+    text: "exori"
+  - type: wait
+    ms: 1000
+
+  # Try another offensive (utamo vita is defensive, so use exori mas
+  # novamente after cooldown didn't clear — this is actually a cooldown
+  # test; replace with a different offensive spell if desired)
+  - type: say
+    channel: 0
+    text: "exori ico"
+  - type: wait
+    ms: 1000

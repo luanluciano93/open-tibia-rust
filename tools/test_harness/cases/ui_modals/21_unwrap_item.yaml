@@ -1,0 +1,46 @@
+name: unwrap_item
+description: |
+  Unwrap a previously-wrapped furniture kit back into its original
+  decoration. The C2S wire frame is the SAME as case 20 — there is
+  no dedicated "unwrap" opcode. The server decides wrap vs unwrap
+  based on the target item's ItemType:
+    - if item.isWrapContainer() → unwrap
+    - else if item.wrapKitId   → wrap
+  Both branches live behind 0x8B WrapableItem / Game::playerWrapableItem.
+
+  Expected server side-effect: the kit item (sprite_id in the YAML
+  below) is replaced on the tile by its decorative form, triggering
+  a 0x6C UPDATE_TILE_THING or 0x6A TILE_ADD_THING on the wire.
+
+  IMPORTANT: this case MUST be run AFTER case 20 on the same seed
+  position, or after the operator manually wraps an item at that
+  tile. Running it standalone will most likely hit the "not a wrap
+  kit" branch and record a server nack — still valid for protocol
+  parity, but not for logic coverage.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  # ── Preamble: place a wrapable item and wrap it first ──
+  - type: say
+    text: "/test_give_wrapable_item 32370,32241,7,3912"
+  - type: wait
+    ms: 1000
+
+  # Wrap the item first (creates the kit at the same position)
+  - type: wrap_item
+    pos: [32370, 32241, 7]
+    sprite_id: 3912
+    stack_pos: 1
+  - type: wait
+    ms: 500
+
+  # Now unwrap the kit
+  - type: wrap_item
+    pos: [32370, 32241, 7]
+    sprite_id: 5811       # PLACEHOLDER — wrapped-kit sprite for the
+                          # decoration in case 20. See _README.md.
+    stack_pos: 1
+
+  - type: wait
+    ms: 400

@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "script_name": "ping_sequence",
+  "recorded_against": "canary",
+  "recorded_at": 1776044483,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "description": "Ping",
+      "sent_payload_hex": "1D",
+      "response_packets": [
+        {
+          "opcode": "0x1E",
+          "len": 1,
+          "hex": "1E"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "description": "Ping",
+      "sent_payload_hex": "1D",
+      "response_packets": [
+        {
+          "opcode": "0x1E",
+          "len": 1,
+          "hex": "1E"
+        },
+        {
+          "opcode": "0xEF",
+          "len": 3,
+          "hex": "EF 00 00"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "description": "Ping",
+      "sent_payload_hex": "1D",
+      "response_packets": [
+        {
+          "opcode": "0x1E",
+          "len": 1,
+          "hex": "1E"
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "description": "Ping",
+      "sent_payload_hex": "1D",
+      "response_packets": [
+        {
+          "opcode": "0x1E",
+          "len": 1,
+          "hex": "1E"
+        }
+      ]
+    },
+    {
+      "index": 9,
+      "description": "Ping",
+      "sent_payload_hex": "1D",
+      "response_packets": [
+        {
+          "opcode": "0x1E",
+          "len": 1,
+          "hex": "1E"
+        },
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        }
+      ]
+    }
+  ]
+}

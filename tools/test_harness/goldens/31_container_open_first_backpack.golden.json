@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "script_name": "container_open_first_backpack",
+  "recorded_against": "canary",
+  "recorded_at": 1776044306,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "UseItem(pos=[65535,3,0], sprite=1988, stack=0)",
+      "sent_payload_hex": "82 FF FF 03 00 00 C4 07 00 FF",
+      "response_packets": [
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        },
+        {
+          "opcode": "0xB4",
+          "len": 31,
+          "hex": "B4 15 1B 00 59 6F 75 20 63 61 6E 6E 6F 74 20 75\n73 65 20 74 68 69 73 20 6F 62 6A 65 63 74 2E"
+        }
+      ]
+    }
+  ]
+}

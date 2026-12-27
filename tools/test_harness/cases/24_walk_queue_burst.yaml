@@ -1,0 +1,54 @@
+name: walk_queue_burst
+description: |
+  Fires 8 walk opcodes back-to-back with NO waits between them. This
+  exercises two things:
+
+    1. The rate limiter in `server/connection.rs` — it was fixed in
+       session 10 to use the C++ formula `max(1, elapsed + 1)` so that
+       short bursts (up to ~26 packets/s) are tolerated instead of
+       producing a CancelWalk on the 2nd packet.
+
+    2. The walk queue in `creatures/player/mod.rs` — walks that arrive
+       before the previous step finishes must be enqueued, not dropped,
+       and must drain in FIFO order during `tick.rs`.
+
+  Path:
+    NE, SW (back to start)
+    SE, NW (back to start)
+    N,  S  (back to start)
+    E,  W  (back to start)
+
+  Expected: 8 CreatureMove (0x6D) packets and 8 map strips, in the exact
+  order above. No 0xB4 CancelWalk, no rate-limit log entry. If Rust
+  drops any walk (or the rate limiter fires) the diff report will show
+  fewer packets on the Rust side.
+
+  We then wait 2000ms to let the queue fully drain before reporting.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # --- 8 walks, no waits between them ---
+  - type: walk
+    dir: north_east
+  - type: walk
+    dir: south_west
+  - type: walk
+    dir: south_east
+  - type: walk
+    dir: north_west
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: east
+  - type: walk
+    dir: west
+
+  # Let the queue drain
+  - type: wait
+    ms: 2000

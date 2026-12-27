@@ -1,0 +1,47 @@
+name: drunk_condition
+description: |
+  Apply a DRUNK condition via the "drunk" beer-like item or the debug
+  talkaction. The 0xA3 SendIconBar / 0x82 ambient light packets should
+  update with the drunk icon, and chat should show slurred output for
+  a few casts.
+
+  Flow (uses helpers — none of them exist yet, so this case is blocked):
+    1. `/test_apply_condition drunk 60` applies 60s drunk
+    2. Walk a few tiles — movement direction should be randomized (drunk
+       effect). The server emits 0xB4 "Hicks!" message per step.
+    3. Wait for condition expiry — 0xA3 removes the icon.
+
+  Regression targets:
+    - Drunk icon missing from 0xA3 bar
+    - Random walk direction not applied
+    - Condition never expires
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # BLOCKED: needs /test_apply_condition helper
+  - type: say
+    text: "/test_apply_condition drunk 10"
+  - type: wait
+    ms: 1000
+
+  # Walk a few tiles under drunk
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 800
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 800
+  - type: walk
+    dir: east
+  - type: wait
+    ms: 800
+
+  # Wait for condition to expire
+  - type: wait
+    ms: 10000

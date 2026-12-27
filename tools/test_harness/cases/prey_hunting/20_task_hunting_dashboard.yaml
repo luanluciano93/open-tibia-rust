@@ -1,0 +1,44 @@
+name: task_hunting_dashboard
+description: |
+  Poll the Task Hunting points balance. Task Hunting reuses the
+  `PreySlot_t` enum (3 slots) and has a dedicated resource
+  (RESOURCE_TASK_HUNTING = 0x32), but **no C2S opcode is wired in
+  Canary C++** — `IOPrey::parseTaskHuntingAction` is defined
+  (`src/io/ioprey.cpp:405`) but nothing in the codebase calls it.
+  `grep -n parseTaskHuntingAction` across
+  `Updates/winter-update-2025/src/server/network/protocol/` returns
+  zero hits, and our Rust mirror at
+  `src/rust/server/protocol/protocolgame/parse.rs` has only the S2C
+  opcode `SERVER_TASK_HUNTING_DATA = 0xBB` in `opcodes.rs:665`.
+
+  AMBIGUOUS — pending parse.rs verification. The closest thing the
+  client can do to "open the task hunting dashboard" is ask for the
+  RESOURCE_TASK_HUNTING balance, which returns a minimal resource
+  update frame. This is the same fallback pattern 01_prey_slots_info
+  uses for prey cards.
+
+  Fallback payload: 0xED SendResourceBalance with resource_type = 50
+  (RESOURCE_TASK_HUNTING = 0x32, server_definitions.hpp:63).
+
+  Expected Canary reply:
+    - 0xEE resource balance frame with type=50 (0x32), value=0
+    - no 0xBB task hunting data frame (that one is server-pushed on
+      slot state change, not on client request)
+
+  If a future Canary release wires a real `parseTaskHuntingAction`
+  caller, this YAML should be re-recorded against the new opcode
+  and the `TaskHuntingAction` Action variant proposed in _README.md.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # AMBIGUOUS fallback — see description.
+  # resource_type 50 = RESOURCE_TASK_HUNTING (0x32).
+  - type: request_resource_balance
+    resource_type: 50
+
+  - type: wait
+    ms: 400

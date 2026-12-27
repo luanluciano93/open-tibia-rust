@@ -1,0 +1,35 @@
+name: track_quest_clear
+description: |
+  BLOCKED: needs a `track_quest` serializer in tools/test_harness/src/action.rs
+  (Session N).
+
+  Intended C2S opcode: 0xD0 TrackQuest clear/reset variant.
+  Planned payload shape from parse.rs:
+    - u8 count = 0
+    - no mission ids
+    - u8 autoTrack = 0
+    - u8 autoUntrack = 1
+
+  This is the explicit "clear tracked missions" counterpart to
+  50_track_quest_set.yaml.
+
+blocked: true
+todo_opcode: 208
+todo_action_type: track_quest
+todo_mission_ids: []
+todo_auto_track: 0
+todo_auto_untrack: 1
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # PLACEHOLDER - would be:
+  #   - type: track_quest
+  #     mission_ids: []
+  #     auto_track: false
+  #     auto_untrack: true
+
+  - type: wait
+    ms: 400

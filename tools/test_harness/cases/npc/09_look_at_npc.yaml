@@ -1,0 +1,19 @@
+name: look_at_npc
+description: |
+  Passive look-at on Quentin through 0x8C using the NPC tile position.
+  th_walker seeds at (32369, 32241, 7), already adjacent to Quentin at
+  (32368, 32240, 7), so no movement setup is needed.
+  The current server resolves creature look text by position first, so
+  sprite_id and stack_pos stay at zero here.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: look_at
+    pos: [32368, 32240, 7]
+    sprite_id: 0
+    stack_pos: 0
+  - type: wait
+    ms: 400

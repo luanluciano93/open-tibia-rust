@@ -1,0 +1,38 @@
+name: market_enter
+description: |
+  Enter the Market. The task prompt labelled this "0xF4 MarketBrowse
+  action=enter" but that is a double-typo:
+    - 0xF4 is MarketLeave (not browse)
+    - there is no "enter market" C2S opcode in the new protocol. The
+      server sends the initial market window state automatically after
+      the player uses a Market NPC or stands next to a depot chest with
+      access rights.
+
+  So to simulate "enter market" in a replay-safe way we use the real
+  Canary protocol flow: send a MarketBrowse with browse_id=0
+  (MARKETREQUEST_OWN_OFFERS). That is the FIRST thing the client does
+  after 0xF6 SERVER_MARKET_ENTER lands — it asks for the player's own
+  offers and own history to populate the Market UI tabs.
+
+  Opcode 0xF5 MarketBrowse format (see parse.rs:1701):
+    [u8 opcode=0xF5][u8 browse_id]
+    + if browse_id >= 2: [u16 item_id][u8? tier]
+
+  Pre-condition: th_walker has already used a Market NPC (via a separate
+  step not encoded here — see _README.md for the exact NPC name and
+  position; the simplest is "Lokur" in the Thais Bazaar). The server is
+  now waiting for the first MarketBrowse frame.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: market_browse
+    browse_id: 0           # MARKETREQUEST_OWN_OFFERS
+    item_id: 0
+    tier: 0
+
+  - type: wait
+    ms: 400

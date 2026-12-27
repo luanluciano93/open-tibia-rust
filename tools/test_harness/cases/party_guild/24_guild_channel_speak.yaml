@@ -1,0 +1,29 @@
+name: guild_channel_speak
+description: |
+  Open the guild channel and send a channel message with opcode 0x96.
+
+  Intended wire shape for the say action:
+    0x96 + TALKTYPE_CHANNEL_Y (0x07) + channel_id + string text
+
+  This case reuses the joined channel id from the previous join_channel step
+  so the YAML stays aligned with the actual guild-channel id returned by the
+  server flow under test.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: join_channel
+    channel_id: 0
+
+  - type: wait
+    ms: 400
+
+  - type: say
+    channel: joined_id
+    text: "hello guildies"
+
+  - type: wait
+    ms: 400

@@ -1,0 +1,44 @@
+name: boss_enter_zone
+description: |
+  Player walks into what is expected to be a boss/encounter zone and
+  checks that the server emits the zone-entry side effects.
+
+  Pure "walk + look" sentinel: the harness teleports to a nominal area
+  near `th_combat`'s home, walks one tile, then looks at the floor.
+  Since the th_combat seed does not actually stand inside a scripted
+  boss zone we fall back to ordinary tile update packets — the golden
+  captures whatever ambient noise Canary emits and diff.rs filters
+  the common creature-move / appear noise.
+
+  NOTE: for a fully deterministic boss-zone case we would need a new
+  helper:
+
+    /test_spawn_boss <name>  — spawn the named boss in a scripted zone
+    and teleport the caller next to it (not implemented yet).
+
+  Documented in NEEDS_HELPERS.md as BLOCKED for the real happy path.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  # Nominal "zone entry" — teleport to the walk area and step north.
+  - type: say
+    text: "/test_teleport 32369 32241 7"
+  - type: wait
+    ms: 400
+
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 500
+
+  # Look at the tile we stepped onto — exercises CreatureAppear path.
+  - type: look_at
+    pos: [32369, 32240, 7]
+    sprite_id: 0
+    stack_pos: 0
+  - type: wait
+    ms: 400

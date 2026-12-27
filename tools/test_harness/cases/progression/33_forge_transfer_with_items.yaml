@@ -1,0 +1,56 @@
+name: forge_transfer_with_items
+description: |
+  Attempt a forge tier transfer (action_type=1) between two items.
+  Transfers a tier from a tier-2 item to a tier-0 item.
+
+  Flow:
+    1. /test_set_player_level 250
+    2. /test_give_forge_resources 400 5 2 — sufficient resources
+    3. /test_give_tiered_item 2514 2 — one tier-2 shield (donor)
+    4. /test_give_tiered_item 2514 0 — one tier-0 shield (receiver)
+    5. ForgeEnter action_type=1, first_item=2514, tier=2,
+       second_item=2514
+    6. Expect transfer result dialog.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_set_player_level 250"
+
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_give_forge_resources 400 5 2"
+
+  - type: wait
+    ms: 300
+
+  # Give tier-2 donor item
+  - type: say
+    text: "/test_give_tiered_item 2514 2 1"
+
+  - type: wait
+    ms: 300
+
+  # Give tier-0 receiver item
+  - type: say
+    text: "/test_give_tiered_item 2514 0 1"
+
+  - type: wait
+    ms: 500
+
+  # Forge transfer: action=1
+  - type: forge_enter
+    action_type: 1
+    convergence: false
+    first_item: 2514
+    tier: 2
+    second_item: 2514
+
+  - type: wait
+    ms: 500

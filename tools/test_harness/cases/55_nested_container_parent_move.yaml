@@ -1,0 +1,59 @@
+name: nested_container_parent_move
+description: |
+  COMBINATORIAL: open backpack (cid=0), open nested container at slot 1
+  (expected bag-in-bag; cid=1), then move the parent backpack to an
+  inventory slot (ammo = 10). Children should follow automatically —
+  this is the "container tree" invariant.
+
+  Exercises:
+    - `handle_use_item` on container-inside-container (creates cid=1
+      referencing parent cid=0 slot 1)
+    - `handle_throw_item` moving a parent container while a child is
+      still open: the child container reference must migrate or close
+      cleanly (0x6F CloseContainer on cid=1)
+    - NO dangling container update packets on the old location
+
+  Historical bug class: session 10 "quick loot" cid tracking where
+  nested containers could leak cid slots after parent moves.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Open backpack cid=0
+  - type: use_item
+    pos: [65535, 3, 0]
+    sprite_id: 1988
+    stack_pos: 0
+  - type: wait
+    ms: 300
+
+  # Open item at backpack slot 1 (assumed to be another bag/container)
+  - type: use_item
+    pos: [65535, 64, 1]
+    sprite_id: 0
+    stack_pos: 0
+  - type: wait
+    ms: 400
+
+  # Move parent backpack from CONST_SLOT_BACKPACK (3) -> CONST_SLOT_AMMO (10)
+  - type: move_item
+    from_pos: [65535, 3, 0]
+    from_sprite: 1988
+    from_stack: 0
+    to_pos: [65535, 10, 0]
+    count: 1
+  - type: wait
+    ms: 500
+
+  # Move parent back to slot 3 so subsequent runs are idempotent
+  - type: move_item
+    from_pos: [65535, 10, 0]
+    from_sprite: 1988
+    from_stack: 0
+    to_pos: [65535, 3, 0]
+    count: 1
+  - type: wait
+    ms: 400

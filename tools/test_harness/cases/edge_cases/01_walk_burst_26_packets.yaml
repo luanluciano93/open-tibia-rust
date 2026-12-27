@@ -1,0 +1,77 @@
+name: walk_burst_26_packets
+description: |
+  Fires 26 walk opcodes back-to-back on a single connection.
+
+  Regression pointers:
+    - https://github.com/luanluciano93/open-tibia-rust/commit/fec06e58f4613f91f82c9ebbb30f6d2d2bafe779
+    - https://github.com/luanluciano93/open-tibia-rust/commit/db886aa26cd0ca0fce676e1b07846a4923e1dbcb
+    - PROTOCOL_AUDIT.md Fase 5 (connection/login layer)
+    - TESTING.md T015 (rate limiter should not disconnect on fast walk)
+
+  This is the adversarial extension of the existing walk-burst case. We cross
+  the legacy 25 packets/sec line on purpose, but after login plus the initial
+  wait the C++ formula `max(1, elapsed + 1)` should still tolerate the burst
+  and keep the connection alive. Expected Canary outcome: ACCEPT, no kick and
+  no 0xB4/CancelWalk noise.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+  - type: walk
+    dir: north
+  - type: walk
+    dir: south
+
+  - type: wait
+    ms: 2500

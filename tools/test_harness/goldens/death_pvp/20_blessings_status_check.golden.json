@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "blessings_status_check",
+  "recorded_against": "canary",
+  "recorded_at": 1776044808,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "description": "CyclopediaCharacterInfo(char=0, type=1, epp=0, page=0)",
+      "sent_payload_hex": "E5 00 00 00 00 01",
+      "response_packets": [
+        {
+          "opcode": "0xDA",
+          "len": 139,
+          "hex": "DA 01 00 D0 7B EF 00 00 00 00 00 64 00 00 00 64\n00 00 00 00 00 64 00 00 00 01 F4 01 00 00 F4 01\n00 00 84 00 00 00 F4 01 00 00 3A D8 09 00 00 D0\n02 DC 05 DC 05 FF FF FF FF FF FF FF FF 40 42 0F\n00 08 01 01 00 01 00 01 00 6B 03 0B 0A 00 0A 00\n0A 00 00 00 09 0A 00 0A 00 0A 00 00 00 08 0A 00\n0A 00 0A 00 00 00 0A 0A 00 0A 00 0A 00 00 00 07\n0A 00 0A 00 0A 00 00 00 06 0A 00 0A 00 0A 00 00\n00 0D 0A 00 0A 00 0A 00 00 00 00"
+        }
+      ]
+    }
+  ]
+}

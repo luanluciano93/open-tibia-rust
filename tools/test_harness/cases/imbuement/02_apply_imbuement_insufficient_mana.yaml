@@ -1,0 +1,50 @@
+name: apply_imbuement_insufficient_mana
+description: |
+  Negative path: attempt to apply an imbuement when the player lacks
+  the required resources. The `imbuement_id = 11` recipe (Powerful
+  Strike) costs 5000 gold + reagents. th_item_tester is seeded with
+  minimal gold so the application fails and the server responds with
+  a MessageDialog error.
+
+  Without /test_give_imbuement_item we cannot deterministically give
+  the reagents, so this case INTENTIONALLY lands on the error branch.
+
+  Flow:
+    1. /test_reset_inventory
+    2. /test_give_tiered_item 7424 0 1 6  — empty weapon, no reagents
+    3. ImbuementWindow type=1
+    4. ApplyImbuement — expect error dialog.
+
+  Expected S2C: 0xEE MessageDialog with "You don't have the required
+  materials" (or equivalent) and NO 0xEC slot update.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_reset_inventory"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_give_tiered_item 7424 0 1 6"
+  - type: wait
+    ms: 400
+
+  - type: imbuement_window
+    imbuement_type: 1
+    pos: [65535, 6, 0]
+    item_id: 7424
+    stack_pos: 0
+  - type: wait
+    ms: 300
+
+  # No reagents present — server should reject
+  - type: apply_imbuement
+    slot: 0
+    imbuement_id: 11
+  - type: wait
+    ms: 500

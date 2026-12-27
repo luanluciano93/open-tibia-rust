@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "script_name": "house_auction_transfer",
+  "recorded_against": "canary",
+  "recorded_at": 1776571912,
+  "notes": "",
+  "login_burst_count": 5,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_assign_house 1\")",
+      "sent_payload_hex": "96 01 14 00 2F 74 65 73 74 5F 61 73 73 69 67 6E\n5F 68 6F 75 73 65 20 31",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 44 82 9B 7C 09 01 61 00 00 00 00 00 57 03 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "CyclopediaHouseAuction(action=4, data=32 hex)",
+      "sent_payload_hex": "AD 04 01 00 00 00 09 00 74 68 5F 63 6F 6D 62 61\n74",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 4E 82 AA 7C 09 01 61 00 00 00 00 00 59 03 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        },
+        {
+          "opcode": "0xC3",
+          "len": 1,
+          "hex": "C3"
+        }
+      ]
+    }
+  ]
+}

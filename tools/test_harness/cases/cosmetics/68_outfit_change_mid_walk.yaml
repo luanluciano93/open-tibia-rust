@@ -1,0 +1,52 @@
+name: outfit_change_mid_walk
+description: |
+  COMBINATORIAL: send an autowalk (5 steps) and then fire a SetOutfit
+  after the 2nd step is likely in-flight. Verify:
+
+    - no walk stutter (autowalk continues to completion)
+    - outfit change applied mid-walk (look_type updated on the moving
+      creature, not deferred to end of walk)
+
+  Bug class this catches: session 10 "walking stutter" fix where
+  autowalk used the wrong step-duration source. A regression here would
+  produce either:
+    - fewer CreatureMove packets on Rust (walk cancelled)
+    - duplicate CreatureOutfit (0x8E) packets (double-apply)
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # 5-tile autowalk east
+  - type: auto_walk
+    path:
+      - east
+      - east
+      - east
+      - east
+      - east
+
+  # Wait ~2 steps, then inject outfit change
+  - type: wait
+    ms: 500
+
+  - type: set_outfit
+    outfit_type: 1
+    payload_hex: "82 00 4E 4E 4E 4E 00 82 00 00 00"
+
+  # Let remaining walk steps drain
+  - type: wait
+    ms: 2500
+
+  # Return to spawn so repeated runs remain stable
+  - type: auto_walk
+    path:
+      - west
+      - west
+      - west
+      - west
+      - west
+  - type: wait
+    ms: 2500

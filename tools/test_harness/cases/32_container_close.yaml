@@ -1,0 +1,30 @@
+name: container_close
+description: |
+  Open the equipped backpack (cid will be assigned 0 by the server, since it
+  is the first container opened this session), then send 0x87 CloseContainer
+  with that cid. Server replies with 0x6F CloseContainer ack.
+
+  This covers the full open→close round trip for a player-held container.
+  A regression in `handle_close_container` (e.g. failing to free the cid slot)
+  would show up here as a missing or duplicated S2C packet.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Open the backpack — server allocates cid=0
+  - type: use_item
+    pos: [65535, 3, 0]
+    sprite_id: 1988
+    stack_pos: 0
+  - type: wait
+    ms: 200
+
+  # Close container 0
+  - type: close_container
+    cid: 0
+
+  - type: wait
+    ms: 400

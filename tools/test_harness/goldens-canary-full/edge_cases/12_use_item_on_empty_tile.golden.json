@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "script_name": "use_item_on_empty_tile",
+  "recorded_against": "canary",
+  "recorded_at": 1776571630,
+  "notes": "",
+  "login_burst_count": 11,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "UseItem(pos=[1000,1000,7], sprite=0, stack=0)",
+      "sent_payload_hex": "82 E8 03 E8 03 07 00 00 00 FF",
+      "response_packets": []
+    }
+  ]
+}

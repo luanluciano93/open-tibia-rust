@@ -1,0 +1,33 @@
+name: inspect_equipped_sword
+description: |
+  Inspects th_combat's equipped sword (seeded at sprite 3264 in the
+  CONST_SLOT_LEFT slot). Sends C2S 0xCD InspectionObject in the
+  NORMALOBJECT variant:
+
+      u8  inspection_type = 0        (INSPECT_NORMALOBJECT)
+      u16 pos.x           = 0xFFFF   (inventory virtual position)
+      u16 pos.y           = 6        (CONST_SLOT_LEFT — weapon slot)
+      u8  pos.z           = 0
+
+  The [0xFFFF, slot, 0] addressing is the same virtual-inventory scheme
+  used by 30_inventory_open_all_slots.yaml. Server resolves the thing
+  at that position (th_combat's left-hand weapon) and replies with
+  S2C 0x76 ServerItemInspection carrying name, stats, ability list,
+  durability, etc.
+
+  Regression target: the sessão 7 "inspection real" rewrite — the
+  frame should now carry the ItemType-driven stats instead of the
+  old stub.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: inspect_object
+    inspection_type: 0            # INSPECT_NORMALOBJECT
+    pos: [65535, 6, 0]            # inventory slot 6 (CONST_SLOT_LEFT)
+
+  - type: wait
+    ms: 400

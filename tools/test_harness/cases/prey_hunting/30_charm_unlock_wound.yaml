@@ -1,0 +1,50 @@
+name: charm_unlock_wound
+description: |
+  Unlock / upgrade the Wound charm rune (`CHARM_MAJOR_WOUND = 0`
+  per C++ `creatures_definitions.hpp:363`). Sends C2S 0xE4 with:
+
+      u8 action   = 0    (sendBuyCharmRune unlock/upgrade branch)
+      u8 charm_id = 0    (Wound)
+      (no race_id — action=0 only reads charm_id)
+
+  per `parse.rs:1583` and C++ `parseSendBuyCharmRune:2998`. Action 0
+  enters the `IOBestiary::sendBuyCharmRune:466` branch, which:
+
+    1. Checks the player's current tier for that rune (via
+       `getTierByCharmsArray`). th_combat starts at tier 0.
+    2. Major charms cost `charm->points[charmTier]` charm points,
+       minor charms cost minor echoes. Wound is Major, so the cost
+       is read from `charm->points[0]` (first tier unlock cost).
+    3. On success, `setTierByCharmsArray(id, tier+1)` and toggles
+       the `unlockedRunesBit` bitmask.
+
+  `th_combat` seed state:
+    - `PlayerBestiary::default()` → `charm_points = 0`
+    - Wound rune tier 0, unlocked bit = 0
+
+  With 0 charm points the unlock FAILS (`sendFYIBox "You don't have
+  enough charm points..."`). This case locks in the error branch —
+  the happy path would need a `/test_give_charm_points 600`
+  talkaction first (Wound tier-0 cost is 600 charm points in the
+  default datapack).
+
+  Expected Canary reply (seed state):
+    - sendFYIBox with the insufficient-points error
+    - no `sendCharmData` update
+
+  The task brief used `charm_id=1` — the real `CHARM_MAJOR_WOUND`
+  value is 0. See _README.md charm id table.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # 0xE4 BestiaryBuyCharm: action 0 (unlock), charm_id 0 (Wound).
+  - type: bestiary_buy_charm
+    action: 0
+    charm_id: 0
+
+  - type: wait
+    ms: 400

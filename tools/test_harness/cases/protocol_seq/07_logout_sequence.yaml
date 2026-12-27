@@ -1,0 +1,51 @@
+name: protocol_seq_logout
+description: |
+  Validate packet ORDER during a clean Ctrl+L logout (0x14).
+
+  Scenario: idle, out-of-combat `th_walker` fires the logout opcode. The
+  server flow is:
+    1. Persist player state (bank balance, positions, conditions, etc.).
+    2. Remove creature from the world / notify spectators.
+    3. Close the TCP connection.
+
+  Expected ordered sequence (captured before EOF):
+
+    1. 0xB4 TextMessage — optional "Your character has been saved."
+       status line (Canary build-dependent; may be omitted).
+    2. 0x6C RemoveThing — self-creature removal, broadcast to any
+       spectators (no packet to self is required since we're about to
+       disconnect).
+    3. 0x14 / server-initiated disconnect marker — Canary typically
+       closes the socket without sending an application-layer disconnect
+       packet, so the golden's terminal byte will be the preceding 0x6C
+       (or whatever last packet flushed) followed by EOF.
+
+  What this test catches:
+    - Disconnect happens BEFORE the state-save packets are flushed (data
+      loss / bank desync on login).
+    - RemoveThing not sent to spectators (ghost appears in other
+      players' clients until they walk out of viewport).
+    - Server holds the connection open after 0x14 (protocol leak — the
+      client expects EOF within milliseconds).
+
+  Block-to-logout: the player must be out of combat. If the golden was
+  recorded while in combat it captures a 0xB4 CANT_LOGOUT message
+  instead and the Rust side must emit the exact same text.
+
+  NOTE: `Logout` action is variant `Action::Logout` in the test harness
+  (see `tools/test_harness/src/action.rs`, line 789). `type: logout`
+  serializes the bare 0x14 opcode with no payload.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  # Long idle so no in-combat flag lingers
+  - type: wait
+    ms: 1500
+
+  # Clean logout — connection is expected to close right after this
+  - type: logout
+
+  # Brief drain so any final packets are captured before EOF
+  - type: wait
+    ms: 500

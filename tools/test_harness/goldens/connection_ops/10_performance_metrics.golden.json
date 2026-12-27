@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "script_name": "performance_metrics",
+  "recorded_against": "canary",
+  "recorded_at": 1776044493,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": []
+}

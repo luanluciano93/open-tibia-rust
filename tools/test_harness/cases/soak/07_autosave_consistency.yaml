@@ -1,0 +1,115 @@
+name: soak_autosave_consistency
+description: |
+  SOAK (12min+): autosave + logout + relogin — valida que o snapshot foi
+  lido de volta consistente.
+
+  Fluxo:
+    1. Minuto 0: Char faz mudancas de state (storage, walks, say).
+    2. Minuto 0-10: idle/atividade leve para permitir autosave natural.
+    3. Minuto 11: disconnect (simula logout forcando encerramento da
+       session). Este caso nao usa um opcode de disconnect explicito —
+       o harness fecha ao final do yaml.
+    4. O caso seguinte no plano (que seria um 08) reabriria a sessao
+       para verificar persistencia. Como este yaml e single-run, ele
+       captura apenas o antes-logout. O golden inclui os packets de save
+       indiretos (0xA0 stats pos-save, 0xB4 announcements).
+
+  Limitacoes:
+    - test_harness nao suporta relogin mid-yaml. Para verificar o lado
+      de leitura, existe duas formas:
+       a) Rodar 07 + 07b em sequencia no mesmo server (07b criado
+          como caso separado futuramente).
+       b) Comparar o hp/mana/position declarado em start_at com o real
+          na proxima execucao.
+    - Por ora, 07 serve como "autosave feito com dirty state" e valida
+      o lado de WRITE do ciclo.
+
+  Regression targets:
+    - Autosave serializa inventory de forma que falha ao deserializar.
+    - Conditions nao sobrevivem (timer nao persistido corretamente).
+    - Storage key faltando apos relogin.
+    - Position desalinhada (char reapareceu em temple pos-save).
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Setup inicial: dirty varios subsistemas
+  - type: say
+    text: "/test_set_storage 9100 1"
+  - type: wait
+    ms: 500
+  - type: say
+    text: "/test_set_storage 9101 2"
+  - type: wait
+    ms: 500
+  - type: say
+    text: "/test_set_storage 9102 3"
+  - type: wait
+    ms: 2000
+
+  # Walks para mudar position antes do save
+  - type: walk
+    dir: north
+  - type: wait
+    ms: 2000
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 2000
+
+  # 10 minutos ate o autosave
+  - type: ping
+  - type: wait
+    ms: 60000    # 1min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 2min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 3min
+
+  # Meio do ciclo: mais um write pra garantir que dirty flags no fim
+  # sao incluidas
+  - type: say
+    text: "/test_set_storage 9103 mid"
+  - type: wait
+    ms: 60000    # 4min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 5min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 6min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 7min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 8min
+
+  # Ultimo write antes da janela de save
+  - type: say
+    text: "/test_set_storage 9104 late"
+  - type: wait
+    ms: 60000    # 9min
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 10min — save esperado
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 11min — pos-save
+
+  - type: ping
+  - type: wait
+    ms: 60000    # 12min — yaml encerra, conexao fecha (simula logout)

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "script_name": "market_browse_category",
+  "recorded_against": "canary",
+  "recorded_at": 1776045037,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "description": "MarketBrowse(browse=1, item=0, tier=0)",
+      "sent_payload_hex": "F5 01",
+      "response_packets": []
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "script_name": "protocol_seq_cast_spell",
+  "recorded_against": "canary",
+  "recorded_at": 1776572721,
+  "notes": "",
+  "login_burst_count": 6,
+  "actions": [
+    {
+      "index": 0,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_spawn_rat_near\")",
+      "sent_payload_hex": "96 01 14 00 2F 74 65 73 74 5F 73 70 61 77 6E 5F\n72 61 74 5F 6E 65 61 72",
+      "response_packets": []
+    },
+    {
+      "index": 2,
+      "actor": "default",
+      "description": "Say(ch=local, \"exori\")",
+      "sent_payload_hex": "96 01 05 00 65 78 6F 72 69",
+      "response_packets": []
+    }
+  ]
+}

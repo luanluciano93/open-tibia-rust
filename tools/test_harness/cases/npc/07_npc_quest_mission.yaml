@@ -1,0 +1,23 @@
+name: npc_quest_mission
+description: |
+  Starts a mission dialogue through Muriel with the generic "mission" keyword.
+  Assumes th_walker is already standing adjacent to Muriel at
+  (32295, 32263, 7). The seeded level 100 character satisfies Muriel's
+  minimum level 35 gate.
+  Expected flow: "hi" -> "mission".
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: say
+    channel: npc
+    text: "hi"
+  - type: wait
+    ms: 400
+  - type: say
+    channel: npc
+    text: "mission"
+  - type: wait
+    ms: 400

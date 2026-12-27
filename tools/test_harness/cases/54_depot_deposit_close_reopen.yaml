@@ -1,0 +1,78 @@
+name: depot_deposit_close_reopen
+description: |
+  COMBINATORIAL: open depot, move item from player backpack into
+  depot container, close depot, reopen depot. Verify the item persists
+  across close/reopen.
+
+  Exercises:
+    - `handle_open_depot` virtual container (session 16 fix)
+    - `handle_throw_item` from player container to depot container
+    - depot persistence between close and reopen (not just in-memory
+      mirror)
+
+  Assumes th_item_tester is seeded near a depot chest OR the test
+  teleports to one. For this baseline we stay at spawn (temple) and
+  rely on the depot-on-any-tile behavior in sessao 16's
+  handle_open_depot: the depot is a virtual container, reachable from
+  anywhere via 0x82 on a pre-placed chest.
+
+  If no depot chest is reachable from spawn, the first `use_item`
+  produces a cancel message; the diff will still be deterministic but
+  the semantics of the test are reduced to "error-response parity".
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Teleport to a known depot tile. Thais depot chest is around
+  # (32344, 32220, 7). This is a placeholder — update if your map
+  # has the chest elsewhere.
+  - type: say
+    text: "/test_teleport 32344,32220,7"
+  - type: wait
+    ms: 600
+
+  # Try to open a depot chest (item id 2589 in legacy numbering; on
+  # newer Canary/Rust it may be mapped to a different sprite). The
+  # `use_item` on pos [32344,32221,7] with stack_pos=1 attempts to
+  # interact with the ground item there.
+  - type: use_item
+    pos: [32344, 32221, 7]
+    sprite_id: 2589
+    stack_pos: 1
+  - type: wait
+    ms: 600
+
+  # Open own backpack on player (will be cid=1 since depot likely got cid=0)
+  - type: use_item
+    pos: [65535, 3, 0]
+    sprite_id: 1988
+    stack_pos: 0
+  - type: wait
+    ms: 300
+
+  # Move from backpack cid=1 slot 0 -> depot cid=0 slot 0
+  - type: move_item
+    from_pos: [65535, 65, 0]   # 0xFFFF, 0x40|1, slot 0
+    from_sprite: 0
+    from_stack: 0
+    to_pos: [65535, 64, 0]     # 0xFFFF, 0x40|0, slot 0 (depot)
+    count: 1
+  - type: wait
+    ms: 400
+
+  # Close depot cid=0
+  - type: close_container
+    cid: 0
+  - type: wait
+    ms: 300
+
+  # Reopen depot chest
+  - type: use_item
+    pos: [32344, 32221, 7]
+    sprite_id: 2589
+    stack_pos: 1
+  - type: wait
+    ms: 600

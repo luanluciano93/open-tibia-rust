@@ -1,0 +1,23 @@
+name: guild_channel_join
+description: |
+  Join the guild chat channel using opcode 0x98 OpenChannel.
+
+  Important runtime note:
+  - chat_system.rs documents dynamic guild channels as CHANNEL_GUILD_BASE + guild_id
+  - game.rs::handle_request_channels / handle_open_channel currently use
+    channel_id = 0x0000 for the guild channel
+
+  This case follows the current runtime behavior in game.rs, because that is
+  what the golden/replay path will actually exercise today.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: join_channel
+    channel_id: 0
+
+  - type: wait
+    ms: 400

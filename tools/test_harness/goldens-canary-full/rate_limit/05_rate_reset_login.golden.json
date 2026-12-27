@@ -1,0 +1,343 @@
+{
+  "version": 2,
+  "script_name": "rate_limit_reset_after_login",
+  "recorded_against": "canary",
+  "recorded_at": 1776572981,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Walk(North)",
+      "sent_payload_hex": "65",
+      "response_packets": []
+    },
+    {
+      "index": 2,
+      "actor": "default",
+      "description": "Walk(South)",
+      "sent_payload_hex": "67",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Walk(East)",
+      "sent_payload_hex": "66",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 37 82 81 7C 09 01 61 00 00 00 00 00 CD 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "actor": "default",
+      "description": "Walk(West)",
+      "sent_payload_hex": "68",
+      "response_packets": []
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "Walk(NorthEast)",
+      "sent_payload_hex": "6A",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 28 D7 EF 05 2F"
+        }
+      ]
+    },
+    {
+      "index": 6,
+      "actor": "default",
+      "description": "Walk(SouthWest)",
+      "sent_payload_hex": "6C",
+      "response_packets": []
+    },
+    {
+      "index": 7,
+      "actor": "default",
+      "description": "Walk(SouthEast)",
+      "sent_payload_hex": "6B",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 30 82 74 7C 09 01 61 00 00 00 00 00 D1 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 8,
+      "actor": "default",
+      "description": "Walk(NorthWest)",
+      "sent_payload_hex": "6D",
+      "response_packets": []
+    },
+    {
+      "index": 9,
+      "actor": "default",
+      "description": "Walk(North)",
+      "sent_payload_hex": "65",
+      "response_packets": []
+    },
+    {
+      "index": 10,
+      "actor": "default",
+      "description": "Walk(South)",
+      "sent_payload_hex": "67",
+      "response_packets": []
+    },
+    {
+      "index": 11,
+      "actor": "default",
+      "description": "Walk(East)",
+      "sent_payload_hex": "66",
+      "response_packets": []
+    },
+    {
+      "index": 12,
+      "actor": "default",
+      "description": "Walk(West)",
+      "sent_payload_hex": "68",
+      "response_packets": []
+    },
+    {
+      "index": 13,
+      "actor": "default",
+      "description": "Walk(NorthEast)",
+      "sent_payload_hex": "6A",
+      "response_packets": []
+    },
+    {
+      "index": 14,
+      "actor": "default",
+      "description": "Walk(SouthWest)",
+      "sent_payload_hex": "6C",
+      "response_packets": []
+    },
+    {
+      "index": 15,
+      "actor": "default",
+      "description": "Walk(SouthEast)",
+      "sent_payload_hex": "6B",
+      "response_packets": []
+    },
+    {
+      "index": 16,
+      "actor": "default",
+      "description": "Walk(NorthWest)",
+      "sent_payload_hex": "6D",
+      "response_packets": []
+    },
+    {
+      "index": 17,
+      "actor": "default",
+      "description": "Walk(North)",
+      "sent_payload_hex": "65",
+      "response_packets": []
+    },
+    {
+      "index": 18,
+      "actor": "default",
+      "description": "Walk(South)",
+      "sent_payload_hex": "67",
+      "response_packets": []
+    },
+    {
+      "index": 19,
+      "actor": "default",
+      "description": "Walk(East)",
+      "sent_payload_hex": "66",
+      "response_packets": []
+    },
+    {
+      "index": 20,
+      "actor": "default",
+      "description": "Walk(West)",
+      "sent_payload_hex": "68",
+      "response_packets": []
+    },
+    {
+      "index": 21,
+      "actor": "default",
+      "description": "Walk(NorthEast)",
+      "sent_payload_hex": "6A",
+      "response_packets": []
+    },
+    {
+      "index": 22,
+      "actor": "default",
+      "description": "Walk(SouthWest)",
+      "sent_payload_hex": "6C",
+      "response_packets": []
+    },
+    {
+      "index": 23,
+      "actor": "default",
+      "description": "Walk(SouthEast)",
+      "sent_payload_hex": "6B",
+      "response_packets": []
+    },
+    {
+      "index": 24,
+      "actor": "default",
+      "description": "Walk(NorthWest)",
+      "sent_payload_hex": "6D",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 30 82 74 7C 09 01 61 00 00 00 00 00 DF 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 25,
+      "actor": "default",
+      "description": "Walk(North)",
+      "sent_payload_hex": "65",
+      "response_packets": []
+    },
+    {
+      "index": 26,
+      "actor": "default",
+      "description": "Walk(South)",
+      "sent_payload_hex": "67",
+      "response_packets": []
+    },
+    {
+      "index": 27,
+      "actor": "default",
+      "description": "Walk(East)",
+      "sent_payload_hex": "66",
+      "response_packets": []
+    },
+    {
+      "index": 28,
+      "actor": "default",
+      "description": "Walk(West)",
+      "sent_payload_hex": "68",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 28 D7 EF 05 39"
+        }
+      ]
+    },
+    {
+      "index": 29,
+      "actor": "default",
+      "description": "Walk(NorthEast)",
+      "sent_payload_hex": "6A",
+      "response_packets": []
+    },
+    {
+      "index": 30,
+      "actor": "default",
+      "description": "Walk(SouthWest)",
+      "sent_payload_hex": "6C",
+      "response_packets": []
+    },
+    {
+      "index": 31,
+      "actor": "default",
+      "description": "Walk(SouthEast)",
+      "sent_payload_hex": "6B",
+      "response_packets": []
+    },
+    {
+      "index": 32,
+      "actor": "default",
+      "description": "Walk(NorthWest)",
+      "sent_payload_hex": "6D",
+      "response_packets": []
+    },
+    {
+      "index": 33,
+      "actor": "default",
+      "description": "Walk(North)",
+      "sent_payload_hex": "65",
+      "response_packets": []
+    },
+    {
+      "index": 34,
+      "actor": "default",
+      "description": "Walk(South)",
+      "sent_payload_hex": "67",
+      "response_packets": []
+    },
+    {
+      "index": 35,
+      "actor": "default",
+      "description": "Walk(East)",
+      "sent_payload_hex": "66",
+      "response_packets": []
+    },
+    {
+      "index": 36,
+      "actor": "default",
+      "description": "Walk(West)",
+      "sent_payload_hex": "68",
+      "response_packets": []
+    },
+    {
+      "index": 37,
+      "actor": "default",
+      "description": "Walk(NorthEast)",
+      "sent_payload_hex": "6A",
+      "response_packets": []
+    },
+    {
+      "index": 38,
+      "actor": "default",
+      "description": "Walk(SouthWest)",
+      "sent_payload_hex": "6C",
+      "response_packets": []
+    },
+    {
+      "index": 39,
+      "actor": "default",
+      "description": "Walk(SouthEast)",
+      "sent_payload_hex": "6B",
+      "response_packets": []
+    },
+    {
+      "index": 40,
+      "actor": "default",
+      "description": "Walk(NorthWest)",
+      "sent_payload_hex": "6D",
+      "response_packets": []
+    },
+    {
+      "index": 42,
+      "actor": "default",
+      "description": "Ping",
+      "sent_payload_hex": "1D",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 37 82 81 7C 09 01 61 00 00 00 00 00 F1 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        },
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 30 82 74 7C 09 01 61 00 00 00 00 00 F3 07 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        },
+        {
+          "opcode": "0x1E",
+          "len": 1,
+          "hex": "1E"
+        }
+      ]
+    }
+  ]
+}

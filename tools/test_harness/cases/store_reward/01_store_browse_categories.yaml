@@ -1,0 +1,42 @@
+name: store_browse_categories
+description: |
+  Open the in-game Store and request the main category list. Sends
+  0xFA OpenStore followed by 0xFB StoreBrowseCategory with an empty
+  data blob (the datapack's `gamestore.lua` returns the root categories
+  when no category id is supplied).
+
+  Pre-state:
+    /test_clear_store_history — zero out history so pagination
+                                offsets don't drift across re-records.
+    /test_give_storecoins 100 — tiny balance so the categories page
+                                fetches pricing data without the
+                                "no funds" path branching.
+
+  Expected S2C: 0xFA / 0xFB reply with category list (handled by the
+  module system — see plan.md sessão 13 GameStore module).
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_clear_store_history"
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_give_storecoins 100"
+  - type: wait
+    ms: 300
+
+  - type: open_store
+    service_type: 0
+  - type: wait
+    ms: 400
+
+  - type: store_browse_category
+    data_hex: ""
+  - type: wait
+    ms: 500

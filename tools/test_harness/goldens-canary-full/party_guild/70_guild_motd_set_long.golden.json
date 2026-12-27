@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "script_name": "guild_motd_set_long",
+  "recorded_against": "canary",
+  "recorded_at": 1776572448,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_guild_create TestGuild\")",
+      "sent_payload_hex": "96 01 1C 00 2F 74 65 73 74 5F 67 75 69 6C 64 5F\n63 72 65 61 74 65 20 54 65 73 74 47 75 69 6C 64",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "GuildMessage(\"Welcome to TestGuild! This is a very long message of the day that tests the server ability to handle large MOTD payloads. Rules: 1) Be respectful, 2) No botting, 3) Help each other, 4) Have fun!\")",
+      "sent_payload_hex": "9B C2 00 57 65 6C 63 6F 6D 65 20 74 6F 20 54 65\n73 74 47 75 69 6C 64 21 20 54 68 69 73 20 69 73\n20 61 20 76 65 72 79 20 6C 6F 6E 67 20 6D 65 73\n73 61 67 65 20 6F 66 20 74 68 65 20 64 61 79 20\n74 68 61 74 20 74 65 73 74 73 20 74 68 65 20 73\n65 72 76 65 72 20 61 62 69 6C 69 74 79 20 74 6F\n20 68 61 6E 64 6C 65 20 6C 61 72 67 65 20 4D 4F\n54 44 20 70 61 79 6C 6F 61 64 73 2E 20 52 75 6C\n65 73 3A 20 31 29 20 42 65 20 72 65 73 70 65 63\n74 66 75 6C 2C 20 32 29 20 4E 6F 20 62 6F 74 74\n69 6E 67 2C 20 33 29 20 48 65 6C 70 20 65 61 63\n68 20 6F 74 68 65 72 2C 20 34 29 20 48 61 76 65\n20 66 75 6E 21",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 28 D7 EF 14 35"
+        }
+      ]
+    }
+  ]
+}

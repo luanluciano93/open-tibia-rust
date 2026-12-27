@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "script_name": "guild_message_set",
+  "recorded_against": "canary",
+  "recorded_at": 1776572364,
+  "notes": "",
+  "login_burst_count": 4,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "GuildMessage(\"th guild motd set via test harness\")",
+      "sent_payload_hex": "9B 22 00 74 68 20 67 75 69 6C 64 20 6D 6F 74 64\n20 73 65 74 20 76 69 61 20 74 65 73 74 20 68 61\n72 6E 65 73 73",
+      "response_packets": []
+    }
+  ]
+}

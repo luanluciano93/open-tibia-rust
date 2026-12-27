@@ -1,0 +1,35 @@
+name: outfit_change_in_pz
+description: |
+  COMBINATORIAL: change outfit while inside PZ and mount state OFF.
+  Verify mount stays OFF after outfit change (no side-effect
+  re-activation of mount when inside PZ).
+
+  PZ was historically a trigger for "apply default outfit" Lua hooks;
+  this case guards against regressions where the server would reset
+  the mount flag on outfit change specifically inside PZ.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Preamble: unlock mount
+  - type: say
+    text: "/test_unlock_mount 17"
+  - type: wait
+    ms: 300
+
+  # Start OFF (default). Change outfit inside PZ (spawn tile is PZ).
+  - type: set_outfit
+    outfit_type: 1
+    payload_hex: "83 00 4E 4E 4E 4E 00 83 00 00 00"
+  - type: wait
+    ms: 500
+
+  # Second outfit (Citizen)
+  - type: set_outfit
+    outfit_type: 1
+    payload_hex: "80 00 4E 4E 4E 4E 00 80 00 00 00"
+  - type: wait
+    ms: 500

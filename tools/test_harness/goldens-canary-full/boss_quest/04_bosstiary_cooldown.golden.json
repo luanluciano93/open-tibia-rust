@@ -1,0 +1,42 @@
+{
+  "version": 2,
+  "script_name": "bosstiary_cooldown",
+  "recorded_against": "canary",
+  "recorded_at": 1776570872,
+  "notes": "",
+  "login_burst_count": 1,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_bosstiary_unlock 290\")",
+      "sent_payload_hex": "96 01 1A 00 2F 74 65 73 74 5F 62 6F 73 73 74 69\n61 72 79 5F 75 6E 6C 6F 63 6B 20 32 39 30",
+      "response_packets": [
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        },
+        {
+          "opcode": "0xEF",
+          "len": 3,
+          "hex": "EF 00 00"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "BosstiarySlotSelect(slot=0, boss=290)",
+      "sent_payload_hex": "B0 00 22 01 00 00",
+      "response_packets": []
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "BosstiarySlotsRequest",
+      "sent_payload_hex": "AF",
+      "response_packets": []
+    }
+  ]
+}

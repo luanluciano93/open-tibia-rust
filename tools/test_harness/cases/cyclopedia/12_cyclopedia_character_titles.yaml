@@ -1,0 +1,21 @@
+name: cyclopedia_character_titles
+description: |
+  Opens the "Titles" tab of the Cyclopedia. Sends C2S 0xE5 with
+  info_type = CYCLOPEDIA_CHARACTERINFO_TITLES (11).
+
+  Server replies with S2C 0xDA listing unlocked character titles and
+  the currently-selected title. Uses
+  `send_cyclopedia_character_titles` in Rust.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: cyclopedia_character_info
+    character_id: 0
+    info_type: 11  # CYCLOPEDIA_CHARACTERINFO_TITLES
+
+  - type: wait
+    ms: 400

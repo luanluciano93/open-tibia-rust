@@ -1,0 +1,61 @@
+name: forge_unfuse
+description: |
+  "Unfuse" path — Canary models this as a FUSION transfer from a
+  tiered item back to a lower-tier destination (action_type=1
+  TRANSFER). Byte layout (non-convergent):
+
+    0xBF                     opcode
+    0x01                     action_type = TRANSFER
+    0x00                     convergence = false
+    u16 first_item_id        (source, higher tier)
+    u8  tier                 (source tier)
+    u16 second_item_id       (destination)
+    u8  use_core
+    u8  reduce_tier_loss
+
+  Flow:
+    1. /test_set_player_level 250
+    2. /test_give_forge_resources 20000 50 50
+    3. /test_give_tiered_item 2514 2 1 0  — src: tier-2 sword
+    4. /test_give_tiered_item 2514 0 1 0  — dst: tier-0 sword
+    5. ForgeEnter TRANSFER: first=2514 tier=2, second=2514
+
+  Expected S2C: 0xBE ForgingResult with tier transferred; src item
+  becomes tier-0, dst gains tier.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_set_player_level 250"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_give_forge_resources 20000 50 50"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_give_tiered_item 2514 2 1 0"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_give_tiered_item 2514 0 1 0"
+  - type: wait
+    ms: 400
+
+  - type: forge_enter
+    action_type: 1
+    convergence: false
+    first_item: 2514
+    tier: 2
+    second_item: 2514
+    use_core: true
+    reduce_tier_loss: false
+  - type: wait
+    ms: 600

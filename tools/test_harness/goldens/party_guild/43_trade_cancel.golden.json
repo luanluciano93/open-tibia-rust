@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "trade_cancel",
+  "recorded_against": "canary",
+  "recorded_at": 1776045233,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "TradeCancel",
+      "sent_payload_hex": "80",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 21,
+          "hex": "B4 15 10 00 54 72 61 64 65 20 63 61 6E 63 65 6C\n6C 65 64 2E 7F"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "script_name": "depot_retrieve_item",
+  "recorded_against": "canary",
+  "recorded_at": 1776571809,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "RetrieveDepotSearch(item=3416, tier=0, retrieve_type=1)",
+      "sent_payload_hex": "29 58 0D 00 01",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 52,
+          "hex": "6A 37 82 81 7C 09 01 61 00 00 00 00 00 89 02 00\n10 01 08 00 4D 61 64 20 4D 61 67 65 64 02 8A 01\n00 00 00 00 00 00 00 04 CC 78 00 00 00 00 00 01\n00 FF 00 01"
+        }
+      ]
+    }
+  ]
+}

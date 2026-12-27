@@ -1,0 +1,200 @@
+{
+  "version": 2,
+  "script_name": "party_shared_exp_combat",
+  "recorded_against": "canary",
+  "recorded_at": 1777249267,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "leader",
+      "description": "PartyInvite(cid=900002)",
+      "sent_payload_hex": "A3 DF 01 00 10",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "actor": "member",
+      "description": "PartyJoin(cid=900001)",
+      "sent_payload_hex": "A4 DE 01 00 10",
+      "response_packets": [
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        },
+        {
+          "opcode": "0x91",
+          "len": 79,
+          "hex": "91 DE 01 00 10 0B 91 DE 01 00 10 01 B4 22 00 00\n3D 00 74 68 5F 63 6F 6D 62 61 74 20 68 61 73 20\n69 6E 76 69 74 65 64 20 79 6F 75 20 74 6F 20 68\n69 73 20 70 61 72 74 79 20 28 53 68 61 72 65 20\n72 61 6E 67 65 3A 20 36 37 2D 31 35 30 29 2E"
+        },
+        {
+          "opcode": "0x91",
+          "len": 208,
+          "hex": "91 DF 01 00 10 07 90 DF 01 00 10 02 91 DE 01 00\n10 08 90 DE 01 00 10 02 8B DF 01 00 10 0C 01 8B\nDF 01 00 10 0C 01 8C DF 01 00 10 64 8C DF 01 00\n10 64 8B DF 01 00 10 0B 64 8B DF 01 00 10 0B 64\n8B DE 01 00 10 0C 01 8C DE 01 00 10 64 8B DE 01\n00 10 0B 64 91 DF 01 00 10 05 91 DE 01 00 10 06\n2B 01 00 00 00 DE 01 00 10 00 00 00 B4 22 00 00\n5E 00 59 6F 75 20 68 61 76 65 20 6A 6F 69 6E 65\n64 20 74 68 5F 63 6F 6D 62 61 74 27 73 20 70 61\n72 74 79 2E 20 4F 70 65 6E 20 74 68 65 20 70 61\n72 74 79 20 63 68 61 6E 6E 65 6C 20 74 6F 20 63\n6F 6D 6D 75 6E 69 63 61 74 65 20 77 69 74 68 20\n79 6F 75 72 20 63 6F 6D 70 61 6E 69 6F 6E 73 2E"
+        },
+        {
+          "opcode": "0x8B",
+          "len": 1,
+          "hex": "8B"
+        },
+        {
+          "opcode": "0xEF",
+          "len": 3,
+          "hex": "EF 00 00"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "actor": "leader",
+      "description": "PartyShareExperience(enable=true)",
+      "sent_payload_hex": "A8 01",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        },
+        {
+          "opcode": "0x8B",
+          "len": 1,
+          "hex": "8B"
+        },
+        {
+          "opcode": "0xEF",
+          "len": 3,
+          "hex": "EF 00 00"
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "actor": "leader",
+      "description": "Say(ch=0, \"/test_spawn_rat_near\")",
+      "sent_payload_hex": "96 01 14 00 2F 74 65 73 74 5F 73 70 61 77 6E 5F\n72 61 74 5F 6E 65 61 72",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        }
+      ]
+    },
+    {
+      "index": 9,
+      "actor": "leader",
+      "description": "FightMode(fight=1, chase=1, secure=0)",
+      "sent_payload_hex": "A0 01 01 00",
+      "response_packets": [
+        {
+          "opcode": "0xA0",
+          "len": 205,
+          "hex": "A0 F4 01 00 00 F4 01 00 00 40 42 0F 00 D0 7B EF\n00 00 00 00 00 64 00 00 00 64 00 00 00 00 00 64\n00 F4 01 00 00 F4 01 00 00 01 D8 09 DC 05 00 00\nD0 02 00 00 01 00 00 00 00 00 00 00 00 A1 00 00\n00 00 00 00 00 00 0A 00 0A 00 0A 00 00 00 0A 00\n0A 00 0A 00 00 00 0A 00 0A 00 0A 00 00 00 0A 00\n0A 00 0A 00 00 00 0A 00 0A 00 0A 00 00 00 0A 00\n0A 00 0A 00 00 00 0A 00 0A 00 0A 00 00 00 00 FF\nFF FF FF FF FF FF FF 14 00 18 00 00 04 FF FF FF\n7F 00 04 FF FF FF 7F 04 FF FF FF 7F 04 F3 01 00\n80 04 E7 03 00 80 04 FF FF FF 7F 02 00 00 00 00\n00 04 0A 00 00 80 04 FF FF FF 7F 00 00 00 04 FF\nFF 00 00 00 00 00 00 00 00 00 00 00 00"
+        },
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        }
+      ]
+    },
+    {
+      "index": 10,
+      "actor": "member",
+      "description": "FightMode(fight=1, chase=1, secure=0)",
+      "sent_payload_hex": "A0 01 01 00",
+      "response_packets": [
+        {
+          "opcode": "0xA0",
+          "len": 205,
+          "hex": "A0 F4 01 00 00 F4 01 00 00 40 42 0F 00 D0 7B EF\n00 00 00 00 00 64 00 00 00 64 00 00 00 00 00 64\n00 F4 01 00 00 F4 01 00 00 02 D8 09 DC 05 00 00\nD0 02 00 00 01 00 00 00 00 00 00 00 00 A1 00 00\n00 00 00 00 00 00 0A 00 0A 00 0A 00 00 00 0A 00\n0A 00 0A 00 00 00 0A 00 0A 00 0A 00 00 00 0A 00\n0A 00 0A 00 00 00 0A 00 0A 00 0A 00 00 00 0A 00\n0A 00 0A 00 00 00 0A 00 0A 00 0A 00 00 00 00 FF\nFF FF FF FF FF FF FF 14 00 18 00 00 04 FF FF FF\n7F 00 04 FF FF FF 7F 04 FF FF FF 7F 04 F3 01 00\n80 04 E7 03 00 80 04 FF FF FF 7F 02 00 00 00 00\n00 04 0A 00 00 80 04 FF FF FF 7F 00 00 00 04 FF\nFF 00 00 00 00 00 00 00 00 00 00 00 00"
+        },
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        }
+      ]
+    },
+    {
+      "index": 11,
+      "actor": "leader",
+      "description": "Attack(cid=900100)",
+      "sent_payload_hex": "A1 04 BC 0D 00",
+      "response_packets": [
+        {
+          "opcode": "0xA3",
+          "len": 5,
+          "hex": "A3 00 00 00 00"
+        }
+      ]
+    },
+    {
+      "index": 12,
+      "actor": "member",
+      "description": "Attack(cid=900100)",
+      "sent_payload_hex": "A1 04 BC 0D 00",
+      "response_packets": [
+        {
+          "opcode": "0xA3",
+          "len": 5,
+          "hex": "A3 00 00 00 00"
+        }
+      ]
+    },
+    {
+      "index": 14,
+      "actor": "leader",
+      "description": "Attack(cid=0)",
+      "sent_payload_hex": "A1 00 00 00 00",
+      "response_packets": [
+        {
+          "opcode": "0xA3",
+          "len": 5,
+          "hex": "A3 00 00 00 00"
+        }
+      ]
+    },
+    {
+      "index": 15,
+      "actor": "member",
+      "description": "Attack(cid=0)",
+      "sent_payload_hex": "A1 00 00 00 00",
+      "response_packets": [
+        {
+          "opcode": "0xA3",
+          "len": 5,
+          "hex": "A3 00 00 00 00"
+        }
+      ]
+    },
+    {
+      "index": 16,
+      "actor": "leader",
+      "description": "Say(ch=0, \"/test_cleanup_monsters\")",
+      "sent_payload_hex": "96 01 16 00 2F 74 65 73 74 5F 63 6C 65 61 6E 75\n70 5F 6D 6F 6E 73 74 65 72 73",
+      "response_packets": [
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        }
+      ]
+    },
+    {
+      "index": 18,
+      "actor": "leader",
+      "description": "DisbandParty",
+      "sent_payload_hex": "A9",
+      "response_packets": []
+    }
+  ]
+}

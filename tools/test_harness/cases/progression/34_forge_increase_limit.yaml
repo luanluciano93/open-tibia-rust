@@ -1,0 +1,36 @@
+name: forge_increase_limit
+description: |
+  Attempt to increase the forge dust limit (action_type=4).
+  This action costs dust and increases the player's maximum
+  forge dust capacity.
+
+  Flow:
+    1. /test_set_player_level 250
+    2. /test_give_forge_resources 1000 — plenty of dust
+    3. ForgeEnter action_type=4 — increase limit
+    4. Expect response with new dust limit or error.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_set_player_level 250"
+
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_give_forge_resources 1000 0 0"
+
+  - type: wait
+    ms: 500
+
+  # Increase forge dust limit (action_type=4)
+  - type: forge_enter
+    action_type: 4
+
+  - type: wait
+    ms: 500

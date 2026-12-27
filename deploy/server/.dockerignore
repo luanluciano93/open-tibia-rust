@@ -1,0 +1,42 @@
+# Build context enxuto para o Dockerfile do server.
+# Tudo aqui NAO e copiado para o build context.
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Build artifacts
+target/
+deploy/.docker-volumes/
+deploy/mysql/data/
+
+# Logs
+*.log
+*.err
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Docs (Dockerfile nao precisa)
+docs/
+*.md
+!CLAUDE.md
+
+# Tests / dev tools (nao vao para imagem de runtime)
+tools/
+
+# Datapack (montado via volume em runtime, nao copiado para imagem)
+data/
+data-otservbr-global/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Env
+deploy/.env
+.env

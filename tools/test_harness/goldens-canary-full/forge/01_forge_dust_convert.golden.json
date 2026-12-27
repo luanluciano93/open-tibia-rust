@@ -1,0 +1,70 @@
+{
+  "version": 2,
+  "script_name": "forge_dust_convert",
+  "recorded_against": "canary",
+  "recorded_at": 1776571719,
+  "notes": "",
+  "login_burst_count": 10,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_set_player_level 250\")",
+      "sent_payload_hex": "96 01 1A 00 2F 74 65 73 74 5F 73 65 74 5F 70 6C\n61 79 65 72 5F 6C 65 76 65 6C 20 32 35 30",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_give_forge_resources 500 0 0\")",
+      "sent_payload_hex": "96 01 22 00 2F 74 65 73 74 5F 67 69 76 65 5F 66\n6F 72 67 65 5F 72 65 73 6F 75 72 63 65 73 20 35\n30 30 20 30 20 30",
+      "response_packets": []
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "ForgeEnter(type=2, conv=false, first=0@T0, second=0, core=false, reduceLoss=false)",
+      "sent_payload_hex": "BF 02",
+      "response_packets": [
+        {
+          "opcode": "0xED",
+          "len": 1,
+          "hex": "E8"
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "actor": "default",
+      "description": "ForgeEnter(type=2, conv=false, first=0@T0, second=0, core=false, reduceLoss=false)",
+      "sent_payload_hex": "BF 02",
+      "response_packets": [
+        {
+          "opcode": "0xED",
+          "len": 1,
+          "hex": "E8"
+        },
+        {
+          "opcode": "0xD3",
+          "len": 1,
+          "hex": "D3"
+        },
+        {
+          "opcode": "0x6A",
+          "len": 54,
+          "hex": "6A 71 7E F2 7D 07 01 61 00 00 00 00 00 42 00 00\n10 00 09 00 74 68 5F 77 61 6C 6B 65 72 04 02 80\n00 4E 4E 4E 4E 00 00 00 00 00 DC 05 00 00 00 00\n00 00 00 FF 00 00"
+        },
+        {
+          "opcode": "0x6C",
+          "len": 7,
+          "hex": "6C 71 7E F2 7D 07 01"
+        },
+        {
+          "opcode": "0xD3",
+          "len": 1,
+          "hex": "D3"
+        }
+      ]
+    }
+  ]
+}

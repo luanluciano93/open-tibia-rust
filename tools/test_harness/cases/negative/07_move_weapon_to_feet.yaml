@@ -1,0 +1,37 @@
+name: negative_move_weapon_to_feet
+description: |
+  NEGATIVE TEST: move a sword (id 2376) to the feet slot
+  (CONST_SLOT_FEET = 8). Expected:
+    - 0xB4 MESSAGE_FAILURE / RETURNVALUE_CANNOTBEDRESSED
+    - source unchanged, feet slot empty (or unchanged)
+
+  Bugs this guards against:
+    - slot_type table missing / incorrect for weapons
+    - client allowed to dictate slot despite slot_type mismatch
+    - silently accepting because server only validates weight, not slot
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_reset_inventory"
+  - type: wait
+    ms: 500
+
+  # After reset, sword id 2376 is in slot 6 (LEFT). Move to FEET (8).
+  - type: move_item
+    from_pos: [65535, 6, 0]
+    from_sprite: 2376
+    from_stack: 0
+    to_pos: [65535, 8, 0]
+    count: 1
+  - type: wait
+    ms: 500

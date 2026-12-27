@@ -1,0 +1,26 @@
+name: update_tile_sort
+description: |
+  BLOCKED by action.rs only. The requested opcode 0xC9 exists as a dedicated
+  parser arm, but the Rust code names it `UpdateTile`, not `UpdateTileSort`.
+  `game_loop.rs` currently treats it as an acknowledge-only empty response.
+
+  Intended wire format:
+      u8 opcode = 0xC9
+
+  The file keeps the requested `update_tile_sort` name for discoverability,
+  but the future harness action should follow the Rust-side packet name
+  `update_tile`.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # PLACEHOLDER - would be:
+  #   - type: update_tile
+  - type: wait
+    ms: 50
+
+  - type: wait
+    ms: 400

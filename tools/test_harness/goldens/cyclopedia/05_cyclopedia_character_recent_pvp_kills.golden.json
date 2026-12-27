@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "cyclopedia_character_recent_pvp_kills",
+  "recorded_against": "canary",
+  "recorded_at": 1776044652,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "CyclopediaCharacterInfo(char=0, type=4, epp=10, page=1)",
+      "sent_payload_hex": "E5 00 00 00 00 04 0A 00 01 00",
+      "response_packets": [
+        {
+          "opcode": "0xDA",
+          "len": 9,
+          "hex": "DA 04 00 00 00 00 00 00 00"
+        }
+      ]
+    }
+  ]
+}

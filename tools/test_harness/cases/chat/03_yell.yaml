@@ -1,0 +1,18 @@
+name: yell
+description: |
+  Yell variant of opcode 0x96.
+  Intended wire shape:
+    0x96 + TALKTYPE_YELL (0x03) + string text
+
+  Like whisper, this is selected by speak type rather than a numeric channel id.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: say
+    channel: yell
+    text: "th yell hello"
+  - type: wait
+    ms: 400

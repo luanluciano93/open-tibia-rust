@@ -1,0 +1,51 @@
+{
+  "version": 2,
+  "script_name": "negative_walk_into_wall",
+  "recorded_against": "canary",
+  "recorded_at": 1776571994,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_teleport 32369,32241,7\")",
+      "sent_payload_hex": "96 01 1C 00 2F 74 65 73 74 5F 74 65 6C 65 70 6F\n72 74 20 33 32 33 36 39 2C 33 32 32 34 31 2C 37",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Turn(North)",
+      "sent_payload_hex": "6F",
+      "response_packets": []
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "Walk(North)",
+      "sent_payload_hex": "65",
+      "response_packets": []
+    },
+    {
+      "index": 7,
+      "actor": "default",
+      "description": "Walk(North)",
+      "sent_payload_hex": "65",
+      "response_packets": []
+    },
+    {
+      "index": 9,
+      "actor": "default",
+      "description": "Walk(North)",
+      "sent_payload_hex": "65",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 D7 D7 EF 0D 15"
+        }
+      ]
+    }
+  ]
+}

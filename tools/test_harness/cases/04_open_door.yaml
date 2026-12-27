@@ -1,0 +1,43 @@
+name: open_door
+description: |
+  Regression test for the door crash bug (session 2026-04-10).
+  Player opens a door and walks through it. Expected packet sequence:
+    1. 0x6B UpdateTileItem (door sprite 5107 → 5108) OR 0x6C+0x6A if top/down boundary crossed
+    2. 0x6D CreatureMove onto the door tile
+    3. Map strip (west in this case)
+    4. 0x6D CreatureMove past the door tile
+    5. Map strip
+  If Rust sends the wrong stack_pos on the CreatureMove (the original bug),
+  Canary's golden will have the correct one and diff will catch it.
+
+  NOTE: This case hardcodes a position — you need a closed door at (32365, 32208, 7)
+  on BOTH Canary and Rust, with th_door_user char spawned at (32370, 32241, 7).
+  Adjust the position or pick a different test door as needed.
+
+character: th_door_user
+start_at: [32369, 32241, 7]
+actions:
+  # Move the char from spawn (32370, 32241, 7) to (32366, 32208, 7) to get adjacent to door
+  # TODO: once we have /teleport talkaction, use it instead of walking manually
+  - type: wait
+    ms: 500
+
+  # Use door at (32365, 32208, 7) with sprite 5107 from tile east of it
+  - type: use_item
+    pos: [32365, 32208, 7]
+    sprite_id: 5107
+    stack_pos: 1
+  - type: wait
+    ms: 500
+
+  # Walk west onto the door tile
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 400
+
+  # Walk west past the door — THIS is where the original crash happened
+  - type: walk
+    dir: west
+  - type: wait
+    ms: 400

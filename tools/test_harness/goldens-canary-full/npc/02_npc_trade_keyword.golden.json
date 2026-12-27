@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "script_name": "npc_trade_keyword",
+  "recorded_against": "canary",
+  "recorded_at": 1776572158,
+  "notes": "",
+  "login_burst_count": 6,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=npc, \"hi\")",
+      "sent_payload_hex": "96 0A 00 00 02 00 68 69",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Say(ch=npc, \"trade\")",
+      "sent_payload_hex": "96 0A 00 00 05 00 74 72 61 64 65",
+      "response_packets": []
+    }
+  ]
+}

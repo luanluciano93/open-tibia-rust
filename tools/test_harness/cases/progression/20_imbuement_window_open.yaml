@@ -1,0 +1,45 @@
+name: imbuement_window_open
+description: |
+  Open the imbuement window for a weapon. Client sends 0xB2
+  `CLIENT_IMBUEMENT_WINDOW` with:
+    u8   imbuement_type  — 0 = CHOICE, 1 = SELECT_ITEM, 2 = SCROLL
+    Position pos         (only read when imbuement_type == 1)
+    u16  item_id         (only read when imbuement_type == 1)
+    u8   stack_pos       (only read when imbuement_type == 1)
+
+  Parse lives in parse.rs:1260. Only SELECT_ITEM (type=1) reads the
+  position/item/stack — for CHOICE (0) and SCROLL (2) the parser stops
+  after the type byte.
+
+  This case selects an imbuable weapon in the inventory weapon slot
+  (CONST_SLOT_LEFT = 6). The harness' virtual-position convention for
+  inventory is `pos = [0xFFFF, slot, 0]`, so:
+    pos       = [65535, 6, 0]
+    item_id   = 7424  (giant sword, upgradeClassification > 0)
+    stack_pos = 0
+
+  Server replies with 0xEB ImbuementWindow listing all imbuement slots
+  + available imbuement recipes.
+
+  Prereqs (th_item_tester):
+    - giant sword (7424) equipped in CONST_SLOT_LEFT (6). If the seeded
+      inventory doesn't include one, add /test_give_imbuable to hand
+      out a giant sword directly to the left-hand slot.
+    - imbuements system enabled (default)
+    - no minimum level check in vanilla Canary
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # 0xB2 imbuement_type = 1 (SELECT_ITEM) on equipped giant sword.
+  - type: imbuement_window
+    imbuement_type: 1
+    pos: [65535, 6, 0]    # CONST_SLOT_LEFT
+    item_id: 7424          # giant sword
+    stack_pos: 0
+
+  - type: wait
+    ms: 400

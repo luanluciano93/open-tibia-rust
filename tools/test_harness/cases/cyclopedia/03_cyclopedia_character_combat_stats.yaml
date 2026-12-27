@@ -1,0 +1,23 @@
+name: cyclopedia_character_combat_stats
+description: |
+  Opens the "Combat Stats" tab of the Cyclopedia. Sends C2S 0xE5 with
+  info_type = CYCLOPEDIA_CHARACTERINFO_COMBATSTATS (2).
+
+  This is a legacy enum value that Canary C++ still dispatches to the
+  general-stats / offence-stats subpaths. The server is expected to reply
+  with an S2C 0xDA CyclopediaCharacterInfoData frame — our Rust
+  `send_cyclopedia_character_combat_stats` used to be a stub, now sends
+  real data per sessão 8 fixes. This case is the regression for that.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: cyclopedia_character_info
+    character_id: 0
+    info_type: 2   # CYCLOPEDIA_CHARACTERINFO_COMBATSTATS
+
+  - type: wait
+    ms: 400

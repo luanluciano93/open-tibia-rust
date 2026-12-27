@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "script_name": "stash_deposit_item",
+  "recorded_against": "canary",
+  "recorded_at": 1776045018,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "description": "StashAction(action=0, item=0, count=10, sprite=3028)",
+      "sent_payload_hex": "28 00 58 7E E0 7D 07 D4 0B 01",
+      "response_packets": []
+    }
+  ]
+}

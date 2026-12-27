@@ -1,0 +1,25 @@
+name: say_very_long_text
+description: |
+  Sends 0x96 local say with a 255-character payload, the practical Tibia client
+  upper bound.
+
+  Regression pointers:
+    - https://github.com/luanluciano93/open-tibia-rust/commit/4689c1c8c116d6190f434486566fe47c05c0661d
+    - PROTOCOL_AUDIT.md Fase 6 (chat-path robustness)
+
+  Expected Canary outcome: ACCEPT. This guards length handling in the fixed
+  local-say wire shape and makes sure the long string round-trips without extra
+  bytes or truncation crashes.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: 0
+    text: "0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde0123456789abcde"
+
+  - type: wait
+    ms: 400

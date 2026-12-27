@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "script_name": "cyclopedia_character_achievements",
+  "recorded_against": "canary",
+  "recorded_at": 1776044657,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "description": "CyclopediaCharacterInfo(char=0, type=5, epp=0, page=0)",
+      "sent_payload_hex": "E5 00 00 00 00 05",
+      "response_packets": [
+        {
+          "opcode": "0xDA",
+          "len": 9,
+          "hex": "DA 05 00 00 00 00 00 00 00"
+        }
+      ]
+    }
+  ]
+}

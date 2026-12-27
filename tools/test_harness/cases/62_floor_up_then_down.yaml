@@ -1,0 +1,47 @@
+name: floor_up_then_down
+description: |
+  COMBINATORIAL: go up one floor, then come back down. Verifies both
+  0xBE (floor up) and 0xBF (floor down) packet sequences. Player ends
+  at the SAME (x, y, z) as start.
+
+  Setup requirement: spawn position must have a floor change item
+  reachable. Thais temple does NOT have one inside spawn room, so this
+  case teleports to a known ladder-adjacent tile before attempting.
+
+  BLOCKED: exact ladder/hole coordinates depend on map. Placeholder
+  coords below are from cases/28_floor_change_ladder_up.yaml.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # Walk to placeholder ladder tile (adjust per-map)
+  - type: walk
+    dir: south
+  - type: wait
+    ms: 500
+
+  # Use ladder to go up (sprite 1948 = placeholder)
+  - type: use_item
+    pos: [32369, 32242, 7]
+    sprite_id: 1948
+    stack_pos: 1
+  - type: wait
+    ms: 1000
+
+  # Now on floor 6. Walk around to trigger a floor-down item (hole).
+  # Placeholder: use_item on a known hole at (32369, 32242, 6)
+  - type: use_item
+    pos: [32369, 32242, 6]
+    sprite_id: 383
+    stack_pos: 1
+  - type: wait
+    ms: 1000
+
+  # Teleport back to spawn
+  - type: say
+    text: "/test_teleport 32369,32241,7"
+  - type: wait
+    ms: 800

@@ -1,0 +1,60 @@
+name: negative_buy_cap_overflow
+description: |
+  NEGATIVE TEST: open Gorn's shop and attempt to buy a heavy item
+  (100 ropes, weight-exceeding) when cap is insufficient. Expected:
+    - 0xB4 MESSAGE_FAILURE / RETURNVALUE_NOTENOUGHCAPACITY
+    - NO item delivered to inventory
+    - NO gold deducted
+
+  Bugs this guards against:
+    - cap check done per-item instead of total (buy 50 succeeds then
+      fails mid-batch with partial delivery)
+    - overflow of u32 weight when amount * item_weight > u32::MAX
+    - gold deducted before delivery success check
+
+  Recording prerequisite:
+    - /test_assert_max_cap reduces max_cap to ~100 oz so rope stack
+      exceeds capacity quickly
+    - teleport next to Gorn
+
+character: th_walker
+start_at: [32377, 32200, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: say
+    text: "/test_teleport 32377,32200,7"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_assert_max_cap"
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: npc
+    text: "hi"
+  - type: wait
+    ms: 500
+
+  - type: say
+    channel: npc
+    text: "trade"
+  - type: wait
+    ms: 500
+
+  # Attempt buy 100 ropes (weight 25 oz each = 2500 oz, far over 100 cap)
+  - type: buy_item
+    item_id: 3003
+    count: 1
+    amount: 100
+    ignore_cap: false
+    in_backpacks: false
+  - type: wait
+    ms: 500
+
+  - type: close_shop
+  - type: wait
+    ms: 400

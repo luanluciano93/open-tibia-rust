@@ -1,0 +1,48 @@
+{
+  "version": 2,
+  "script_name": "unwrap_item",
+  "recorded_against": "canary",
+  "recorded_at": 1776573928,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 0,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_give_wrapable_item 32370,32241,7,3912\")",
+      "sent_payload_hex": "96 01 2B 00 2F 74 65 73 74 5F 67 69 76 65 5F 77\n72 61 70 61 62 6C 65 5F 69 74 65 6D 20 33 32 33\n37 30 2C 33 32 32 34 31 2C 37 2C 33 39 31 32",
+      "response_packets": []
+    },
+    {
+      "index": 2,
+      "actor": "default",
+      "description": "WrapItem(pos=[32370,32241,7], sprite=3912, stack=1)",
+      "sent_payload_hex": "8B 72 7E F1 7D 07 48 0F 01",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 28 D7 EF 15 20"
+        },
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "actor": "default",
+      "description": "WrapItem(pos=[32370,32241,7], sprite=5811, stack=1)",
+      "sent_payload_hex": "8B 72 7E F1 7D 07 B3 16 01",
+      "response_packets": [
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        }
+      ]
+    }
+  ]
+}

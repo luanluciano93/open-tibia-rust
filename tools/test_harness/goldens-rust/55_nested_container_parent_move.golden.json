@@ -1,0 +1,50 @@
+{
+  "version": 2,
+  "script_name": "nested_container_parent_move",
+  "recorded_against": "canary",
+  "recorded_at": 1776532882,
+  "notes": "",
+  "login_burst_count": 3,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "UseItem(pos=[65535,3,0], sprite=1988, stack=0)",
+      "sent_payload_hex": "82 FF FF 03 00 00 C4 07 00 FF",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "UseItem(pos=[65535,64,1], sprite=0, stack=0)",
+      "sent_payload_hex": "82 FF FF 40 00 01 00 00 00 FF",
+      "response_packets": []
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "MoveItem(from=[65535,3,0] sprite=1988 stack=0 → to=[65535,10,0] count=1)",
+      "sent_payload_hex": "78 FF FF 03 00 00 C4 07 00 FF FF 0A 00 00 01",
+      "response_packets": [
+        {
+          "opcode": "0x79",
+          "len": 7,
+          "hex": "79 03 78 0A C4 07 00"
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "actor": "default",
+      "description": "MoveItem(from=[65535,10,0] sprite=1988 stack=0 → to=[65535,3,0] count=1)",
+      "sent_payload_hex": "78 FF FF 0A 00 00 C4 07 00 FF FF 03 00 00 01",
+      "response_packets": [
+        {
+          "opcode": "0x79",
+          "len": 7,
+          "hex": "79 0A 78 03 C4 07 00"
+        }
+      ]
+    }
+  ]
+}

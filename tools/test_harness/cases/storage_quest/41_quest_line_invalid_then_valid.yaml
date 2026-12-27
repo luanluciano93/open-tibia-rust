@@ -1,0 +1,20 @@
+name: quest_line_invalid_then_valid
+description: |
+  Send 0xF1 QuestLine with an invalid quest id (65535), immediately
+  followed by a valid quest_id=1 request. Verify the invalid request
+  does not poison the subsequent valid one.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: quest_line
+    quest_id: 65535
+
+  - type: quest_line
+    quest_id: 1
+
+  - type: wait
+    ms: 400

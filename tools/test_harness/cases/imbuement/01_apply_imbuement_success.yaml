@@ -1,0 +1,51 @@
+name: apply_imbuement_success
+description: |
+  Happy-path imbuement application. The player opens the imbuement
+  window for a weapon in inventory slot 6 (right-hand), then applies
+  imbuement id 11 (Powerful Strike) to slot 0.
+
+  Prereqs covered via existing helpers (inventory reset + give item):
+
+    1. /test_reset_inventory        — clean slate
+    2. /test_give_tiered_item 7424 0 1 6
+       — give a fire sword (id 7424) tier 0 into hand slot 6
+    3. 0xB2 ImbuementWindow type=1  — select item for imbuing
+    4. 0xD5 ApplyImbuement slot=0 imbuement_id=11  — apply recipe
+
+  BLOCKED for full reagent flow: we don't yet have
+  /test_give_imbuement_item that stocks the reagents + gold fee. The
+  server will respond with an error dialog if the reagents are
+  missing, but the packet surface is still exercised.
+
+  Expected S2C: 0xEE MessageDialog (success or error) + 0xEC slot
+  update on slot 0 of the item.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_reset_inventory"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_give_tiered_item 7424 0 1 6"
+  - type: wait
+    ms: 400
+
+  - type: imbuement_window
+    imbuement_type: 1
+    pos: [65535, 6, 0]
+    item_id: 7424
+    stack_pos: 0
+  - type: wait
+    ms: 300
+
+  - type: apply_imbuement
+    slot: 0
+    imbuement_id: 11
+  - type: wait
+    ms: 500

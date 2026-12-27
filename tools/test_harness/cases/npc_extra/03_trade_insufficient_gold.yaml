@@ -1,0 +1,46 @@
+name: trade_insufficient_gold
+description: |
+  Attempt to buy a VERY expensive item with insufficient gold. Expected:
+  server returns "You don't have enough money." error (TextMessage
+  MESSAGE_FAILURE or MESSAGE_TRADE). The item count in inventory must
+  NOT change and gold must NOT decrement.
+
+  Target item: a demon shield or similar high-cost item. If Gorn doesn't
+  sell high-ticket items, substitute another NPC; alternatively, buy a
+  quantity of rope that exceeds th_walker's gold (e.g., 999 ropes @ 50g
+  each = 49,950 gold, which exceeds the default seed gold).
+
+  Regressions:
+    - partial purchase (buys as many as it can afford)
+    - gold goes negative
+    - no error emitted
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+  - type: say
+    channel: npc
+    text: "hi"
+  - type: wait
+    ms: 400
+  - type: say
+    channel: npc
+    text: "trade"
+  - type: wait
+    ms: 600
+
+  # Try to buy 999 ropes (~50K gold) — should exceed seed gold budget
+  - type: buy_item
+    item_id: 3003
+    count: 1
+    amount: 999
+    ignore_cap: false
+    in_backpacks: false
+
+  - type: wait
+    ms: 800
+  - type: close_shop
+  - type: wait
+    ms: 400

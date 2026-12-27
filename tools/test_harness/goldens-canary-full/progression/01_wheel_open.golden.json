@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "script_name": "wheel_open",
+  "recorded_against": "canary",
+  "recorded_at": 1776572608,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "WheelOpen(owner=268449792)",
+      "sent_payload_hex": "61 00 38 00 10",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 58,
+          "hex": "6A 11 80 22 7E 0F 01 61 00 00 00 00 00 E4 04 00\n10 01 0E 00 54 68 65 20 48 61 6E 64 6D 61 69 64\n65 6E 64 02 E6 00 00 00 00 00 00 00 00 00 00 E1\n00 00 00 00 00 01 00 FF 00 01"
+        }
+      ]
+    }
+  ]
+}

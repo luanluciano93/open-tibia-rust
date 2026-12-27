@@ -1,0 +1,11 @@
+//! Server configuration.
+//!
+//! Parses config.lua using mlua and provides a global read-only ServerConfig.
+//! Maps to C++ `src/config/`.
+
+pub mod config_manager;
+
+pub use config_manager::{
+    config_enum_keys, config_key_bindings, config_specs, current_config, load_config,
+    reload_config, set_config, ConfigSpec, ConfigValue, ConfigValueKind, ServerConfig, CONFIG,
+};

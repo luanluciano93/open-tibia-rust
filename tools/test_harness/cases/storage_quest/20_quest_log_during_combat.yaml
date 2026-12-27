@@ -1,0 +1,22 @@
+name: quest_log_during_combat
+description: |
+  Start combat with a nearby spawned monster, then immediately request
+  C2S 0xF0 QuestLog while attack is active. Verify the quest window
+  response does not interfere with combat state.
+
+character: th_combat
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  - type: attack
+    creature_id: 900001
+
+  - type: wait
+    ms: 50
+
+  - type: quest_log
+
+  - type: wait
+    ms: 400

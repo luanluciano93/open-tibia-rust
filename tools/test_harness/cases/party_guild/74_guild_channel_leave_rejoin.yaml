@@ -1,0 +1,52 @@
+name: guild_channel_leave_rejoin
+description: |
+  Leave and rejoin the guild channel. Tests the leave/join cycle:
+    1. JoinChannel guild (0x98)
+    2. LeaveChannel guild (0x99)
+    3. JoinChannel guild again (0x98)
+    4. Speak in guild channel to verify rejoin worked
+
+  This exercises the server's channel membership tracking — leaving
+  should remove the player from broadcast lists, and rejoining should
+  add them back.
+
+character: th_walker
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_guild_create TestGuild"
+
+  - type: wait
+    ms: 500
+
+  # Join guild channel
+  - type: join_channel
+    channel_id: 256
+
+  - type: wait
+    ms: 300
+
+  # Leave guild channel
+  - type: leave_channel
+    channel_id: 256
+
+  - type: wait
+    ms: 300
+
+  # Rejoin guild channel
+  - type: join_channel
+    channel_id: 256
+
+  - type: wait
+    ms: 300
+
+  # Speak to verify channel works after rejoin
+  - type: say
+    channel: 256
+    text: "Back in the guild channel!"
+
+  - type: wait
+    ms: 400

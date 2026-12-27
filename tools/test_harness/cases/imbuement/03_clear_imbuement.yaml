@@ -1,0 +1,64 @@
+name: clear_imbuement
+description: |
+  Clear an imbuement slot on a weapon. Exercises 0xD6
+  CLIENT_CLEAR_IMBUEMENT (single-byte payload: slot index).
+
+  Flow:
+    1. /test_reset_inventory
+    2. /test_give_tiered_item 7424 0 1 6  — give weapon, hand slot
+    3. 0xB2 ImbuementWindow type=1        — cache item server-side
+    4. 0xD5 ApplyImbuement slot=0          — imprint an imbuement
+       (without /test_give_imbuement_item this will land as error
+       path but the server still caches the "slot" metadata)
+    5. 0xB2 ImbuementWindow type=1        — re-cache
+    6. 0xD6 ClearImbuement slot=0          — clear the slot.
+
+  Expected S2C for step 6: 0xEE MessageDialog (clear success OR
+  "nothing to clear" when step 4 failed) and 0xEC slot refresh.
+
+  BLOCKED for the true apply→clear round trip — needs
+  /test_give_imbuement_item to successfully imprint in step 4.
+
+character: th_item_tester
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 300
+
+  - type: say
+    text: "/test_reset_inventory"
+  - type: wait
+    ms: 400
+
+  - type: say
+    text: "/test_give_tiered_item 7424 0 1 6"
+  - type: wait
+    ms: 400
+
+  - type: imbuement_window
+    imbuement_type: 1
+    pos: [65535, 6, 0]
+    item_id: 7424
+    stack_pos: 0
+  - type: wait
+    ms: 300
+
+  - type: apply_imbuement
+    slot: 0
+    imbuement_id: 11
+  - type: wait
+    ms: 300
+
+  # Re-cache the item for clear op
+  - type: imbuement_window
+    imbuement_type: 1
+    pos: [65535, 6, 0]
+    item_id: 7424
+    stack_pos: 0
+  - type: wait
+    ms: 200
+
+  - type: clear_imbuement
+    slot: 0
+  - type: wait
+    ms: 500

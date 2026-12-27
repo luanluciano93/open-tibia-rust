@@ -1,0 +1,29 @@
+name: trade_request
+description: |
+  Initiate a player-to-player trade using opcode 0x7D.
+
+  Current parse.rs contract:
+    0x7D + Position + u16 sprite_id + u8 stack_pos + u32 player_id
+
+  The action shape here uses the more descriptive field name
+  target_creature_id even though parse.rs stores it as player_id on the wire.
+
+  BLOCKED (Session 6): the real trade flow needs a second live player
+  connection and a known offered item. Replace the placeholder item location
+  and target cid before recording multi-connection tests.
+
+character: th_chatter
+start_at: [32369, 32241, 7]
+actions:
+  - type: wait
+    ms: 500
+
+  # BLOCKED: needs live target connection and a deterministic offered item.
+  - type: trade_request
+    pos: [65535, 3, 0]
+    sprite_id: 3031
+    stack_pos: 0
+    target_creature_id: 900002
+
+  - type: wait
+    ms: 400

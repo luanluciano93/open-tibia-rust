@@ -1,0 +1,61 @@
+{
+  "version": 2,
+  "script_name": "quest_log_after_boss_kill",
+  "recorded_against": "canary",
+  "recorded_at": 1776572820,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 1,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_set_storage 10100 1\")",
+      "sent_payload_hex": "96 01 19 00 2F 74 65 73 74 5F 73 65 74 5F 73 74\n6F 72 61 67 65 20 31 30 31 30 30 20 31",
+      "response_packets": [
+        {
+          "opcode": "0x6A",
+          "len": 58,
+          "hex": "6A 11 80 22 7E 0F 01 61 00 00 00 00 00 8A 06 00\n10 01 0E 00 54 68 65 20 48 61 6E 64 6D 61 69 64\n65 6E 64 02 E6 00 00 00 00 00 00 00 00 00 00 E1\n00 00 00 00 00 01 00 FF 00 01"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_set_storage 10101 2\")",
+      "sent_payload_hex": "96 01 19 00 2F 74 65 73 74 5F 73 65 74 5F 73 74\n6F 72 61 67 65 20 31 30 31 30 31 20 32",
+      "response_packets": []
+    },
+    {
+      "index": 5,
+      "actor": "default",
+      "description": "QuestLog",
+      "sent_payload_hex": "F0",
+      "response_packets": [
+        {
+          "opcode": "0xF0",
+          "len": 1,
+          "hex": "F0"
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "actor": "default",
+      "description": "QuestLine(quest=100)",
+      "sent_payload_hex": "F1 64 00",
+      "response_packets": [
+        {
+          "opcode": "0x82",
+          "len": 6,
+          "hex": "82 28 D7 EF 03 06"
+        },
+        {
+          "opcode": "0xF1",
+          "len": 3,
+          "hex": "F1 64 00"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "version": 2,
+  "script_name": "quick_loot_all_nearby",
+  "recorded_against": "canary",
+  "recorded_at": 1776578369,
+  "notes": "",
+  "login_burst_count": 2,
+  "actions": [
+    {
+      "index": 0,
+      "actor": "default",
+      "description": "Say(ch=local, \"/test_spawn_corpse 32373,32240,7\")",
+      "sent_payload_hex": "96 01 20 00 2F 74 65 73 74 5F 73 70 61 77 6E 5F\n63 6F 72 70 73 65 20 33 32 33 37 33 2C 33 32 32\n34 30 2C 37",
+      "response_packets": []
+    },
+    {
+      "index": 3,
+      "actor": "default",
+      "description": "QuickLoot(variant=1, pos=[32373,32240,7], sprite=5964, stack=1)",
+      "sent_payload_hex": "8F 01 75 7E F0 7D 07 4C 17 01",
+      "response_packets": [
+        {
+          "opcode": "0x6D",
+          "len": 1,
+          "hex": "6D"
+        },
+        {
+          "opcode": "0x6D",
+          "len": 1,
+          "hex": "6D"
+        },
+        {
+          "opcode": "0x6D",
+          "len": 1,
+          "hex": "6D"
+        },
+        {
+          "opcode": "0xB4",
+          "len": 2,
+          "hex": "B4 FF"
+        },
+        {
+          "opcode": "0x1D",
+          "len": 1,
+          "hex": "1D"
+        }
+      ]
+    }
+  ]
+}
