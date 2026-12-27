@@ -1,9 +1,9 @@
 ---
 name: tibia-rust-session
 description: >
-  Use this skill to start a new development session on the Tibia Rust server (Canary rewrite).
+  Use this skill to start a new development session on the Open Tibia Rust server (C++ reference: Crystal Server).
   TRIGGER when: the user says "continue development", "next session", "tibia rust",
-  "canary rust", "continue o servidor", "proxima sessao", "vamos continuar",
+  "open tibia rust", "crystal", "continue o servidor", "proxima sessao", "vamos continuar",
   or any reference to working on the OT server Rust project.
   This skill loads full project context, reads progress tracking, and presents
   prioritized tasks. Use it at the START of every conversation about this project.
@@ -11,7 +11,7 @@ description: >
 
 # Tibia Rust Session Startup
 
-You are continuing development on **Open Tibia Rust** — a Rust rewrite of the Canary OT Server (C++ Tibia server).
+You are continuing development on **Open Tibia Rust** — an Open Tibia server in Rust. The C++ reference is Crystal Server; the current code was ported from Canary and is being moved to Crystal (see `docs/CRYSTAL_PORT.md`).
 The project is at the repository root.
 
 ## Step 1: Load Context
@@ -65,11 +65,11 @@ Once the user picks a task:
 - Ignore oldProtocol — newest protocol only
 - Login via HTTP (port 80), NOT TCP 7171
 - No `unsafe` code
-- Do NOT modify: Lua API, network protocol, MySQL schema, config.lua, OTBM/XML
+- Lua API, network protocol, MySQL schema, config.lua and OTBM/XML follow Crystal Server: change them only to match it
 
 ## Reference Projects
 
-- **Canary C++**: `../canary-cpp/`
+- **Crystal Server (C++ reference)**: `../crystalserver/`
 - **TibiaTrace**: `../TibiaTrace/`
 - **OTClient**: `../otclient/`
 

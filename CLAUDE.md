@@ -1,13 +1,15 @@
 # CLAUDE.md — Open Tibia Rust
 
-Reescrita em Rust do [Canary OT Server](https://github.com/opentibiabr/canary) (C++).
+Servidor Open Tibia em Rust. **Base C++ de referencia: [Crystal Server](https://github.com/zimbadev/crystalserver)** (protocolo 15.30).
+O codigo atual foi portado do Canary (15.24) e esta sendo levado para o Crystal: ver
+[docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
 **192.198 LOC Rust, 157 arquivos, 5.489 scripts Lua.**
 
 ---
 
 ## Estado Atual (05/2026)
 
-**Beta: codigo completo, validacao operacional pendente.** Codigo limpo, testado, byte-a-byte compativel com C++ Canary. Sessoes recentes (15-17/05) focaram em hardening de estabilidade pos-soak (lua_mem leak, creature accumulation, SIGABRT em pairs).
+**Beta: codigo completo, validacao operacional pendente.** Codigo limpo, testado, byte-a-byte compativel com C++ Canary no 15.24; ainda nao validado contra o Crystal. Sessoes recentes (15-17/05) focaram em hardening de estabilidade pos-soak (lua_mem leak, creature accumulation, SIGABRT em pairs).
 
 | Metrica | Valor |
 |---------|-------|
@@ -42,6 +44,7 @@ Reescrita em Rust do [Canary OT Server](https://github.com/opentibiabr/canary) (
 ```
 CLAUDE.md (este arquivo)         — entrada, regras globais, ponteiros
 plan.md                          — roadmap das proximas etapas
+docs/CRYSTAL_PORT.md             — porte para o Crystal: diferencas, etapas, licenca
 README.md                        — overview publico do projeto
 AUDIT_FINAL.md                   — pendencias fora-de-escopo (false positives, ops)
 docs/VALIDATION_PLAN.md          — 6 fases de validacao operacional (paridade C++)
@@ -67,7 +70,10 @@ src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
 
 - **IGNORAR `oldProtocol`** — somente protocolo mais recente
 - **Login via HTTP** (Znote AAC porta 80) — nao TCP 7171
-- **NAO alterar**: API Lua, protocolo de rede, schema MySQL, config.lua, OTBM/XML
+- **API Lua, protocolo, schema MySQL, config.lua e OTBM/XML seguem o Crystal.** So mudar para igualar
+  ao Crystal, dentro da etapa correspondente de `docs/CRYSTAL_PORT.md`
+- **Comentario que cita Canary = trecho ainda nao comparado com o Crystal.** Trocar so apos conferir
+- **Creditos do Canary em `AUTHORS.md` nao saem** — o codigo deriva dele
 - **Sem `unsafe`** | **items.otb NAO necessario** — usar appearances.dat
 - **Responder em pt-BR** | **Rodar servidor apos mudancas sem perguntar**
 - **Erros Lua**: nunca esconder — sempre logar com arquivo, linha, stack trace
@@ -182,7 +188,7 @@ Client -> TCP (7173) -> [Header 2B][Checksum 4B][XTEA decrypt]
 
 | Ferramenta | Pasta | Uso |
 |-----------|-------|-----|
-| Test harness | `tools/test_harness/` | Record-replay vs C++ Canary, byte-a-byte (404 cases) |
+| Test harness | `tools/test_harness/` | Record-replay byte-a-byte (404 cases, gravados contra o C++ Canary) |
 | Stress test | `tools/stress_test/` | Bot pool tokio, metricas (latencia, RSS, throughput) |
 | Lua audit | `tools/lua_audit/` | Scan + run de bindings via talkaction `/test_lua_bindings` |
 | Fuzz | `tools/fuzz/` | cargo-fuzz no parser C2S (4 modos: dumb/opcode/mutation/mix) |
@@ -191,7 +197,8 @@ Client -> TCP (7173) -> [Header 2B][Checksum 4B][XTEA decrypt]
 
 | Projeto | Caminho | Uso |
 |---------|---------|-----|
-| **Canary C++** | `../canary-cpp/` | Comparar logica server, validar handlers C2S/S2C |
+| **Crystal Server** | `../crystalserver/` | **Base de referencia.** Comparar logica server, validar handlers C2S/S2C |
+| **Canary C++** | `../canary-cpp/` | So para entender a origem de um trecho ainda nao portado |
 | **TibiaTrace** | `../TibiaTrace/` | Sniffer; arquivos `.oxr`. Sempre que houver duvida sobre bytes em pacotes |
 | **OTClient** | `../otclient/` | O que o client espera receber |
 

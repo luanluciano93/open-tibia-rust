@@ -10,7 +10,7 @@ name = "open-tibia-rust"
 path = "src/rust/main.rs"
 
 [lib]
-name = "canary"
+name = "open_tibia_rust"
 path = "src/rust/lib.rs"
 
 [dependencies]

@@ -1,6 +1,6 @@
 ---
 name: translate-module
-description: Translate a C++ module from Canary to idiomatic Rust, following the project's architecture and conventions
+description: Translate a C++ module from Crystal Server to idiomatic Rust, following the project's architecture and conventions
 user_invocable: true
 ---
 
@@ -11,6 +11,7 @@ user_invocable: true
 When the user asks to translate a C++ module, follow this process:
 
 ### 1. Read the source
+- The reference is Crystal Server (`../crystalserver/src/`); read `docs/CRYSTAL_PORT.md` for the current stage
 - Read the C++ header (.hpp) and implementation (.cpp) files completely
 - Read `docs/c2rust-mapping.md` to find the target Rust file path
 - Read `docs/architecture.md` for the entity model (ID-based, not pointers)

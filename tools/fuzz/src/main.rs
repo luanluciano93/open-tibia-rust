@@ -1,4 +1,4 @@
-//! canary_fuzz — protocol fuzzer for the Open Tibia Rust server.
+//! open_tibia_rust_fuzz — protocol fuzzer for the Open Tibia Rust server.
 //!
 //! Sends randomized / mutated C2S packets at the game TCP port and watches
 //! for panics, hangs, or inconsistent responses. Interesting inputs are
@@ -37,7 +37,7 @@ use crate::generator::{generate, Mode};
 /// CLI arguments.
 #[derive(Debug, Parser)]
 #[command(
-    name = "canary_fuzz",
+    name = "open_tibia_rust_fuzz",
     about = "Protocol fuzzer for the Open Tibia Rust server — sends malformed C2S packets and watches for panics / hangs.",
     long_about = None,
 )]
@@ -110,7 +110,7 @@ async fn main() -> Result<()> {
     let modes = parse_modes(&args.mode)?;
 
     info!(
-        "canary_fuzz ready — target={}:{} mode={} iterations={} seed={:#x} timeout={}ms conc={}",
+        "open_tibia_rust_fuzz ready — target={}:{} mode={} iterations={} seed={:#x} timeout={}ms conc={}",
         args.host, args.port, args.mode, args.iterations, args.seed, args.timeout_ms, args.concurrency
     );
 

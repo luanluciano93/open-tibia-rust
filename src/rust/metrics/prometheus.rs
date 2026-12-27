@@ -71,86 +71,86 @@ fn render(m: &Arc<ServerMetrics>) -> String {
     let mut out = String::with_capacity(8192);
 
     // ── lifetime counters / gauges ───────────────────────────────────────
-    counter(&mut out, "canary_tick_total", "Total ticks since startup",
+    counter(&mut out, "otr_tick_total", "Total ticks since startup",
             m.tick_count.load(Ordering::Relaxed));
-    gauge(&mut out, "canary_players_online", "Players currently online",
+    gauge(&mut out, "otr_players_online", "Players currently online",
           m.players_online.load(Ordering::Relaxed));
-    gauge(&mut out, "canary_creatures_active", "Active creatures (monsters/npcs)",
+    gauge(&mut out, "otr_creatures_active", "Active creatures (monsters/npcs)",
           m.creatures_active.load(Ordering::Relaxed));
-    counter(&mut out, "canary_messages_processed_total", "Total C2S messages processed",
+    counter(&mut out, "otr_messages_processed_total", "Total C2S messages processed",
             m.messages_processed.load(Ordering::Relaxed));
-    gauge(&mut out, "canary_uptime_seconds", "Seconds since server start",
+    gauge(&mut out, "otr_uptime_seconds", "Seconds since server start",
           m.uptime_start.elapsed().as_secs());
 
     // ── tick-phase last/max (microseconds) ───────────────────────────────
-    gauge_us(&mut out, "canary_tick_duration_us",
+    gauge_us(&mut out, "otr_tick_duration_us",
              "Duration of the most recent tick", m.tick_duration_us.load(Ordering::Relaxed));
-    gauge_us(&mut out, "canary_tick_max_duration_us",
+    gauge_us(&mut out, "otr_tick_max_duration_us",
              "Maximum tick duration observed (lifetime)",
              m.max_tick_duration_us.load(Ordering::Relaxed));
-    gauge_us(&mut out, "canary_phase_incoming_us", "Last incoming phase duration",
+    gauge_us(&mut out, "otr_phase_incoming_us", "Last incoming phase duration",
              m.incoming_us.load(Ordering::Relaxed));
-    gauge_us(&mut out, "canary_phase_combat_us", "Last combat phase duration",
+    gauge_us(&mut out, "otr_phase_combat_us", "Last combat phase duration",
              m.combat_us.load(Ordering::Relaxed));
-    gauge_us(&mut out, "canary_phase_conditions_us", "Last conditions phase duration",
+    gauge_us(&mut out, "otr_phase_conditions_us", "Last conditions phase duration",
              m.conditions_us.load(Ordering::Relaxed));
-    gauge_us(&mut out, "canary_phase_monster_ai_us", "Last monster_ai phase duration",
+    gauge_us(&mut out, "otr_phase_monster_ai_us", "Last monster_ai phase duration",
              m.monster_ai_us.load(Ordering::Relaxed));
-    gauge_us(&mut out, "canary_phase_scheduler_us", "Last scheduler phase duration",
+    gauge_us(&mut out, "otr_phase_scheduler_us", "Last scheduler phase duration",
              m.scheduler_us.load(Ordering::Relaxed));
 
     // ── TCP write counters ──────────────────────────────────────────────
-    counter(&mut out, "canary_tcp_writes_total", "Total TCP writes",
+    counter(&mut out, "otr_tcp_writes_total", "Total TCP writes",
             m.tcp_writes_total.load(Ordering::Relaxed));
-    counter(&mut out, "canary_tcp_writes_gt_20ms_total", "TCP writes > 20ms",
+    counter(&mut out, "otr_tcp_writes_gt_20ms_total", "TCP writes > 20ms",
             m.tcp_writes_gt_20ms.load(Ordering::Relaxed));
-    counter(&mut out, "canary_tcp_writes_gt_100ms_total", "TCP writes > 100ms",
+    counter(&mut out, "otr_tcp_writes_gt_100ms_total", "TCP writes > 100ms",
             m.tcp_writes_gt_100ms.load(Ordering::Relaxed));
-    counter(&mut out, "canary_tcp_writes_gt_500ms_total", "TCP writes > 500ms",
+    counter(&mut out, "otr_tcp_writes_gt_500ms_total", "TCP writes > 500ms",
             m.tcp_writes_gt_500ms.load(Ordering::Relaxed));
-    gauge_us(&mut out, "canary_tcp_write_max_us", "Max TCP write duration",
+    gauge_us(&mut out, "otr_tcp_write_max_us", "Max TCP write duration",
              m.tcp_write_max_us.load(Ordering::Relaxed));
 
     // ── Lua GC ──────────────────────────────────────────────────────────
-    gauge(&mut out, "canary_lua_memory_kb", "Lua VM memory usage (kbytes)",
+    gauge(&mut out, "otr_lua_memory_kb", "Lua VM memory usage (kbytes)",
           m.lua_memory_kb.load(Ordering::Relaxed));
-    counter(&mut out, "canary_lua_gc_manual_total", "Manual gc_collect() calls",
+    counter(&mut out, "otr_lua_gc_manual_total", "Manual gc_collect() calls",
             m.lua_gc_manual_count.load(Ordering::Relaxed));
 
     // ── tokio runtime ───────────────────────────────────────────────────
-    gauge(&mut out, "canary_tokio_workers", "Tokio runtime worker count",
+    gauge(&mut out, "otr_tokio_workers", "Tokio runtime worker count",
           m.tokio_num_workers.load(Ordering::Relaxed));
-    gauge(&mut out, "canary_tokio_global_queue_depth", "Tokio global queue depth",
+    gauge(&mut out, "otr_tokio_global_queue_depth", "Tokio global queue depth",
           m.tokio_global_queue_depth.load(Ordering::Relaxed));
-    gauge(&mut out, "canary_tokio_alive_tasks", "Tokio alive tasks",
+    gauge(&mut out, "otr_tokio_alive_tasks", "Tokio alive tasks",
           m.tokio_num_alive_tasks.load(Ordering::Relaxed));
 
     // ── wall-gap counters (OS stall detection) ──────────────────────────
-    counter(&mut out, "canary_tick_wall_gap_gt_100ms_total",
+    counter(&mut out, "otr_tick_wall_gap_gt_100ms_total",
             "Wall gap between ticks > 100ms (suspected OS stall)",
             m.tick_wall_gap_gt_100ms.load(Ordering::Relaxed));
-    counter(&mut out, "canary_tick_wall_gap_gt_1s_total",
+    counter(&mut out, "otr_tick_wall_gap_gt_1s_total",
             "Wall gap between ticks > 1s (clear OS stall)",
             m.tick_wall_gap_gt_1s.load(Ordering::Relaxed));
 
     // ── histograms (rendered as quantiles + sum/count) ──────────────────
-    hist_summary(&mut out, "canary_tcp_write", "TCP write duration",
+    hist_summary(&mut out, "otr_tcp_write", "TCP write duration",
                  &m.tcp_write_hist);
-    hist_summary(&mut out, "canary_mpsc_queue_wait", "MPSC enqueue→dequeue wait",
+    hist_summary(&mut out, "otr_mpsc_queue_wait", "MPSC enqueue→dequeue wait",
                  &m.mpsc_queue_wait_hist);
-    hist_summary(&mut out, "canary_lua_gc_collect", "Manual Lua gc_collect duration",
+    hist_summary(&mut out, "otr_lua_gc_collect", "Manual Lua gc_collect duration",
                  &m.lua_gc_collect_hist);
-    hist_summary(&mut out, "canary_world_msg_handle", "PlayerToWorldMessage handler duration",
+    hist_summary(&mut out, "otr_world_msg_handle", "PlayerToWorldMessage handler duration",
                  &m.world_msg_handle_hist);
-    hist_summary(&mut out, "canary_tick_wall_gap", "Wall-clock gap between ticks",
+    hist_summary(&mut out, "otr_tick_wall_gap", "Wall-clock gap between ticks",
                  &m.tick_wall_gap_hist);
-    hist_summary(&mut out, "canary_walk", "handle_walk duration",
+    hist_summary(&mut out, "otr_walk", "handle_walk duration",
                  &m.walk_hist);
-    hist_summary(&mut out, "canary_teleport", "teleport_player duration",
+    hist_summary(&mut out, "otr_teleport", "teleport_player duration",
                  &m.teleport_hist);
-    hist_summary(&mut out, "canary_zone_dispatch", "zone dispatch duration",
+    hist_summary(&mut out, "otr_zone_dispatch", "zone dispatch duration",
                  &m.zone_dispatch_hist);
-    hist_summary(&mut out, "canary_incoming", "process_incoming duration",
+    hist_summary(&mut out, "otr_incoming", "process_incoming duration",
                  &m.incoming_hist);
 
     out

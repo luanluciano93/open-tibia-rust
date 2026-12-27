@@ -476,7 +476,7 @@ impl ServerMetrics {
         };
 
         tracing::info!(
-            target: "canary::metrics",
+            target: "open_tibia_rust::metrics",
             "[metrics] uptime={}s tick_last={}ms tick_max={}ms players={} \
              lua_mem={}kb gc_manual_total={} silent_150ms={}/{} ({:.1}%) \
              busy_est={} workers={} alive_tasks={} global_q={}",
@@ -494,45 +494,45 @@ impl ServerMetrics {
             self.tokio_num_alive_tasks.load(Ordering::Relaxed),
             self.tokio_global_queue_depth.load(Ordering::Relaxed),
         );
-        tracing::info!(target: "canary::metrics", "[metrics] tcp_write   : {}", self.tcp_write_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] tcp_gap     : {}", self.tcp_write_gap_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] tcp_bytes   : {}", self.tcp_write_bytes_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] tcp_batch   : {}", self.tcp_write_batch_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] mpsc_wait   : {}", self.mpsc_queue_wait_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] lua_gc_coll : {}", self.lua_gc_collect_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] lua_gc_step : {}", self.lua_gc_step_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] world_msg   : {}", self.world_msg_handle_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] tcp_write   : {}", self.tcp_write_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] tcp_gap     : {}", self.tcp_write_gap_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] tcp_bytes   : {}", self.tcp_write_bytes_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] tcp_batch   : {}", self.tcp_write_batch_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] mpsc_wait   : {}", self.mpsc_queue_wait_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] lua_gc_coll : {}", self.lua_gc_collect_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] lua_gc_step : {}", self.lua_gc_step_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] world_msg   : {}", self.world_msg_handle_hist.snapshot_ms());
         // Freeze diagnostics — tick_wall_gap is the smoking gun for OS stalls.
         let wall_gt_100 = self.tick_wall_gap_gt_100ms.load(Ordering::Relaxed);
         let wall_gt_1s = self.tick_wall_gap_gt_1s.load(Ordering::Relaxed);
         let sched_gt_20 = self.scheduler_callback_gt_20ms.load(Ordering::Relaxed);
         tracing::info!(
-            target: "canary::metrics",
+            target: "open_tibia_rust::metrics",
             "[metrics] tick_gap    : {} (lifetime >100ms={} >1s={})",
             self.tick_wall_gap_hist.snapshot_ms(),
             wall_gt_100,
             wall_gt_1s,
         );
         tracing::info!(
-            target: "canary::metrics",
+            target: "open_tibia_rust::metrics",
             "[metrics] sched_cb    : {} (lifetime >20ms={})",
             self.scheduler_callback_hist.snapshot_ms(),
             sched_gt_20,
         );
-        tracing::info!(target: "canary::metrics", "[metrics] lua_think   : {}", self.lua_global_think_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] autosave_sn : {}", self.autosave_snapshot_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] incoming    : {}", self.incoming_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] walk        : {}", self.walk_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] teleport    : {}", self.teleport_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] zone_disp   : {}", self.zone_dispatch_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] creat_range : {}", self.creatures_in_range_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] cb_snap     : {}", self.combat_snapshot_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] cb_monster  : {}", self.combat_monster_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] cb_player   : {}", self.combat_player_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] cb_simple   : {}", self.combat_simple_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] cb_cands    : {}", self.combat_candidates_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] chase_mode  : {}", self.chase_mode_hist.snapshot_ms());
-        tracing::info!(target: "canary::metrics", "[metrics] autowalk    : {}", self.autowalk_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] lua_think   : {}", self.lua_global_think_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] autosave_sn : {}", self.autosave_snapshot_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] incoming    : {}", self.incoming_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] walk        : {}", self.walk_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] teleport    : {}", self.teleport_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] zone_disp   : {}", self.zone_dispatch_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] creat_range : {}", self.creatures_in_range_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] cb_snap     : {}", self.combat_snapshot_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] cb_monster  : {}", self.combat_monster_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] cb_player   : {}", self.combat_player_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] cb_simple   : {}", self.combat_simple_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] cb_cands    : {}", self.combat_candidates_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] chase_mode  : {}", self.chase_mode_hist.snapshot_ms());
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] autowalk    : {}", self.autowalk_hist.snapshot_ms());
 
         // Per-handler dump: top 10 by p99 in window. Filters out empty windows
         // and handlers with count<5 (noise). Sessao 43 instrumentation.
@@ -553,10 +553,10 @@ impl ServerMetrics {
             })
             .collect();
         entries.sort_by(|a, b| b.5.cmp(&a.5));
-        tracing::info!(target: "canary::metrics", "[metrics] === per-handler top 10 by p99 (window) ===");
+        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] === per-handler top 10 by p99 (window) ===");
         for (name, count, mean_us, p50, p95, p99) in entries.iter().take(10) {
             tracing::info!(
-                target: "canary::metrics",
+                target: "open_tibia_rust::metrics",
                 "[metrics] handler {:>26} count={} mean={:.2}ms p50={:.2}ms p95={:.2}ms p99={:.2}ms",
                 name,
                 count,

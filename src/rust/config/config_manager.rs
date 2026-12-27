@@ -88,7 +88,7 @@ fn fallback_lua_name_for_enum(enum_key: &str) -> String {
             // does not bind to a Lua name. Helps catch typos / drift between
             // the two C++ sources we mirror at compile time.
             tracing::warn!(
-                target: "canary::config",
+                target: "open_tibia_rust::config",
                 "ConfigKey enum '{}' has no matching loadStringConfig/loadIntConfig/loadBoolConfig/loadFloatConfig binding; \
                  falling back to placeholder '__missing_config_key__{}'. Audit configmanager.cpp / config_enums.hpp drift.",
                 enum_key,
@@ -103,7 +103,7 @@ pub fn set_config(config: ServerConfig) {
     let lock = CONFIG.get_or_init(|| RwLock::new(config.clone()));
     let mut guard = lock.write().unwrap_or_else(|poisoned| {
         tracing::error!(
-            target: "canary::config",
+            target: "open_tibia_rust::config",
             "config write RwLock was poisoned; recovering by taking inner guard. \
              A previous writer panicked while holding the lock."
         );
@@ -117,7 +117,7 @@ pub fn current_config() -> Option<ServerConfig> {
         lock.read()
             .unwrap_or_else(|poisoned| {
                 tracing::error!(
-                    target: "canary::config",
+                    target: "open_tibia_rust::config",
                     "config read RwLock was poisoned; recovering by taking inner guard. \
                      A previous writer panicked while holding the lock."
                 );
@@ -655,7 +655,7 @@ fn load_runtime_globals(
                 let rounded = value.round() as i64;
                 if (value - value.trunc()).abs() > f64::EPSILON {
                     tracing::warn!(
-                        target: "canary::config",
+                        target: "open_tibia_rust::config",
                         "config key '{}' is declared as integer in Canary but config.lua \
                          supplied fractional value {}; rounded to {}. Fix config.lua to \
                          silence this warning.",
@@ -738,7 +738,7 @@ fn clamp_port(raw: i64, default: u16, key: &str) -> u16 {
     if raw < 1 || raw > 65_535 {
         let clamped = raw.clamp(1, 65_535) as u16;
         tracing::warn!(
-            target: "canary::config",
+            target: "open_tibia_rust::config",
             "config key '{}' value {} is outside valid TCP port range 1..=65535; \
              clamped to {} (default would be {}). Fix config.lua.",
             key,
