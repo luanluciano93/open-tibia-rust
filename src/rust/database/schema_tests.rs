@@ -853,6 +853,27 @@ fn daily_reward_keeps_its_history_and_the_last_server_save() {
 }
 
 #[test]
+fn kv_changes_are_written_in_batches() {
+    use crate::game::kv_store::{write_changes, GLOBAL_KV_TEST_LOCK};
+    let _guard = GLOBAL_KV_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    on_each_server(|server| async move {
+        let db = TestDatabase::create(&server, "kv", SCHEMA).await;
+        let value = |byte| Some((vec![byte], 7));
+        // More than two batches, and a key the column has no room for.
+        let mut changes: Vec<_> = (0..450).map(|i| (format!("a.{i:03}"), value(1))).collect();
+        changes.push((format!("b.{}", "x".repeat(300)), value(1)));
+        write_changes(&db.pool, changes).await;
+        assert_eq!(db.rows("COUNT(*)", "kv_store").await, ["450"]);
+
+        write_changes(&db.pool, vec![("a.000".into(), None), ("a.001".into(), value(2))]).await;
+        assert_eq!(db.rows("COUNT(*)", "kv_store").await, ["449"]);
+        assert_eq!(db.rows("key_name", "kv_store WHERE value = X'02'").await, ["a.001"]);
+        assert_eq!(crate::game::kv_store::pending_writes_count(), 0);
+        db.drop().await;
+    });
+}
+
+#[test]
 fn bans_hold_until_they_expire() {
     use super::bans;
     on_each_server(|server| async move {

@@ -8,10 +8,10 @@
 //!   No protobuf, o oneof `IntValue` ainda e `int32`; valores fora de i32 sao
 //!   serializados como `DoubleValue` (mesmo trick que ja era usado em `lua_to_kv_value`).
 //!
-//! - Persistencia DB nao e mais "fire-and-forget puro". Cada operacao de set/remove
-//!   cria uma `pending_write` rastreada por chave, com retry de deadlock via
-//!   `with_deadlock_retry_anyhow`. Em shutdown, chamar `flush_pending_writes` para
-//!   aguardar todas as writes pendentes (com timeout configuravel).
+//! - Persistencia: cada set/remove entra em uma fila com a ultima mudanca de cada
+//!   chave, e uma unica tarefa grava a fila em lotes, por uma conexao. Um login pode
+//!   mudar centenas de chaves: uma conexao por chave esgotaria o MySQL. No shutdown,
+//!   `flush_pending_writes` espera a fila esvaziar.
 //!
 //! - O mapa em memoria e carregado inteiro no boot e fica completo: `get` nao
 //!   relê o banco, entao descartar uma chave faria ela parecer inexistente (e o
@@ -26,11 +26,9 @@ use crate::protobuf::kv::{
 };
 use anyhow::{Context, Result};
 use prost::Message;
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::task::JoinHandle;
 use tracing::warn;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -56,11 +54,24 @@ pub struct KvScope {
 
 static GLOBAL_KV: RwLock<Option<HashMap<String, KvEntry>>> = RwLock::new(None);
 
-/// Pending DB writes — usado por `flush_pending_writes` para aguardar persistencia
-/// antes de shutdown. Tracking por sequencia (nao por chave; multiplos writes da
-/// mesma chave sao todos rastreados ate completarem).
-static PENDING_WRITES: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
-static PENDING_SEQ: AtomicU64 = AtomicU64::new(0);
+/// The value to write and its time, or `None` to delete the key.
+pub(crate) type Change = Option<(Vec<u8>, u64)>;
+
+struct WriteQueue {
+    waiting: BTreeMap<String, Change>,
+    /// The task that writes is running.
+    writing: bool,
+}
+
+static WRITE_QUEUE: Mutex<WriteQueue> = Mutex::new(WriteQueue { waiting: BTreeMap::new(), writing: false });
+
+/// Rows of one statement.
+const WRITE_BATCH: usize = 200;
+const WRITE_RETRY: Duration = Duration::from_secs(1);
+
+fn write_queue() -> std::sync::MutexGuard<'static, WriteQueue> {
+    WRITE_QUEUE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 impl KvValue {
     pub fn as_f64(&self) -> Option<f64> {
@@ -144,7 +155,7 @@ pub fn remove(key: &str) -> Option<KvValue> {
 
     // O cache tem todas as linhas do banco: sem a chave nele nao ha o que apagar.
     if removed.is_some() {
-        persist_delete(key.to_string());
+        persist(key.to_string(), None);
     }
 
     removed
@@ -206,57 +217,24 @@ pub fn load_from_rows(rows: &[(String, u64, Vec<u8>)]) -> usize {
     count
 }
 
-/// Aguarda todas as writes pendentes completarem ou estourar o timeout fornecido.
-/// Retorna o numero de writes que completaram com sucesso. Writes que falharam
-/// (e.g. DB indisponivel) ja logaram via `tracing::warn` durante a execucao.
-///
-/// Deve ser chamado em shutdown gracioso para evitar perda de dados.
+/// Espera a fila esvaziar, no maximo `timeout`. Retorna quantas chaves ficaram por
+/// gravar. Chamado no shutdown.
 pub async fn flush_pending_writes(timeout: Duration) -> usize {
-    let handles: Vec<JoinHandle<()>> = {
-        let mut pending = PENDING_WRITES.lock().unwrap();
-        std::mem::take(&mut *pending)
-    };
-
-    if handles.is_empty() {
-        return 0;
-    }
-
-    let total = handles.len();
     let start = Instant::now();
-    let mut completed = 0;
-
-    for handle in handles {
-        let remaining = timeout.checked_sub(start.elapsed()).unwrap_or_default();
-        if remaining.is_zero() {
-            // Stop waiting; pending tasks continuam rodando em background.
-            warn!(
-                "flush_pending_writes: timeout reached, {}/{} completed",
-                completed, total
-            );
-            break;
-        }
-        match tokio::time::timeout(remaining, handle).await {
-            Ok(Ok(())) => completed += 1,
-            Ok(Err(join_err)) => {
-                warn!("flush_pending_writes: task join error: {}", join_err);
-                completed += 1;
-            }
-            Err(_) => {
-                warn!(
-                    "flush_pending_writes: timeout reached, {}/{} completed",
-                    completed, total
-                );
-                break;
-            }
-        }
+    while pending_writes_count() > 0 && start.elapsed() < timeout {
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
-
-    completed
+    let left = pending_writes_count();
+    if left > 0 {
+        warn!("KV store: {left} keys were not written to the database");
+    }
+    left
 }
 
-/// Numero atual de writes pendentes (para diagnostico/teste).
+/// Chaves na fila, contando o lote que esta sendo gravado como uma.
 pub fn pending_writes_count() -> usize {
-    PENDING_WRITES.lock().unwrap().len()
+    let queue = write_queue();
+    queue.waiting.len() + usize::from(queue.writing)
 }
 
 /// Numero atual de entradas em memoria (para diagnostico/teste).
@@ -301,79 +279,85 @@ fn debug_assert_lowercase_recommended(_key: &str) {
 // ── Persistencia ────────────────────────────────────────────────────────────
 
 fn persist_upsert(key: String, value: KvValue, timestamp: u64) {
-    let Some(pool) = DB_POOL.get().cloned() else {
-        return;
-    };
-    let Some(handle) = TOKIO_HANDLE.get().cloned() else {
-        return;
-    };
-
-    let payload = match encode_value(&value) {
-        Ok(payload) => payload,
-        Err(error) => {
-            warn!("Failed to encode KV value '{}': {}", key, error);
-            return;
-        }
-    };
-
-    let seq = PENDING_SEQ.fetch_add(1, Ordering::Relaxed);
-    let task = handle.spawn(async move {
-        let key_for_log = key.clone();
-        let result = with_deadlock_retry_anyhow(|| {
-            let pool = pool.clone();
-            let key = key.clone();
-            let payload = payload.clone();
-            async move { queries::save_global_kv(&pool, &key, timestamp, &payload).await }
-        })
-        .await;
-
-        if let Err(error) = result {
-            warn!(
-                "Failed to persist KV '{}' (seq={}): {}",
-                key_for_log, seq, error
-            );
-        }
-    });
-
-    PENDING_WRITES.lock().unwrap().push(task);
-    prune_completed_pending();
+    match encode_value(&value) {
+        Ok(payload) => persist(key, Some((payload, timestamp))),
+        Err(error) => warn!("Failed to encode KV value '{}': {}", key, error),
+    }
 }
 
-fn persist_delete(key: String) {
-    let Some(pool) = DB_POOL.get().cloned() else {
+fn persist(key: String, change: Change) {
+    let (Some(pool), Some(handle)) = (DB_POOL.get(), TOKIO_HANDLE.get()) else {
         return;
     };
-    let Some(handle) = TOKIO_HANDLE.get().cloned() else {
-        return;
-    };
-
-    let seq = PENDING_SEQ.fetch_add(1, Ordering::Relaxed);
-    let task = handle.spawn(async move {
-        let key_for_log = key.clone();
-        let result = with_deadlock_retry_anyhow(|| {
-            let pool = pool.clone();
-            let key = key.clone();
-            async move { queries::delete_global_kv(&pool, &key).await }
-        })
-        .await;
-
-        if let Err(error) = result {
-            warn!(
-                "Failed to delete KV '{}' (seq={}): {}",
-                key_for_log, seq, error
-            );
-        }
-    });
-
-    PENDING_WRITES.lock().unwrap().push(task);
-    prune_completed_pending();
+    let mut queue = write_queue();
+    queue.waiting.insert(key, change);
+    if !queue.writing {
+        queue.writing = true;
+        handle.spawn(write_waiting(pool.clone()));
+    }
 }
 
-/// Remove handles ja concluidos para evitar crescimento ilimitado do vec.
-/// Chamado oportunisticamente apos cada `persist_*`. Nao bloqueia.
-fn prune_completed_pending() {
-    let mut pending = PENDING_WRITES.lock().unwrap();
-    pending.retain(|h| !h.is_finished());
+/// Writes until nothing waits. Only one runs at a time, so the changes of a key
+/// reach the database in order.
+async fn write_waiting(pool: sqlx::MySqlPool) {
+    loop {
+        let batch: Vec<(String, Change)> = {
+            let mut queue = write_queue();
+            let keys: Vec<String> = queue.waiting.keys().take(WRITE_BATCH).cloned().collect();
+            let batch = keys.into_iter().filter_map(|key| queue.waiting.remove_entry(&key)).collect::<Vec<_>>();
+            if batch.is_empty() {
+                queue.writing = false;
+                return;
+            }
+            batch
+        };
+        let Err(error) = with_deadlock_retry_anyhow(|| write_batch(&pool, &batch)).await else { continue };
+
+        // Without a connection nothing is lost: the batch goes back to the queue.
+        let refused = |error: &anyhow::Error| {
+            matches!(error.downcast_ref::<sqlx::Error>(), Some(sqlx::Error::Database(e))
+                if e.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>().is_some_and(|e| e.number() != TOO_MANY_CONNECTIONS))
+        };
+        if !refused(&error) {
+            warn!("KV store: {} keys wait for the database: {error}", batch.len());
+            {
+                let mut queue = write_queue();
+                for (key, change) in batch {
+                    queue.waiting.entry(key).or_insert(change);
+                }
+            }
+            tokio::time::sleep(WRITE_RETRY).await;
+            continue;
+        }
+        // The database refused the batch: find out which key is the bad one.
+        for entry in batch {
+            if let Err(error) = write_batch(&pool, std::slice::from_ref(&entry)).await {
+                warn!("Failed to persist KV '{}': {error}", entry.0);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn write_changes(pool: &sqlx::MySqlPool, changes: Vec<(String, Change)>) {
+    {
+        let mut queue = write_queue();
+        queue.waiting.extend(changes);
+        queue.writing = true;
+    }
+    write_waiting(pool.clone()).await;
+}
+
+const TOO_MANY_CONNECTIONS: u16 = 1040;
+
+async fn write_batch(pool: &sqlx::MySqlPool, batch: &[(String, Change)]) -> Result<()> {
+    let set: Vec<_> = batch
+        .iter()
+        .filter_map(|(key, change)| change.as_ref().map(|(value, time)| (key.as_str(), *time, value.as_slice())))
+        .collect();
+    let removed: Vec<_> = batch.iter().filter(|(_, change)| change.is_none()).map(|(key, _)| key.as_str()).collect();
+    queries::save_global_kv(pool, &set).await?;
+    queries::delete_global_kv(pool, &removed).await
 }
 
 // ── Protobuf encode/decode ──────────────────────────────────────────────────
@@ -869,9 +853,8 @@ mod tests {
 
         // flush_pending_writes deve retornar 0 e nao bloquear.
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let completed =
-            rt.block_on(super::flush_pending_writes(std::time::Duration::from_millis(100)));
-        assert_eq!(completed, 0);
+        let left = rt.block_on(super::flush_pending_writes(std::time::Duration::from_millis(100)));
+        assert_eq!(left, 0);
     }
 
     /// The map is not a cache: `get` never goes back to the database, so a key
