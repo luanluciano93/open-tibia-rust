@@ -202,7 +202,7 @@ fn status_xml(world: &Snapshot, config: &ServerConfig) -> String {
             ("ip", config.ip.clone()),
             ("servername", config.server_name.clone()),
             ("port", config.login_port.to_string()),
-            ("location", text("location")),
+            ("location", text("worldLocation")),
             ("url", text("url")),
             ("server", SOFTWARE.into()),
             ("version", env!("CARGO_PKG_VERSION").into()),
@@ -272,7 +272,7 @@ fn info_response(requested: u16, character_name: &str, world: &Snapshot, config:
     if requested & REQUEST_MISC_SERVER_INFO != 0 {
         buf.push(0x12);
         write_string(&mut buf, &config.motd);
-        write_string(&mut buf, &text("location"));
+        write_string(&mut buf, &text("worldLocation"));
         write_string(&mut buf, &text("url"));
         buf.extend_from_slice(&uptime_secs().to_le_bytes());
     }

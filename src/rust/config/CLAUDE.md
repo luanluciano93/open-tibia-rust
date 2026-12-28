@@ -18,11 +18,10 @@ config/
 |------|-----|
 | `config_manager.rs` | `config/configmanager.cpp` |
 
-## Status: leitura completa, uso parcial
+## Status: completo
 
-Le as 413 chaves do Crystal (mais 2 nossas) e as entrega ao Lua. **Poucas tem efeito no codigo Rust**: a
-lista e o que falta estao em `docs/CRYSTAL_PORT.md`, secao "Configuracao". Antes de dizer que uma chave
-funciona, procure quem a usa.
+Le as 413 chaves do Crystal e as entrega ao Lua. As que nao tem efeito aqui estao em `docs/CRYSTAL_PORT.md`,
+secao "Configuracao".
 
 ## Regras
 

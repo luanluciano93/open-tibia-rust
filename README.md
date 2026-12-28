@@ -11,8 +11,8 @@
   <img alt="Linguagem" src="https://img.shields.io/badge/Rust-1.85+-orange?logo=rust">
   <img alt="Licenca" src="https://img.shields.io/badge/license-GPL--3.0-blue">
   <img alt="Status" src="https://img.shields.io/badge/status-beta-yellow">
-  <img alt="LOC" src="https://img.shields.io/badge/lines-187.0k%20Rust-informational">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-4197%20PASS-brightgreen">
+  <img alt="LOC" src="https://img.shields.io/badge/lines-186.9k%20Rust-informational">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-4199%20PASS-brightgreen">
   <img alt="Cross-val" src="https://img.shields.io/badge/cross--val%2015.24-404%2F404%20byte--match-brightgreen">
   <img alt="Lua" src="https://img.shields.io/badge/lua%20API-1.389%2F1.390-brightgreen">
 </p>
@@ -79,7 +79,7 @@ Rust nao impede tudo: erros de logica, panics e crescimento de memoria ainda sao
 ┌──────────────────────────────────────────────────────────────┐
 │                     LUA SCRIPTING                            │
 │                                                              │
-│  5.529 scripts Lua controlam TODO o conteudo do jogo:        │
+│  5.634 scripts Lua controlam TODO o conteudo do jogo:        │
 │  • Spells, monsters, NPCs, quests, items, eventos           │
 │  • API do Crystal Server: 1.389 dos 1.390 metodos           │
 │  • Scripts existentes funcionam sem mudar                   │
@@ -201,20 +201,20 @@ open-tibia-rust/
 │   ├── npc/                   #   XMLs com dados de NPCs
 │   └── world/                 #   Mapas OTBM e spawns
 │
-├── data-otservbr-global/      # Datapack global (OTServBR, complementar)
+├── data-global/               # Datapack global, o do Crystal Server
 │
-└── src/rust/                  # Codigo-fonte Rust (297 arquivos, 187.0k linhas)
+└── src/rust/                  # Codigo-fonte Rust (297 arquivos, 186.9k linhas)
     ├── main.rs                #   Ponto de entrada do servidor
     ├── lib.rs                 #   Modulo raiz
     │
-    ├── lua/                   #   [41.776 LOC] Motor de scripting
+    ├── lua/                   #   [41.756 LOC] Motor de scripting
     │   ├── environment.rs     #     Inicializa a VM Lua, carrega scripts
     │   ├── refs.rs            #     Gerencia referencias Lua↔Rust
     │   ├── functions/         #     Classes do Lua (Player, Creature, Item, etc.)
     │   ├── event_dispatch.rs  #     Dispatch de eventos para scripts Lua
     │   └── macros.rs          #     Macros utilitarios (lua_nil_index_fallback!, lua_getters!)
     │
-    ├── game/                  #   [59.689 LOC] Nucleo do jogo
+    ├── game/                  #   [59.603 LOC] Nucleo do jogo
     │   ├── game.rs            #     GameWorld — estado global do mundo
     │   ├── tick.rs            #     Loop principal (50ms tick)
     │   ├── hit.rs             #     Um golpe: do valor sorteado ao dano
@@ -226,13 +226,13 @@ open-tibia-rust/
     │   ├── house_system.rs    #     Casas — portas e listas de acesso
     │   └── ...                #     +88 arquivos, um por sistema
     │
-    ├── server/                #   [25.300 LOC] Camada de rede
+    ├── server/                #   [25.317 LOC] Camada de rede
     │   ├── connection.rs      #     Gerencia conexoes TCP individuais
     │   ├── protocol/protocolgame/parse.rs  # Parser de 106 pacotes C2S (client→server)
     │   ├── protocol/protocolgame/send.rs   # Construtor de 70 pacotes S2C (server→client)
     │   └── ...                #     +13 arquivos (login, status, carga do personagem, etc.)
     │
-    ├── creatures/             #   [20.614 LOC] Entidades vivas
+    ├── creatures/             #   [20.615 LOC] Entidades vivas
     │   ├── player/player.rs   #     Struct Player (stats, inventario, skills)
     │   ├── monster/monster.rs #     Struct Monster (AI, loot, spells)
     │   ├── npc/npc.rs         #     Struct NPC (dialogo, shop)
@@ -243,12 +243,12 @@ open-tibia-rust/
     │   ├── xml.rs             #     Parser de items.xml, monsters/*.xml, etc.
     │   └── appearances.rs     #     Parser de appearances.dat (protobuf)
     │
-    ├── items/                 #   [8.018 LOC] Sistema de items
+    ├── items/                 #   [8.019 LOC] Sistema de items
     │   ├── item.rs            #     Struct Item (id, count, attributes)
     │   ├── container.rs       #     Containers (mochilas, baus)
     │   └── item_type.rs       #     ItemType (definicoes de items.xml)
     │
-    ├── database/              #   [7.544 LOC] Persistencia
+    ├── database/              #   [7.556 LOC] Persistencia
     │   ├── queries.rs         #     Consultas MySQL async
     │   ├── connection.rs      #     Pool de conexoes, helpers
     │   └── retry.rs           #     Deadlock retry helper (MySQL 1213/1205/40001)
@@ -263,7 +263,7 @@ open-tibia-rust/
     ├── utils/                 #   [1.442 LOC] Tipos auxiliares (Position, Direction)
     ├── crypto/                #   [1.370 LOC] XTEA, RSA, SHA1, Argon2id PHC
     ├── protobuf/              #   [1.205 LOC] Structs geradas (appearances.dat)
-    ├── config/                #   [1.311 LOC] Parser de config.lua
+    ├── config/                #   [1.270 LOC] Parser de config.lua
     ├── metrics/               #   [1.098 LOC] Metricas + histogramas + Prometheus exporter
     └── combat/                #   [250 LOC] Areas e sorteios do combate
 ```
@@ -277,7 +277,7 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 | Componente | Compativel? | Detalhes |
 |------------|:-----------:|---------|
 | **Client Tibia** | Parcial | Protocolo 15.30, ainda sem teste com o client oficial. No 15.24, 404/404 casos do harness eram identicos byte-a-byte ao Canary C++ (05/2026) |
-| **Scripts Lua** | Sim | 5.529 scripts carregam; 1.389 dos 1.390 metodos do Crystal, com alguns ainda sem efeito (ver [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md)) |
+| **Scripts Lua** | Sim | 5.634 scripts carregam; 1.389 dos 1.390 metodos do Crystal, com alguns ainda sem efeito (ver [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md)) |
 | **Banco MySQL** | Sim | Schema do Crystal na versao 70 (56 tabelas); migracao testada com dados criados para isso, nao com um banco real |
 | **Mapas OTBM** | Sim | Parser identico, carrega mapas existentes |
 | **Items/Monsters XML** | Sim | Mesmos formatos de datapack |
@@ -294,14 +294,14 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 
 | Metrica | Valor |
 |---------|-------|
-| Linhas de Rust | 187.020 (297 arquivos) |
-| Scripts Lua | 5.529 |
+| Linhas de Rust | 186.926 (297 arquivos) |
+| Scripts Lua | 5.634 |
 | Pacotes C2S (client → server) | 106/106 (100%) |
 | Variantes S2C (server → client) | 70/70 (100%) |
 | Metodos Lua do Crystal | 1.389 de 1.390 |
 | Tabelas do banco | 56 |
 | Warnings de compilacao | 0 |
-| Testes | **4.197 PASS / 0 FAIL** |
+| Testes | **4.199 PASS / 0 FAIL** |
 | Cross-val byte-a-byte vs C++ Canary | 404/404 no protocolo 15.24; falta refazer contra o Crystal |
 | `unimplemented!()` no codigo | 0 |
 
@@ -373,8 +373,8 @@ cd open-tibia-rust
 cp config.lua.dist config.lua
 
 # Baixar o mapa global (nao versionado aqui por causa do tamanho)
-curl -L -o data-otservbr-global/world/otservbr.otbm \
-  https://github.com/opentibiabr/canary/releases/download/v3.2.0/otservbr.otbm
+curl -L -o data-global/world/world.otbm \
+  https://raw.githubusercontent.com/zimbadev/crystalserver/bd77467a86b2ca79cf00df254fc768a04c67cbf8/data-global/world/world.otbm
 
 # Compilar em modo release (otimizado)
 cargo build --release
@@ -483,7 +483,7 @@ Client → TCP (porta 7173) → [Header 2B tamanho][Checksum 4B][XTEA decrypt]
 ## FAQ
 
 **P: Posso usar meus scripts Lua do Canary C++?**
-R: Na maior parte sim. A API seguida e a do Crystal, que descende da do Canary: 1.389 dos 1.390 metodos existem, e os 5.529 scripts do datapack carregam. Os metodos que ainda nao fazem nada estao em [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
+R: Na maior parte sim. A API seguida e a do Crystal, que descende da do Canary: 1.389 dos 1.390 metodos existem, e os 5.634 scripts do datapack carregam. Os metodos que ainda nao fazem nada estao em [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
 
 **P: Preciso migrar meu banco de dados?**
 R: O servidor migra ao iniciar, a partir de bancos do Canary (ate a versao 57) ou do Crystal. Faca backup e teste antes em uma copia: a migracao nao tem volta. Detalhes em `data/migrations/README.md`.

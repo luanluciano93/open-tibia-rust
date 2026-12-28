@@ -32,6 +32,7 @@
 use crate::database::highscores::{HighscorePage, HighscoreQuery};
 use crate::game::highscores::{ALL_VOCATIONS, CATEGORIES};
 use crate::game::imbuement_system::Imbuement;
+use crate::game::player_death::ITEM_AMULET_OF_LOSS;
 use crate::creatures::creature::Creature;
 use crate::creatures::monster::monster::{monster_types, LootEntry, MonsterType};
 use crate::creatures::player::player::Player;
@@ -1811,7 +1812,7 @@ fn shown_stamina(player: &Player) -> u16 {
 pub fn send_bless_status(msg: &mut OutputMessage, player: &Player) {
     msg.write_u8(0x9C);
     // Count blessings (skip id 1 = Twist of Fate)
-    let bless_count = player.blessings.iter().filter(|&&b| b != 1).count();
+    let bless_count = (2..=8).filter(|&id| player.has_blessing(id)).count();
     let glow = player.vocation as u16 > 0
         && ((bless_count >= 5 && crate::config::get_boolean("inventoryGlowOnFiveBless"))
             || u64::from(player.level) < crate::config::get_unsigned("adventurersBlessingLevel"));
@@ -4086,42 +4087,46 @@ pub fn send_resting_status(
     msg.write_string(description);
 }
 
-/// 0x9B — Blessing window (SERVER_SEND_BLESS_DIALOG).
-/// C++ sendBlessingWindow: blessings + promotion + reduction percentages + skull/aol + trailing zero.
-pub fn send_blessing_window(
-    msg: &mut OutputMessage,
-    blessings: &[(u16, u8, u8)],
-    is_promoted: bool,
-    has_skull: bool,
-    using_aol: bool,
-) {
+/// 0x9B — Blessing window (SERVER_SEND_BLESS_DIALOG). `bought`: how many of a
+/// blessing the store sold. A retro world has no Twist of Fate.
+pub fn send_blessing_window(msg: &mut OutputMessage, player: &Player, bought: impl Fn(u8) -> u8, retro: bool) {
     msg.write_u8(0x9B);
-    msg.write_u8(blessings.len() as u8);
-    for &(id, count, bought) in blessings {
-        msg.write_u16(id);
-        msg.write_u8(count);
-        msg.write_u8(bought);
+    let first = if retro { 2 } else { 1 };
+    msg.write_u8(9 - first);
+    for id in first..=8u8 {
+        msg.write_u16(1 << id);
+        msg.write_u8(player.blessing_count(id));
+        msg.write_u8(bought(id));
     }
-    // Trailing block required by client (C++ protocolgame.cpp:4757)
-    msg.write_u8(if is_promoted { 0x01 } else { 0x00 }); // isPromoted
-    msg.write_u8(30); // promotion reduction percent
-                      // Loss reduction percentages (simplified defaults)
-    let bless_count = blessings.iter().filter(|(_, count, _)| *count > 0).count() as u8;
-    let min_reduction = if bless_count >= 5 {
-        100
-    } else {
-        bless_count * 8
+
+    let count = (2..=8).filter(|&id| player.has_blessing(id)).count() as u8;
+    let promoted = player.is_promoted();
+    let factor = if retro { 6.31 } else { 8.0 };
+    let reduction = (factor * f64::from(count)) as u8 + if promoted { 30 } else { 0 };
+    msg.write_u8(promoted.into());
+    msg.write_u8(30);
+    msg.write_u8(reduction);
+    msg.write_u8(if retro { reduction } else { max_pvp_reduction(count, promoted) });
+    msg.write_u8(reduction);
+
+    let red_or_black = matches!(player.skull, 4 | 5);
+    let amulet = player.inventory[2].as_ref().is_some_and(|item| item.type_id == ITEM_AMULET_OF_LOSS);
+    // Chance of losing the container, C++ `calculateEquipmentLoss`
+    let loss = match (red_or_black, amulet) {
+        (true, _) => 100,
+        (_, true) => 0,
+        _ => [100, 70, 45, 25, 10].get(usize::from(count)).copied().unwrap_or(0),
     };
-    msg.write_u8(min_reduction); // min reduction %
-    msg.write_u8(0); // max PvP loss %
-    msg.write_u8(min_reduction); // min reduction 2
-                                 // Equipment loss
-    let equip_loss = if has_skull && !using_aol { 100 } else { 0 };
-    msg.write_u8(equip_loss); // equipment loss 1
-    msg.write_u8(equip_loss); // equipment loss 2
-    msg.write_u8(if has_skull { 0x01 } else { 0x00 }); // has skull
-    msg.write_u8(if using_aol { 0x01 } else { 0x00 }); // using aol
-    msg.write_u8(0x00); // trailing zero
+    msg.write_u8(loss);
+    msg.write_u8(loss);
+    msg.write_u8(red_or_black.into());
+    msg.write_u8(amulet.into());
+    msg.write_u8(0x00);
+}
+
+/// C++ `calculateMaxPvpReduction`.
+fn max_pvp_reduction(blessings: u8, promoted: bool) -> u8 {
+    80 + 2 * blessings - blessings / 3 - u8::from(blessings == 5) + if promoted { 6 } else { 0 }
 }
 
 /// 0x96 — Text window / edit text (SERVER_EDIT_TEXT).
@@ -9871,61 +9876,44 @@ mod tests {
 
     // ── Hireling-related: blessings, resting, items_price, blessing_window ──
 
-    #[test]
-    fn blessing_window_layout_no_skull() {
+    /// The bytes after the blessings themselves.
+    fn blessing_window(player: &Player, retro: bool) -> (Vec<u8>, Vec<u8>) {
         let mut msg = OutputMessage::new();
-        let blessings = [(1u16, 2u8, 1u8), (2u16, 0u8, 0u8)];
-        send_blessing_window(&mut msg, &blessings, true, false, true);
+        send_blessing_window(&mut msg, player, |id| u8::from(id == 3), retro);
         let bytes = msg.as_bytes();
         assert_eq!(bytes[0], 0x9B);
-        let mut cursor = 1;
-        assert_eq!(read_u8(bytes, &mut cursor), 2); // blessings count
-        // Bless 1: id=1, count=2, bought=1
-        assert_eq!(read_u16(bytes, &mut cursor), 1);
-        assert_eq!(read_u8(bytes, &mut cursor), 2);
-        assert_eq!(read_u8(bytes, &mut cursor), 1);
-        // Bless 2
-        assert_eq!(read_u16(bytes, &mut cursor), 2);
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        // Trailing block
-        assert_eq!(read_u8(bytes, &mut cursor), 0x01); // is_promoted
-        assert_eq!(read_u8(bytes, &mut cursor), 30); // promotion reduction %
-        // bless_count = 1 (only one with count > 0) -> min_reduction = 8
-        assert_eq!(read_u8(bytes, &mut cursor), 8);
-        assert_eq!(read_u8(bytes, &mut cursor), 0); // max PvP loss
-        assert_eq!(read_u8(bytes, &mut cursor), 8); // min reduction 2
-        // No skull and using aol -> equipment loss = 0
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        assert_eq!(read_u8(bytes, &mut cursor), 0); // has_skull
-        assert_eq!(read_u8(bytes, &mut cursor), 1); // using_aol
-        assert_eq!(read_u8(bytes, &mut cursor), 0); // trailing zero
+        let end = 2 + 4 * usize::from(bytes[1]);
+        (bytes[1..end].to_vec(), bytes[end..].to_vec())
     }
 
     #[test]
-    fn blessing_window_skull_no_aol_writes_equipment_loss_100() {
-        let mut msg = OutputMessage::new();
-        send_blessing_window(&mut msg, &[(1u16, 1u8, 1u8)], false, true, false);
-        let bytes = msg.as_bytes();
-        // Skip header(1) + count(1) + bless(4) + isPromoted(1) + promReduction(1) + minReduction(1) + maxPvp(1) + minRed2(1)
-        let cursor = 1 + 1 + 4 + 1 + 1 + 1 + 1 + 1;
-        assert_eq!(bytes[cursor], 100); // equipment loss 1
-        assert_eq!(bytes[cursor + 1], 100); // equipment loss 2
-        assert_eq!(bytes[cursor + 2], 0x01); // has_skull
-        assert_eq!(bytes[cursor + 3], 0x00); // using_aol
+    fn blessing_window_follows_the_blessings() {
+        let mut player = Player::new(1, 1);
+        let (blessings, rest) = blessing_window(&player, false);
+        assert_eq!((blessings[0], blessings.len()), (8, 33));
+        assert_eq!(blessings[1..5], [2, 0, 0, 0]);
+        assert_eq!(blessings[9..13], [8, 0, 0, 1], "a que a loja vendeu");
+        assert_eq!(rest, [0, 30, 0, 80, 0, 100, 100, 0, 0, 0]);
+
+        for id in 1..=6 {
+            player.add_blessing(id, 2);
+        }
+        let (blessings, rest) = blessing_window(&player, false);
+        assert_eq!(blessings[1..5], [2, 0, 2, 0]);
+        // Five blessings: Twist of Fate does not count, nor the second of each.
+        assert_eq!(rest, [0, 30, 40, 88, 40, 0, 0, 0, 0, 0]);
+
+        player.skull = 4;
+        assert_eq!(blessing_window(&player, false).1[5..], [100, 100, 1, 0, 0]);
     }
 
     #[test]
-    fn blessing_window_full_blessings_caps_at_100() {
-        let mut msg = OutputMessage::new();
-        // 5+ blessings com count > 0 → min_reduction = 100
-        let blessings: Vec<(u16, u8, u8)> = (1..=6).map(|i| (i as u16, 1u8, 1u8)).collect();
-        send_blessing_window(&mut msg, &blessings, false, false, false);
-        let bytes = msg.as_bytes();
-        // count(1) + 6 blessings (24 bytes) + isPromoted(1) + promReduction(1)
-        let idx = 1 + 1 + 6 * 4 + 1 + 1;
-        assert_eq!(bytes[idx], 100); // min_reduction maxed at 100
+    fn a_retro_world_has_no_twist_of_fate() {
+        let mut player = Player::new(1, 1);
+        player.add_blessing(2, 1);
+        let (blessings, rest) = blessing_window(&player, true);
+        assert_eq!(blessings[..5], [7, 4, 0, 1, 0]);
+        assert_eq!(rest[..5], [0, 30, 6, 6, 6]);
     }
 
     #[test]

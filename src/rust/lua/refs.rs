@@ -687,34 +687,6 @@ pub(crate) fn set_player_mount(player: &mut Player, mount_id: u16, owned: bool) 
     true
 }
 
-#[derive(Clone, Copy)]
-enum PlayerContainerRefKind {
-    StoreInbox,
-    DepotInbox,
-}
-
-fn with_player_container<T>(
-    player: &Player,
-    kind: PlayerContainerRefKind,
-    f: impl FnOnce(&Container) -> T,
-) -> Option<T> {
-    match kind {
-        PlayerContainerRefKind::StoreInbox => player.get_store_inbox().map(f),
-        PlayerContainerRefKind::DepotInbox => Some(f(&player.depot_inbox)),
-    }
-}
-
-fn with_player_container_mut<T>(
-    player: &mut Player,
-    kind: PlayerContainerRefKind,
-    f: impl FnOnce(&mut Container) -> T,
-) -> Option<T> {
-    match kind {
-        PlayerContainerRefKind::StoreInbox => player.ensure_store_inbox().map(f),
-        PlayerContainerRefKind::DepotInbox => Some(f(&mut player.depot_inbox)),
-    }
-}
-
 fn container_item_matches(item: &Item, item_id: u16, sub_type: i32) -> bool {
     if item.type_id != item_id {
         return false;
@@ -774,11 +746,7 @@ fn resolve_item_id_for_container(value: &LuaValue) -> Option<u16> {
     }
 }
 
-fn create_player_container_proxy(
-    lua: &Lua,
-    player_id: u32,
-    kind: PlayerContainerRefKind,
-) -> LuaResult<LuaValue> {
+fn create_inbox_proxy(lua: &Lua, player_id: u32) -> LuaResult<LuaValue> {
     let t = lua.create_table()?;
     t.set("_type", "Container")?;
 
@@ -786,9 +754,7 @@ fn create_player_container_proxy(
         "getSize",
         lua.create_function(move |_, _: LuaTable| {
             Ok(with_world(|w| {
-                w.players.get(&player_id).and_then(|player| {
-                    with_player_container(player, kind, |container| container.size())
-                })
+                w.players.get(&player_id).map(|player| player.depot_inbox.size())
             })
             .flatten()
             .unwrap_or(0u16) as u32)
@@ -799,9 +765,7 @@ fn create_player_container_proxy(
         "getCapacity",
         lua.create_function(move |_, _: LuaTable| {
             Ok(with_world(|w| {
-                w.players.get(&player_id).and_then(|player| {
-                    with_player_container(player, kind, |container| container.max_size)
-                })
+                w.players.get(&player_id).map(|player| player.depot_inbox.max_size)
             })
             .flatten()
             .unwrap_or(0u16) as u32)
@@ -812,9 +776,7 @@ fn create_player_container_proxy(
         "getMaxSize",
         lua.create_function(move |_, _: LuaTable| {
             Ok(with_world(|w| {
-                w.players.get(&player_id).and_then(|player| {
-                    with_player_container(player, kind, |container| container.max_size)
-                })
+                w.players.get(&player_id).map(|player| player.depot_inbox.max_size)
             })
             .flatten()
             .unwrap_or(0u16) as u32)
@@ -831,12 +793,9 @@ fn create_player_container_proxy(
                 let count = count.unwrap_or(1).max(1);
                 let added = with_world_mut(|w| {
                     let player = w.players.get_mut(&player_id)?;
-                    with_player_container_mut(player, kind, |container| {
-                        let item = Item::from_type(item_id, count);
-                        container.add_item(item.clone()).ok()?;
-                        Some(item)
-                    })
-                    .flatten()
+                    let item = Item::from_type(item_id, count);
+                    player.depot_inbox.add_item(item.clone()).ok()?;
+                    Some(item)
                 })
                 .flatten();
 
@@ -857,11 +816,9 @@ fn create_player_container_proxy(
                 };
                 let sub_type = sub_type.unwrap_or(-1);
                 Ok(with_world(|w| {
-                    w.players.get(&player_id).and_then(|player| {
-                        with_player_container(player, kind, |container| {
-                            count_container_items(container, item_id, sub_type)
-                        })
-                    })
+                    w.players
+                        .get(&player_id)
+                        .map(|player| count_container_items(&player.depot_inbox, item_id, sub_type))
                 })
                 .flatten()
                 .unwrap_or(0))
@@ -1910,7 +1867,12 @@ impl LuaUserData for LuaPlayerRef {
 
         // ── getStoreInbox ──────────────────────────────────────────────
         methods.add_method("getStoreInbox", |lua, this, ()| {
-            create_player_container_proxy(lua, this.0, PlayerContainerRefKind::StoreInbox)
+            with_world_mut(|w| {
+                if let Some(player) = w.players.get_mut(&this.0) {
+                    let _ = player.ensure_store_inbox();
+                }
+            });
+            slot_item(lua, this.0, Player::STORE_INBOX_SLOT)
         });
 
         // ── getFamiliarLooktype (C++ Player::getVocationFamiliarLooktype) ──
@@ -1995,25 +1957,33 @@ impl LuaUserData for LuaPlayerRef {
                     })?,
                 )?;
 
-                // addItem — no-op
-                t.set(
-                    "addItem",
-                    lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(LuaNil))?,
-                )?;
-                // addItemEx — no-op
-                t.set(
-                    "addItemEx",
-                    lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(0u8))?,
-                )?;
                 Ok(LuaValue::Table(t))
             },
         );
 
         // ── getInbox ───────────────────────────────────────────────────
         methods.add_method("getInbox", |lua, this, ()| {
-            let inbox = create_player_container_proxy(lua, this.0, PlayerContainerRefKind::DepotInbox)?;
+            let inbox = create_inbox_proxy(lua, this.0)?;
             if let LuaValue::Table(t) = &inbox {
                 set_get_items(lua, t, this.0, Player::DEPOT_INBOX_ITEM_ID, Box::new(|player| &player.depot_inbox.items))?;
+                // Returns RETURNVALUE_NOERROR. The receipts of the bank come this way.
+                let player_id = this.0;
+                t.set(
+                    "addItemEx",
+                    lua.create_function(move |_, (_, item): (LuaValue, LuaTable)| {
+                        if !item_ref::is_loose(&item) {
+                            tracing::error!("inbox:addItemEx: the item already has a parent");
+                            return Ok(None);
+                        }
+                        let taken = item_ref::detach(&item);
+                        Ok(taken.and_then(|item| {
+                            with_world_mut(|w| {
+                                w.players.get_mut(&player_id)?.depot_inbox.items.insert(0, item);
+                                Some(0u32)
+                            })?
+                        }))
+                    })?,
+                )?;
             }
             Ok(inbox)
         });
@@ -3133,7 +3103,7 @@ mod tests {
     //   - load_player_outfits/save_player_outfits (need Player)
     //   - has_player_mount/set_player_mount (need Player)
     //   - create_kv_ref (modifies global GLOBAL_KV)
-    //   - create_player_container_proxy (needs world)
+    //   - create_inbox_proxy (needs world)
     // ════════════════════════════════════════════════════════════════════════
 
     use crate::game::kv_store::KvValue;

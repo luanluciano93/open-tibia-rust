@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal. **7.544 LOC, 16 arquivos**.
+Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal. **7.556 LOC, 16 arquivos**.
 
 ## Estrutura
 

@@ -32,7 +32,7 @@ function onChain(creature, target)
 		duration = duration + (player:getWheelSpellAdditionalDuration("Chivalrous Challenge") * 1000)
 	end
 	if target and target:isMonster() then
-		doChallengeCreature(player, target:getMonster(), 12000)
+		doChallengeCreature(player, target:getMonster(), duration)
 		target:changeTargetDistance(1, duration)
 	end
 	return true
@@ -74,5 +74,5 @@ spell:isPremium(true)
 spell:cooldown(2 * 1000)
 spell:groupCooldown(2 * 1000)
 spell:vocation("knight;true", "elite knight;true")
-spell:needLearn(false)
+
 spell:register()

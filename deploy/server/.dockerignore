@@ -31,7 +31,7 @@ tools/
 
 # Datapack (montado via volume em runtime, nao copiado para imagem)
 data/
-data-otservbr-global/
+data-global/
 
 # OS
 Thumbs.db

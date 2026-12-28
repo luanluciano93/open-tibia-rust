@@ -97,14 +97,14 @@ fn every_instant_spell_runs() {
     open_tibia_rust::io::xml::load_items_xml(Path::new("data/items/items.xml")).unwrap();
     let lua = open_tibia_rust::lua::create_lua_state().unwrap();
     lua.globals().set("CORE_DIRECTORY", "data").unwrap();
-    lua.globals().set("DATA_DIRECTORY", "data-otservbr-global").unwrap();
+    lua.globals().set("DATA_DIRECTORY", "data-global").unwrap();
     lua.load(std::fs::read_to_string("config.lua.dist").unwrap()).exec().unwrap();
     lua.load("SERVER_NAME = '' SERVER_MOTD = ''").exec().unwrap();
     let core = datapack::load_core(&lua, Path::new("data"));
     // The datapack only adds spells of monsters.
     let spells = spell_registry::instants();
     assert!(spells.len() > 150, "so {} magias", spells.len());
-    let global = datapack::load_datapack(&lua, Path::new("data-otservbr-global"));
+    let global = datapack::load_datapack(&lua, Path::new("data-global"));
     assert!(global.scripts > 4000, "{global:?}");
     assert_eq!((core.errors, global.errors), (0, 0), "scripts com erro ao carregar");
     let monsters = extract_monster_types(&lua);
@@ -157,39 +157,14 @@ fn every_instant_spell_runs() {
     assert_eq!(
         refused,
         [
-            "Avatar of Balance",
-            "Avatar of Light",
-            "Avatar of Nature",
-            "Avatar of Steel",
-            "Avatar of Storm",
-            "Chivalrous Challenge",
-            "Creature Illusion",
-            "Divine Dazzle",
-            "Divine Empowerment",
-            "Druid familiar",
-            "Enchant Party",
-            "Enlighten Party",
-            "Executioner's Throw",
-            "Find Fiend",
-            "Find Person",
-            "Heal Friend",
-            "Heal Party",
-            "Ice Burst",
-            "Knight familiar",
-            "Levitate",
-            "Magic Rope",
-            "Monk Familiar",
-            "Nature's Embrace",
-            "Paladin familiar",
-            "Protect Party",
-            "Restore Balance",
-            "Shield Bash",
-            "Shield Slam",
-            "Sorcerer familiar",
-            "Spiritual Outburst",
-            "Summon Creature",
-            "Terra Burst",
-            "Train Party",
-        ]
+        "Avatar of Balance", "Avatar of Light", "Avatar of Nature", "Avatar of Steel",
+        "Avatar of Storm", "Chivalrous Challenge", "Creature Illusion", "Divine Dazzle",
+        "Divine Empowerment", "Enchant Party", "Enlighten Party", "Executioner's Throw", "Find Fiend",
+        "Find Person", "Heal Friend", "Heal Party", "Ice Burst", "Levitate", "Magic Rope",
+        "Monk Familiar", "Nature's Embrace", "Protect Party", "Restore Balance", "Shield Bash",
+        "Shield Slam", "Spiritual Outburst", "Summon Creature", "Summon Druid Familiar",
+        "Summon Knight Familiar", "Summon Paladin Familiar", "Summon Sorcerer Familiar", "Terra Burst",
+        "Train Party",
+    ]
     );
 }

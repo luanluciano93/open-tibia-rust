@@ -1,5 +1,7 @@
 Features = {
 	AutoLoot = "autoloot",
+	ChainSystem = "chainSystem",
+	MutePlayer = "mutePlayer",
 }
 
 local function validateFeature(feature)

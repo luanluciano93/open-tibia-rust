@@ -74,7 +74,7 @@ services:
       # Datapack montado read-only (hot edits do host pegam reload Lua via /reload).
       # Se voce trabalha com datapack mutavel, pode tirar o :ro.
       - ${DATAPACK_PATH:-../data}:/app/data:ro
-      - ${DATAPACK_GLOBAL_PATH:-../data-otservbr-global}:/app/data-otservbr-global:ro
+      - ${DATAPACK_GLOBAL_PATH:-../data-global}:/app/data-global:ro
     networks:
       - default
 

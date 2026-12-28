@@ -531,6 +531,6 @@ mod tests {
         assert_eq!(events[0].rates.forge_chance, 120);
         assert!(events.iter().all(|e| parse_date_time(&e.start_date, "00:00").is_some()));
         let xml = std::fs::read_to_string(core.join("XML/events.xml")).unwrap();
-        assert_eq!(parse_xml(&xml).unwrap().len(), 2);
+        assert_eq!(parse_xml(&xml).unwrap().len(), 3);
     }
 }

@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Hub central da logica de jogo. **59.689 LOC, 97 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
+Hub central da logica de jogo. **59.603 LOC, 97 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
 
 ## Arquivos
 
@@ -12,8 +12,8 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `game.rs` | 8.723 | `GameWorld`: estado do mundo e handlers dos pacotes | `game/game.cpp` |
-| `tick.rs` | 1.189 | Tick de 50 ms: decay, condicoes, monstros, gravacao, GC do Lua | `game/scheduling/` |
+| `game.rs` | 8.703 | `GameWorld`: estado do mundo e handlers dos pacotes | `game/game.cpp` |
+| `tick.rs` | 1.140 | Tick de 50 ms: decay, condicoes, monstros, gravacao, GC do Lua | `game/scheduling/` |
 | `scheduler.rs` | 727 | Eventos com hora marcada e `addEvent` | `game/scheduling/` |
 | `spatial_index.rs` | 883 | Criaturas por chunk, para achar quem ve o que | `map/map.cpp` (spectators) |
 | `world_clock.rs` | 226 | Hora e luz do mundo | `game/game.cpp` (`updateWorldTime`, `checkLight`) |
@@ -21,7 +21,7 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 | `events_scheduler.rs` | 536 | Eventos de `events.json`: taxas e scripts | `game/scheduling/events_scheduler.cpp` |
 | `map_load.rs` | 164 | `Game.loadMap` com o servidor no ar | `map/map.cpp` + `io/iomap.cpp` |
 | `raids.rs` | 491 | Raids de `raids.xml` | `lua/creature/raids.cpp` |
-| `kv_store.rs` | 891 | Chave e valor persistente | `kv/` |
+| `kv_store.rs` | 874 | Chave e valor persistente | `kv/` |
 | `return_message.rs`, `chat_constants.rs` | 172 | Textos dos `RETURNVALUE_*`; canais e tipos de fala | `utils/tools.cpp` |
 
 ### Combate

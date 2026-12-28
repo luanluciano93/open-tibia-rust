@@ -3,15 +3,20 @@ local function cleanupDatabase()
 	db.query("DELETE FROM `players_online` WHERE `world_id` = " .. math.max(1, configManager.getNumber(configKeys.WORLD_ID)))
 
 	local currentTime = os.time()
-	db.asyncQuery("DELETE FROM `guild_wars` WHERE `status` IN (0, 2, 3) OR (`status` = 0 AND (`started` + 72 * 60 * 60) <= " .. currentTime .. ")")
+	-- delete canceled and rejected guilds
+	db.asyncQuery("DELETE FROM `guild_wars` WHERE `status` = 2")
+	db.asyncQuery("DELETE FROM `guild_wars` WHERE `status` = 3")
+
+	-- Delete guilds that are pending for 3 days
+	db.asyncQuery("DELETE FROM `guild_wars` WHERE `status` = 0 AND (`started` + 72 * 60 * 60) <= " .. currentTime)
+
 	db.asyncQuery("DELETE FROM `players` WHERE `deletion` != 0 AND `deletion` < " .. currentTime)
 	db.asyncQuery("DELETE FROM `ip_bans` WHERE `expires_at` != 0 AND `expires_at` <= " .. currentTime)
 	db.asyncQuery("DELETE FROM `market_history` WHERE `inserted` <= " .. (currentTime - configManager.getNumber(configKeys.MARKET_OFFER_DURATION)))
 	db.query("DELETE FROM `player_storage` WHERE `key` IN (" .. Global.Storage.FamiliarSummonEvent10 .. ", " .. Global.Storage.FamiliarSummonEvent60 .. ")")
 
 	db.query("UPDATE `players` SET `isreward` = " .. DAILY_REWARD_NOTCOLLECTED)
-	-- db.query("UPDATE `player_storage` SET `value` = 0 WHERE `player_storage`.`key` = 51052")
-	db.query("DELETE FROM `kv_store` WHERE `key_name` LIKE 'player%.exp-boost-count'")
+	db.query("UPDATE `player_storage` SET `value` = 0 WHERE `player_storage`.`key` = 51052")
 end
 
 -- Function to move expired bans to ban history
@@ -156,6 +161,15 @@ local function resetAccountSessions()
 	end
 end
 
+-- Function to report NPC shop prices that let a player buy an item and sell it back at a profit
+local function checkNpcShopPrices()
+	for clientId, entry in pairs(NpcPriceChecker or {}) do
+		if entry.buy and entry.sell and entry.sell > entry.buy then
+			logger.warn("The item {} ({}) can be bought from {} for {} gold and sold to {} for {} gold, letting players profit {} gold per trade.", entry.itemName or "unknown", clientId, entry.buyNpc, entry.buy, entry.sellNpc, entry.sell, entry.sell - entry.buy)
+		end
+	end
+end
+
 local serverInitialization = GlobalEvent("Server Initialization")
 
 function serverInitialization.onStartup()
@@ -166,6 +180,7 @@ function serverInitialization.onStartup()
 	moveExpiredBansToHistory()
 	storeTownsInDatabase()
 	checkAndLogDuplicateValues({ "Global", "GlobalStorage", "Storage" })
+	checkNpcShopPrices()
 	updateEventRates()
 	HirelingsInit()
 	resetAccountSessions()

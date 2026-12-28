@@ -2,7 +2,7 @@
 """Spell coverage scanner.
 
 Cruza o registry Lua de spells (data/scripts/spells/** e
-data-otservbr-global/scripts/spells/**) com o registry Rust
+data-global/scripts/spells/**) com o registry Rust
 (src/rust/game/spell_registry.rs). Reporta:
 
 - Total de spells Lua registradas (com spell:register())
@@ -36,7 +36,7 @@ PROJECT_ROOT = SCRIPT_DIR.parent.parent
 
 LUA_SPELL_DIRS = [
     PROJECT_ROOT / "data" / "scripts" / "spells",
-    PROJECT_ROOT / "data-otservbr-global" / "scripts" / "spells",
+    PROJECT_ROOT / "data-global" / "scripts" / "spells",
 ]
 
 RUST_SPELL_REGISTRY = PROJECT_ROOT / "src" / "rust" / "game" / "spell_registry.rs"

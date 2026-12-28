@@ -1032,6 +1032,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_inboxes_of_a_player_hold_items() {
+        with_script(|lua, world| {
+            run(
+                lua,
+                r#"
+                local store = player:getStoreInbox()
+                assert(#store:getItems(true) == 0)
+                assert(store:addItem(3031, 5) and #player:getStoreInbox():getItems(true) == 1)
+                assert(store:getItem(0):remove() and player:getStoreInbox():getSize() == 0)
+                local receipt = Game.createItem(2772, 1)
+                assert(player:getInbox():addItemEx(receipt, INDEX_WHEREEVER, FLAG_NOLIMIT) == RETURNVALUE_NOERROR)
+                assert(#player:getInbox():getItems() == 1)
+                "#,
+            );
+            assert_eq!(world.players[&PLAYER].depot_inbox.items[0].type_id, LEVER);
+        });
+    }
+
+    #[test]
     fn owners_and_attributes() {
         with_script(|lua, _| {
             run(

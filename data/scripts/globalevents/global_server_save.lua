@@ -1,9 +1,3 @@
--- Map day names to os.date("%A") output for weekly task reset check
-local weeklyResetDayMap = {
-	["sunday"] = 1, ["monday"] = 2, ["tuesday"] = 3, ["wednesday"] = 4,
-	["thursday"] = 5, ["friday"] = 6, ["saturday"] = 7,
-}
-
 local function ServerSave()
 	if configManager.getBoolean(configKeys.GLOBAL_SERVER_SAVE_CLEAN_MAP) then
 		cleanMap()
@@ -22,21 +16,6 @@ local function ServerSave()
 	-- Discovery donations: activate scheduled improved-respawn boosts for the next day
 	if DiscoverySystem and DiscoverySystem.onServerSave then
 		DiscoverySystem.onServerSave()
-	end
-
-	-- Reset raid daily counters
-	for name, raid in pairs(Raid.registry) do
-		raid.kv:set("checks-today", 0)
-		raid.kv:set("last-check-date", os.date("%Y%m%d"))
-	end
-
-	-- Weekly task reset: mark all players for reward distribution on the configured reset day
-	local resetDayStr = configManager.getString(configKeys.WEEKLY_TASKS_RESET_DAY):lower()
-	local resetDayNum = weeklyResetDayMap[resetDayStr]
-	local todayNum = tonumber(os.date("%w")) + 1 -- os.date("%w") is 0=Sunday, +1 to match our map (1=Sunday)
-	if resetDayNum and todayNum == resetDayNum then
-		db.query("UPDATE `player_weekly_tasks` SET `needs_reward` = 1 WHERE LENGTH(`kill_tasks`) > 0")
-		logger.info("[ServerSave] Weekly task reset: marked all active players for reward distribution")
 	end
 end
 

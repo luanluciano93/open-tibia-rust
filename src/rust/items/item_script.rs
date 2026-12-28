@@ -309,16 +309,17 @@ pub enum AugmentKind {
 
 impl AugmentKind {
     fn by_name(name: &str) -> Option<Self> {
-        Some(match name.to_ascii_lowercase().as_str() {
+        // C++ `toPascalCase` joins the words: "mana leech" and "ManaLeech" are the same.
+        Some(match name.to_ascii_lowercase().replace([' ', '_', '-'], "").as_str() {
             "base" => Self::Base,
-            "powerful impact" => Self::PowerfulImpact,
-            "strong impact" => Self::StrongImpact,
-            "increased damage" => Self::IncreasedDamage,
+            "powerfulimpact" => Self::PowerfulImpact,
+            "strongimpact" => Self::StrongImpact,
+            "increaseddamage" => Self::IncreasedDamage,
             "cooldown" => Self::Cooldown,
-            "critical extra damage" => Self::CriticalExtraDamage,
-            "critical hit chance" => Self::CriticalHitChance,
-            "life leech" => Self::LifeLeech,
-            "mana leech" => Self::ManaLeech,
+            "criticalextradamage" => Self::CriticalExtraDamage,
+            "criticalhitchance" => Self::CriticalHitChance,
+            "lifeleech" => Self::LifeLeech,
+            "manaleech" => Self::ManaLeech,
             _ => return None,
         })
     }

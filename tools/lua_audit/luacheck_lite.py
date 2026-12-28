@@ -13,7 +13,7 @@ Detecta:
 
 Uso:
   python3 luacheck_lite.py --dir data/scripts
-  python3 luacheck_lite.py --dir data-otservbr-global/scripts --top 20
+  python3 luacheck_lite.py --dir data-global/scripts --top 20
   python3 luacheck_lite.py --dir data --kind unused_local,shadowing
   python3 luacheck_lite.py --dir data --ignore-files false_positives.txt
 

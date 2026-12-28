@@ -16,44 +16,21 @@ pub static CONFIG: OnceLock<RwLock<ServerConfig>> = OnceLock::new();
 const REFERENCE_CONFIG_MANAGER_CPP: &str = include_str!("../../config/configmanager.cpp");
 const REFERENCE_CONFIG_ENUMS_HPP: &str = include_str!("../../config/config_enums.hpp");
 
-/// Keys that Crystal Server does not bind but that this project still reads.
-///
-/// They leave the list when stage 8 of `docs/CRYSTAL_PORT.md` replaces the Lua
-/// scripts that use them.
-const PROJECT_SPECS: &[ConfigSpec] = &[
-    // data/global.lua and data/libs/systems/blessing.lua
-    ConfigSpec {
-        enum_key: "TOGGLE_SERVER_IS_RETRO",
-        lua_name: "toggleServerIsRetroPVP",
-        kind: ConfigValueKind::Boolean,
-        default_expr: "false",
-    },
-    // data/scripts/creaturescripts/player/offline_training.lua
-    ConfigSpec {
-        enum_key: "BASE_MANA_REGEN_INTERVAL",
-        lua_name: "baseManaRegenInterval",
-        kind: ConfigValueKind::Integer,
-        default_expr: "6000",
-    },
-    // Crystal keeps LOCATION in the enum without loading it from config.lua.
-    ConfigSpec {
-        enum_key: "LOCATION",
-        lua_name: "location",
-        kind: ConfigValueKind::String,
-        default_expr: "\"\"",
-    },
-];
+/// Keys that Crystal Server has in the enum without reading them from `config.lua`.
+const PROJECT_SPECS: &[ConfigSpec] = &[ConfigSpec {
+    enum_key: "LOCATION",
+    lua_name: "worldLocation",
+    kind: ConfigValueKind::String,
+    default_expr: "\"South America\"",
+}];
 
 /// Defaults that stay different from Crystal's, as `(lua_name, default_expr)`.
 ///
-/// The first two follow the datapack in this repository (until stage 8). The
-/// next two keep an installation whose `config.lua` omits the key pointing at
-/// the same database and status port. The rest are new keys that would change
+/// The first two keep an installation whose `config.lua` omits the key pointing
+/// at the same database and status port. The rest are new keys that would change
 /// the rules of a running server; their value is the one in Crystal's
 /// `config.lua.dist`, which is also how this server behaved before them.
 const PROJECT_DEFAULTS: &[(&str, &str)] = &[
-    ("dataPackDirectory", "\"data-otservbr-global\""),
-    ("mapName", "\"canary\""),
     ("mysqlDatabase", "\"canary\""),
     ("statusProtocolPort", "7171"),
     ("worldId", "1"),
@@ -324,7 +301,6 @@ pub struct ServerConfig {
     pub metrics_enable_prometheus: bool,
     pub metrics_prometheus_address: String,
     pub url: String,
-    pub location: String,
     pub owner_name: String,
     pub owner_email: String,
     pub enabled_otc_features: Vec<u8>,
@@ -342,7 +318,7 @@ impl Default for ServerConfig {
         Self {
             server_name: String::new(),
             core_directory: "data".into(),
-            data_pack_directory: "data-otservbr-global".into(),
+            data_pack_directory: "data-global".into(),
             ip: "127.0.0.1".into(),
             login_port: 7171,
             game_port: 7172,
@@ -388,7 +364,6 @@ impl Default for ServerConfig {
             metrics_enable_prometheus: false,
             metrics_prometheus_address: "localhost:9464".into(),
             url: String::new(),
-            location: String::new(),
             owner_name: String::new(),
             owner_email: String::new(),
             enabled_otc_features: DEFAULT_OTCR_FEATURES.to_vec(),
@@ -515,7 +490,7 @@ impl ServerConfig {
             .to_string();
         self.data_pack_directory = self
             .get_string("dataPackDirectory")
-            .unwrap_or("data-otservbr-global")
+            .unwrap_or("data-global")
             .to_string();
         self.ip = self.get_string("ip").unwrap_or("127.0.0.1").to_string();
         self.login_port = self.resolve_port(&["loginProtocolPort", "loginPort"], 7171);
@@ -529,7 +504,7 @@ impl ServerConfig {
             .unwrap_or_default()
             .to_string();
         self.world_type = self.get_string("worldType").unwrap_or("pvp").to_string();
-        self.map_name = self.get_string("mapName").unwrap_or("canary").to_string();
+        self.map_name = self.get_string("mapName").unwrap_or("world").to_string();
         self.map_author = self
             .get_string("mapAuthor")
             .unwrap_or_default()
@@ -611,7 +586,6 @@ impl ServerConfig {
             .unwrap_or("localhost:9464")
             .to_string();
         self.url = self.get_string("url").unwrap_or_default().to_string();
-        self.location = self.get_string("location").unwrap_or_default().to_string();
         self.owner_name = self.get_string("ownerName").unwrap_or_default().to_string();
         self.owner_email = self
             .get_string("ownerEmail")
@@ -1080,8 +1054,7 @@ mod tests {
     #[test]
     fn test_config_enum_keys_cover_header_and_bindings_cover_missing_entries() {
         let keys = config_enum_keys();
-        // 413 from Crystal's header + TOGGLE_SERVER_IS_RETRO + BASE_MANA_REGEN_INTERVAL.
-        assert_eq!(keys.len(), 415);
+        assert_eq!(keys.len(), 413);
         assert!(keys
             .iter()
             .any(|key| key == "COMBAT_CHAIN_SKILL_FORMULA_FIST"));
@@ -1122,8 +1095,6 @@ mod tests {
         assert_eq!(config.get_integer("fairFightTimeRange"), Some(300_000));
         assert_eq!(config.get_float("combatChainSkillFormulaFist"), Some(1.0));
         assert_eq!(config.get_string("worldLocation"), Some("South America"));
-        assert_eq!(config.get_boolean("toggleServerIsRetroPVP"), Some(false));
-        assert_eq!(config.get_integer("baseManaRegenInterval"), Some(6000));
         assert_eq!(config.get_string("mysqlDatabase"), Some("canary"));
         assert_eq!(config.get_integer("statusProtocolPort"), Some(7171));
         assert_eq!(config.get_boolean("toggleLearnSpells"), Some(false));

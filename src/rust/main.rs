@@ -99,6 +99,14 @@ async fn main() -> Result<()> {
     }
     let config = open_tibia_rust::config::current_config().expect("config should be initialized");
 
+    let data_pack = std::path::Path::new(&config.data_pack_directory);
+    anyhow::ensure!(
+        data_pack.is_dir(),
+        "a pasta do datapack nao existe: {}. Confira `dataPackDirectory` e `mapName` no config.lua: o datapack do \
+         repositorio e \"data-global\", com o mapa \"world\"",
+        data_pack.display()
+    );
+
     // ── Phase 2: Initialize Database ─────────────────────────────
     let db_pool = open_tibia_rust::database::init_pool(
         &config.mysql_host,
@@ -933,7 +941,7 @@ async fn main() -> Result<()> {
         let candidate_xml_paths = [
             std::path::PathBuf::from(&config.data_pack_directory)
                 .join("world")
-                .join("otservbr-house.xml"),
+                .join(format!("{}-house.xml", config.map_name)),
             std::path::PathBuf::from(&config.data_pack_directory)
                 .join("world")
                 .join("houses.xml"),
@@ -1157,6 +1165,8 @@ async fn main() -> Result<()> {
     // Abort listeners
     game_listener.abort();
     status_listener.abort();
+
+    open_tibia_rust::game::kv_store::flush_pending_writes(std::time::Duration::from_secs(30)).await;
 
     if config.mysql_db_backup {
         open_tibia_rust::database::maintenance::backup(&config);

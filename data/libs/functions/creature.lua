@@ -173,7 +173,6 @@ end
 
 function Creature.checkCreatureInsideDoor(player, toPosition)
 	local tile = Tile(toPosition)
-
 	if not tile then
 		player:sendCancelMessage(RETURNVALUE_NOTPOSSIBLE)
 		return true

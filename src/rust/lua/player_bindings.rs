@@ -444,6 +444,11 @@ fn add_to_summary(player: &Player, kind: u8, amount: u16, id: &str) {
     }
 }
 
+/// Blessings bought in the store and not used yet.
+pub fn bought_blessings(player: &Player, id: u8) -> u8 {
+    summary_amount(&summary_scope(player, "blessings").scoped(&id.to_string())) as u8
+}
+
 fn add_blessing_methods<M: LuaUserDataMethods<LuaPlayerRef>>(methods: &mut M) {
     // player:getBlessingCount(index[, storeCount = false])
     methods.add_method(
@@ -451,10 +456,7 @@ fn add_blessing_methods<M: LuaUserDataMethods<LuaPlayerRef>>(methods: &mut M) {
         |_, this, (index, bought): (Option<u8>, Option<bool>)| {
             let index = index.unwrap_or(0).max(1);
             Ok(read(this.0, |player| match bought {
-                Some(true) => {
-                    summary_amount(&summary_scope(player, "blessings").scoped(&index.to_string()))
-                        as u8
-                }
+                Some(true) => bought_blessings(player, index),
                 _ => player.blessing_count(index),
             }))
         },

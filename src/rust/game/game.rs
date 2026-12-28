@@ -3697,7 +3697,7 @@ impl GameWorld {
     /// Walk cooldown e baseado na speed real do player (C++ getWalkDelay).
     ///
     /// Sessao 44: itera `self.players` (~100 entries em stress) em vez de
-    /// `self.creatures` (~86k em mapas densos otservbr-global). O bug
+    /// `self.creatures` (~86k em mapas densos). O bug
     /// gemeo em tick.rs::process_autowalk foi fixado em sessao 43; este
     /// path legacy era chamado de `process_incoming` e sumia com 49-54ms
     /// de tempo de tick durante login burst (16 OVERRUNs com
@@ -4646,32 +4646,12 @@ impl GameWorld {
             PlayerToWorldMessage::RequestBlessingWindow { player_id } => {
                 let Some(player) = self.players.get(&player_id) else { return };
                 let mut msg = crate::network::output::OutputMessage::new();
-                msg.write_u8(0x9B);
-                msg.write_u8(0x08); // 8 blessing slots
-                for i in 1..=8u8 {
-                    msg.write_u16(1u16 << (i - 1)); // blessing bit
-                    // Count how many times this blessing_id appears
-                    let bless_count = player.blessings.iter().filter(|&&b| b == i).count() as u8;
-                    msg.write_u8(bless_count); // count
-                    msg.write_u8(0); // premium count
-                }
-                let is_promoted = match player.vocation {
-                    crate::enums::creature::VocationType::MasterSorcerer |
-                    crate::enums::creature::VocationType::ElderDruid |
-                    crate::enums::creature::VocationType::RoyalPaladin |
-                    crate::enums::creature::VocationType::EliteKnight => true,
-                    _ => false,
-                };
-                msg.write_u8(if is_promoted { 1 } else { 0 });
-                msg.write_u8(30);   // promotion reduction
-                msg.write_u8(0);    // min reduction
-                msg.write_u8(100);  // max loss
-                msg.write_u8(0);    // min reduction
-                msg.write_u8(0);    // equipment loss
-                msg.write_u8(0);    // equipment loss
-                msg.write_u8(if player.skull > 0 { 1 } else { 0 }); // has skull
-                msg.write_u8(0x00); // using AOL
-                msg.write_u8(0x00); // padding
+                crate::server::protocol::protocolgame::send::send_blessing_window(
+                    &mut msg,
+                    player,
+                    |id| crate::lua::player_bindings::bought_blessings(player, id),
+                    crate::server::protocol::protocolgame::view_context::WorldType::from_config().is_retro(),
+                );
                 self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
                     data: msg.as_bytes().to_vec(),
                 });

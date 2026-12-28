@@ -1589,7 +1589,7 @@ pub fn load_mounts(path: &Path) -> Result<Vec<MountData>> {
 /// falls back to the town temple via `House::getExitPosition()` semantics.
 ///
 /// The standard Canary `houses.xml` schema (see
-/// `data-otservbr-global/world/otservbr-house.xml`) carries `entryx`/
+/// `data-global/world/world-house.xml`) carries `entryx`/
 /// `entryy`/`entryz` as the entry override; `exit_x`/`exit_y`/`exit_z`
 /// are the symmetric optional exit override that this loader supports.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

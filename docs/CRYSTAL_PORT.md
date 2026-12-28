@@ -36,8 +36,7 @@ tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo porta
   Rust entrou, o resto tem etapa marcada (ver "Correcoes de comportamento").
 - [x] **7. Diferencas anteriores ao 15.24.** Sistemas que o Crystal tem e o nosso codigo nao tinha. Dos 1.390
   metodos Lua do Crystal, so 1 nao existe aqui (ver "Etapa 7").
-- [ ] **8. Datapack.** Migrar de `data-otservbr-global` para `data-global`, com o mapa `world`. Decidir
-  o destino dos 558 arquivos que so existem aqui.
+- [x] **8. Datapack.** `data/` e `data-global/` sao os do Crystal, com o mapa `world` (ver "Etapa 8").
 - [ ] **9. Validacao.** Regravar os goldens de `tools/test_harness/` contra o Crystal.
 
 Cada etapa entra em PR proprio, com a suite completa passando.
@@ -69,9 +68,7 @@ Outras 15 chaves o proprio Crystal le e nunca usa (`advancedPartyProtection`, `t
 **Diferencas mantidas em relacao ao Crystal** (`PROJECT_SPECS` e `PROJECT_DEFAULTS` em
 `config_manager.rs`):
 
-- `toggleServerIsRetroPVP`, `baseManaRegenInterval` e `location` continuam, porque o datapack atual
-  le as duas primeiras e o Crystal declara a terceira sem carrega-la. Saem na etapa 8.
-- Sem a chave no `config.lua`, o padrao segue o nosso em `dataPackDirectory`, `mapName`,
+- Sem a chave no `config.lua`, o padrao segue o nosso em
   `mysqlDatabase` e `statusProtocolPort`, e em `blockRespawn`, `halfLoss*` e `toggleLearnSpells`, que
   mudariam as regras de um servidor em uso. O `mysqlPoolSize` sem valor continua em 150, e o
   `worldId` sem valor e 1.
@@ -139,9 +136,6 @@ O client exigido passou a ser o **15.25**. O 15.24 nao entra mais.
 O que faltava no motor (runas, criticos, charms, mitigacao, condicoes de atributo, harmonia do monge, graus das
 magias e areas diagonais) veio na etapa 7.
 
-**Falta no datapack, entra na etapa 8:** as magias `candy_horror_wave`, `lesser_ethereal_spear`,
-`lesser_front_sweep` e `nibblemaw_wave`, e o comando `promotion.lua`.
-
 ## Protocolo 15.30
 
 O client exigido passou a ser o **15.30**. O 15.25 nao entra mais.
@@ -174,8 +168,6 @@ O client exigido passou a ser o **15.30**. O 15.25 nao entra mais.
 O que faltava no motor (perks no combate, Bestiario e charms gravados, titulos, grau das magias, revelacao de
 gemas e projetil da arma) veio na etapa 7. O texto para denuncia ainda responde so para itens no chao e
 equipados, nao dentro de containers.
-
-**Para a etapa 8:** mapa, monstros, NPCs e chefes do 15.30.
 
 ## Correcoes de comportamento
 
@@ -352,6 +344,60 @@ Os que mais mudam um servidor em uso:
 - **IP banido:** a coluna `ip_bans.ip` tem sinal, como no Crystal, e IP com o ultimo octeto acima de 127 nao cabe: o
   `/ipban` falha para ele.
 - **Client:** o resumo da loja na Cyclopedia vai com zeros, assim como os bonus de experiencia da loja no 0xA0.
+
+## Etapa 8
+
+`data/` e `data-global/` passaram a ser os do Crystal `bd77467a`. **Regra: vale o arquivo do Crystal.** O nosso so fica
+onde corrige um defeito, traz algo que o Crystal nao tem ou protege o que os jogadores ja gravaram.
+
+### Trocar um servidor em uso
+
+Faca uma copia do banco antes: o primeiro inicio muda dados dos jogadores.
+
+1. No `config.lua`: `dataPackDirectory = "data-global"` e `mapName = "world"`.
+2. Baixe o mapa (53 MB, fora do git) com o comando do `README.md`. As casas ficam em `world-house.xml`.
+3. Tire `toggleServerIsRetroPVP` e `baseManaRegenInterval`. `location` virou `worldLocation`. PvP retro agora e
+   `worldType = "retro-pvp"` ou `"retro-hardcore"`.
+4. `toggleMapCustom` vem desligado, como no Crystal. Quem usa os mapas extras precisa ligar.
+
+Sem a pasta do datapack, o servidor para no inicio e diz o que falta.
+
+### O que muda para os jogadores
+
+- **Missoes:** parte das missoes usa outro numero de storage no Crystal. A migracao
+  `data-global/scripts/game_migrations/20231128000000_quest_storage_numbers.lua` move o progresso de Ferumbras
+  Ascension, Secret Library, Golden Outfits, Grave Danger, Hand of the Inquisition e Kilmaresh. Numeros sem
+  equivalente nao se perdem: ficam guardados em numero + 900000000. So roda em banco usado com o datapack antigo.
+- **Magias:** seis mudaram de nome (as quatro de familiar, `practise healing` e `practise magic missile`). A mesma
+  migracao renomeia as que os personagens aprenderam.
+- **Loot:** saiu `custom_monster_loot.lua`, que fazia todo monstro soltar de 1 a 10 do item 6526. Nao existe no Crystal.
+- **Monstros, NPCs, chefes, spawns e casas** sao os do Crystal.
+
+### O que ficou nosso
+
+- **`items.xml`:** 61 itens que o Crystal nao define e os atributos das camas `sickbed`.
+- **`mounts.xml`:** os ids 233 a 239, 250 e 252, que os jogadores ja tem gravados. A loja foi ajustada a eles.
+- **Bounty talisman:** o servidor cuida dele, entao os scripts do Crystal para isso sairam.
+- **NPCs:** 87 com baloes e opcoes de dialogo. Yasir compra 27 produtos a mais, e Cledwyn, Gorn e John
+  vendem itens a mais.
+- **Roupas e montarias por item:** Rootwalker (48514 e 48515) e a montaria do item 48424.
+- **Defeitos do Crystal corrigidos aqui:** soulpit, laco sem fim na luta do Magma Bubble, charm de esfolar errado em
+  `skinning.lua` e a limpeza de `players_online`, que afetava todos os mundos.
+- `data/migrations/`, os comandos `test_*.lua` e a marcacao automatica de missoes no rastreador.
+
+### Defeitos corrigidos no servidor
+
+- Eventos periodicos (`onThink`) rodavam duas vezes e ja no inicio; agora esperam o intervalo e o recebem.
+- Um login gravava centenas de chaves do KV ao mesmo tempo, uma conexao por chave. O banco recusava parte delas e o
+  valor se perdia. Agora uma fila grava em lotes, tenta de novo se o banco cair e e esvaziada ao desligar.
+- A janela de bencaos mostrava valores fixos.
+- `player:getStoreInbox()` nao tinha os metodos de container, e o recibo do banco nao chegava ao correio.
+- `getWorldType` e a penalidade de morte nao conheciam os mundos retro.
+
+### Avisos que vem do Crystal
+
+O servidor inicia sem erro de Lua. Restam avisos do proprio datapack: `getStorageValueByName` obsoleto,
+`actions_scissors.lua` sem id livre, `onItemMoved` e `onChangeHazard` ligados sem funcao, e o unique id 25031 repetido.
 
 ## Regras do porte
 

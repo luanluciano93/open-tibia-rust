@@ -273,7 +273,7 @@ A separacao por pasta deste projeto faz com que cada commit caia em **uma area**
 | Pasta | O que e |
 |-------|---------|
 | `src/` | Codigo Rust |
-| `data/`, `data-otservbr-global/` | Datapack Lua |
+| `data/`, `data-global/` | Datapack Lua |
 | `deploy/` | Docker, MySQL init, scripts de infra |
 | `tools/` | Fuzz, stress, harness, lua_audit |
 | raiz | `Cargo.toml`, `config.lua`, `schema.sql`, docs (`CLAUDE.md`, `plan.md`, `README.md`) |

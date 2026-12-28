@@ -3,18 +3,18 @@
 Servidor Open Tibia em Rust. **Base C++ de referencia: [Crystal Server](https://github.com/zimbadev/crystalserver)** (protocolo 15.30).
 O codigo foi portado do Canary (15.24), usa o protocolo 15.30 e esta sendo levado para o Crystal: ver
 [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
-**187.020 LOC Rust, 297 arquivos, 5.529 scripts Lua.**
+**186.926 LOC Rust, 297 arquivos, 5.634 scripts Lua.**
 
 ---
 
 ## Estado Atual (12/2026)
 
-**Beta: codigo completo, validacao operacional pendente.** Codigo limpo, testado, byte-a-byte compativel com C++ Canary quando era 15.24; o 15.30 ainda nao foi validado contra o Crystal nem com o client oficial. Etapas 1 a 7 do porte para o Crystal feitas; faltam o datapack (8) e a validacao (9).
+**Beta: codigo completo, validacao operacional pendente.** Codigo limpo, testado, byte-a-byte compativel com C++ Canary quando era 15.24; o 15.30 ainda nao foi validado contra o Crystal nem com o client oficial. Etapas 1 a 8 do porte para o Crystal feitas; falta a validacao (9).
 
 | Metrica | Valor |
 |---------|-------|
 | Build | `cargo build --release` — 0 warnings |
-| Testes | **4.197 PASS / 0 FAIL** |
+| Testes | **4.199 PASS / 0 FAIL** |
 | Metodos Lua do Crystal | 1.389 de 1.390 |
 | Cross-val byte-a-byte vs C++ Canary | 404/404 no 15.24; o 15.30 falta (etapa 9) |
 | C2S packets | 106/106 |
@@ -93,7 +93,7 @@ src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
 ```bash
 cargo build --release
 RUST_LOG=info cargo run --release -- --config config.lua
-cargo test --release    # 4.197 testes
+cargo test --release    # 4.199 testes
 ```
 
 ## Estrutura
@@ -109,7 +109,7 @@ open-tibia-rust/
 ├── config.lua(.dist)      — configuracao do servidor
 ├── schema.sql             — schema MySQL (muda so junto com data/migrations/)
 ├── data/                  — datapack principal
-├── data-otservbr-global/  — datapack global
+├── data-global/           — datapack global, o do Crystal
 ├── deploy/
 │   ├── server/            — Dockerfile multi-stage do engine Rust
 │   ├── docker-compose.yml — stack engine + MySQL (multi-instancia)
@@ -122,7 +122,7 @@ open-tibia-rust/
 │   └── test_harness/      — replay harness vs C++ Canary
 └── src/
     ├── config/            — 2 arquivos C++ (include_str! no compile)
-    └── rust/              — 297 arquivos, 187.020 linhas
+    └── rust/              — 297 arquivos, 186.926 linhas
 ```
 
 ### Deploy auxiliar (Docker)
@@ -143,19 +143,19 @@ network do NexusAAC (`NEXUS_NETWORK`) para alcancar `mariadb` por DNS interno.
 
 | Modulo | LOC | Funcao Principal |
 |--------|----:|-----------------|
-| `lua/` | 41.776 | VM Lua, classes dos scripts, eventos |
-| `game/` | 59.689 | `GameWorld` e um arquivo por sistema do jogo |
-| `server/` | 25.300 | TCP, login, status, parse C2S (106), send S2C (70) |
-| `creatures/` | 20.614 | Player, Monster, NPC, Roda, Bestiario, forja, prey |
-| `items/` | 8.018 | Item, Container, ItemType, itens em bytes |
+| `lua/` | 41.756 | VM Lua, classes dos scripts, eventos |
+| `game/` | 59.603 | `GameWorld` e um arquivo por sistema do jogo |
+| `server/` | 25.317 | TCP, login, status, parse C2S (106), send S2C (70) |
+| `creatures/` | 20.615 | Player, Monster, NPC, Roda, Bestiario, forja, prey |
+| `items/` | 8.019 | Item, Container, ItemType, itens em bytes |
 | `io/` | 7.666 | OTBM, XML, appearances.dat, spawns |
-| `database/` | 7.544 | Consultas async, migracoes, gravacao do progresso, copia do banco |
+| `database/` | 7.556 | Consultas async, migracoes, gravacao do progresso, copia do banco |
 | `world/` | 4.819 | Map, Tile, itens do chao, A* pathfinding, Houses |
 | `network/` | 2.131 | OutputMessage, NetworkMessage buffers |
 | `enums/` | 1.600 | Enums (combat, creature, item, player) |
 | `utils/` | 1.442 | Position, Direction, constants |
 | `crypto/` | 1.370 | XTEA, RSA, SHA1, Argon2id PHC |
-| `config/` | 1.311 | config.lua parser |
+| `config/` | 1.270 | config.lua parser |
 | `protobuf/` | 1.205 | appearances.dat structs |
 | `metrics/` | 1.098 | ServerMetrics + histograma + Prometheus exporter |
 | `combat/` | 250 | Areas e sorteios do combate |

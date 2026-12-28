@@ -24,6 +24,7 @@ use crate::utils::definitions::CreatureId;
 /// - `Pvp` = 0 (default, world tipo Optional-PvP)
 /// - `NoPvp` = 1
 /// - `PvpEnforced` = 2 (hardcore)
+/// - `RetroPvp` = 3 and `RetroHardcore` = 4: seven blessings, no Twist of Fate
 ///
 /// Valor default e `Pvp` para nao quebrar fallback quando config nao foi lido.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -32,6 +33,8 @@ pub enum WorldType {
     Pvp,
     NoPvp,
     PvpEnforced,
+    RetroPvp,
+    RetroHardcore,
 }
 
 impl WorldType {
@@ -42,12 +45,34 @@ impl WorldType {
         let Some(cfg) = config_manager::current_config() else {
             return Self::Pvp;
         };
-        match cfg.world_type.to_lowercase().as_str() {
-            "pvp" | "0" => Self::Pvp,
-            "no-pvp" | "nopvp" | "1" => Self::NoPvp,
-            "pvp-enforced" | "pvpenforced" | "2" => Self::PvpEnforced,
+        Self::from_name(&cfg.world_type)
+    }
+
+    /// C++ `Worlds::getWorldTypeIdByKey`.
+    pub fn from_name(name: &str) -> Self {
+        match name.to_lowercase().as_str() {
+            "no-pvp" | "non-pvp" | "nopvp" | "optional" | "1" => Self::NoPvp,
+            "pvp-enforced" | "pvpenforced" | "hardcore" | "2" => Self::PvpEnforced,
+            "retro-pvp" | "retropvp" | "3" => Self::RetroPvp,
+            "retro-pvp-enforced" | "retrohardcore" | "retro-hardcore" | "4" => Self::RetroHardcore,
             _ => Self::Pvp,
         }
+    }
+
+    /// The name kept in the column `worlds.type`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Pvp => "pvp",
+            Self::NoPvp => "no-pvp",
+            Self::PvpEnforced => "pvp-enforced",
+            Self::RetroPvp => "retro-pvp",
+            Self::RetroHardcore => "retro-hardcore",
+        }
+    }
+
+    /// C++ `Game::isRetroPVP`.
+    pub fn is_retro(self) -> bool {
+        matches!(self, Self::RetroPvp | Self::RetroHardcore)
     }
 
     pub fn as_u8(self) -> u8 {
@@ -55,6 +80,8 @@ impl WorldType {
             Self::Pvp => 0,
             Self::NoPvp => 1,
             Self::PvpEnforced => 2,
+            Self::RetroPvp => 3,
+            Self::RetroHardcore => 4,
         }
     }
 }
@@ -283,6 +310,8 @@ mod tests {
             (WorldType::Pvp, 0u8),
             (WorldType::NoPvp, 1),
             (WorldType::PvpEnforced, 2),
+            (WorldType::RetroPvp, 3),
+            (WorldType::RetroHardcore, 4),
         ];
         for (wt, expected) in map {
             assert_eq!(wt.as_u8(), expected);

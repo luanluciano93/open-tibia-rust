@@ -35,7 +35,7 @@ pub fn dispatch_talkaction(
     // Snapshot first: handlers may register/unregister talkactions mid-loop.
     // Iterating a Lua table while a callback mutates it causes lua_next to
     // see an invalid key → luaG_runerror → luaD_throw → abort() (no panic).
-    // Confirmed by coredump backtrace (tick.rs:execute_global_think_events).
+    // Confirmed by coredump backtrace (tick.rs, think events).
     let entries: Vec<(LuaInteger, LuaTable)> = events
         .pairs::<LuaInteger, LuaTable>()
         .filter_map(Result::ok)

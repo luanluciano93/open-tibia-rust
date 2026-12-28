@@ -977,12 +977,12 @@ mod tests {
         let core = root.join("data").to_string_lossy().replace('\\', "/");
         lua.globals().set("CORE_DIRECTORY", core).unwrap();
         lua.globals().set("SERVER_NAME", "test").unwrap();
-        lua.globals().set("DATA_DIRECTORY", root.join("data-otservbr-global").to_string_lossy().into_owned()).unwrap();
+        lua.globals().set("DATA_DIRECTORY", root.join("data-global").to_string_lossy().into_owned()).unwrap();
         for file in [
-            "data-otservbr-global/lib/core/storages.lua",
+            "data-global/lib/core/storages.lua",
             "data/libs/functions/load.lua",
             "data/scripts/lib/register_npc_type.lua",
-            "data/npclib/load.lua", "data-otservbr-global/npc/yana.lua"] {
+            "data/npclib/load.lua", "data-global/npc/yana.lua"] {
             let source = std::fs::read_to_string(root.join(file)).unwrap();
             lua.load(source).set_name(file).exec().unwrap_or_else(|error| panic!("{file}: {error}"));
         }

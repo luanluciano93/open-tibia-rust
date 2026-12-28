@@ -12,11 +12,49 @@ local chargeItem = {
 	["alicorn ring"] = { noChargeID = 39182, ChargeID = 39180, cost = 5 },
 	["arcanomancer sigil"] = { noChargeID = 39185, ChargeID = 39183, cost = 5 },
 	["arboreal ring"] = { noChargeID = 39188, ChargeID = 39187, cost = 5 },
+	["flamingo amulet of valor"] = { noChargeID = 54510, ChargeID = 53197, cost = 5 },
+	["flamingo amulet of precision"] = { noChargeID = 54511, ChargeID = 53199, cost = 5 },
+	["flamingo amulet of destruction"] = { noChargeID = 54512, ChargeID = 53201, cost = 5 },
+	["flamingo amulet of nature"] = { noChargeID = 54513, ChargeID = 53203, cost = 5 },
+	["swan amulet of balance"] = { noChargeID = 54514, ChargeID = 53205, cost = 5 },
 }
 local silverTokenID = 22516
 
+local function hasCapacityToChange(player, message)
+	local itemWeight = 0
+	local itemCount = 0
+
+	for itemName, itemData in pairs(chargeItem) do
+		local chargeableCount = player:getItemCount(itemData.noChargeID)
+		if chargeableCount >= 1 then
+			local itemType = ItemType(itemData.noChargeID)
+			itemWeight = itemWeight + itemType:getWeight()
+			itemCount = itemCount + 1
+		end
+	end
+	local playerCap = player:getFreeCapacity()
+	if playerCap >= itemWeight then
+		return true
+	else
+		local requiredCap = itemWeight - playerCap
+		local capMessage = string.format("%.2f", requiredCap / 100) .. " more cap"
+
+		local itemMessage = "item"
+		if itemCount > 1 then
+			itemMessage = "items"
+		end
+
+		player:sendTextMessage(MESSAGE_FAILURE, "You need " .. capMessage .. " to refill and carry the " .. itemMessage .. ".")
+		return false
+	end
+end
+
 function refill.onSay(player, words, param)
-	logger.debug("!refill executed")
+	local message = "You have refilled"
+	if not hasCapacityToChange(player, message) then
+		return true
+	end
+
 	local refilledItems = {}
 	local totalCost = 0
 	for itemName, itemData in pairs(chargeItem) do

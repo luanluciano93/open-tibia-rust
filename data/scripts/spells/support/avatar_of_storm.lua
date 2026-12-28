@@ -21,7 +21,14 @@ function spell.onCastSpell(creature, variant)
 	creature:addCondition(condition)
 	creature:avatarTimer((os.time() * 1000) + duration)
 	creature:reloadData()
-	addEvent(ReloadDataEvent, duration, creature:getId())
+
+	addEvent(function(cid)
+		local c = Creature(cid)
+		if c then
+			c:reloadData()
+		end
+	end, duration, creature:getId())
+
 	return true
 end
 
@@ -37,5 +44,5 @@ spell:groupCooldown(2 * 1000)
 spell:vocation("sorcerer;true", "master sorcerer;true")
 spell:hasParams(true)
 spell:isAggressive(false)
-spell:needLearn(true)
+
 spell:register()

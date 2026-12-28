@@ -39,5 +39,5 @@ spell:needLearn(false)
 spell:isSelfTarget(true)
 spell:isAggressive(false)
 spell:isPremium(false)
-spell:needLearn(false)
+
 spell:register()

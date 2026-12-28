@@ -251,7 +251,7 @@ function Hireling:setOutfit(outfit)
 	self.lookhead = outfit.lookHead
 	self.lookbody = outfit.lookBody
 	self.looklegs = outfit.lookLegs
-	self.lookfeet = outfit.lookHead
+	self.lookfeet = outfit.lookFeet
 	self.lookAddons = outfit.lookAddons
 end
 
@@ -331,18 +331,27 @@ function Hireling:spawn()
 end
 
 function Hireling:returnToLamp(player_id)
-	if self.active ~= 1 then
+	if self.active ~= 1 or self.returningToLamp then
 		return
 	end
 
 	local player = Player(player_id)
+	if not player then
+		return
+	end
 	if self:getOwnerId() ~= player_id then
 		player:getPosition():sendMagicEffect(CONST_ME_POFF)
 		return player:sendTextMessage(MESSAGE_FAILURE, "You are not the master of this hireling.")
 	end
 
-	self.active = 0
+	self.returningToLamp = true
 	addEvent(function(npcId, ownerGuid, hirelingId)
+		local hireling = getHirelingById(hirelingId)
+		if not hireling then
+			return logger.error("[Hireling:returnToLamp] - Hireling with id {} not found.", hirelingId)
+		end
+		hireling.returningToLamp = nil
+
 		local npc = Npc(npcId)
 		if not npc then
 			return logger.error("[Hireling:returnToLamp] - Npc not found or is nil.")
@@ -360,23 +369,23 @@ function Hireling:returnToLamp(player_id)
 		end
 
 		local inbox = owner:getStoreInbox()
-		local inboxItems = inbox:getItems()
-		if not inbox or #inboxItems >= inbox:getMaxCapacity() then
+		if not inbox or #inbox:getItems() >= inbox:getMaxCapacity() then
 			owner:getPosition():sendMagicEffect(CONST_ME_POFF)
 			return owner:sendTextMessage(MESSAGE_FAILURE, "You don't have enough room in your inbox.")
 		end
 
-		local hireling = getHirelingById(hirelingId)
-		if not hireling then
-			return logger.error("[Hireling:returnToLamp] - Hireling not found or is nil for hireling name for player {}.", owner:getName())
+		local lamp = inbox:addItem(HIRELING_LAMP, 1, INDEX_WHEREEVER, FLAG_NOLIMIT)
+		if not lamp then
+			logger.error("[Hireling:returnToLamp] - Could not create the lamp of hireling {} for player {}.", hireling:getName(), owner:getName())
+			return owner:sendTextMessage(MESSAGE_FAILURE, "Your hireling could not return to the lamp.")
 		end
 
 		npc:say("As you wish!", TALKTYPE_PRIVATE_NP, false, owner, npc:getPosition())
-		local lamp = inbox:addItem(HIRELING_LAMP, 1, INDEX_WHEREEVER, FLAG_NOLIMIT)
 		npc:getPosition():sendMagicEffect(CONST_ME_PURPLESMOKE)
 		npc:remove() --remove hireling
-		lamp:setAttribute(ITEM_ATTRIBUTE_DESCRIPTION, "This mysterious lamp summons your very own personal hireling.\nThis item cannot be traded.\nThis magic lamp is the home of " .. self:getName() .. ".")
+		lamp:setAttribute(ITEM_ATTRIBUTE_DESCRIPTION, "This mysterious lamp summons your very own personal hireling.\nThis item cannot be traded.\nThis magic lamp is the home of " .. hireling:getName() .. ".")
 		lamp:setCustomAttribute("Hireling", hirelingId) --save hirelingId on item
+		hireling.active = 0
 		hireling:setPosition({ x = 0, y = 0, z = 0 })
 	end, 1000, self.cid, player:getGuid(), self.id)
 end
@@ -438,6 +447,17 @@ function GetHirelingSkillNameById(id)
 	return nil
 end
 
+function getHirelingByCid(cid)
+	local hireling
+	for i = 1, #HIRELINGS do
+		hireling = HIRELINGS[i]
+		if hireling.cid == cid then
+			return hireling
+		end
+	end
+	return nil
+end
+
 function GetHirelingOutfitNameById(id)
 	local outfitName = nil
 	for _, outfit in pairs(HIRELING_OUTFITS) do
@@ -452,7 +472,8 @@ function GetHirelingOutfitNameById(id)
 end
 
 function HirelingsInit()
-	local rows = db.storeQuery("SELECT * FROM `player_hirelings`")
+	local query = string.format("SELECT `ph`.* FROM `player_hirelings` AS `ph` INNER JOIN `players` as `p` ON `p`.`id` = `ph`.`player_id` WHERE `p`.`world_id` = %d", configManager.getNumber(configKeys.WORLD_ID))
+	local rows = db.storeQuery(query)
 	if rows then
 		local player_id, hireling
 		repeat
@@ -661,10 +682,20 @@ function Player:findHirelingLamp(hirelingId)
 	return nil
 end
 
-function Player:sendHirelingSelectionModal(title, message, callback, data)
+function Player:getHirelingsInLamp()
+	local hirelings = {}
+	for _, hireling in ipairs(self:getHirelings()) do
+		if hireling.active == 0 then
+			table.insert(hirelings, hireling)
+		end
+	end
+	return hirelings
+end
+
+function Player:sendHirelingSelectionModal(title, message, callback, data, eligibleHirelings)
 	-- callback(playerId, data, hireling)
 	-- get all hireling list
-	local hirelings = self:getHirelings()
+	local hirelings = eligibleHirelings or self:getHirelings()
 	local modal = ModalWindow({
 		title = title,
 		message = message,
@@ -672,13 +703,12 @@ function Player:sendHirelingSelectionModal(title, message, callback, data)
 	local hireling
 	for i = 1, #hirelings do
 		hireling = hirelings[i]
-		local choice = modal:addChoice(string.format("#%d - %s", i, hireling:getName()))
-		choice.hireling = hireling
+		modal:addChoice(string.format("#%d - %s", i, hireling:getName()))
 	end
 
 	local playerId = self:getId()
-	local internalConfirm = function(button, choice)
-		local hrlng = choice and choice.hireling or nil
+	local internalConfirm = function(player, button, choice)
+		local hrlng = choice and hirelings[choice.id] or nil
 		callback(playerId, data, hrlng)
 	end
 

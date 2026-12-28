@@ -31,7 +31,7 @@ pub mod monster_bindings;
 pub mod monster_events;
 pub mod monster_type_bindings;
 pub mod npc_bindings;
-mod player_bindings;
+pub(crate) mod player_bindings;
 mod task_board_bindings;
 pub mod refs;
 pub mod reload;

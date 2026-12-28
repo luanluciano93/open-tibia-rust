@@ -63,6 +63,13 @@ setConditionFormula = Condition.setFormula
 addDamageCondition = Condition.addDamage
 addOutfitCondition = Condition.setOutfit
 
+WORLD_TYPE_NONE = WORLDTYPE_NONE
+WORLD_TYPE_PVP = WORLDTYPE_OPEN
+WORLD_TYPE_NO_PVP = WORLDTYPE_OPTIONAL
+WORLD_TYPE_PVP_ENFORCED = WORLDTYPE_HARDCORE
+WORLD_TYPE_RETRO_PVP = WORLDTYPE_RETRO_PVP
+WORLD_TYPE_RETRO_PVP_ENFORCED = WORLDTYPE_RETRO_HARDCORE
+
 function doCombat(cid, combat, var)
 	local line = debug.getinfo(2).currentline
 	local source = debug.getinfo(2).source:match("@?(.*)")
@@ -1054,6 +1061,17 @@ function getGuildId(guildName)
 	return guildId
 end
 
+function getGuildNameById(id)
+	local result = db.storeQuery("SELECT `name` FROM `guilds` WHERE `id` = " .. id .. ";")
+	if not result then
+		return nil
+	end
+
+	local guildName = Result.getString(result, "name")
+	Result.free(result)
+	return guildName
+end
+
 function getHouseName(houseId)
 	local h = House(houseId)
 	return h and h:getName() or false
@@ -1449,8 +1467,6 @@ function setGlobalStorageValue(key, value)
 	Game.setStorageValue(key, value)
 	return true
 end
-
-getWorldType = Game.getWorldType
 
 numberToVariant = Variant
 stringToVariant = Variant

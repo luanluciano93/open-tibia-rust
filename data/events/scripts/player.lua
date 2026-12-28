@@ -50,7 +50,6 @@ local pushDelay = {}
 
 local function antiPush(player, item, count, fromPosition, toPosition, fromCylinder, toCylinder)
 	if not player then
-		player:sendCancelMessage(RETURNVALUE_NOTPOSSIBLE)
 		return false
 	end
 
@@ -176,7 +175,12 @@ local function useStaminaXpBoost(player)
 		end
 		_G.NextUseXpStamina[playerId] = currentTime + 60
 	end
+
 	player:setXpBoostTime(xpBoostMinutes * 60)
+
+	if xpBoostMinutes <= 0 then
+		player:setXpBoostPercent(0)
+	end
 end
 
 local function useConcoctionTime(player)
@@ -213,8 +217,7 @@ function Player:onLookInBattleList(creature, distance)
 	local description = "You see " .. creature:getDescription(distance)
 	if creature:isMonster() then
 		local master = creature:getMaster()
-		local summons = { "sorcerer familiar", "knight familiar", "druid familiar", "paladin familiar", "monk familiar" }
-		if master and table.contains(summons, creature:getName():lower()) then
+		if master and table.contains(FAMILIARSNAME, creature:getName():lower()) then
 			local familiarSummonTime = master:kv():get("familiar-summon-time") or 0
 			description = description .. " (Master: " .. master:getName() .. "). \z
 				It will disappear in " .. Game.getTimeInWords(familiarSummonTime - os.time())
@@ -276,18 +279,12 @@ function Player:onMoveItem(item, count, fromPosition, toPosition, fromCylinder, 
 		return true
 	end
 
+	-- Bath tube
 	local toTile = Tile(toCylinder:getPosition())
 	if toTile then
 		local topDownItem = toTile:getTopDownItem()
-		if topDownItem then
-			local topDownItemItemId = topDownItem:getId()
-			if table.contains({ BATHTUB_EMPTY, BATHTUB_FILLED }, topDownItemItemId) then -- Bath tube
-				return false
-			elseif ItemType(topDownItemItemId):isPodium() then -- Podium
-				self:sendCancelMessage(RETURNVALUE_NOTPOSSIBLE)
-				self:getPosition():sendMagicEffect(CONST_ME_POFF)
-				return false
-			end
+		if topDownItem and table.contains({ BATHTUB_EMPTY, BATHTUB_FILLED }, topDownItem:getId()) then
+			return false
 		end
 	end
 
@@ -355,73 +352,25 @@ function Player:onMoveItem(item, count, fromPosition, toPosition, fromCylinder, 
 		return false
 	end
 
-	if tile then
-		-- Players cannot throw items on reward chest
-		if tile:getItemById(ITEM_REWARD_CHEST) then
-			self:sendCancelMessage(RETURNVALUE_NOTPOSSIBLE)
-			self:getPosition():sendMagicEffect(CONST_ME_POFF)
-			return false
-		end
+	-- Players cannot throw items on reward chest
+	local tileChest = Tile(toPosition)
+	if tileChest and tileChest:getItemById(ITEM_REWARD_CHEST) then
+		self:sendCancelMessage(RETURNVALUE_NOTPOSSIBLE)
+		self:getPosition():sendMagicEffect(CONST_ME_POFF)
+		return false
+	end
 
+	if tile and tile:getItemById(370) then
 		-- Trapdoor
-		if tile:getItemById(370) then
-			self:sendCancelMessage(RETURNVALUE_NOTPOSSIBLE)
-			self:getPosition():sendMagicEffect(CONST_ME_POFF)
-			return false
-		end
+		self:sendCancelMessage(RETURNVALUE_NOTPOSSIBLE)
+		self:getPosition():sendMagicEffect(CONST_ME_POFF)
+		return false
 	end
 
 	if not antiPush(self, item, count, fromPosition, toPosition, fromCylinder, toCylinder) then
 		return false
 	end
 
-	return true
-end
-
-function Player:onItemMoved(item, count, fromPosition, toPosition, fromCylinder, toCylinder)
-	if IsRunningGlobalDatapack() then
-		-- The Secret Library Quest
-		if toPosition == Position(32460, 32928, 7) and item.itemid == 3578 then
-			toPosition:sendMagicEffect(CONST_ME_HEARTS)
-			self:say("You feed the turtle, now you may pass.", TALKTYPE_MONSTER_SAY)
-			Game.setStorageValue(Storage.Quest.U11_80.TheSecretLibrary.SmallIslands.Turtle, os.time() + 10 * 60)
-			item:remove(1)
-		end
-
-		-- Cults of Tibia begin
-		local frompos = Position(33023, 31904, 14)
-		local topos = Position(33052, 31932, 15)
-		local removeItem = false
-		if self:getPosition():isInRange(frompos, topos) and item:getId() == 23729 then
-			local tile = Tile(toPosition)
-			if tile then
-				local tileBoss = tile:getTopCreature()
-				if tileBoss and tileBoss:isMonster() then
-					if tileBoss:getName():lower() == "the remorseless corruptor" then
-						tileBoss:addHealth(-17000)
-						tileBoss:remove()
-						local monster = Game.createMonster("The Corruptor of Souls", toPosition)
-						if not monster then
-							return false
-						end
-						removeItem = true
-						monster:registerEvent("CheckTile")
-						if Game.getStorageValue("healthSoul") > 0 then
-							monster:addHealth(-(monster:getHealth() - Game.getStorageValue("healthSoul")))
-						end
-						Game.setStorageValue("CheckTile", os.time() + 30)
-					elseif tileBoss:getName():lower() == "the corruptor of souls" then
-						Game.setStorageValue("CheckTile", os.time() + 30)
-						removeItem = true
-					end
-				end
-			end
-			if removeItem then
-				item:remove(1)
-			end
-		end
-		-- Cults of Tibia end
-	end
 	return true
 end
 
@@ -544,12 +493,6 @@ function Player:onGainExperience(target, exp, rawExp)
 		self:addCondition(soulCondition)
 	end
 
-	-- Forge Stack Bonus
-	local stack = target:getForgeStack()
-	if stack >= 1 and stack <= 15 then
-		exp = exp * (1 + math.min(stack * 10, 150) / 100)
-	end
-
 	-- Apply XP Boost (Store or Daily Reward)
 	useStaminaXpBoost(self)
 
@@ -589,6 +532,16 @@ function Player:onGainExperience(target, exp, rawExp)
 		end
 	end
 
+	-- Forge Stack Bonus
+	local stackBonus = 0
+	if target:getForgeStack() > 0 then
+		local stack = target:getForgeStack()
+		if stack >= 1 and stack <= 15 then
+			stackBonus = math.min(stack * 10, 150)
+			exp = exp * (1 + stackBonus / 100)
+		end
+	end
+
 	-- Soul War Experience by Taint
 	if SoulWarQuest then
 		local monsterType = target:getType()
@@ -598,6 +551,71 @@ function Player:onGainExperience(target, exp, rawExp)
 				local taintBoost = SoulWarQuest.taintExperienceBoostMap[taintLevel] and SoulWarQuest.taintExperienceBoostMap[taintLevel].boost or 0
 				exp = exp * (1 + taintBoost / 100)
 			end
+		end
+	end
+
+	-- Rotten Blood Taint System: Experience Bonus ONLY in Rotten Areas
+	local function isInRottenBloodArea(player)
+		local pos = player:getPosition()
+		-- Upper left area: (33800, 31653) to (33941, 31771) floors 14 and 15
+		local upperLeft = (pos.x >= 33800 and pos.x <= 33941 and pos.y >= 31653 and pos.y <= 31771 and (pos.z == 14 or pos.z == 15))
+		-- Lower left area: (33800, 31809) to (33937, 31931) floors 14 and 15
+		local lowerLeft = (pos.x >= 33800 and pos.x <= 33937 and pos.y >= 31809 and pos.y <= 31931 and (pos.z == 14 or pos.z == 15))
+		return upperLeft or lowerLeft
+	end
+
+	local taintExperienceBoostMap = {
+		[1] = { boost = 0 },
+		[2] = { boost = 0 },
+		[3] = { boost = 0 },
+		[4] = { boost = 0 },
+		[5] = { boost = 5 },
+		[6] = { boost = 10 },
+		[7] = { boost = 15 },
+		[8] = { boost = 20 },
+		[9] = { boost = 25 },
+	}
+
+	local bakragoreMonsters = {
+		"sopping corpus",
+		"oozing corpus",
+		"mycobiontic beetle",
+		"bloated man-maggot",
+		"murcion",
+		"walking pillar",
+		"darklight matter",
+		"darklight source",
+		"darklight striker",
+		"vemiath",
+		"darklight emitter",
+		"darklight construct",
+		"wandering pillar",
+		"converter",
+		"chagorz",
+		"oozing carcass",
+		"sopping carcass",
+		"rotten man-maggot",
+		"meandering mushroom",
+		"ichgahal",
+		"bakragore",
+	}
+
+	local monsterName = target:getName():lower()
+	-- ONLY apply taint bonus if player is IN Rotten Blood areas AND killing Rotten monsters
+	if table.contains(bakragoreMonsters, monsterName) and isInRottenBloodArea(self) then
+		-- Get taint from BOTH sources (KV and Condition) and use the highest
+		local kv = self:kv():scoped("rotten-blood-quest")
+		local taintKV = kv:get("taints") or 0
+		local taintCondition = 0
+		local condition = self:getCondition(CONDITION_BAKRAGORE, CONDITIONID_DEFAULT)
+		if condition then
+			taintCondition = condition:getParameter(CONDITION_PARAM_SUBID) or 0
+		end
+		local taints = math.max(taintKV, taintCondition)
+
+		if taints and taints >= 1 and taints <= 9 then
+			local boost = taintExperienceBoostMap[taints] and taintExperienceBoostMap[taints].boost or 0
+			exp = exp * (1 + boost / 100)
 		end
 	end
 

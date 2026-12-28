@@ -6,7 +6,7 @@ nao existem nem no Rust (refs.rs/functions) nem nas libs Lua (data/libs/**).
 Fontes:
   1. IMPLEMENTADOS no Rust: usa tools/lua_audit/coverage_matrix.json (gerado
      por coverage_matrix.py).
-  2. DEFINIDOS em Lua libs: varre data/libs/** e data-otservbr-global/lib/**
+  2. DEFINIDOS em Lua libs: varre data/libs/** e data-global/lib/**
      procurando padroes:
         Class.method = function(...)
         Class:method = function(...)
@@ -76,7 +76,7 @@ RE_LUA_CLASS_DECL = re.compile(
 
 LUA_LIB_ROOTS = [
     "data/libs",
-    "data-otservbr-global/lib",
+    "data-global/lib",
 ]
 
 
@@ -192,15 +192,15 @@ RE_ASSIGN_CONSTR = re.compile(
 
 DATAPACK_ROOTS = [
     "data/scripts",
-    "data-otservbr-global/scripts",
+    "data-global/scripts",
     "data/npclib",
     "data/events",
     "data/modules",
     "data/chatchannels",
-    "data-otservbr-global/npc",
-    "data-otservbr-global/monster",
-    "data-otservbr-global/startup",
-    "data-otservbr-global/world",
+    "data-global/npc",
+    "data-global/monster",
+    "data-global/startup",
+    "data-global/world",
 ]
 
 LINE_OF_CACHE = {}

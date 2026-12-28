@@ -28,7 +28,7 @@ services:
     volumes:
       # Tira o :ro — datapack mutavel (server pode escrever, voce edita do host)
       - ${DATAPACK_PATH:-../data}:/app/data
-      - ${DATAPACK_GLOBAL_PATH:-../data-otservbr-global}:/app/data-otservbr-global
+      - ${DATAPACK_GLOBAL_PATH:-../data-global}:/app/data-global
       # Mount do schema pra rodar comandos adhoc (apenas referencia, nao executa)
       - ../schema.sql:/app/schema.sql:ro
     # Permite usar gdb/strace/perf attached ao container para debug

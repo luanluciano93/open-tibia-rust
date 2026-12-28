@@ -12,7 +12,7 @@
 
 | Camada | Status | Detalhe |
 |--------|--------|---------|
-| **Codigo** | Verde | 187.0k LOC (297 arquivos), 0 warnings, 4.197 testes PASS, 0 `unimplemented!()` |
+| **Codigo** | Verde | 186.9k LOC (297 arquivos), 0 warnings, 4.199 testes PASS, 0 `unimplemented!()` |
 | **Protocolo** | Verde | 106/106 C2S, 70/70 S2C. O cross-val 404/404 e do 15.24 contra o Canary; o 15.30 ainda nao foi comparado |
 | **Lua bindings** | Verde | 1.389 dos 1.390 metodos do Crystal; os sem efeito estao em `docs/CRYSTAL_PORT.md` |
 | **Testes ao vivo** | Verde | Test harness 259/259 self-replay; replay vs C++ Canary 100% (3 SKIPs documentados) |
@@ -407,8 +407,8 @@ Nao causam crash; afetam balanceamento.
 
 ### D4. Datapack updates — variavel — Conteudo
 
-Datapack atual e snapshot do Canary OTServBR; a migracao para o do Crystal e a etapa 8 do porte. Atualizacoes upstream (novas quests,
-spells, items) podem ser portadas conforme upstream lanca.
+O datapack e o do Crystal `bd77467a`, com as diferencas listadas na "Etapa 8" de `docs/CRYSTAL_PORT.md`. Atualizacoes
+do Crystal podem ser trazidas comparando `data/` e `data-global/` com esse commit.
 
 ### D5. Performance polish — M — Codigo
 
