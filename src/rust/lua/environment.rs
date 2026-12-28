@@ -637,6 +637,86 @@ fn register_enums(lua: &Lua) -> Result<()> {
     set_enum!("SPELLGROUP_HEALING", 2);
     set_enum!("SPELLGROUP_SUPPORT", 3);
     set_enum!("SPELLGROUP_SPECIAL", 4);
+    set_enum!("SPELLGROUP_CONJURE", 5);
+    set_enum!("SPELLGROUP_CRIPPLING", 6);
+    set_enum!("SPELLGROUP_FOCUS", 7);
+    set_enum!("SPELLGROUP_ULTIMATESTRIKES", 8);
+    set_enum!("SPELLGROUP_BURSTS_OF_NATURE", 10);
+    set_enum!("SPELLGROUP_GREAT_BEAMS", 9);
+    set_enum!("SPELLGROUP_STANCE", 11);
+
+    // 15.25: stances (C++ Stance_t), virtues and the banners
+    set_enum!("WHEEL_GRADE_NONE", 0);
+    set_enum!("WHEEL_GRADE_REGULAR", 1);
+    set_enum!("WHEEL_GRADE_UPGRADED", 2);
+    set_enum!("WHEEL_GRADE_MAX", 3);
+    set_enum!("STANCE_NONE", 0);
+    set_enum!("STANCE_PROTECTOR", 1);
+    set_enum!("STANCE_BLOOD_RAGE", 2);
+    set_enum!("STANCE_DIVINE_DEFIANCE", 3);
+    set_enum!("STANCE_SHARPSHOOTER", 4);
+    set_enum!("STANCE_EXPOSE_WEAKNESS", 5);
+    set_enum!("STANCE_SAP_STRENGTH", 6);
+    set_enum!("STANCE_MASTER_OF_FLAMES", 7);
+    set_enum!("STANCE_MASTER_OF_THUNDER", 8);
+    set_enum!("STANCE_MASTER_OF_DECAY", 9);
+    set_enum!("STANCE_SHARED_CONSERVATION", 10);
+    set_enum!("STANCE_ELEMENTAL_SYNTHESIS", 11);
+    set_enum!("VIRTUE_NONE", 0);
+    set_enum!("VIRTUE_HARMONY", 1);
+    set_enum!("VIRTUE_JUSTICE", 2);
+    set_enum!("VIRTUE_SUSTAIN", 3);
+    set_enum!("BANNER_TYPE_NONE", 0);
+    set_enum!("BANNER_TYPE_BOSSDEFEATED", 1);
+    set_enum!("BANNER_TYPE_DEATHPVE", 2);
+    set_enum!("BANNER_TYPE_DEATHPVP", 3);
+    set_enum!("BANNER_TYPE_PLAYERKILLASSIST", 4);
+    set_enum!("BANNER_TYPE_PLAYERKILL", 5);
+    set_enum!("BANNER_TYPE_PLAYERATTACKING", 6);
+    set_enum!("BANNER_TYPE_TREASUREFOUND", 7);
+    set_enum!("BANNER_TYPE_GIFTOFLIFE", 8);
+    set_enum!("BANNER_TYPE_ATTACKSTOPPED", 9);
+    set_enum!("BANNER_TYPE_CAPACITYLIMIT", 10);
+    set_enum!("BANNER_TYPE_OUTOFAMMO", 11);
+    set_enum!("BANNER_TYPE_TARGETTOOCLOSE", 12);
+    set_enum!("BANNER_TYPE_OUTOFSOULPOINTS", 13);
+    set_enum!("BANNER_TYPE_TUTORIALCOMPLETE", 14);
+    set_enum!("BANNER_TYPE_WEEKLY_TASK_ANY_CREATURE", 15);
+    set_enum!("BANNER_TYPE_PROMOTION_GRANTED", 16);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_NONE", 0);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_BANNER_INFO", 1);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_ACHIEVEMENT", 2);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_TITLE", 3);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_LEVEL", 4);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_SKILL", 5);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_BESTIARY_PROGRESS", 6);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_BOSSTIARY_PROGRESS", 7);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_QUEST", 8);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_COSMETIC", 9);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_PROFICIENCY", 10);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_BOUNTY_TASK", 11);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_WEEKLY_TASK_SPECIFIC", 12);
+    set_enum!("SCREENSHOT_AND_BANNER_TYPE_SPELL", 13);
+    set_enum!("AttrSubId_None", 0);
+    set_enum!("AttrSubId_TrainParty", 1);
+    set_enum!("AttrSubId_ProtectParty", 2);
+    set_enum!("AttrSubId_EnchantParty", 3);
+    set_enum!("AttrSubId_JeanPierreMagic", 4);
+    set_enum!("AttrSubId_JeanPierreMelee", 5);
+    set_enum!("AttrSubId_JeanPierreDistance", 6);
+    set_enum!("AttrSubId_JeanPierreDefense", 7);
+    set_enum!("AttrSubId_JeanPierreFishing", 8);
+    set_enum!("AttrSubId_BloodRageProtector", 9);
+    set_enum!("AttrSubId_Sharpshooter", 10);
+    set_enum!("AttrSubId_SwiftFoot", 11);
+    set_enum!("AttrSubId_DivineDefiance", 12);
+    set_enum!("AttrSubId_SorcererMasterOfFlames", 13);
+    set_enum!("AttrSubId_SorcererMasterOfThunder", 14);
+    set_enum!("AttrSubId_SorcererMasterOfDecay", 15);
+    set_enum!("AttrSubId_DruidSharedConservation", 16);
+    set_enum!("AttrSubId_DruidElementalSynthesis", 17);
+    set_enum!("AttrSubId_SorcererSapStrengthAura", 18);
+    set_enum!("AttrSubId_SorcererExposeWeaknessAura", 19);
 
     // ── Weapon types ───────────────────────────────────────────
     set_enum!("WEAPON_NONE", 0);
@@ -847,6 +927,9 @@ fn register_enums(lua: &Lua) -> Result<()> {
     set_enum!("COMBAT_PARAM_AGGRESSIVE", 7);
     set_enum!("COMBAT_PARAM_DISPEL", 8);
     set_enum!("COMBAT_PARAM_USECHARGES", 9);
+    set_enum!("COMBAT_PARAM_CASTSOUND", 10);
+    set_enum!("COMBAT_PARAM_IMPACTSOUND", 11);
+    set_enum!("COMBAT_PARAM_CHAIN_EFFECT", 12);
 
     // ── CombatFormula ──────────────────────────────────────────
     set_enum!("COMBAT_FORMULA_UNDEFINED", 0);
@@ -859,6 +942,8 @@ fn register_enums(lua: &Lua) -> Result<()> {
     set_enum!("CALLBACK_PARAM_SKILLVALUE", 2);
     set_enum!("CALLBACK_PARAM_TARGETTILE", 3);
     set_enum!("CALLBACK_PARAM_TARGETCREATURE", 4);
+    set_enum!("CALLBACK_PARAM_CHAINVALUE", 5);
+    set_enum!("CALLBACK_PARAM_CHAINPICKER", 6);
 
     // ── Monster event types (para revscriptsys.lua) ────────────
     set_enum!("MONSTERS_EVENT_THINK", 0);
@@ -1024,6 +1109,13 @@ fn register_enums(lua: &Lua) -> Result<()> {
     set_enum!("CONST_ANI_DIAMONDARROW", 57);
     set_enum!("CONST_ANI_SPECTRALBOLT", 58);
     set_enum!("CONST_ANI_ROYALSTAR", 59);
+    set_enum!("CONST_ANI_CANDYCANE", 61);
+    set_enum!("CONST_ANI_CHERRYBOMB", 62);
+    set_enum!("CONST_ANI_SHATTERSTORMARROW", 64);
+    set_enum!("CONST_ANI_FIRESTORMARROW", 65);
+    set_enum!("CONST_ANI_TERRASTORMARROW", 66);
+    set_enum!("CONST_ANI_FROSTSTORMARROW", 67);
+    set_enum!("CONST_ANI_THUNDERSTORMARROW", 68);
 
     // ── MagicEffect types (CONST_ME_*) ──────────────────────────
     set_enum!("CONST_ME_NONE", 255);

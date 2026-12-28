@@ -1,20 +1,11 @@
 //! Weapon damage formulas mirrored from Canary `weapons.cpp`.
 
 use crate::combat::DamageFormula;
-use crate::enums::combat::FightMode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DamageSplit {
     pub physical: i32,
     pub elemental: i32,
-}
-
-pub fn attack_factor(fight_mode: FightMode) -> f32 {
-    match fight_mode {
-        FightMode::Attack => 1.0,
-        FightMode::Balanced => 0.75,
-        FightMode::Defense => 0.5,
-    }
 }
 
 pub fn max_weapon_damage(
@@ -268,13 +259,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_attack_factor_matches_canary() {
-        assert_eq!(attack_factor(FightMode::Attack), 1.0);
-        assert_eq!(attack_factor(FightMode::Balanced), 0.75);
-        assert_eq!(attack_factor(FightMode::Defense), 0.5);
-    }
-
-    #[test]
     fn test_melee_damage_scales_with_attack() {
         let low = roll_melee_damage(100, 90, 20, 0, 1.0, 1);
         let high = roll_melee_damage(100, 90, 40, 0, 1.0, 1);
@@ -332,14 +316,6 @@ mod tests {
         assert!(high > low);
         // Diff aproximada deve ser ~(500-50)/5 = 90
         assert!((high - low) >= 80);
-    }
-
-    #[test]
-    fn test_attack_factor_balanced_is_three_quarters() {
-        // Verifica que cada fight mode da o factor exato
-        assert!((attack_factor(FightMode::Attack) - 1.0).abs() < f32::EPSILON);
-        assert!((attack_factor(FightMode::Balanced) - 0.75).abs() < f32::EPSILON);
-        assert!((attack_factor(FightMode::Defense) - 0.5).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -726,17 +702,6 @@ mod tests {
         assert_eq!(a, b);
         let c = DamageSplit { physical: 10, elemental: 6 };
         assert_ne!(a, c);
-    }
-
-    #[test]
-    fn test_attack_factor_partial_eq_via_match() {
-        // Sanity: cada FightMode mapeia para um f32 distinto.
-        let a = attack_factor(FightMode::Attack);
-        let b = attack_factor(FightMode::Balanced);
-        let d = attack_factor(FightMode::Defense);
-        assert!(a > b);
-        assert!(b > d);
-        assert!(d > 0.0);
     }
 
     #[test]

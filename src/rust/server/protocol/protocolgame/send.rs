@@ -164,6 +164,12 @@ pub fn send_game_world(
     // 0xC7 — Houses info
     send_houses_info(msg, 0, 0, &[]);
 
+    // 0xC1 — Monk status and active stances. C++ sends the three before the
+    // player appears; harmony and serene have no state in this server yet.
+    send_harmony_protocol(msg, 0);
+    send_serene_protocol(msg, false);
+    send_stance_protocol(msg, &player.active_stance_spell_ids());
+
     // 0xA2 — Icons (condition icons from active conditions)
     let mut condition_icons: u64 = 0;
     for condition in &creature.conditions {
@@ -3175,6 +3181,13 @@ pub fn send_coin_balance_data(
     msg.write_u32(reserved_auction);
 }
 
+/// 0xEE — RESOURCE_COIN_NORMAL (0x5A) and RESOURCE_COIN_TRANSFERRABLE (0x5B),
+/// sent by C++ sendCoinBalance right after 0xDF.
+pub fn send_coin_resources(msg: &mut OutputMessage, normal: u32, transferable: u32) {
+    send_resource_balance(msg, 0x5A, u64::from(normal));
+    send_resource_balance(msg, 0x5B, u64::from(transferable));
+}
+
 /// 0xF9 — Market accept offer (SERVER_MARKET_BROWSE para item).
 /// C++ sendMarketAcceptOffer: envia confirmacao de oferta aceita.
 pub fn send_market_accept_offer(
@@ -4424,11 +4437,15 @@ pub fn send_serene_protocol(msg: &mut OutputMessage, is_serene: bool) {
     msg.write_u8(if is_serene { 0x01 } else { 0x00 });
 }
 
-/// 0xC1 — Monk status: virtue (SERVER_MONK_STATUS sub 2).
-pub fn send_virtue_protocol(msg: &mut OutputMessage, virtue_value: u8) {
+/// 0xC1 — Active stances (SERVER_MONK_STATUS sub 2, 15.25).
+/// Always the complete set of highlighted spell ids; an empty list clears it.
+pub fn send_stance_protocol(msg: &mut OutputMessage, spell_ids: &[u16]) {
     msg.write_u8(0xC1);
     msg.write_u8(0x02);
-    msg.write_u8(virtue_value);
+    msg.write_u8(spell_ids.len() as u8);
+    for &spell_id in spell_ids {
+        msg.write_u16(spell_id);
+    }
 }
 
 /// 0xC6 — Houses info (SERVER_CYCLOPEDIA_HOUSES_INFO).
@@ -5168,7 +5185,8 @@ pub fn send_cyclopedia_character_offence_stats(msg: &mut OutputMessage) {
 
 /// 0xDA type 14 — Defence stats.
 /// C++ sendCyclopediaCharacterDefenceStats: dodge doubles + magic shield + armor
-/// + mitigation + absorb table. Sem implementacao real, envia "no data" em vez
+/// + mitigation + absorb table (15.25: sem o u16 zero apos a defesa da roda e
+/// sem o sexto double, o do fight mode). Sem implementacao real, envia "no data" em vez
 /// de payload malformado (byte-level errado no formato anterior).
 pub fn send_cyclopedia_character_defence_stats(msg: &mut OutputMessage) {
     send_cyclopedia_character_no_data(msg, 14, 1);
@@ -5791,6 +5809,27 @@ pub fn send_screenshot_banner_proficiency(msg: &mut OutputMessage, item_id: u16,
     msg.write_u8(0x0A); // SCREENSHOT_AND_BANNER_TYPE_PROFICIENCY = 10
     msg.write_u16(item_id);
     msg.write_string(message);
+}
+
+/// 0x75 sub 11 — Bounty task finished (15.25).
+pub fn send_banner_bounty_task(msg: &mut OutputMessage, race_id: u16) {
+    msg.write_u8(0x75);
+    msg.write_u8(0x0B); // SCREENSHOT_AND_BANNER_TYPE_BOUNTY_TASK
+    msg.write_u16(race_id);
+}
+
+/// 0x75 sub 12 — Weekly task for a specific creature finished (15.25).
+pub fn send_banner_weekly_task(msg: &mut OutputMessage, race_id: u16) {
+    msg.write_u8(0x75);
+    msg.write_u8(0x0C); // SCREENSHOT_AND_BANNER_TYPE_WEEKLY_TASK_SPECIFIC
+    msg.write_u16(race_id);
+}
+
+/// 0x75 sub 13 — New spell available (15.25). The id is a u32 here.
+pub fn send_banner_spell(msg: &mut OutputMessage, spell_id: u16) {
+    msg.write_u8(0x75);
+    msg.write_u8(0x0D); // SCREENSHOT_AND_BANNER_TYPE_SPELL
+    msg.write_u32(u32::from(spell_id));
 }
 
 // ════════════════════════════════════════════════════════════════════════════════

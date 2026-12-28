@@ -1,7 +1,7 @@
 //! Protocol Game opcodes — C2S (Client) and S2C (Server).
 //!
 //! Enums validadas contra TibiaTrace ClientOpcodes.hpp / ServerOpcodes.hpp.
-//! Somente protocolo mais recente (15.24+) — branches oldProtocol IGNORADAS.
+//! Somente protocolo mais recente (15.25+) — branches oldProtocol IGNORADAS.
 
 // ════════════════════════════════════════════════════════════════════════════════
 // Client -> Server (C2S) opcodes

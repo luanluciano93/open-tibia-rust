@@ -1573,12 +1573,14 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
             receiver,
             channel_id,
             text,
+            aim_position,
         } => Some(PlayerToWorldMessage::Say {
             player_id,
             text,
             speak_type,
             receiver,
             channel_id,
+            aim_position,
         }),
 
         // Combate
@@ -1594,12 +1596,10 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
             Some(PlayerToWorldMessage::CancelAttackAndFollow { player_id })
         }
         GamePacket::FightModes {
-            fight_mode,
             chase_mode,
             secure_mode,
         } => Some(PlayerToWorldMessage::FightModes {
             player_id,
-            fight_mode,
             chase_mode,
             secure_mode,
         }),
@@ -3903,14 +3903,12 @@ mod tests {
         let result = convert_to_world_message(
             5,
             GamePacket::FightModes {
-                fight_mode: 1,
                 chase_mode: 2,
                 secure_mode: 3,
             },
         );
         let Some(PlayerToWorldMessage::FightModes {
             player_id,
-            fight_mode,
             chase_mode,
             secure_mode,
         }) = result
@@ -3918,7 +3916,6 @@ mod tests {
             panic!("esperava FightModes");
         };
         assert_eq!(player_id, 5);
-        assert_eq!(fight_mode, 1);
         assert_eq!(chase_mode, 2);
         assert_eq!(secure_mode, 3);
     }
@@ -3932,6 +3929,7 @@ mod tests {
                 receiver: "Bob".to_string(),
                 channel_id: 5,
                 text: "hi".to_string(),
+                aim_position: Some(Position::new(100, 200, 7)),
             },
         );
         let Some(PlayerToWorldMessage::Say {
@@ -3940,6 +3938,7 @@ mod tests {
             speak_type,
             receiver,
             channel_id,
+            aim_position,
         }) = result
         else {
             panic!("esperava Say");
@@ -3949,6 +3948,7 @@ mod tests {
         assert_eq!(speak_type, 1);
         assert_eq!(receiver, "Bob");
         assert_eq!(channel_id, 5);
+        assert_eq!(aim_position, Some(Position::new(100, 200, 7)));
     }
 
     #[test]

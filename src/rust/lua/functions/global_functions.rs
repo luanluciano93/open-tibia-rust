@@ -880,17 +880,16 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
             if combat_type == crate::enums::combat::CombatType::Healing {
                 let heal = damage.abs();
                 crate::lua::world_bridge::with_world_mut(|w| {
-                    if let Some(c) = w.creatures.get_mut(&target) {
-                        c.health = (c.health + heal).min(c.health_max);
-                    }
+                    crate::game::combat_system::heal_creature(w, target, heal, 0);
                 });
             } else {
-                crate::combat::push_pending_damage(crate::combat::PendingDamage {
+                crate::combat::queue_script_damage(crate::combat::ScriptDamage {
                     attacker_id: attacker,
                     target_id: target,
                     amount: damage.abs(),
                     damage_type: combat_type,
-                    tick,
+                    origin: crate::enums::combat::CombatOrigin::Spell,
+                    blocked_by_armor: false,
                 });
             }
             Ok(true)
@@ -990,12 +989,13 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
             for (tid, _pos) in &targets {
                 let seed = ((caster_id as u64) << 32) ^ (*tid as u64) ^ tick;
                 let damage = crate::combat::combat::DamageFormula::roll_damage(lo, hi, seed).abs();
-                crate::combat::push_pending_damage(crate::combat::PendingDamage {
+                crate::combat::queue_script_damage(crate::combat::ScriptDamage {
                     attacker_id: caster_id,
                     target_id: *tid,
                     amount: damage,
                     damage_type: combat_type,
-                    tick,
+                    origin: crate::enums::combat::CombatOrigin::Spell,
+                    blocked_by_armor: false,
                 });
             }
 
@@ -1043,17 +1043,16 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
 
             if combat_type == crate::enums::combat::CombatType::Healing {
                 crate::lua::world_bridge::with_world_mut(|w| {
-                    if let Some(c) = w.creatures.get_mut(&target_id) {
-                        c.health = (c.health + damage.abs()).min(c.health_max);
-                    }
+                    crate::game::combat_system::heal_creature(w, target_id, damage.abs(), 0);
                 });
             } else {
-                crate::combat::push_pending_damage(crate::combat::PendingDamage {
+                crate::combat::queue_script_damage(crate::combat::ScriptDamage {
                     attacker_id: caster_id,
                     target_id,
                     amount: damage.abs(),
                     damage_type: combat_type,
-                    tick,
+                    origin: crate::enums::combat::CombatOrigin::Spell,
+                    blocked_by_armor: false,
                 });
             }
 
@@ -1202,12 +1201,13 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
             for (tid, _pos) in &targets {
                 let seed = ((caster_id as u64) << 32) ^ (*tid as u64) ^ tick;
                 let damage = crate::combat::combat::DamageFormula::roll_damage(lo, hi, seed).abs();
-                crate::combat::push_pending_damage(crate::combat::PendingDamage {
+                crate::combat::queue_script_damage(crate::combat::ScriptDamage {
                     attacker_id: caster_id,
                     target_id: *tid,
                     amount: damage,
                     damage_type: combat_type,
-                    tick,
+                    origin: crate::enums::combat::CombatOrigin::Spell,
+                    blocked_by_armor: false,
                 });
             }
 

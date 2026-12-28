@@ -64,12 +64,12 @@ impl Default for ServerConfig {
             account_name: String::new(),
             password: String::new(),
             character_name: String::new(),
-            // Tibia 15.24 — MUST match Canary `core.hpp::CLIENT_VERSION` exactly.
+            // Tibia 15.25 — MUST match Crystal `core.hpp::CLIENT_VERSION` exactly.
             // If clientVersion != CLIENT_VERSION, `protocolgame.cpp:908` disconnects.
             // version ≥ 1334 skips the legacy `datRevision` u16 field.
-            protocol_version: 1524,
-            client_version: 1524,
-            client_version_string: "15.24".to_string(),
+            protocol_version: 1525,
+            client_version: 1525,
+            client_version_string: "15.25".to_string(),
             server_name: "OTServBR-Global\n".to_string(),
         }
     }

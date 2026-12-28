@@ -544,6 +544,7 @@ pub enum PlayerToWorldMessage {
         speak_type: u8,
         receiver: String,
         channel_id: u16,
+        aim_position: Option<Position>,
     },
 
     // Combate
@@ -560,7 +561,6 @@ pub enum PlayerToWorldMessage {
     },
     FightModes {
         player_id: CreatureId,
-        fight_mode: u8,
         chase_mode: u8,
         secure_mode: u8,
     },
@@ -4194,7 +4194,11 @@ impl GameWorld {
                 speak_type,
                 receiver,
                 channel_id,
+                aim_position,
             } => {
+                if let Some(player) = self.players.get_mut(&player_id) {
+                    player.spell_aim_position = aim_position;
+                }
                 self.log_statement(player_id, &receiver, channel_id, &text);
                 // Private message: C2S OTClient 1055+ uses 5=PRIVATE_TO with a
                 // receiver string. 16=PRIVATE_RED_TO is the GM red variant.
@@ -4252,16 +4256,12 @@ impl GameWorld {
             }
             PlayerToWorldMessage::FightModes {
                 player_id,
-                fight_mode,
                 chase_mode,
                 secure_mode,
             } => {
                 if let Some(player) = self.players.get_mut(&player_id) {
-                    player.fight_mode = match fight_mode {
-                        1 => FightMode::Attack,
-                        3 => FightMode::Defense,
-                        _ => FightMode::Balanced,
-                    };
+                    // C++ playerSetFightModes(id, FIGHTMODE_ATTACK, ...) since 15.25.
+                    player.fight_mode = FightMode::Attack;
                     player.chase_mode = chase_mode != 0;
                     player.secure_mode = secure_mode != 0;
                 }
@@ -9605,7 +9605,9 @@ impl GameWorld {
 
         // Verificar se e uma spell (palavras magicas)
         if speak_type <= 0x03 {
-            if let Some(spell) = crate::game::spell_registry::find_spell(&text) {
+            if let Some((spell, spell_param)) =
+                crate::game::spell_registry::find_spell_with_param(&text)
+            {
                 let current_tick = self.tick_count;
                 // toggleLearnSpells: every instant spell has to be learned first.
                 if crate::config::get_boolean("toggleLearnSpells")
@@ -9642,21 +9644,20 @@ impl GameWorld {
                 }
 
                 // Check spell group exhaustion
-                let spell_group: u8 = match spell.group.as_str() {
-                    "attack" => 1, "healing" => 2, "support" => 3, _ => 0,
-                };
-                if spell_group > 0 {
-                    let group_exhausted = self.players.get(&player_id)
-                        .and_then(|p| p.spell_group_cooldowns.get(&spell_group))
-                        .copied()
-                        .is_some_and(|expires_at| expires_at > current_tick);
-                    if group_exhausted {
-                        self.send_to_player(player_id, WorldToPlayerMessage::TextMessage {
-                            text: "You are still exhausted.".into(),
-                            message_type: 21, // MESSAGE_FAILURE (C++ value)
-                        });
-                        return;
-                    }
+                use crate::game::spell_registry::spell_group_id;
+                let spell_group = spell_group_id(&spell.group);
+                let secondary_group = spell_group_id(&spell.extra.secondary_group);
+                let group_exhausted = self.players.get(&player_id).is_some_and(|p| {
+                    [spell_group, secondary_group].iter().any(|group| {
+                        *group > 0
+                            && p.spell_group_cooldowns
+                                .get(group)
+                                .is_some_and(|expires_at| *expires_at > current_tick)
+                    })
+                });
+                if group_exhausted {
+                    self.send_text_message(player_id, 21, "You are still exhausted.");
+                    return;
                 }
 
                 // Verificar mana
@@ -9694,6 +9695,47 @@ impl GameWorld {
                     );
                     return;
                 }
+
+                let requirement = self.players.get(&player_id).and_then(|p| {
+                    if p.group_id >= 2 {
+                        None
+                    } else if p.magic_level < spell.extra.magic_level {
+                        Some("You do not have enough magic level.")
+                    } else {
+                        crate::game::spell_registry::check_spell_vocation(
+                            &spell.words,
+                            p.vocation_name(),
+                        )
+                        .err()
+                    }
+                });
+                let aim = self
+                    .players
+                    .get_mut(&player_id)
+                    .and_then(|p| p.spell_aim_position);
+                let spell_target = match requirement {
+                    Some(message) => Err(message),
+                    None => crate::game::spell_cast::resolve_target(
+                        self,
+                        player_id,
+                        spell,
+                        spell_param,
+                        aim,
+                    ),
+                };
+                let spell_target = match spell_target {
+                    Ok(target) => target,
+                    Err(message) => {
+                        self.send_text_message(player_id, 21, message);
+                        self.broadcast_in_range(
+                            &pos,
+                            9,
+                            7,
+                            WorldToPlayerMessage::MagicEffect { position: pos, effect_id: 3 },
+                        );
+                        return;
+                    }
+                };
 
                 // Gastar mana e aplicar progresso de magic level
                 let mana_after_cast = if let Some(creature) = self.creatures.get_mut(&player_id) {
@@ -9733,13 +9775,6 @@ impl GameWorld {
                 let cooldown_expiration_tick = self
                     .tick_count
                     .saturating_add((u64::from(effective_cd) + 49) / 50);
-                // Determine spell group from name/type
-                let spell_group: u8 = match spell.group.as_str() {
-                    "attack" => 1,
-                    "healing" => 2,
-                    "support" => 3,
-                    _ => 0,
-                };
                 // C++ Spell::groupCooldown: cada spell define seu proprio
                 // group cooldown via Lua (spell:groupCooldown(ms)). Antes
                 // Rust usava hardcoded 1000/2000ms ignorando o script —
@@ -9758,6 +9793,8 @@ impl GameWorld {
                     .tick_count
                     .saturating_add((u64::from(group_cooldown) + 49) / 50);
 
+                let magic_level_before =
+                    self.players.get(&player_id).map_or(0, |p| p.magic_level);
                 let (ml_up, magic_level) = if let Some(player) = self.players.get_mut(&player_id) {
                     player.mana = mana_after_cast;
                     player
@@ -9767,6 +9804,13 @@ impl GameWorld {
                         player
                             .spell_group_cooldowns
                             .insert(spell_group, group_expiry);
+                    }
+                    let secondary_ms = spell.extra.secondary_group_cooldown_ms;
+                    if secondary_group > 0 && secondary_ms > 0 {
+                        player.spell_group_cooldowns.insert(
+                            secondary_group,
+                            current_tick.saturating_add((u64::from(secondary_ms) + 49) / 50),
+                        );
                     }
                     let ml_up = player.add_magic_tries(spell.mana as u64);
                     (ml_up, player.magic_level)
@@ -9782,6 +9826,15 @@ impl GameWorld {
                         time: effective_cd,
                     },
                 );
+                if secondary_group > 0 && spell.extra.secondary_group_cooldown_ms > 0 {
+                    self.send_to_player(
+                        player_id,
+                        WorldToPlayerMessage::SpellGroupCooldown {
+                            group_id: secondary_group,
+                            time: spell.extra.secondary_group_cooldown_ms,
+                        },
+                    );
+                }
                 if spell_group > 0 && group_cooldown > 0 {
                     self.send_to_player(
                         player_id,
@@ -9831,7 +9884,7 @@ impl GameWorld {
                 let mut lua_handled = false;
                 if let Some(ref send_lua) = self.lua {
                     let lua = &send_lua.0;
-                    let spell_words = text.trim().to_lowercase();
+                    let spell_words = spell.words.clone();
                     if let Ok(spells_table) = lua.globals().get::<mlua::Table>("__spells") {
                         if let Ok(spell_table) =
                             spells_table.get::<mlua::Table>(spell_words.as_str())
@@ -9845,20 +9898,12 @@ impl GameWorld {
                                 let creature_ref =
                                     lua.create_userdata(crate::lua::refs::LuaPlayerRef(player_id));
                                 if let Ok(creature_ud) = creature_ref {
-                                    // variant arg — target creature id or nil
-                                    let var: mlua::Value = self
-                                        .creatures
-                                        .get(&player_id)
-                                        .and_then(|c| c.attack_target)
-                                        .map(|tid| {
-                                            lua.create_userdata(crate::lua::refs::LuaCreatureRef(
-                                                tid,
-                                            ))
-                                            .ok()
-                                            .map(mlua::Value::UserData)
-                                            .unwrap_or(mlua::Value::Nil)
-                                        })
-                                        .unwrap_or(mlua::Value::Nil);
+                                    let var = crate::game::spell_cast::create_variant(
+                                        lua,
+                                        &spell_target,
+                                        Some(&spell.name),
+                                    )
+                                    .unwrap_or(mlua::Value::Nil);
                                     if let Err(e) = callback.call::<bool>((creature_ud, var)) {
                                         tracing::warn!(
                                             "Spell Lua callback error for '{}': {}",
@@ -10094,8 +10139,15 @@ impl GameWorld {
                 // message directly from the cast path — the advance notification
                 // is dispatched via sendAdvancedDetails/sendStats and picked up
                 // by the client. Skip the text spam to match Canary's wire traffic.
-                let _ = ml_up;
-                let _ = magic_level;
+                if ml_up {
+                    let level = self.players.get(&player_id).map_or(0, |p| p.level);
+                    crate::game::stance_system::check_spell_unlocks(
+                        self,
+                        player_id,
+                        (level, magic_level_before),
+                        (level, magic_level),
+                    );
+                }
                 if let (Some(player), Some(creature)) = (
                     self.players.get(&player_id).cloned(),
                     self.creatures.get(&player_id).cloned(),
@@ -12137,6 +12189,14 @@ impl GameWorld {
         );
         self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
             data: msg2.as_bytes().to_vec(),
+        });
+
+        // The 15.x market reads how many coins can be offered from these
+        // resources, not from 0xDF.
+        let mut msg3 = crate::network::output::OutputMessage::new();
+        crate::server::protocol::protocolgame::send::send_coin_resources(&mut msg3, 0, 0);
+        self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
+            data: msg3.as_bytes().to_vec(),
         });
     }
 
@@ -15076,7 +15136,7 @@ fn refresh_inventory(world: &GameWorld, player_id: CreatureId) {
     }
 }
 
-fn send_stats_update(world: &GameWorld, player_id: CreatureId) {
+pub(crate) fn send_stats_update(world: &GameWorld, player_id: CreatureId) {
     if let (Some(player), Some(creature)) = (
         world.players.get(&player_id).cloned(),
         world.creatures.get(&player_id).cloned(),
@@ -15281,6 +15341,13 @@ pub fn check_level_up(world: &mut GameWorld, player_id: CreatureId) {
             ),
             message_type: 21, // MESSAGE_FAILURE
         },
+    );
+    let magic_level = world.players.get(&player_id).map_or(0, |p| p.magic_level);
+    crate::game::stance_system::check_spell_unlocks(
+        world,
+        player_id,
+        (old_level, magic_level),
+        (new_level, magic_level),
     );
 
     if let (Some(player), Some(creature)) = (

@@ -6,7 +6,7 @@
 
 use crate::combat::DamageFormula;
 use crate::creatures::monster::monster::{get_monster_type, MonsterSpell, MONSTER_TYPES};
-use crate::enums::combat::CombatType;
+use crate::enums::combat::{CombatOrigin, CombatType};
 use crate::enums::creature::RaceType;
 use crate::game::combat_formulas::{
     distance_hit_chance, roll_distance_damage_with_voc, roll_hit, roll_melee_damage_with_voc,
@@ -20,11 +20,13 @@ use crate::network::output::OutputMessage;
 use crate::server::protocol::protocolgame::send as game_send;
 use crate::utils::constants::SERVER_BEAT;
 use crate::utils::definitions::{CreatureId, Position};
-use mlua::{Lua, Table as LuaTable, Value as LuaValue};
+use mlua::{Table as LuaTable, Value as LuaValue};
 use tracing::error;
 
 const DEFAULT_ATTACK_VALUE: i32 = 7;
 const BLOCK_HIT_EFFECT_ID: u16 = 4;
+const CONST_ME_DODGE: u16 = 231;
+const MESSAGE_ATTENTION: u8 = 48;
 const WEAPON_DISTANCE: u8 = 5;
 const WEAPON_WAND: u8 = 6;
 const WEAPON_AMMO: u8 = 7;
@@ -312,6 +314,8 @@ pub(crate) struct AppliedDamage {
     pub position: Position,
     pub target_name: String,
     pub target_dead: bool,
+    /// The target dodged: nothing was applied and nothing should be shown.
+    pub dodged: bool,
 }
 
 /// Processa combate para todas criaturas com attack_target.
@@ -445,17 +449,22 @@ pub fn process_combat(world: &mut GameWorld) {
             DamageFormula::apply_resistance(reduced.max(1), defense.resistance_percent).max(0)
         };
 
-        let applied = match apply_damage(
+        let applied = match apply_damage_from(
             world,
             attacker_id,
             target_id,
             mitigated_damage,
             damage_type,
+            if is_ranged { CombatOrigin::Ranged } else { CombatOrigin::Melee },
             current_tick,
         ) {
             Some(applied) => applied,
             None => continue,
         };
+        if applied.dodged {
+            mark_attack_used(world, attacker_id, current_tick);
+            continue;
+        }
 
         if let Some(creature) = world.creatures.get_mut(&attacker_id) {
             creature.last_attack_tick = current_tick;
@@ -855,21 +864,26 @@ fn process_player_attack(
     }
 
     let damage_type = damage_type_for_profile(&profile, physical_damage, elemental_damage);
-    let applied = match apply_damage(
+    let applied = match apply_damage_from(
         world,
         attacker_id,
         target_id,
         final_damage,
         damage_type,
+        match profile.kind {
+            PlayerWeaponKind::Melee | PlayerWeaponKind::Fist => CombatOrigin::Melee,
+            PlayerWeaponKind::Distance => CombatOrigin::Ranged,
+            PlayerWeaponKind::Wand => CombatOrigin::Spell,
+        },
         current_tick,
     ) {
         Some(applied) => applied,
         None => return,
     };
-
-    // ── Wheel of Destiny post-damage hooks: Drain Body + Battle Healing ──
-    if applied.final_damage > 0 {
-        let _healed = apply_wheel_post_attack(world, attacker_id, target_id, applied.final_damage);
+    if applied.dodged {
+        mark_attack_used(world, attacker_id, current_tick);
+        process_weapon_action(world, attacker_id, &profile);
+        return;
     }
 
     // ── Weapon proficiency XP gain (C++ Player::addWeaponProficiencyExperience) ──
@@ -919,11 +933,17 @@ fn process_player_attack(
 
     mark_attack_used(world, attacker_id, current_tick);
 
-    // Deduct mana/soul costs
+    // Soul cost and, since 15.25, mana: the shot gives its mana cost back to the
+    // caster instead of spending it (C++ Weapon::onUsedWeapon).
     if profile.mana_cost > 0 || profile.soul_cost > 0 {
+        let mana_max = world
+            .creatures
+            .get(&attacker_id)
+            .map(|creature| creature.mana_max)
+            .unwrap_or(0);
         if let Some(player) = world.players.get_mut(&attacker_id) {
             if profile.mana_cost > 0 {
-                player.mana = (player.mana - profile.mana_cost as i32).max(0);
+                player.mana = (player.mana + profile.mana_cost as i32).min(mana_max);
             }
             if profile.soul_cost > 0 {
                 player.soul = player.soul.saturating_sub(profile.soul_cost);
@@ -931,7 +951,7 @@ fn process_player_attack(
         }
         if let Some(creature) = world.creatures.get_mut(&attacker_id) {
             if profile.mana_cost > 0 {
-                creature.mana = (creature.mana - profile.mana_cost as i32).max(0);
+                creature.mana = (creature.mana + profile.mana_cost as i32).min(mana_max);
             }
         }
         if let (Some(player), Some(creature)) = (
@@ -1396,7 +1416,6 @@ pub(crate) fn resolve_player_weapon_profile(
     })
 }
 
-#[allow(dead_code)]
 pub(crate) fn player_weapon_formula_input(
     world: &GameWorld,
     player_id: CreatureId,
@@ -1492,17 +1511,12 @@ fn invoke_weapon_callback(
     };
 
     let player_ref = lua.create_userdata(crate::lua::refs::LuaPlayerRef(attacker_id))?;
-    let variant = create_variant_number(lua, target_id)?;
+    let variant = crate::game::spell_cast::create_variant(
+        lua,
+        &crate::game::spell_cast::SpellTarget::Creature(target_id),
+        None,
+    )?;
     callback.call((player_ref, variant))
-}
-
-fn create_variant_number(lua: &Lua, target_id: CreatureId) -> mlua::Result<LuaValue> {
-    let variant_mt: LuaTable = lua.globals().get("Variant")?;
-    let variant = lua.create_table()?;
-    variant.set("_val", target_id)?;
-    variant.set("type", 1)?;
-    variant.set_metatable(Some(variant_mt));
-    Ok(LuaValue::Table(variant))
 }
 
 fn weapon_damage_modifier(
@@ -2155,7 +2169,7 @@ fn roll_healing_amount(
     DamageFormula::roll_damage(min, max, damage_seed(attacker_id, target_id, current_tick)).max(0)
 }
 
-fn heal_creature(world: &mut GameWorld, creature_id: CreatureId, amount: i32, effect_id: u16) {
+pub(crate) fn heal_creature(world: &mut GameWorld, creature_id: CreatureId, amount: i32, effect_id: u16) {
     if amount <= 0 {
         return;
     }
@@ -2322,16 +2336,20 @@ fn apply_monster_spell_damage(
         DamageFormula::apply_resistance(reduced.max(1), defense.resistance_percent).max(0)
     };
 
-    let Some(applied) = apply_damage(
+    let Some(applied) = apply_damage_from(
         world,
         attacker_id,
         target_id,
         mitigated_damage,
         damage_type,
+        if spell.is_melee() { CombatOrigin::Melee } else { CombatOrigin::Spell },
         current_tick,
     ) else {
         return;
     };
+    if applied.dodged {
+        return;
+    }
 
     if damage_type == CombatType::LifeDrain && applied.final_damage > 0 {
         heal_creature(world, attacker_id, applied.final_damage, 0);
@@ -2420,12 +2438,35 @@ fn calculate_attack_damage(
     None
 }
 
+/// [`apply_damage_from`] without an origin: no stance or mastery takes part.
 pub(crate) fn apply_damage(
     world: &mut GameWorld,
     attacker_id: CreatureId,
     target_id: CreatureId,
     amount: i32,
+    damage_type: CombatType,
+    tick: u64,
+) -> Option<AppliedDamage> {
+    apply_damage_from(
+        world,
+        attacker_id,
+        target_id,
+        amount,
+        damage_type,
+        CombatOrigin::None,
+        tick,
+    )
+}
+
+/// Take `amount` from the target. `origin` says what caused the damage, which
+/// decides whether the 15.25 rules (dodge, auras, Combat Mastery) apply.
+pub(crate) fn apply_damage_from(
+    world: &mut GameWorld,
+    attacker_id: CreatureId,
+    target_id: CreatureId,
+    amount: i32,
     _damage_type: CombatType,
+    origin: CombatOrigin,
     tick: u64,
 ) -> Option<AppliedDamage> {
     // Garantir que ambos permanecam em combat-active — next tick o
@@ -2435,6 +2476,51 @@ pub(crate) fn apply_damage(
     world.combat_active.insert(target_id);
 
     let mut amount = amount;
+
+    if amount > 0 && origin != CombatOrigin::None && attacker_id != target_id {
+        if crate::game::stance_system::dodges_attack(
+            world,
+            attacker_id,
+            target_id,
+            damage_seed(attacker_id, target_id, tick),
+        ) {
+            let target = world.creatures.get(&target_id)?;
+            let applied = AppliedDamage {
+                final_damage: 0,
+                hp_percent: target.health_percent(),
+                position: target.position,
+                target_name: target.name.clone(),
+                target_dead: false,
+                dodged: true,
+            };
+            world.broadcast_in_range(
+                &applied.position,
+                9,
+                7,
+                WorldToPlayerMessage::MagicEffect {
+                    position: applied.position,
+                    effect_id: CONST_ME_DODGE,
+                },
+            );
+            world.send_to_player(
+                target_id,
+                WorldToPlayerMessage::TextMessage {
+                    text: "You dodged an attack.".into(),
+                    message_type: MESSAGE_ATTENTION,
+                },
+            );
+            return Some(applied);
+        }
+        amount = crate::game::stance_system::modify_damage(
+            world,
+            attacker_id,
+            target_id,
+            _damage_type,
+            origin,
+            amount,
+            tick,
+        );
+    }
 
     if amount > 0 {
         if let (Some(player), Some(monster)) = (
@@ -2508,28 +2594,43 @@ pub(crate) fn apply_damage(
         );
     }
 
+    let ring_shield = world
+        .players
+        .get(&target_id)
+        .is_some_and(|player| player.total_abilities.mana_shield);
+    let gift_ready = world
+        .players
+        .get(&target_id)
+        .is_some_and(|player| player.wheel.has_gift_of_life(now_ms_i64()));
+    let health_damage = {
+        let target = world.creatures.get_mut(&target_id)?;
+        let mut remaining = amount.max(0);
+        let spell_shield = target.conditions.iter().any(|c| {
+            c.condition_type == crate::game::condition_system::ConditionType::ManaShield
+        });
+        if remaining > 0 && (spell_shield || ring_shield) {
+            let (absorbed, cost) = crate::game::stance_system::mana_shield_absorb(
+                spell_shield,
+                target.mana,
+                remaining,
+            );
+            target.mana -= cost;
+            remaining -= absorbed;
+        }
+        remaining
+    };
+    // Gift of Life has priority over Mana Buffer, as in C++ applyHealthChange.
+    let buffered = !gift_ready
+        && crate::game::stance_system::try_mana_buffer(world, target_id, health_damage, tick);
+
     let (position, target_name, health, hp_percent, mut target_dead) = {
         let target = world.creatures.get_mut(&target_id)?;
-        let position = target.position;
-        let target_name = target.name.clone();
-        if amount > 0 {
-            let has_mana_shield = target.conditions.iter().any(|c| {
-                c.condition_type == crate::game::condition_system::ConditionType::ManaShield
-            });
-            if has_mana_shield && target.mana > 0 {
-                let mana_absorb = amount.min(target.mana);
-                target.mana -= mana_absorb;
-                let remaining = amount - mana_absorb;
-                if remaining > 0 {
-                    target.health = target.health.saturating_sub(remaining).max(0);
-                }
-            } else {
-                target.health = target.health.saturating_sub(amount).max(0);
-            }
+        if health_damage > 0 && !buffered {
+            target.health = target.health.saturating_sub(health_damage).max(0);
         }
         (
-            position,
-            target_name,
+            target.position,
+            target.name.clone(),
             target.health,
             target.health_percent(),
             target.health <= 0,
@@ -2555,6 +2656,21 @@ pub(crate) fn apply_damage(
         .unwrap_or(health);
 
     sync_player_health(world, target_id, health);
+    let mana = world.creatures.get(&target_id).map(|c| c.mana);
+    if let (Some(player), Some(mana)) = (world.players.get_mut(&target_id), mana) {
+        player.mana = mana;
+    }
+
+    if amount > 0
+        && !target_dead
+        && matches!(
+            origin,
+            CombatOrigin::Spell | CombatOrigin::Melee | CombatOrigin::Ranged
+        )
+        && attacker_id != target_id
+    {
+        crate::game::stance_system::apply_crippling_aura(world, attacker_id, target_id, tick);
+    }
 
     if amount > 0 {
         if let Some(ref lua) = world.lua {
@@ -2585,7 +2701,120 @@ pub(crate) fn apply_damage(
         position,
         target_name,
         target_dead,
+        dodged: false,
     })
+}
+
+/// Apply the damage queued by Lua combats since the last call.
+///
+/// Scripts run with the world borrowed by the bindings and `apply_damage_from`
+/// calls Lua back, so the hit cannot land inside `combat:execute`; the tick
+/// loop calls this right after the phases that run scripts.
+pub(crate) fn process_script_damage(world: &mut GameWorld) {
+    for hit in crate::combat::take_script_damage() {
+        apply_script_damage(world, hit);
+    }
+}
+
+fn apply_script_damage(world: &mut GameWorld, hit: crate::combat::ScriptDamage) {
+    let crate::combat::ScriptDamage {
+        attacker_id,
+        target_id,
+        amount,
+        damage_type,
+        origin,
+        blocked_by_armor,
+    } = hit;
+    let alive = world
+        .creatures
+        .get(&target_id)
+        .is_some_and(|creature| creature.health > 0);
+    if !alive || amount <= 0 || world.npcs.contains_key(&target_id) {
+        return;
+    }
+    if damage_type == CombatType::ManaDrain {
+        drain_mana(world, target_id, amount, 0);
+        return;
+    }
+
+    let defense = defense_profile_for_target(world, target_id, damage_type);
+    let mut damage = amount;
+    if blocked_by_armor && damage_type == CombatType::PhysicalDamage {
+        damage -= i32::from(defense.armor);
+    }
+    let mut damage =
+        DamageFormula::apply_resistance(damage.max(0), defense.resistance_percent).max(0);
+    // Same halving as melee: player against player, except on a black skull.
+    if attacker_id != target_id && world.players.contains_key(&attacker_id) {
+        if let Some(target) = world.players.get(&target_id) {
+            const SKULL_BLACK: u8 = 5;
+            if target.skull != SKULL_BLACK {
+                damage /= 2;
+            }
+        }
+    }
+    if damage == 0 {
+        if let Some(position) = world.creatures.get(&target_id).map(|c| c.position) {
+            world.broadcast_in_range(
+                &position,
+                9,
+                7,
+                WorldToPlayerMessage::MagicEffect {
+                    position,
+                    effect_id: BLOCK_HIT_EFFECT_ID,
+                },
+            );
+        }
+        return;
+    }
+
+    let tick = world.tick_count;
+    let Some(applied) = apply_damage_from(
+        world,
+        attacker_id,
+        target_id,
+        damage,
+        damage_type,
+        origin,
+        tick,
+    ) else {
+        return;
+    };
+    if applied.dodged {
+        return;
+    }
+    if damage_type == CombatType::LifeDrain {
+        heal_creature(world, attacker_id, applied.final_damage, 0);
+    }
+    world.broadcast_in_range(
+        &applied.position,
+        9,
+        7,
+        WorldToPlayerMessage::CreatureHealth {
+            creature_id: target_id,
+            percent: applied.hp_percent,
+        },
+    );
+    send_target_stats_if_player(world, target_id, !applied.target_dead);
+    send_damage_messages(
+        world,
+        attacker_id,
+        target_id,
+        &applied.target_name,
+        applied.position,
+        damage_type,
+        applied.final_damage,
+        false,
+    );
+    if applied.target_dead {
+        handle_death(
+            world,
+            attacker_id,
+            target_id,
+            &applied.target_name,
+            &applied.position,
+        );
+    }
 }
 // ═══════════════════════════════════════════════════════════════════════
 // Wheel of Destiny — combat integration
@@ -2667,27 +2896,18 @@ fn apply_wheel_pre_attack(
 
     // Refresh conditional major_stats (Combat Mastery / Ballistic Mastery).
     let now = now_ms_i64();
-    let (mastery_major, ammo_type_opt) = match profile.kind {
-        PlayerWeaponKind::Melee | PlayerWeaponKind::Fist => (
-            Some(crate::creatures::player::wheel::WheelMajor::CriticalDmg2),
-            None,
-        ),
-        PlayerWeaponKind::Distance => (
-            // Ballistic Mastery bumps PhysicalDmg / HolyDmg (flat %, gated by
-            // ElementSensitiveReduction). The flat damage contribution happens
-            // via `check_element_sensitive_reduction` below, not here.
-            None,
-            Some(wheel_ammo_type_for_profile(profile)),
-        ),
-        PlayerWeaponKind::Wand => (None, None),
-    };
+    // Ballistic Mastery bumps PhysicalDmg / HolyDmg (flat %, gated by
+    // ElementSensitiveReduction). The flat damage contribution happens
+    // via `check_element_sensitive_reduction` below, not here.
+    let ammo_type_opt = (profile.kind == PlayerWeaponKind::Distance)
+        .then(|| wheel_ammo_type_for_profile(profile));
 
     if let Some(player) = world.players.get_mut(&attacker_id) {
         match profile.kind {
             PlayerWeaponKind::Melee | PlayerWeaponKind::Fist => {
                 player
                     .wheel
-                    .check_combat_mastery(profile.is_two_handed, now);
+                    .check_combat_mastery(now);
             }
             PlayerWeaponKind::Distance => {
                 if let Some(ammo) = ammo_type_opt {
@@ -2706,9 +2926,8 @@ fn apply_wheel_pre_attack(
 
     let mut bonus: i32 = 0;
 
-    // Combat Mastery (melee): `CriticalDmg2` is already a permil crit damage
-    // bonus applied elsewhere. For non-crit hits we instead pick up the Melee
     // `WheelMajor::Melee` / `WheelMajor::Distance` major stat (flat +dmg).
+    // Combat Mastery acts later, in `stance_system::modify_damage`.
     use crate::creatures::player::wheel::{WheelConvictionPerk, WheelMajor};
     match profile.kind {
         PlayerWeaponKind::Melee | PlayerWeaponKind::Fist => {
@@ -2738,93 +2957,9 @@ fn apply_wheel_pre_attack(
     }
 
     // Sanctuary / Focus / Avatar crit damage are layered in the spell path.
-    let _ = (target_is_monster, target_id, mastery_major, WheelConvictionPerk::FocusMastery);
+    let _ = (target_is_monster, target_id, WheelConvictionPerk::FocusMastery);
 
     bonus
-}
-
-/// Post-damage wheel hooks for player attackers: Drain Body leech + Battle
-/// Healing (passive knight heal on hit). Returns the HP healed to the attacker.
-fn apply_wheel_post_attack(
-    world: &mut GameWorld,
-    attacker_id: CreatureId,
-    target_id: CreatureId,
-    final_damage: i32,
-) -> i32 {
-    if final_damage <= 0 {
-        return 0;
-    }
-
-    // Gather target state: Drain Body debuff + BUFF_DAMAGERECEIVED /
-    // BUFF_DAMAGEDEALT aren't tracked per-monster in Rust yet, so we pass
-    // neutral values (matches C++ default when buffs are untouched: both 100).
-    let now = now_ms_i64() as u64;
-    let (target_is_monster, drain_stage) = {
-        let Some(monster) = world.monsters.get_mut(&target_id) else {
-            return 0;
-        };
-        (true, monster.effective_drain_body_stage(now))
-    };
-
-    // Leech percent values from the wheel helper. We feed BOTH leech skills
-    // since C++ returns 0 for the "wrong" skill anyway.
-    use crate::creatures::player::wheel::LeechSkill;
-    let Some(player) = world.players.get(&attacker_id) else {
-        return 0;
-    };
-    let life_pct = player.wheel.check_drain_body_leech(
-        target_is_monster,
-        drain_stage,
-        100, // buff_damage_received (neutral)
-        99,  // buff_damage_dealt (< 100 to unlock LifeLeech arm)
-        LeechSkill::LifeLeechAmount,
-    );
-    let mana_pct = player.wheel.check_drain_body_leech(
-        target_is_monster,
-        drain_stage,
-        101, // buff_damage_received (> 100 to unlock ManaLeech arm)
-        100,
-        LeechSkill::ManaLeechAmount,
-    );
-
-    // Battle Healing (passive heal-on-hit, knight). Uses SHIELD skill (idx 5)
-    // + attacker hp% as input.
-    let shield_skill = player.skills.get(5).map(|s| s.level as u16).unwrap_or(0);
-    let hp_percent = {
-        let creature = match world.creatures.get(&attacker_id) {
-            Some(c) => c,
-            None => return 0,
-        };
-        creature.health_percent() as u8
-    };
-    let battle_heal = player.wheel.check_battle_healing_amount(shield_skill, hp_percent);
-
-    // Leech amounts are expressed in permil (×10 factor) in the wheel output.
-    // Apply to the player's health/mana directly.
-    let life_amount = if life_pct > 0 {
-        (final_damage as i64 * life_pct as i64 / 10_000) as i32
-    } else {
-        0
-    };
-    let mana_amount = if mana_pct > 0 {
-        (final_damage as i64 * mana_pct as i64 / 10_000) as i32
-    } else {
-        0
-    };
-
-    if life_amount > 0 || battle_heal > 0 {
-        heal_creature(world, attacker_id, life_amount + battle_heal, 12);
-    }
-    if mana_amount > 0 {
-        if let Some(creature) = world.creatures.get_mut(&attacker_id) {
-            creature.mana = (creature.mana + mana_amount).min(creature.mana_max);
-        }
-        if let Some(player) = world.players.get_mut(&attacker_id) {
-            player.mana = (player.mana + mana_amount).min(player.mana_max);
-        }
-    }
-
-    life_amount + battle_heal
 }
 
 /// Gift of Life — second-chance revive. Called from `apply_damage` when a
@@ -2843,8 +2978,13 @@ fn try_gift_of_life(world: &mut GameWorld, target_id: CreatureId) -> bool {
         return false;
     }
     player.health = heal.min(player.health_max).max(1);
+    let percent = player.wheel.get_gift_of_life_value() as i32;
     if let Some(creature) = world.creatures.get_mut(&target_id) {
         creature.health = player.health;
+        // Since 15.25 it also gives back the same share of the mana.
+        let mana = (i64::from(creature.mana_max) * i64::from(percent) / 100) as i32;
+        creature.mana = (creature.mana + mana).min(creature.mana_max);
+        player.mana = creature.mana;
     }
     true
 }
@@ -3042,8 +3182,12 @@ fn player_defense_profile(player: &crate::creatures::player::player::Player) -> 
         armor = armor.saturating_add(item_type.armor.max(0) as u16);
         let defense = item_type.defense.max(0) as u16;
         let extra_defense = item_type.extra_defense.max(0) as u16;
-        if item_type.category == crate::enums::item::ObjectCategory::Shields {
-            shield_defense = shield_defense.max(defense);
+        if item_type.category == crate::enums::item::ObjectCategory::Shields
+            || item_type.is_shield()
+        {
+            // 15.25: +60% on spellbooks and +30% on shields, for the fight modes.
+            let percent = if item_type.flags.spellbook { 160 } else { 130 };
+            shield_defense = shield_defense.max((u32::from(defense) * percent / 100) as u16);
             weapon_extra = weapon_extra.max(extra_defense);
         } else if defense > 0 || extra_defense > 0 || item_type.attack > 0 {
             weapon_defense = weapon_defense.max(defense);
@@ -3356,14 +3500,32 @@ pub(crate) fn handle_death(
                 crate::game::advanced_systems::record_bestiary_kill(world, killer_id, target_name);
             }
 
-            let race_hash = target_name.to_lowercase()
-                .bytes()
-                .fold(0u16, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u16));
-            let (weekly_done, bounty_done) = if let Some(player) = world.players.get_mut(&killer_id) {
-                (player.weekly_tasks.add_kill(race_hash), player.bounty_tasks.add_kill(race_hash))
-            } else {
-                (false, false)
+            let race_id = crate::creatures::monster::monster::MONSTER_TYPES
+                .get()
+                .and_then(|types| types.get(&target_name.to_lowercase()))
+                .map(|mt| mt.race_id)
+                .unwrap_or(0);
+            let (weekly, bounty_done) = match world.players.get_mut(&killer_id) {
+                Some(player) => (
+                    player.weekly_tasks.track_kill(race_id),
+                    player.bounty_tasks.add_kill(race_id),
+                ),
+                None => Default::default(),
             };
+            use crate::game::stance_system::{send_packet, BANNER_WEEKLY_TASK_ANY_CREATURE};
+            use crate::server::protocol::protocolgame::send;
+            if weekly.any_completed {
+                send_packet(world, killer_id, |msg| {
+                    send::send_banner_type(msg, BANNER_WEEKLY_TASK_ANY_CREATURE)
+                });
+            }
+            if let Some(race_id) = weekly.specific_completed_race {
+                send_packet(world, killer_id, |msg| send::send_banner_weekly_task(msg, race_id));
+            }
+            if bounty_done {
+                send_packet(world, killer_id, |msg| send::send_banner_bounty_task(msg, race_id));
+            }
+            let weekly_done = weekly.specific_completed_race.is_some();
             if weekly_done {
                 world.send_to_player(killer_id, WorldToPlayerMessage::TextMessage {
                     text: "You have completed a weekly task!".into(),

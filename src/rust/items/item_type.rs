@@ -81,6 +81,8 @@ pub struct ItemFlags {
     pub has_height: bool,
     pub floor_change: FloorChange,
     pub wrapable: bool,
+    /// `weaponType="spellbook"`: a shield slot item that is not a real shield.
+    pub spellbook: bool,
 }
 
 /// Direção de mudança de andar (floorchange).
@@ -394,7 +396,12 @@ impl ItemType {
         self.weapon_type == Self::WEAPON_DISTANCE
     }
 
-    /// Check if this is a shield.
+    /// Shield that is not a spellbook (C++ `hasRealShield` uses this split).
+    pub fn is_real_shield(&self) -> bool {
+        self.is_shield() && !self.flags.spellbook
+    }
+
+    /// Check if this is a shield (C++ types spellbooks as shields too).
     pub fn is_shield(&self) -> bool {
         self.weapon_type == Self::WEAPON_SHIELD
     }

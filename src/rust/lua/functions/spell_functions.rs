@@ -66,27 +66,37 @@ pub fn register_spell(lua: &Lua) -> LuaResult<()> {
     mt.set(
         "group",
         lua.create_function(|_, (this, values): (LuaTable, mlua::Variadic<LuaValue>)| {
-            if let Some(group) = values.first() {
-                this.set("_group", group.clone())?;
-            }
+            // spell:group() reads the client id of the main group.
+            let Some(group) = values.first() else {
+                let group = lua_value_to_string(&this.get("_group")?)?.unwrap_or_default();
+                let id = crate::game::spell_registry::spell_group_id(&group);
+                return Ok(LuaValue::Integer(id.into()));
+            };
+            this.set("_group", group.clone())?;
             if let Some(secondary_group) = values.get(1) {
                 this.set("_secondary_group", secondary_group.clone())?;
             }
-            Ok(this)
+            Ok(LuaValue::Table(this))
         })?,
     )?;
     mt.set(
         "id",
-        lua.create_function(|_, (this, v): (LuaTable, LuaValue)| {
-            this.set("_id", v)?;
-            Ok(this)
+        lua.create_function(|_, (this, v): (LuaTable, Option<LuaValue>)| match v {
+            Some(v) => {
+                this.set("_id", v)?;
+                Ok(LuaValue::Table(this))
+            }
+            None => this.get("_id"),
         })?,
     )?;
     mt.set(
         "cooldown",
-        lua.create_function(|_, (this, v): (LuaTable, LuaValue)| {
-            this.set("_cooldown", v)?;
-            Ok(this)
+        lua.create_function(|_, (this, v): (LuaTable, Option<LuaValue>)| match v {
+            Some(v) => {
+                this.set("_cooldown", v)?;
+                Ok(LuaValue::Table(this))
+            }
+            None => this.get("_cooldown"),
         })?,
     )?;
     // Note: `groupCooldown` setter is registered ONCE further below
@@ -215,10 +225,40 @@ pub fn register_spell(lua: &Lua) -> LuaResult<()> {
     )?;
 
     // Spell-specific setters (todos retornam self)
+    // spell:vocation("knight;true", "elite knight;true"): the flag after `;`
+    // only tells whether the vocation shows in the item description.
     mt.set(
         "vocation",
-        lua.create_function(|_, (this, v): (LuaTable, LuaValue)| {
-            this.set("_vocation", v)?;
+        lua.create_function(|_, (this, values): (LuaTable, mlua::Variadic<LuaValue>)| {
+            let mut names = Vec::new();
+            for value in values.iter() {
+                if let Some(value) = lua_value_to_string(value)? {
+                    let name = value.split(';').next().unwrap_or_default().trim();
+                    if !name.is_empty() {
+                        names.push(name.to_string());
+                    }
+                }
+            }
+            this.set("_vocation", names.join(","))?;
+            Ok(this)
+        })?,
+    )?;
+    mt.set(
+        "basePower",
+        lua.create_function(|_, (this, power): (LuaTable, Option<u16>)| match power {
+            Some(power) => {
+                this.set("_base_power", power)?;
+                Ok(LuaValue::Boolean(true))
+            }
+            None => this.get::<Option<u16>>("_base_power").map(|power| {
+                LuaValue::Integer(power.unwrap_or(0).into())
+            }),
+        })?,
+    )?;
+    mt.set(
+        "needPosition",
+        lua.create_function(|_, (this, v): (LuaTable, Option<LuaValue>)| {
+            this.set("_need_position", v.unwrap_or(LuaValue::Boolean(true)))?;
             Ok(this)
         })?,
     )?;
@@ -426,12 +466,15 @@ pub fn register_spell(lua: &Lua) -> LuaResult<()> {
     mt.set(
         "groupCooldown",
         lua.create_function(
-            |_, (this, gc, sgc): (LuaTable, u32, Option<u32>)| {
+            |_, (this, gc, sgc): (LuaTable, Option<u32>, Option<u32>)| {
+                let Some(gc) = gc else {
+                    return this.get("_group_cooldown");
+                };
                 this.set("_group_cooldown", gc)?;
                 if let Some(sgc) = sgc {
                     this.set("_secondary_group_cooldown", sgc)?;
                 }
-                Ok(this)
+                Ok(LuaValue::Table(this))
             },
         )?,
     )?;
@@ -540,6 +583,44 @@ pub fn register_spell(lua: &Lua) -> LuaResult<()> {
                 if !vocs.is_empty() {
                     crate::game::spell_registry::set_spell_vocations(&words, vocs);
                 }
+
+                let flag = |key: &str, default: bool| {
+                    this.get::<Option<LuaValue>>(key)
+                        .ok()
+                        .flatten()
+                        .map(|value| !matches!(value, LuaValue::Boolean(false) | LuaValue::Nil))
+                        .unwrap_or(default)
+                };
+                let text = |key: &str| {
+                    this.get::<LuaValue>(key)
+                        .ok()
+                        .and_then(|value| lua_value_to_string(&value).ok().flatten())
+                        .unwrap_or_default()
+                };
+                crate::game::spell_registry::set_spell_extra(
+                    &words,
+                    crate::game::spell_registry::SpellExtra {
+                        has_id: spell_id.is_some(),
+                        base_power: this.get("_base_power").unwrap_or(0),
+                        magic_level: this.get("_magic_level").unwrap_or(0),
+                        range: this.get::<i32>("_range").ok().filter(|range| *range >= 0),
+                        need_position: flag("_need_position", false),
+                        need_target: flag("_need_target", false),
+                        need_direction: flag("_need_direction", false),
+                        caster_target_or_direction: flag("_need_caster_target_or_direction", false),
+                        self_target: flag("_is_self_target", false),
+                        allow_on_self: flag("_allow_on_self", true),
+                        has_params: flag("_has_params", false)
+                            || flag("_has_player_name_param", false),
+                        need_learn: flag("_need_learn", false),
+                        block_walls: flag("_block_walls", false),
+                        aggressive: flag("_aggressive", true),
+                        secondary_group: text("_secondary_group"),
+                        secondary_group_cooldown_ms: this
+                            .get("_secondary_group_cooldown")
+                            .unwrap_or(0),
+                    },
+                );
             }
             Ok(true)
         })?,

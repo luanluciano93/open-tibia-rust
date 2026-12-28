@@ -65,15 +65,18 @@ function Party:onDisband()
 	return true
 end
 
+local partyVocationBonus = {
+	[1] = 1.20, -- same vocation: +20%
+	[2] = 1.35, -- 2 different vocations: +35%
+	[3] = 1.70, -- 3 different vocations: +70%
+	[4] = 2.00, -- 4 different vocations: +100%
+}
+
 function Party:onShareExperience(exp)
 	local uniqueVocationsCount = self:getUniqueVocationsCount()
 	local partySize = self:getMemberCount() + 1
 
-	-- Formula to calculate the % based on the vocations amount
-	local sharedExperienceMultiplier = ((0.1 * (uniqueVocationsCount ^ 2)) - (0.2 * uniqueVocationsCount) + 1.3)
-	-- Since the formula its non linear, we need to subtract 0.1 if all vocations are present,
-	-- because on all vocations the multiplier is 2.1 and it should be 2.0
-	sharedExperienceMultiplier = partySize < 4 and sharedExperienceMultiplier or sharedExperienceMultiplier - 0.1
+	local sharedExperienceMultiplier = partyVocationBonus[math.min(uniqueVocationsCount, 4)] or 1
 
 	return math.ceil((exp * sharedExperienceMultiplier) / partySize)
 end

@@ -104,6 +104,7 @@ pub fn run_tick_loop(
         // ── Phase 1: Processar mensagens dos jogadores ─────────────
         let t_incoming = Instant::now();
         world.process_incoming();
+        crate::game::combat_system::process_script_damage(&mut world);
         let incoming_elapsed = t_incoming.elapsed();
         metrics.record_phase_us("incoming", incoming_elapsed.as_micros() as u64);
         metrics.record_incoming(incoming_elapsed.as_micros() as u64);
@@ -125,6 +126,7 @@ pub fn run_tick_loop(
         // Combate — processa ataques tick-based
         let t_combat = Instant::now();
         crate::game::combat_system::process_combat(&mut world);
+        crate::game::combat_system::process_script_damage(&mut world);
         let combat_elapsed = t_combat.elapsed();
         metrics.record_phase_us("combat", combat_elapsed.as_micros() as u64);
         let t_cond = Instant::now();

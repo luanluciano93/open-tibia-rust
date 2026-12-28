@@ -515,11 +515,12 @@ fn parse_item_attribute(
         "duration" => item.decay_time = val_str.parse().unwrap_or(0),
         "showduration" => item.show_duration = val_str == "1",
         "weapontype" => {
+            item.flags.spellbook = val_str == "spellbook";
             item.weapon_type = match val_str.as_str() {
                 "sword" => 1,
                 "club" => 2,
                 "axe" => 3,
-                "shield" => 4,
+                "shield" | "spellbook" => 4,
                 "distance" => 5,
                 "wand" => 6,
                 "ammunition" => 7,

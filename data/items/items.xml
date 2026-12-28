@@ -7188,6 +7188,7 @@
 		<attribute key="range" value="3"/>
 		<attribute key="weight" value="2300"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
@@ -22100,6 +22101,7 @@
 		<attribute key="range" value="3"/>
 		<attribute key="weight" value="2900"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
@@ -22123,6 +22125,7 @@
 		<attribute key="range" value="3"/>
 		<attribute key="weight" value="2900"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
@@ -22180,6 +22183,7 @@
 		<attribute key="range" value="3"/>
 		<attribute key="weight" value="2550"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
@@ -22202,6 +22206,7 @@
 		<attribute key="range" value="3"/>
 		<attribute key="weight" value="2700"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
@@ -22224,6 +22229,7 @@
 		<attribute key="range" value="3"/>
 		<attribute key="weight" value="2850"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
@@ -44308,6 +44314,7 @@ Awarded by TibiaMisterios.com.br"/>
 		<attribute key="range" value="3"/>
 		<attribute key="weight" value="2900"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
@@ -48753,6 +48760,7 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="3200"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
@@ -51829,9 +51837,9 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="4"/>
 		<attribute key="weight" value="3500"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -51852,9 +51860,9 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="4"/>
 		<attribute key="weight" value="3500"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -54095,9 +54103,9 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="3700"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -54120,9 +54128,9 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="3300"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -54698,9 +54706,9 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="6"/>
 		<attribute key="weight" value="3200"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -54725,9 +54733,9 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="3300"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -55578,9 +55586,9 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="2700"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -57383,6 +57391,7 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="4"/>
 		<attribute key="weight" value="1900"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
@@ -57408,8 +57417,9 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="2500"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -64153,8 +64163,9 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="6"/>
 		<attribute key="weight" value="1900"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -64181,8 +64192,9 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="6"/>
 		<attribute key="weight" value="2500"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -64568,6 +64580,7 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="2600"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
@@ -64593,8 +64606,9 @@ hands of its owner. Granted by TibiaRoyal.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="2100"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -65992,8 +66006,9 @@ former students at the Noodles Academy. Awarded by TibiaLabs.com"/>
 		<attribute key="range" value="4"/>
 		<attribute key="weight" value="3700"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -66016,8 +66031,9 @@ former students at the Noodles Academy. Awarded by TibiaLabs.com"/>
 		<attribute key="range" value="4"/>
 		<attribute key="weight" value="3200"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -67578,8 +67594,9 @@ former students at the Noodles Academy. Awarded by TibiaLabs.com"/>
 		<attribute key="perfectshotrange" value="4"/>
 		<attribute key="weight" value="3600"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -67606,8 +67623,9 @@ former students at the Noodles Academy. Awarded by TibiaLabs.com"/>
 		<attribute key="perfectshotrange" value="4"/>
 		<attribute key="weight" value="3700"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -67720,12 +67738,10 @@ former students at the Noodles Academy. Awarded by TibiaLabs.com"/>
 		<attribute key="range" value="4"/>
 		<attribute key="weight" value="3500"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="skillboost axe" value="3"/>
-			<attribute key="skillboost sword" value="3"/>
-			<attribute key="skillboost club" value="3"/>
-			<attribute key="skillboost shielding" value="3"/>
-			<attribute key="skillboost distance" value="3"/>
+			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="250"/>
@@ -67750,12 +67766,10 @@ former students at the Noodles Academy. Awarded by TibiaLabs.com"/>
 		<attribute key="range" value="4"/>
 		<attribute key="weight" value="3600"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="skillboost axe" value="3"/>
-			<attribute key="skillboost sword" value="3"/>
-			<attribute key="skillboost club" value="3"/>
-			<attribute key="skillboost shielding" value="3"/>
-			<attribute key="skillboost distance" value="3"/>
+			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="250"/>
@@ -71629,9 +71643,9 @@ Granted by TibiaGoals.com"/>
 		<attribute key="range" value="6"/>
 		<attribute key="weight" value="2800"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -71656,9 +71670,9 @@ Granted by TibiaGoals.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="2900"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -76039,6 +76053,7 @@ Granted by TibiaGoals.com"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
+			<attribute key="life leech" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="600"/>
@@ -76097,8 +76112,9 @@ Granted by TibiaGoals.com"/>
 		<attribute key="criticalhitdamage" value="500"/>
 		<attribute key="weight" value="2500"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -76129,8 +76145,9 @@ Granted by TibiaGoals.com"/>
 		<attribute key="criticalhitdamage" value="500"/>
 		<attribute key="weight" value="2400"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -77332,8 +77349,9 @@ Granted by TibiaGoals.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="2200"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -77358,8 +77376,9 @@ Granted by TibiaGoals.com"/>
 		<attribute key="icemagiclevelpoints" value="2"/>
 		<attribute key="weight" value="1800"/>
 		<attribute key="imbuementslot" value="2">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -82261,6 +82280,7 @@ Granted by TibiaGoals.com"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
+			<attribute key="critical hit" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="300"/>
@@ -82286,8 +82306,9 @@ Granted by TibiaGoals.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="2400"/>
 		<attribute key="imbuementslot" value="1">
-			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -82314,8 +82335,9 @@ Granted by TibiaGoals.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="2400"/>
 		<attribute key="imbuementslot" value="1">
-			<attribute key="life leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
+			<attribute key="life leech" value="3"/>
+			<attribute key="mana leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -82345,6 +82367,7 @@ Granted by TibiaGoals.com"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
+			<attribute key="critical hit" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="300"/>
@@ -82373,6 +82396,7 @@ Granted by TibiaGoals.com"/>
 			<attribute key="mana leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
+			<attribute key="life leech" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="300"/>
@@ -82401,6 +82425,7 @@ Granted by TibiaGoals.com"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
+			<attribute key="mana leech" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
 			<attribute key="level" value="300"/>
@@ -86056,9 +86081,9 @@ Granted by TibiaGoals.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="2000"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -86082,9 +86107,9 @@ Granted by TibiaGoals.com"/>
 		<attribute key="range" value="5"/>
 		<attribute key="weight" value="2000"/>
 		<attribute key="imbuementslot" value="2">
+			<attribute key="critical hit" value="3"/>
 			<attribute key="life leech" value="3"/>
 			<attribute key="mana leech" value="3"/>
-			<attribute key="critical hit" value="3"/>
 			<attribute key="skillboost magic level" value="3"/>
 		</attribute>
 		<attribute key="script" value="moveevent;weapon">
@@ -87298,4 +87323,64 @@ Granted by TibiaGoals.com"/>
 	<!-- Targuna Update (15.24) - Map tiles, walls, doors, decorations, corpses (unnamed) -->
 	<!-- IDs: 52875-52945, 52948-52963, 52965-52972, 53006, 53066-53072, 53075-53132, 53136-53141, 53156-53157, 53159-53160, 53193-53196, 53368, 53412-53421, 53439, 53556-53557, 53631, 53749, 54232-54233 -->
 	<!-- End Targuna Update (15.24) - LAST ID 54233 -->
+	<item id="53162" article="an" name="superior mana potion">
+		<attribute key="primarytype" value="liquids"/>
+		<attribute key="description" value="This potion can only be consumed by paladins, monks, sorcerers and druids of level 100 or higher."/>
+		<attribute key="weight" value="310"/>
+	</item>
+	<item id="53163" article="an" name="distilled superior mana potion">
+		<attribute key="primarytype" value="liquids"/>
+		<attribute key="description" value="This potion can only be consumed by players of level 130 or higher."/>
+		<attribute key="weight" value="310"/>
+	</item>
+	<item id="53164" article="an" name="distilled ultimate mana potion">
+		<attribute key="primarytype" value="liquids"/>
+		<attribute key="description" value="This potion can only be consumed by players of level 200 or higher."/>
+		<attribute key="weight" value="310"/>
+	</item>
+	<item id="53168" article="a" name="shatterstorm arrow">
+		<attribute key="primarytype" value="ammunition"/>
+		<attribute key="weaponType" value="ammunition"/>
+		<attribute key="ammotype" value="arrow"/>
+		<attribute key="shootType" value="shatterstormarrow"/>
+		<attribute key="maxhitchance" value="100"/>
+		<attribute key="attack" value="27"/>
+		<attribute key="weight" value="80"/>
+	</item>
+	<item id="53169" article="a" name="firestorm arrow">
+		<attribute key="primarytype" value="ammunition"/>
+		<attribute key="weaponType" value="ammunition"/>
+		<attribute key="ammotype" value="arrow"/>
+		<attribute key="shootType" value="firestormarrow"/>
+		<attribute key="maxhitchance" value="100"/>
+		<attribute key="attack" value="21"/>
+		<attribute key="weight" value="80"/>
+	</item>
+	<item id="53170" article="a" name="terrastorm arrow">
+		<attribute key="primarytype" value="ammunition"/>
+		<attribute key="weaponType" value="ammunition"/>
+		<attribute key="ammotype" value="arrow"/>
+		<attribute key="shootType" value="terrastormarrow"/>
+		<attribute key="maxhitchance" value="100"/>
+		<attribute key="attack" value="21"/>
+		<attribute key="weight" value="80"/>
+	</item>
+	<item id="53171" article="a" name="froststorm arrow">
+		<attribute key="primarytype" value="ammunition"/>
+		<attribute key="weaponType" value="ammunition"/>
+		<attribute key="ammotype" value="arrow"/>
+		<attribute key="shootType" value="froststormarrow"/>
+		<attribute key="maxhitchance" value="100"/>
+		<attribute key="attack" value="21"/>
+		<attribute key="weight" value="80"/>
+	</item>
+	<item id="53172" article="a" name="thunderstorm arrow">
+		<attribute key="primarytype" value="ammunition"/>
+		<attribute key="weaponType" value="ammunition"/>
+		<attribute key="ammotype" value="arrow"/>
+		<attribute key="shootType" value="thunderstormarrow"/>
+		<attribute key="maxhitchance" value="100"/>
+		<attribute key="attack" value="21"/>
+		<attribute key="weight" value="80"/>
+	</item>
 </items>

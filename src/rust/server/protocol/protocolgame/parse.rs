@@ -179,6 +179,8 @@ pub enum GamePacket {
         receiver: String,
         channel_id: u16,
         text: String,
+        /// Tile the client is aiming at (15.25), for spells cast on a position.
+        aim_position: Option<Position>,
     }, // 0x96
     RequestChannels, // 0x97
     OpenChannel {
@@ -243,8 +245,8 @@ pub enum GamePacket {
     }, // 0x81
 
     // ── Combat ─────────────────────────────────────────────────────
+    /// Since 15.25 the client no longer sends an attack/balanced/defense mode.
     FightModes {
-        fight_mode: u8,
         chase_mode: u8,
         secure_mode: u8,
     }, // 0xA0
@@ -652,6 +654,18 @@ pub enum InspectionData {
 // ════════════════════════════════════════════════════════════════════════════════
 // parse_packet — switch principal de C2S
 // ════════════════════════════════════════════════════════════════════════════════
+
+/// Optional tail of 0x96 (15.25): `[aimMode:u8]` and, when it is not zero,
+/// `[x:u16][y:u16][z:u8][seq:u8]`. A short or absent tail means "no aimed tile".
+fn read_say_aim(msg: &mut NetworkMessage) -> Result<Option<Position>> {
+    if msg.remaining() == 0 || msg.read_u8()? == 0 || msg.remaining() < 6 {
+        return Ok(None);
+    }
+    let position = Position::new(msg.read_u16()?, msg.read_u16()?, msg.read_u8()?);
+    let _sequence = msg.read_u8()?;
+    // x = 0 is how the client says "nothing under the cursor".
+    Ok((position.x != 0 && position.z <= 15).then_some(position))
+}
 
 /// Faz parse de um pacote do game protocol vindo do client.
 /// Corresponde ao C++ ProtocolGame::parsePacketFromDispatcher().
@@ -1166,11 +1180,13 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
                 _ => (String::new(), 0u16),
             };
             let text = msg.read_string()?;
+            let aim_position = read_say_aim(msg)?;
             GamePacket::Say {
                 speak_type,
                 receiver,
                 channel_id,
                 text,
+                aim_position,
             }
         }
         0x97 => GamePacket::RequestChannels,
@@ -1210,11 +1226,10 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
 
         // ── Combat ─────────────────────────────────────────────────
         0xA0 => {
-            let fight_mode = msg.read_u8()?;
+            // C++ parseFightModes (15.25): the leading fight mode byte is gone.
             let chase_mode = msg.read_u8()?;
             let secure_mode = msg.read_u8()?;
             GamePacket::FightModes {
-                fight_mode,
                 chase_mode,
                 secure_mode,
             }
@@ -2158,21 +2173,44 @@ mod tests {
 
     #[test]
     fn test_parse_fight_modes() {
-        let data = vec![0xA0, 0x01, 0x01, 0x01];
+        let data = vec![0xA0, 0x01, 0x00];
         let mut msg = NetworkMessage::from_bytes(data);
         let packet = parse_packet(&mut msg).unwrap().unwrap();
         match packet {
             GamePacket::FightModes {
-                fight_mode,
                 chase_mode,
                 secure_mode,
             } => {
-                assert_eq!(fight_mode, 1);
                 assert_eq!(chase_mode, 1);
-                assert_eq!(secure_mode, 1);
+                assert_eq!(secure_mode, 0);
             }
             _ => panic!("Expected FightModes"),
         }
+        assert_eq!(msg.remaining(), 0);
+    }
+
+    fn parse_say_with_tail(tail: &[u8]) -> (Option<Position>, usize) {
+        let mut data = vec![0x96, 0x01, 0x02, 0x00, b'h', b'i'];
+        data.extend_from_slice(tail);
+        let mut msg = NetworkMessage::from_bytes(data);
+        match parse_packet(&mut msg).unwrap().unwrap() {
+            GamePacket::Say { aim_position, .. } => (aim_position, msg.remaining()),
+            _ => panic!("Expected Say"),
+        }
+    }
+
+    #[test]
+    fn test_parse_say_aim_tail() {
+        // No tail (bots, older clients) and aim mode 0: no aimed tile.
+        assert_eq!(parse_say_with_tail(&[]), (None, 0));
+        assert_eq!(parse_say_with_tail(&[0x00]), (None, 0));
+        // Aim mode 1 + position + sequence byte.
+        assert_eq!(
+            parse_say_with_tail(&[0x01, 0xE8, 0x03, 0xD0, 0x07, 0x07, 0x05]),
+            (Some(Position::new(1000, 2000, 7)), 0)
+        );
+        // Truncated position: ignored instead of dropping the whole message.
+        assert_eq!(parse_say_with_tail(&[0x01, 0xE8, 0x03]).0, None);
     }
 
     #[test]
@@ -2856,6 +2894,7 @@ mod tests {
                 channel_id,
                 text,
                 receiver,
+                ..
             } => {
                 assert_eq!(speak_type, 0x0E);
                 assert_eq!(channel_id, 7);
@@ -2883,6 +2922,7 @@ mod tests {
                 receiver,
                 text,
                 channel_id,
+                ..
             } => {
                 assert_eq!(speak_type, 0x10);
                 assert_eq!(receiver, "Admin");
@@ -3535,6 +3575,7 @@ mod tests {
                 receiver,
                 channel_id,
                 text,
+                ..
             } => {
                 assert_eq!(speak_type, 0x03);
                 assert_eq!(receiver, "");

@@ -44,9 +44,53 @@ pub enum SpellAttackType {
 
 
 
+/// Cast rules set by the Lua script that do not change the numbers above.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpellExtra {
+    /// `spell:id()` was given; ids derived from the words mean nothing to the client.
+    pub has_id: bool,
+    /// Base power of the 15.25 formulas (`spell:basePower()`).
+    pub base_power: u16,
+    pub magic_level: u32,
+    pub range: Option<i32>,
+    /// Cast on the tile aimed by the client (`spell:needPosition()`).
+    pub need_position: bool,
+    pub need_target: bool,
+    pub need_direction: bool,
+    pub caster_target_or_direction: bool,
+    pub self_target: bool,
+    pub allow_on_self: bool,
+    pub has_params: bool,
+    pub need_learn: bool,
+    pub block_walls: bool,
+    pub aggressive: bool,
+    pub secondary_group: String,
+    pub secondary_group_cooldown_ms: u32,
+}
+impl Default for SpellExtra {
+    fn default() -> Self {
+        Self {
+            has_id: false,
+            base_power: 0,
+            magic_level: 0,
+            range: None,
+            need_position: false,
+            need_target: false,
+            need_direction: false,
+            caster_target_or_direction: false,
+            self_target: false,
+            allow_on_self: true,
+            has_params: false,
+            need_learn: false,
+            block_walls: false,
+            aggressive: true,
+            secondary_group: String::new(),
+            secondary_group_cooldown_ms: 0,
+        }
+    }
+}
 /// Dados de uma spell carregada do Lua ou do fallback hardcoded.
-
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 
 pub struct SpellData {
 
@@ -86,6 +130,9 @@ pub struct SpellData {
     /// performed by the caller (game.rs spell processing) against
     /// `Player::vocation_name()`.
     pub vocations: Vec<String>,
+
+    /// Cast rules of the script.
+    pub extra: SpellExtra,
 }
 
 
@@ -199,6 +246,7 @@ pub fn register_lua_spell(
         group_cooldown_ms: None,
 
         vocations: Vec::new(),
+        extra: SpellExtra::default(),
 
     });
 
@@ -307,6 +355,86 @@ pub fn check_spell_vocation(words: &str, player_vocation_name: &str) -> Result<(
         Ok(())
     } else {
         Err("Vocation cannot use this spell")
+    }
+}
+
+/// Attach the cast rules read by `Spell:register()`. Only before `finalize()`.
+pub fn set_spell_extra(words: &str, extra: SpellExtra) -> bool {
+    let words = normalize_words(words);
+    let mut guard = LUA_SPELL_REGISTRY_MUT.lock().unwrap();
+    match guard.as_mut().and_then(|map| map.get_mut(&words)) {
+        Some(entry) => {
+            entry.extra = extra;
+            true
+        }
+        None => false,
+    }
+}
+
+/// Split `words "param` when the spell takes a parameter.
+pub fn find_spell_with_param(text: &str) -> Option<(&'static SpellData, Option<&str>)> {
+    if let Some(spell) = find_spell(text) {
+        return Some((spell, None));
+    }
+    let (words, param) = text.split_once('"')?;
+    let spell = find_spell(words).filter(|spell| spell.extra.has_params)?;
+    Some((spell, Some(param.trim_end_matches('"').trim())))
+}
+
+/// Spell registered by a script with this name (case-insensitive).
+pub fn find_spell_by_name(name: &str) -> Option<&'static SpellData> {
+    LUA_SPELL_REGISTRY
+        .get()?
+        .values()
+        .find(|spell| spell.name.eq_ignore_ascii_case(name))
+}
+
+/// Ids of the spells `vocation` can cast at (level, magic level) `new` but
+/// could not at `old`, leaving out the ones that have to be learned.
+pub fn spells_unlocked_between(vocation: &str, old: (u32, u32), new: (u32, u32)) -> Vec<u16> {
+    LUA_SPELL_REGISTRY
+        .get()
+        .map(|registry| unlocked_between(registry.values(), vocation, old, new))
+        .unwrap_or_default()
+}
+
+fn unlocked_between<'a>(
+    spells: impl Iterator<Item = &'a SpellData>,
+    vocation: &str,
+    old: (u32, u32),
+    new: (u32, u32),
+) -> Vec<u16> {
+    let mut ids: Vec<u16> = spells
+        .filter(|spell| {
+            let castable = |(level, magic_level): (u32, u32)| {
+                level >= spell.level && magic_level >= spell.extra.magic_level
+            };
+            spell.extra.has_id
+                && !spell.extra.need_learn
+                && spell.vocations.iter().any(|v| v.eq_ignore_ascii_case(vocation))
+                && castable(new)
+                && !castable(old)
+        })
+        .map(|spell| spell.spell_id)
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// C++ `stringToSpellGroup`.
+pub fn spell_group_id(group: &str) -> u8 {
+    match group.trim().to_ascii_lowercase().as_str() {
+        "attack" | "1" => 1,
+        "healing" | "2" => 2,
+        "support" | "3" => 3,
+        "special" | "4" => 4,
+        "crippling" | "6" => 6,
+        "focus" | "7" => 7,
+        "ultimatestrikes" | "8" => 8,
+        "greatbeams" | "9" => 9,
+        "burstsofnature" | "10" => 10,
+        "stance" | "11" => 11,
+        _ => 0,
     }
 }
 
@@ -829,6 +957,7 @@ fn build_hardcoded_registry() -> HashMap<String, SpellData> {
                 group_cooldown_ms: None,
 
                 vocations: Vec::new(),
+                extra: SpellExtra::default(),
 
             };
 
@@ -1608,6 +1737,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
         };
 
         assert_eq!(spell_combat_type(&spell), CombatType::FireDamage);
@@ -1686,6 +1816,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
         };
 
         assert_eq!(spell_combat_type(&spell), CombatType::Healing);
@@ -1726,6 +1857,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
         };
 
         assert_eq!(spell_visual_effect(&spell), 99);
@@ -1774,6 +1906,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
 
         };
 
@@ -1841,6 +1974,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
         };
 
         apply_spell_profile(&mut spell);
@@ -1887,6 +2021,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
         };
 
         apply_spell_profile(&mut spell);
@@ -1983,6 +2118,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
         }
 
     }
@@ -2415,6 +2551,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
         };
 
         apply_spell_profile(&mut s);
@@ -2465,6 +2602,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
         };
 
         apply_spell_profile(&mut s);
@@ -2511,6 +2649,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
         };
 
         apply_spell_profile(&mut s);
@@ -2817,6 +2956,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
         };
 
         apply_spell_profile(&mut s);
@@ -3513,6 +3653,7 @@ mod tests {
 
             group_cooldown_ms: None,
             vocations: Vec::new(),
+            extra: SpellExtra::default(),
         };
 
         assert_eq!(s.attack_type, SpellAttackType::None);
@@ -3621,5 +3762,41 @@ mod tests {
 
     }
 
-}
 
+    #[test]
+    fn unlock_ignores_learned_and_other_vocations() {
+        let spell = |spell_id, level, vocation: &str| SpellData {
+            spell_id,
+            level,
+            vocations: vec![vocation.to_string()],
+            extra: SpellExtra { has_id: true, ..SpellExtra::default() },
+            ..SpellData::default()
+        };
+        let mut learned = spell(4, 20, "Druid");
+        learned.extra.need_learn = true;
+        let mut magic = spell(5, 1, "Druid");
+        magic.extra.magic_level = 3;
+        let mut derived = spell(6, 20, "Druid");
+        derived.extra.has_id = false;
+        let spells = [
+            spell(1, 20, "Druid"),
+            spell(2, 21, "druid"),
+            spell(3, 20, "Knight"),
+            learned,
+            magic,
+            derived,
+        ];
+        let unlocked = |old, new| unlocked_between(spells.iter(), "Druid", old, new);
+        assert_eq!(unlocked((19, 0), (20, 0)), vec![1]);
+        assert_eq!(unlocked((19, 0), (25, 0)), vec![1, 2]);
+        assert_eq!(unlocked((20, 0), (20, 0)), Vec::<u16>::new());
+        assert_eq!(unlocked((20, 2), (20, 3)), vec![5]);
+    }
+
+    #[test]
+    fn spell_groups_match_the_client_ids() {
+        assert_eq!(spell_group_id("Attack"), 1);
+        assert_eq!(spell_group_id("stance"), 11);
+        assert_eq!(spell_group_id(""), 0);
+    }
+}

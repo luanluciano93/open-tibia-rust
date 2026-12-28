@@ -873,7 +873,8 @@ impl PlayerWheel {
             }
             // Purple quadrant: slots 28-36
             28..=36 => {
-                self.add_stat(WheelStat::Mitigation, pts / 20);
+                // C++ MITIGATION_INCREASE: 0.075% per point, in hundredths.
+                self.add_stat(WheelStat::Mitigation, pts * 15 / 2);
                 self.add_stat(WheelStat::Healing, pts / 15);
             }
             _ => {}
@@ -975,7 +976,6 @@ impl PlayerWheel {
         &self,
         shield_skill: u16,
         defense_value: u16,
-        fight_mode: u8,
         vocation_mitigation_factor: f64,
         vocation_primary_shield: f64,
         vocation_secondary_shield: f64,
@@ -984,13 +984,6 @@ impl PlayerWheel {
         has_distance_weapon: bool,
         has_quiver: bool,
     ) -> f64 {
-        let fight_factor = match fight_mode {
-            1 => 0.8, // attack
-            2 => 1.0, // balanced
-            3 => 1.2, // defense
-            _ => 1.0,
-        };
-
         let shield_factor = if has_shield {
             vocation_primary_shield
         } else if has_two_hand {
@@ -1009,7 +1002,6 @@ impl PlayerWheel {
         let base_mitigation = ((shield_skill as f64 * vocation_mitigation_factor
             + shield_factor * defense_value as f64)
             / 100.0)
-            * fight_factor
             * distance_factor;
 
         // Round to 2 decimal places (C++ ceil * 100 / 100)
@@ -1467,45 +1459,42 @@ impl PlayerWheel {
         update_client
     }
 
-    /// Combat Mastery — two-hand weapons get crit; one-hand gets shielding.
-    /// C++ `PlayerWheel::checkCombatMastery`.
-    pub fn check_combat_mastery(&mut self, is_two_hand: bool, now_ms: i64) -> bool {
+    /// Combat Mastery — since 15.25 it acts when damage is dealt, through
+    /// [`Self::combat_mastery_percent`]. This clears the two major stats the old
+    /// version used. C++ `PlayerWheel::checkCombatMastery`.
+    pub fn check_combat_mastery(&mut self, now_ms: i64) -> bool {
         self.set_on_think_timer(WheelOnThink::CombatMastery as usize, now_ms + 2000);
         let mut update_client = false;
-        let stage = self.get_revelation_perk(WheelRevelationPerk::CombatMastery as usize);
-
-        if is_two_hand {
-            let critical = match stage {
-                3 => 1200,
-                2 => 800,
-                1 => 400,
-                _ => 0,
-            };
-            if self.get_major_stat(WheelMajor::CriticalDmg2 as usize) != critical {
-                self.set_major_stat(WheelMajor::CriticalDmg2 as usize, critical);
-                update_client = true;
-            }
-            if self.get_major_stat(WheelMajor::Defense as usize) != 0 {
-                self.set_major_stat(WheelMajor::Defense as usize, 0);
-                update_client = true;
-            }
-        } else {
-            if self.get_major_stat(WheelMajor::CriticalDmg2 as usize) != 0 {
-                self.set_major_stat(WheelMajor::CriticalDmg2 as usize, 0);
-                update_client = true;
-            }
-            if self.get_major_stat(WheelMajor::Defense as usize) == 0 {
-                let shield = match stage {
-                    3 => 30,
-                    2 => 20,
-                    1 => 10,
-                    _ => 0,
-                };
-                self.set_major_stat(WheelMajor::Defense as usize, shield);
+        for stat in [WheelMajor::CriticalDmg2 as usize, WheelMajor::Defense as usize] {
+            if self.get_major_stat(stat) != 0 {
+                self.set_major_stat(stat, 0);
                 update_client = true;
             }
         }
         update_client
+    }
+
+    /// Combat Mastery: 1% for every 12/10/8% of missing health (stage 1/2/3),
+    /// doubled by a two-handed weapon (damage dealt) or a real shield (damage
+    /// taken). The caller caps the reduction at 50%.
+    pub fn combat_mastery_percent(&self, health: i32, health_max: i32, doubled: bool) -> i32 {
+        let threshold = match self.get_revelation_perk(WheelRevelationPerk::CombatMastery as usize)
+        {
+            0 => return 0,
+            1 => 12,
+            2 => 10,
+            _ => 8,
+        };
+        if health_max <= 0 {
+            return 0;
+        }
+        let missing = i64::from(health_max - health.clamp(0, health_max)) * 100;
+        let percent = (missing / i64::from(health_max)) as i32 / threshold;
+        if doubled {
+            percent * 2
+        } else {
+            percent
+        }
     }
 
     /// Divine Empowerment — damage bonus while standing on own empowerment tile.
@@ -1552,31 +1541,24 @@ impl PlayerWheel {
         self.get_gift_of_life_value()
     }
 
-    /// Blessing of the Grove — bonus healing on low-HP targets.
-    /// C++ `PlayerWheel::checkBlessingGroveHealingByTarget`.
+    /// Blessing of the Grove — extra healing (%) on wounded targets, doubled
+    /// at or below 30% HP. C++ `PlayerWheel::checkBlessingGroveHealingByTarget`.
     /// Caller passes `target_health_percent` (0..=100).
-    pub fn check_blessing_grove_healing(&self, target_is_self: bool, target_health_percent: i32) -> i32 {
-        if target_is_self {
-            return 0;
+    pub fn check_blessing_grove_healing(&self, target_is_self: bool, target_health_percent: i32) -> f64 {
+        if target_is_self || target_health_percent > 60 {
+            return 0.0;
         }
-        let stage = self.get_revelation_perk(WheelRevelationPerk::BlessingOfTheGrove as usize);
+        let base = match self.get_revelation_perk(WheelRevelationPerk::BlessingOfTheGrove as usize) {
+            0 => return 0.0,
+            1 => 5.0,
+            2 => 7.5,
+            _ => 10.0,
+        };
         if target_health_percent <= 30 {
-            return match stage {
-                3 => 24,
-                2 => 18,
-                1 => 12,
-                _ => 0,
-            };
+            base * 2.0
+        } else {
+            base
         }
-        if target_health_percent <= 60 {
-            return match stage {
-                3 => 12,
-                2 => 9,
-                1 => 6,
-                _ => 0,
-            };
-        }
-        0
     }
 
     /// Twin Burst — bonus damage against healthy targets (>60% HP).
@@ -1627,57 +1609,16 @@ impl PlayerWheel {
         }
     }
 
-    /// Drain Body — leech bonus against debuffed monsters.
-    /// C++ `PlayerWheel::checkDrainBodyLeech`.
-    ///
-    /// `drain_body_debuff` is the debuff stage stored on the target monster
-    /// (0 = no debuff). `buff_damage_received` / `buff_damage_dealt` are
-    /// the target's creature buffs (BUFF_DAMAGERECEIVED / BUFF_DAMAGEDEALT).
-    /// `target_is_monster` must be true for the effect to apply.
-    pub fn check_drain_body_leech(
-        &self,
-        target_is_monster: bool,
-        drain_body_debuff: u8,
-        buff_damage_received: i32,
-        buff_damage_dealt: i32,
-        skill: LeechSkill,
-    ) -> i32 {
-        if !target_is_monster || drain_body_debuff == 0 {
-            return 0;
+    /// Battle Healing — multiplier of the player's own spell and rune healing,
+    /// larger with a real shield. Replaced the heal-on-hit of the old wheel.
+    pub fn battle_healing_multiplier(&self, has_real_shield: bool) -> f64 {
+        if !self.has_conviction_perk(WheelConvictionPerk::BattleHealing as usize) {
+            1.0
+        } else if has_real_shield {
+            1.30
+        } else {
+            1.10
         }
-        let stage = drain_body_debuff;
-        if buff_damage_received > 100 && skill == LeechSkill::ManaLeechAmount {
-            return match stage {
-                3 => 400,
-                2 => 300,
-                1 => 200,
-                _ => 0,
-            };
-        }
-        if buff_damage_dealt < 100 && skill == LeechSkill::LifeLeechAmount {
-            return match stage {
-                3 => 500,
-                2 => 400,
-                1 => 300,
-                _ => 0,
-            };
-        }
-        0
-    }
-
-    /// Battle Healing — passive heal on attack based on shielding skill.
-    /// C++ `PlayerWheel::checkBattleHealingAmount`.
-    ///
-    /// `shield_skill` is the player's SKILL_SHIELD level; `health_percent`
-    /// is the caster's own HP % (0..=100).
-    pub fn check_battle_healing_amount(&self, shield_skill: u16, health_percent: u8) -> i32 {
-        let mut amount = shield_skill as f64 * 0.2;
-        if health_percent <= 30 {
-            amount *= 3.0;
-        } else if health_percent <= 60 {
-            amount *= 2.0;
-        }
-        amount as i32
     }
 
     /// Avatar skill bonus (damage reduction / crit chance / crit damage)
@@ -2142,10 +2083,10 @@ impl PlayerWheel {
             }
 
             // ── Mitigation ──
-            // C++ adds `500 * gradeMultiplier` to WheelStat_t::MITIGATION
+            // C++ adds `2000 * gradeMultiplier` to WheelStat_t::MITIGATION
             // (an integer skill-style stat), not the float multiplier.
             M::GeneralMitigationMultiplier => {
-                self.add_stat(WheelStat::Mitigation, scaled(500));
+                self.add_stat(WheelStat::Mitigation, scaled(2000));
             }
 
             // ── Vocation-specific health ──
@@ -2801,7 +2742,7 @@ mod tests {
     #[test]
     fn test_mitigation() {
         let wheel = PlayerWheel::default();
-        let mit = wheel.calculate_mitigation(100, 50, 2, 1.0, 1.0, 0.5, true, false, false, false);
+        let mit = wheel.calculate_mitigation(100, 50, 1.0, 1.0, 0.5, true, false, false, false);
         assert!(mit > 0.0);
     }
 
@@ -2852,16 +2793,20 @@ mod tests {
     }
 
     #[test]
-    fn test_check_combat_mastery() {
+    fn test_combat_mastery_scales_with_missing_health() {
         let mut wheel = PlayerWheel::default();
-        wheel.set_revelation_perk(WheelRevelationPerk::CombatMastery as usize, 3);
-        // Two-hand → crit dmg 1200
-        assert!(wheel.check_combat_mastery(true, 0));
-        assert_eq!(wheel.get_major_stat(WheelMajor::CriticalDmg2 as usize), 1200);
-        // One-hand → defense 30, crit 0
-        assert!(wheel.check_combat_mastery(false, 0));
-        assert_eq!(wheel.get_major_stat(WheelMajor::CriticalDmg2 as usize), 0);
-        assert_eq!(wheel.get_major_stat(WheelMajor::Defense as usize), 30);
+        assert_eq!(wheel.combat_mastery_percent(1, 100, true), 0, "no perk");
+        for (stage, expected) in [(1, 4), (2, 5), (3, 6)] {
+            wheel.set_revelation_perk(WheelRevelationPerk::CombatMastery as usize, stage);
+            assert_eq!(wheel.combat_mastery_percent(50, 100, false), expected);
+            assert_eq!(wheel.combat_mastery_percent(50, 100, true), expected * 2);
+        }
+        assert_eq!(wheel.combat_mastery_percent(100, 100, true), 0);
+        // Old major stats are cleared.
+        wheel.set_major_stat(WheelMajor::Defense as usize, 30);
+        assert!(wheel.check_combat_mastery(0));
+        assert_eq!(wheel.get_major_stat(WheelMajor::Defense as usize), 0);
+        assert!(!wheel.check_combat_mastery(0));
     }
 
     #[test]
@@ -2880,9 +2825,9 @@ mod tests {
     fn test_check_blessing_grove_tiers() {
         let mut wheel = PlayerWheel::default();
         wheel.set_revelation_perk(WheelRevelationPerk::BlessingOfTheGrove as usize, 3);
-        assert_eq!(wheel.check_blessing_grove_healing(false, 25), 24);
-        assert_eq!(wheel.check_blessing_grove_healing(false, 55), 12);
-        assert_eq!(wheel.check_blessing_grove_healing(false, 80), 0);
+        assert_eq!(wheel.check_blessing_grove_healing(false, 25), 20.0);
+        assert_eq!(wheel.check_blessing_grove_healing(false, 55), 10.0);
+        assert_eq!(wheel.check_blessing_grove_healing(false, 80), 0.0);
     }
 
     #[test]
@@ -2902,39 +2847,12 @@ mod tests {
     }
 
     #[test]
-    fn test_check_drain_body_leech() {
-        let wheel = PlayerWheel::default();
-        // No debuff → 0
-        assert_eq!(
-            wheel.check_drain_body_leech(true, 0, 200, 50, LeechSkill::LifeLeechAmount),
-            0
-        );
-        // Mana leech path: debuff=2, damage_received>100
-        assert_eq!(
-            wheel.check_drain_body_leech(true, 2, 150, 50, LeechSkill::ManaLeechAmount),
-            300
-        );
-        // Life leech path: debuff=3, damage_dealt<100
-        assert_eq!(
-            wheel.check_drain_body_leech(true, 3, 50, 50, LeechSkill::LifeLeechAmount),
-            500
-        );
-        // Non-monster target → 0
-        assert_eq!(
-            wheel.check_drain_body_leech(false, 3, 50, 50, LeechSkill::LifeLeechAmount),
-            0
-        );
-    }
-
-    #[test]
-    fn test_check_battle_healing_amount_tiers() {
-        let wheel = PlayerWheel::default();
-        // shielding 100, 80% HP → 20
-        assert_eq!(wheel.check_battle_healing_amount(100, 80), 20);
-        // shielding 100, 50% HP → 40 (x2)
-        assert_eq!(wheel.check_battle_healing_amount(100, 50), 40);
-        // shielding 100, 20% HP → 60 (x3)
-        assert_eq!(wheel.check_battle_healing_amount(100, 20), 60);
+    fn test_battle_healing_multiplier() {
+        let mut wheel = PlayerWheel::default();
+        assert_eq!(wheel.battle_healing_multiplier(true), 1.0);
+        wheel.set_conviction_perk(WheelConvictionPerk::BattleHealing as usize, true);
+        assert_eq!(wheel.battle_healing_multiplier(false), 1.10);
+        assert_eq!(wheel.battle_healing_multiplier(true), 1.30);
     }
 
     #[test]
@@ -3202,7 +3120,7 @@ mod tests {
 
     #[test]
     fn test_basic_modifier_mitigation_uses_stat_not_multiplier() {
-        // W5: mitigation_multiplier semantics. C++ adds 500 * grade to the
+        // W5: mitigation_multiplier semantics. C++ adds 2000 * grade to the
         // MITIGATION stat, not a percent multiplier.
         let mut wheel = PlayerWheel::default();
         wheel.vessel_resonances = [1, 0, 0, 0];
@@ -3214,7 +3132,7 @@ mod tests {
             None,
         ));
         wheel.process_active_gems(VOCATION_KNIGHT);
-        assert_eq!(wheel.get_stat(WheelStat::Mitigation), 500);
+        assert_eq!(wheel.get_stat(WheelStat::Mitigation), 2000);
         // mitigation_multiplier (the float field) is untouched by gems now.
         assert_eq!(wheel.mitigation_multiplier, 0.0);
     }
