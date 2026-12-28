@@ -123,8 +123,9 @@ simultaneos). Pool MySQL foi raised para 50 conexoes na Sessao 67.
 ## Fase 3 — DB migration de Canary C++ existente (BLOQUEANTE)
 
 **Contexto:** provar que um banco de dados de um servidor C++ Canary ativo
-funciona sem alteracoes no Open Tibia Rust. Schema MySQL e identico, mas BLOBs
-de items.attributes precisam round-trippar corretamente.
+funciona no Open Tibia Rust. O servidor leva o banco para o schema 70 do Crystal ao
+iniciar; os testes de `src/rust/database/schema_tests.rs` cobrem isso com dados criados
+para o teste. Falta provar com um banco real, inclusive os BLOBs de items.attributes.
 
 ### Passos
 

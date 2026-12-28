@@ -16,10 +16,53 @@ static LAST_INSERT_ID: AtomicU64 = AtomicU64::new(0);
 /// Simple result set holder for db.storeQuery().
 /// Stores rows as Vec of Vec<(column_name, value_string)>.
 #[derive(Debug, Clone)]
-struct DbResultSet {
+pub(crate) struct DbResultSet {
     columns: Vec<String>,
     rows: Vec<Vec<Option<String>>>,
     current_row: usize,
+}
+
+impl DbResultSet {
+    /// Converte as linhas do sqlx para texto. Sem linhas, o resultado fica vazio (nao e erro).
+    pub(crate) fn from_rows(rows: &[sqlx::mysql::MySqlRow]) -> Self {
+        use sqlx::Row;
+        let columns: Vec<String> = rows
+            .first()
+            .map(|row| row.columns().iter().map(|c| c.name().to_string()).collect())
+            .unwrap_or_default();
+        let mut data_rows = Vec::with_capacity(rows.len());
+        for row in rows {
+            let mut row_data = Vec::with_capacity(columns.len());
+            for i in 0..columns.len() {
+                // BUG #4 fix: extended fallback chain for SQL types.
+                // Order matters: try most-specific first to avoid loss of precision.
+                let val: Option<String> = row
+                    .try_get::<String, _>(i)
+                    .ok()
+                    .or_else(|| row.try_get::<i64, _>(i).ok().map(|v| v.to_string()))
+                    .or_else(|| row.try_get::<u64, _>(i).ok().map(|v| v.to_string()))
+                    .or_else(|| row.try_get::<f64, _>(i).ok().map(|v| v.to_string()))
+                    .or_else(|| {
+                        row.try_get::<Vec<u8>, _>(i).ok().map(|v| {
+                            // hex-encode BLOB for safe Lua string transport
+                            let mut s = String::with_capacity(v.len() * 2);
+                            for b in &v {
+                                use std::fmt::Write;
+                                let _ = write!(s, "{:02x}", b);
+                            }
+                            s
+                        })
+                    });
+                row_data.push(val);
+            }
+            data_rows.push(row_data);
+        }
+        DbResultSet {
+            columns,
+            rows: data_rows,
+            current_row: 0,
+        }
+    }
 }
 
 /// Execute a raw SQL query synchronously using the global DB pool.
@@ -58,56 +101,7 @@ fn db_store_query_sync(query: &str) -> Option<DbResultSet> {
     let query_str = query.to_string();
     let result = handle.block_on(async { sqlx::query(&query_str).fetch_all(pool).await });
     match result {
-        Ok(rows) => {
-            // BUG #3 fix: 0 rows is a successful query, not an error.
-            // Return an empty resultset so Lua code with `if rs then rs:next() end`
-            // works correctly: rs is non-nil, but :next() returns false immediately.
-            if rows.is_empty() {
-                return Some(DbResultSet {
-                    columns: Vec::new(),
-                    rows: Vec::new(),
-                    current_row: 0,
-                });
-            }
-            use sqlx::Row;
-            let columns: Vec<String> = rows[0]
-                .columns()
-                .iter()
-                .map(|c| c.name().to_string())
-                .collect();
-            let mut data_rows = Vec::with_capacity(rows.len());
-            for row in &rows {
-                let mut row_data = Vec::with_capacity(columns.len());
-                for (i, _col) in columns.iter().enumerate() {
-                    // BUG #4 fix: extended fallback chain for SQL types.
-                    // Order matters: try most-specific first to avoid loss of precision.
-                    let val: Option<String> = row
-                        .try_get::<String, _>(i)
-                        .ok()
-                        .or_else(|| row.try_get::<i64, _>(i).ok().map(|v| v.to_string()))
-                        .or_else(|| row.try_get::<u64, _>(i).ok().map(|v| v.to_string()))
-                        .or_else(|| row.try_get::<f64, _>(i).ok().map(|v| v.to_string()))
-                        .or_else(|| {
-                            row.try_get::<Vec<u8>, _>(i).ok().map(|v| {
-                                // hex-encode BLOB for safe Lua string transport
-                                let mut s = String::with_capacity(v.len() * 2);
-                                for b in &v {
-                                    use std::fmt::Write;
-                                    let _ = write!(s, "{:02x}", b);
-                                }
-                                s
-                            })
-                        });
-                    row_data.push(val);
-                }
-                data_rows.push(row_data);
-            }
-            Some(DbResultSet {
-                columns,
-                rows: data_rows,
-                current_row: 0,
-            })
-        }
+        Ok(rows) => Some(DbResultSet::from_rows(&rows)),
         Err(e) => {
             tracing::error!("db.storeQuery error: {e}");
             None

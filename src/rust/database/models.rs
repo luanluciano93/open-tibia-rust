@@ -219,8 +219,8 @@ pub struct HouseRow {
     pub beds: i32,            // int(11)
     pub bidder: i32,          // int(11)
     pub bidder_name: String,  // varchar(255)
-    pub highest_bid: i32,     // int(11)
-    pub internal_bid: i32,    // int(11)
+    pub highest_bid: u64,     // bigint(20) UNSIGNED
+    pub internal_bid: u64,    // bigint(20) UNSIGNED
     pub bid_end_date: i32,    // int(11)
     pub state: u16,           // smallint(5) UNSIGNED
     pub transfer_status: i8,  // tinyint(1)

@@ -25,8 +25,9 @@ tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo porta
 - [x] **1. Referencias.** Crystal como base na documentacao; biblioteca, logs e metricas sem o nome
   do projeto antigo. Nenhum codigo do Crystal copiado.
 - [x] **2. Licenca e configuracao.** `src/config/*.cpp|hpp` sao os do Crystal (GPL-3.0), as 88 chaves novas sao
-  lidas e 24 delas ja tem efeito (ver "Configuracao"). Primeiro codigo GPL-3.0 a entrar.
-- [ ] **3. Schema.** Levar o banco da versao 56 para a 70, com migracao testada em copia de banco.
+  lidas e 24 delas ganharam efeito (ver "Configuracao"). Primeiro codigo GPL-3.0 a entrar.
+- [x] **3. Schema.** Banco na versao 70 do Crystal. O servidor migra bancos antigos ao iniciar, inclusive
+  os do Canary (ver "Banco de dados").
 - [ ] **4. Protocolo 15.25.** Commit `b3026cc4` (+1.220 / -230 linhas) e correcoes seguintes.
 - [ ] **5. Protocolo 15.30.** Commit `9d4f337a` (+2.238 / -133) e correcoes seguintes, junto com
   `appearances.dat` e `items.xml`.
@@ -45,14 +46,15 @@ O servidor le `src/config/` do Crystal na compilacao: nomes, tipos e valores pad
 Lua enxerga todas as chaves em `configKeys`. Ler a chave nao basta: o sistema por tras dela precisa
 existir no codigo Rust.
 
-**Com efeito (24 das 88 novas):** `blockRespawn`, `walkThroughPlayers`, `unlockAllOutfits`,
+**Com efeito (29 das 88 novas):** `blockRespawn`, `walkThroughPlayers`, `unlockAllOutfits`,
 `unlockAllMounts`, `unlockAllFamiliars`, `halfLossExp`, `halfLossSkill`, `halfLossMagicLevel`,
 `fairFightTimeRange`, `blackSkulledDeathHealth`, `blackSkulledDeathMana`, `loginProtectionPeriod`,
 `toggleMaxConnectionsByIP`, `maxIPConnections`, `uiActionsDelay`, `marketActionsDelay`,
 `imbueActionsDelay`, `enableMarket`, `bountyTasksKillMultiplier`, `playerAlwaysLoginMounted`,
-`toggleLearnSpells`, `spellNameInsteadOfWords`, `toggleCompressedMap` e `mysqlPoolSize`.
+`toggleLearnSpells`, `spellNameInsteadOfWords`, `toggleCompressedMap`, `mysqlPoolSize`,
+`worldId`, `worldLocation`, `togglePlayerLock`, `playerLockTimeout` e `logPlayersStatements`.
 
-**Sem efeito ainda (64):** estao na ultima secao do `config.lua.dist`, com a etapa que traz cada uma.
+**Sem efeito ainda (59):** estao na ultima secao do `config.lua.dist`, com a etapa que traz cada uma.
 
 **Diferencas mantidas em relacao ao Crystal** (`PROJECT_SPECS` e `PROJECT_DEFAULTS` em
 `config_manager.rs`):
@@ -61,13 +63,55 @@ existir no codigo Rust.
   le as duas primeiras e o Crystal declara a terceira sem carrega-la. Saem na etapa 8.
 - Sem a chave no `config.lua`, o padrao segue o nosso em `dataPackDirectory`, `mapName`,
   `mysqlDatabase` e `statusProtocolPort`, e em `blockRespawn`, `halfLoss*` e `toggleLearnSpells`, que
-  mudariam as regras de um servidor em uso. O `mysqlPoolSize` sem valor continua em 150.
+  mudariam as regras de um servidor em uso. O `mysqlPoolSize` sem valor continua em 150, e o
+  `worldId` sem valor e 1.
 - As outras 13 chaves so nossas sairam: nenhum codigo Rust ou Lua as lia.
 
 **Lacuna anterior ao porte:** das 340 chaves antigas, o codigo Rust usa 23 e os scripts Lua leem 106.
 As demais sao lidas do arquivo e ignoradas, inclusive regras de combate, forja e casas. As taxas
 (`rateExp`, `rateSkill`, `rateMagic`, `rateLoot`, `rateSpawn`) so aparecem na resposta de status no lado
 Rust. Isso entra na etapa 7, junto com cada sistema.
+
+## Banco de dados
+
+O `schema.sql` e o do Crystal na versao 70. Bancos existentes sao migrados quando o servidor inicia;
+`data/migrations/README.md` explica como, e o que fazer antes. **Faca backup: o MySQL nao desfaz
+`ALTER TABLE`.**
+
+**Tabelas novas:** `worlds`, `player_outfits`, `player_mounts`, `player_statements`, as do char bazaar e
+as de pedidos de mercado do site. Estas duas ultimas existem, mas o sistema por tras delas vem nas
+etapas 8 e 7.
+
+**O que mudou no servidor**
+
+- Outfits, montarias e montaria em uso saem de `player_storage` para tabelas proprias. Em memoria
+  continuam nas storages reservadas, que os scripts leem.
+- Personagens, casas, guildas, mercado, VIP e online sao filtrados por `world_id`.
+- Personagem com `is_locked = 1` nao entra ate o bloqueio cair ou passar o `playerLockTimeout`.
+- `players_online` passou a ser gravada: antes o comando usava uma coluna que nao existe.
+- O mercado e o saldo das guildas liam colunas `UNSIGNED` com o tipo errado: abrir o mercado derrubaria
+  a thread do mundo, e o saldo da guilda carregava sempre 0.
+
+**Diferencas mantidas em relacao ao Crystal**
+
+- O `config.lua` manda em nome, tipo, IP e portas do mundo. No Crystal quem manda e a tabela `worlds`.
+- Uma migracao que falha para o servidor. No Crystal o erro vai para o log e a versao avanca.
+- A 55 do Crystal perde as montarias e a montaria em uso; a nossa preserva. A 62 dele esquece a coluna
+  `players.soulseals_points`, e a 56 deixa `account_vipgroups` sem a chave que o `schema.sql` tem.
+- O god do `schema.sql` tem `type` 6, o valor de `ACCOUNT_TYPE_GOD`. O `schema.sql` do Crystal grava 5.
+- `player_deaths.participants` nao existe no Crystal. Em banco migrado a coluna fica, com os textos
+  antigos, e nada novo e gravado nela.
+
+**Limites conhecidos**
+
+- Dois mundos no mesmo banco: a chave de `house_lists` nao inclui `world_id` (igual no Crystal), entao as
+  listas de duas casas de mesmo numero se sobrescrevem. Use um banco por mundo ate resolver.
+- Bancos abaixo da versao 46 nao foram testados: nao ha schema antigo no historico do Crystal.
+- O evento de morte entrega ao Lua so a criatura e o assassino, fora da ordem que o `death.lua` espera:
+  as mortes ficam gravadas como "field item". Ja era assim; entra na etapa 7.
+- `db.storeQuery` devolve um resultado mesmo sem linhas, e no C++ devolve `false`. Scripts que testam
+  `if resultId then` processam linhas que nao existem. Ja era assim; entra na etapa 7. As migracoes ja
+  usam o comportamento do C++.
 
 ## Regras do porte
 

@@ -3,6 +3,8 @@
 //! Uses sqlx async MySQL (runtime queries, no compile-time macros).
 //! Maps to C++ `src/io/iologindata.cpp`.
 
+use crate::config::world_id;
+use crate::database::appearance::PlayerAppearance;
 use crate::database::models::{
     AccountRow, CharacterListEntry, GuildMemberRow, GuildRow, HouseListRow, HouseRow,
     PlayerConditionState, PlayerItemRow, PlayerPreyRow, PlayerRow, PlayerStorageRow,
@@ -256,9 +258,10 @@ pub async fn authenticate_session(
 
     // Validate character belongs to this account
     let player =
-        sqlx::query("SELECT id FROM players WHERE account_id = ? AND name = ? AND deletion = 0")
+        sqlx::query("SELECT id FROM players WHERE account_id = ? AND name = ? AND deletion = 0 AND world_id = ?")
             .bind(account_id)
             .bind(character_name)
+            .bind(world_id())
             .fetch_optional(pool)
             .await?;
 
@@ -366,8 +369,9 @@ pub async fn get_characters(
     game_port: u16,
 ) -> Result<Vec<CharacterListEntry>> {
     let rows =
-        sqlx::query("SELECT name FROM players WHERE account_id = ? AND deletion = 0 ORDER BY name")
+        sqlx::query("SELECT name FROM players WHERE account_id = ? AND deletion = 0 AND world_id = ? ORDER BY name")
             .bind(account_id)
+            .bind(world_id())
             .fetch_all(pool)
             .await?;
 
@@ -424,9 +428,10 @@ pub async fn load_player(pool: &MySqlPool, name: &str) -> Result<Option<PlayerRo
          FROM players p
          LEFT JOIN guild_membership gm ON gm.player_id = p.id
          LEFT JOIN guild_ranks gr ON gr.id = gm.rank_id
-         WHERE p.name = ?",
+         WHERE p.name = ? AND p.world_id = ?",
     )
     .bind(name)
+    .bind(world_id())
     .fetch_optional(pool)
     .await?;
 
@@ -887,20 +892,98 @@ pub async fn save_player_skills(pool: &MySqlPool, player: &PlayerRow) -> Result<
     Ok(())
 }
 
-/// Update player online status.
+/// Marca o jogador como online ou offline em `players_online`. C++ `IOLoginData::updateOnlineStatus`.
 pub async fn set_player_online(pool: &MySqlPool, player_id: u32, online: bool) -> Result<()> {
-    sqlx::query("UPDATE players SET online = ? WHERE id = ?")
-        .bind(online as u8)
+    let sql = if online {
+        "INSERT IGNORE INTO players_online (player_id, world_id) VALUES (?, ?)"
+    } else {
+        "DELETE FROM players_online WHERE player_id = ? AND world_id = ?"
+    };
+    sqlx::query(sql)
         .bind(player_id)
+        .bind(world_id())
         .execute(pool)
         .await?;
 
     Ok(())
 }
 
+/// Motivo do bloqueio, se o personagem esta preso por uma transacao do site ou do mercado.
+/// Depois de `timeout` segundos o bloqueio vale como abandonado. C++ `IOLoginDataLoad::preLoadPlayer`.
+pub async fn active_player_lock(
+    pool: &MySqlPool,
+    player_id: u32,
+    timeout: u32,
+) -> Result<Option<String>> {
+    let row = sqlx::query(
+        "SELECT lock_reason FROM players
+         WHERE id = ? AND is_locked = 1 AND locked_at > UNIX_TIMESTAMP() - ?
+           AND locked_at <= UNIX_TIMESTAMP() + ?",
+    )
+    .bind(player_id)
+    .bind(timeout.max(1))
+    .bind(timeout.max(1))
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|r| r.get("lock_reason")))
+}
+
+/// Grava uma fala do jogador. C++ `IOLoginDataSave::savePlayerStatement`.
+pub async fn save_player_statement(
+    pool: &MySqlPool,
+    player_id: u32,
+    receiver: &str,
+    channel_id: u16,
+    text: &str,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO player_statements (player_id, receiver, channel_id, text, date)
+         VALUES (?, ?, ?, ?, UNIX_TIMESTAMP())",
+    )
+    .bind(player_id)
+    .bind(receiver)
+    .bind(channel_id)
+    .bind(text.chars().take(255).collect::<String>())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Outfits, montarias e montaria em uso.
+pub async fn load_player_appearance(pool: &MySqlPool, player_id: i32) -> Result<PlayerAppearance> {
+    let outfits = sqlx::query("SELECT outfit_id, addons FROM player_outfits WHERE player_id = ?")
+        .bind(player_id)
+        .fetch_all(pool)
+        .await?;
+    let mounts = sqlx::query("SELECT mount_id FROM player_mounts WHERE player_id = ?")
+        .bind(player_id)
+        .fetch_all(pool)
+        .await?;
+    let current = sqlx::query("SELECT currentmount FROM players WHERE id = ?")
+        .bind(player_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(PlayerAppearance {
+        outfits: outfits.iter().map(|r| (col_u16(r, "outfit_id"), col_u8(r, "addons"))).collect(),
+        mounts: mounts.iter().map(|r| col_u16(r, "mount_id")).collect(),
+        current_mount: current.map_or(0, |r| col_u16(&r, "currentmount")),
+    })
+}
+
+/// Busca um personagem deste mundo pelo nome.
+pub async fn find_player_id(pool: &MySqlPool, name: &str) -> Result<Option<u32>> {
+    let row = sqlx::query("SELECT id FROM players WHERE name = ? AND world_id = ?")
+        .bind(name)
+        .bind(world_id())
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map(|r| col_u32(&r, "id")))
+}
+
 /// Count online players.
 pub async fn count_online_players(pool: &MySqlPool) -> Result<u32> {
-    let row = sqlx::query("SELECT COUNT(*) as count FROM players_online")
+    let row = sqlx::query("SELECT COUNT(*) as count FROM players_online WHERE world_id = ?")
+        .bind(world_id())
         .fetch_one(pool)
         .await?;
 
@@ -1099,6 +1182,7 @@ pub async fn save_player_all(
     depot_items: &[PlayerItemRow],
     wheel_data: &[u8],
     prey_rows: &[PlayerPreyRow],
+    appearance: &PlayerAppearance,
 ) -> Result<()> {
     let mut tx = pool.begin().await?;
 
@@ -1379,6 +1463,34 @@ pub async fn save_player_all(
         .await?;
     }
 
+    // 11. Outfits, montarias e montaria em uso
+    sqlx::query("UPDATE players SET currentmount = ? WHERE id = ?")
+        .bind(appearance.current_mount)
+        .bind(player.id)
+        .execute(&mut *tx)
+        .await?;
+    for table in ["player_outfits", "player_mounts"] {
+        sqlx::query(&format!("DELETE FROM {table} WHERE player_id = ?"))
+            .bind(player.id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if !appearance.outfits.is_empty() {
+        let mut insert =
+            sqlx::QueryBuilder::new("INSERT INTO player_outfits (player_id, outfit_id, addons) ");
+        insert.push_values(&appearance.outfits, |mut row, (outfit_id, addons)| {
+            row.push_bind(player.id).push_bind(*outfit_id).push_bind(*addons);
+        });
+        insert.build().execute(&mut *tx).await?;
+    }
+    if !appearance.mounts.is_empty() {
+        let mut insert = sqlx::QueryBuilder::new("INSERT INTO player_mounts (player_id, mount_id) ");
+        insert.push_values(&appearance.mounts, |mut row, mount_id| {
+            row.push_bind(player.id).push_bind(*mount_id);
+        });
+        insert.build().execute(&mut *tx).await?;
+    }
+
     // COMMIT — all or nothing
     tx.commit().await?;
     Ok(())
@@ -1485,7 +1597,8 @@ pub async fn load_player_conditions(
 
 /// Carrega todas as guilds com ranks e membros em um snapshot de inicializacao.
 pub async fn load_guilds(pool: &MySqlPool) -> Result<Vec<Guild>> {
-    let guild_rows = sqlx::query("SELECT id, name, ownerid, motd, balance FROM guilds ORDER BY id ASC")
+    let guild_rows = sqlx::query("SELECT id, name, ownerid, motd, balance FROM guilds WHERE world_id = ? ORDER BY id ASC")
+        .bind(world_id())
         .fetch_all(pool)
         .await?;
 
@@ -1501,7 +1614,7 @@ pub async fn load_guilds(pool: &MySqlPool) -> Result<Vec<Guild>> {
                 motd: row.get("motd"),
                 ranks: Vec::new(),
                 members: Vec::new(),
-                bank_balance: row.try_get::<i64, _>("balance").unwrap_or(0) as u64,
+                bank_balance: col_u64(&row, "balance"),
                 members_online: Vec::new(),
                 active_wars: Vec::new(),
                 member_count_total: 0, // populated abaixo apos load membros
@@ -1701,8 +1814,9 @@ pub async fn load_houses(pool: &MySqlPool) -> Result<Vec<HouseRow>> {
         "SELECT id, owner, new_owner, paid, warnings, name, rent, town_id, size,
                 guildid, beds, bidder, bidder_name, highest_bid, internal_bid,
                 bid_end_date, state, transfer_status
-         FROM houses",
+         FROM houses WHERE world_id = ?",
     )
+    .bind(world_id())
     .fetch_all(pool)
     .await?;
 
@@ -1722,8 +1836,8 @@ pub async fn load_houses(pool: &MySqlPool) -> Result<Vec<HouseRow>> {
             beds: r.get("beds"),
             bidder: r.get("bidder"),
             bidder_name: r.get("bidder_name"),
-            highest_bid: r.get("highest_bid"),
-            internal_bid: r.get("internal_bid"),
+            highest_bid: col_u64(&r, "highest_bid"),
+            internal_bid: col_u64(&r, "internal_bid"),
             bid_end_date: r.get("bid_end_date"),
             state: r.get("state"),
             transfer_status: r.get("transfer_status"),
@@ -1735,7 +1849,8 @@ pub async fn load_houses(pool: &MySqlPool) -> Result<Vec<HouseRow>> {
 
 /// Carrega listas de acesso das houses (guest/subowner/doors).
 pub async fn load_house_lists(pool: &MySqlPool) -> Result<Vec<HouseListRow>> {
-    let rows = sqlx::query("SELECT house_id, listid, list FROM house_lists")
+    let rows = sqlx::query("SELECT house_id, listid, list FROM house_lists WHERE world_id = ?")
+        .bind(world_id())
         .fetch_all(pool)
         .await?;
 
@@ -1753,9 +1868,10 @@ pub async fn load_house_lists(pool: &MySqlPool) -> Result<Vec<HouseListRow>> {
 
 /// Atualiza o owner de uma house.
 pub async fn save_house_owner(pool: &MySqlPool, house_id: u32, owner_guid: u32) -> Result<()> {
-    sqlx::query("UPDATE houses SET owner = ? WHERE id = ?")
+    sqlx::query("UPDATE houses SET owner = ? WHERE id = ? AND world_id = ?")
         .bind(owner_guid as i32)
         .bind(house_id as i32)
+        .bind(world_id())
         .execute(pool)
         .await?;
     Ok(())
@@ -1768,10 +1884,11 @@ pub async fn save_house_access_list(
     list_id: u32,
     text: &str,
 ) -> Result<()> {
-    sqlx::query("REPLACE INTO house_lists (house_id, listid, list) VALUES (?, ?, ?)")
+    sqlx::query("REPLACE INTO house_lists (house_id, listid, list, world_id) VALUES (?, ?, ?, ?)")
         .bind(house_id as i32)
         .bind(list_id as i32)
         .bind(text)
+        .bind(world_id())
         .execute(pool)
         .await?;
     Ok(())
@@ -1779,9 +1896,10 @@ pub async fn save_house_access_list(
 
 /// Atualiza o campo paid (timestamp até quando o aluguel está pago).
 pub async fn save_house_paid(pool: &MySqlPool, house_id: u32, paid_until: u32) -> Result<()> {
-    sqlx::query("UPDATE houses SET paid = ? WHERE id = ?")
+    sqlx::query("UPDATE houses SET paid = ? WHERE id = ? AND world_id = ?")
         .bind(paid_until)
         .bind(house_id as i32)
+        .bind(world_id())
         .execute(pool)
         .await?;
     Ok(())
@@ -1789,9 +1907,10 @@ pub async fn save_house_paid(pool: &MySqlPool, house_id: u32, paid_until: u32) -
 
 /// Atualiza warnings de aluguel atrasado.
 pub async fn save_house_warnings(pool: &MySqlPool, house_id: u32, warnings: i32) -> Result<()> {
-    sqlx::query("UPDATE houses SET warnings = ? WHERE id = ?")
+    sqlx::query("UPDATE houses SET warnings = ? WHERE id = ? AND world_id = ?")
         .bind(warnings)
         .bind(house_id as i32)
+        .bind(world_id())
         .execute(pool)
         .await?;
     Ok(())
@@ -1804,10 +1923,11 @@ pub async fn save_house_transfer(
     new_owner: i32,
     transfer_status: i8,
 ) -> Result<()> {
-    sqlx::query("UPDATE houses SET new_owner = ?, transfer_status = ? WHERE id = ?")
+    sqlx::query("UPDATE houses SET new_owner = ?, transfer_status = ? WHERE id = ? AND world_id = ?")
         .bind(new_owner)
         .bind(transfer_status)
         .bind(house_id as i32)
+        .bind(world_id())
         .execute(pool)
         .await?;
     Ok(())
@@ -1815,13 +1935,15 @@ pub async fn save_house_transfer(
 
 /// Limpa owner e access lists de uma house (ao perder a casa).
 pub async fn clear_house_owner(pool: &MySqlPool, house_id: u32) -> Result<()> {
-    sqlx::query("UPDATE houses SET owner = 0, new_owner = -1, paid = 0, warnings = 0, transfer_status = 0 WHERE id = ?")
+    sqlx::query("UPDATE houses SET owner = 0, new_owner = -1, paid = 0, warnings = 0, transfer_status = 0 WHERE id = ? AND world_id = ?")
         .bind(house_id as i32)
+        .bind(world_id())
         .execute(pool)
         .await?;
 
-    sqlx::query("DELETE FROM house_lists WHERE house_id = ?")
+    sqlx::query("DELETE FROM house_lists WHERE house_id = ? AND world_id = ?")
         .bind(house_id as i32)
+        .bind(world_id())
         .execute(pool)
         .await?;
 
@@ -1830,7 +1952,8 @@ pub async fn clear_house_owner(pool: &MySqlPool, house_id: u32) -> Result<()> {
 
 /// Carrega todos os blobs serializados de houses (tile_store).
 pub async fn load_all_tile_store_rows(pool: &MySqlPool) -> Result<Vec<(u32, Vec<u8>)>> {
-    let rows = sqlx::query("SELECT house_id, data FROM tile_store ORDER BY house_id")
+    let rows = sqlx::query("SELECT house_id, data FROM tile_store WHERE world_id = ? ORDER BY house_id")
+        .bind(world_id())
         .fetch_all(pool)
         .await?;
 
@@ -1847,8 +1970,9 @@ pub async fn load_all_tile_store_rows(pool: &MySqlPool) -> Result<Vec<(u32, Vec<
 
 /// Carrega todos os blobs serializados de uma house.
 pub async fn load_tile_store(pool: &MySqlPool, house_id: u32) -> Result<Vec<Vec<u8>>> {
-    let rows = sqlx::query("SELECT data FROM tile_store WHERE house_id = ?")
+    let rows = sqlx::query("SELECT data FROM tile_store WHERE house_id = ? AND world_id = ?")
         .bind(house_id as i32)
+        .bind(world_id())
         .fetch_all(pool)
         .await?;
 
@@ -1862,14 +1986,16 @@ pub async fn load_tile_store(pool: &MySqlPool, house_id: u32) -> Result<Vec<Vec<
 pub async fn replace_all_tile_store_rows(pool: &MySqlPool, rows: &[(u32, Vec<u8>)]) -> Result<()> {
     let mut tx = pool.begin().await?;
 
-    sqlx::query("DELETE FROM tile_store")
+    sqlx::query("DELETE FROM tile_store WHERE world_id = ?")
+        .bind(world_id())
         .execute(&mut *tx)
         .await?;
 
     for (house_id, data) in rows {
-        sqlx::query("INSERT INTO tile_store (house_id, data) VALUES (?, ?)")
+        sqlx::query("INSERT INTO tile_store (house_id, data, world_id) VALUES (?, ?, ?)")
             .bind(*house_id as i32)
             .bind(data)
+            .bind(world_id())
             .execute(&mut *tx)
             .await?;
     }
@@ -1882,15 +2008,17 @@ pub async fn replace_all_tile_store_rows(pool: &MySqlPool, rows: &[(u32, Vec<u8>
 pub async fn save_tile_store(pool: &MySqlPool, house_id: u32, rows: &[Vec<u8>]) -> Result<()> {
     let mut tx = pool.begin().await?;
 
-    sqlx::query("DELETE FROM tile_store WHERE house_id = ?")
+    sqlx::query("DELETE FROM tile_store WHERE house_id = ? AND world_id = ?")
         .bind(house_id as i32)
+        .bind(world_id())
         .execute(&mut *tx)
         .await?;
 
     for data in rows {
-        sqlx::query("INSERT INTO tile_store (house_id, data) VALUES (?, ?)")
+        sqlx::query("INSERT INTO tile_store (house_id, data, world_id) VALUES (?, ?, ?)")
             .bind(house_id as i32)
             .bind(data)
+            .bind(world_id())
             .execute(&mut *tx)
             .await?;
     }
@@ -1901,8 +2029,9 @@ pub async fn save_tile_store(pool: &MySqlPool, house_id: u32, rows: &[Vec<u8>]) 
 
 /// Remove itens serializados de uma house (ao perder a casa).
 pub async fn delete_tile_store(pool: &MySqlPool, house_id: u32) -> Result<()> {
-    sqlx::query("DELETE FROM tile_store WHERE house_id = ?")
+    sqlx::query("DELETE FROM tile_store WHERE house_id = ? AND world_id = ?")
         .bind(house_id as i32)
+        .bind(world_id())
         .execute(pool)
         .await?;
     Ok(())
@@ -2424,35 +2553,52 @@ pub async fn load_player_inbox_items(
 // Market Offers
 // ---------------------------------------------------------------------------
 
+/// Linha de `market_offers` com o nome do dono. As colunas sao `UNSIGNED`, e `get::<i64>` nelas
+/// derruba a thread do mundo: use sempre os helpers `col_*`.
+fn market_offer_from_row(r: &MySqlRow) -> MarketOfferRow {
+    MarketOfferRow {
+        id: col_u32(r, "id"),
+        player_id: col_u32(r, "player_id"),
+        sale: col_u8(r, "sale") != 0,
+        item_type: col_u16(r, "itemtype"),
+        amount: col_u16(r, "amount"),
+        price: col_u64(r, "price"),
+        created: col_u64(r, "created"),
+        anonymous: col_u8(r, "anonymous") != 0,
+        tier: col_u8(r, "tier"),
+        player_name: r.try_get::<String, _>("player_name").unwrap_or_default(),
+    }
+}
+
+/// Ofertas criadas ate `expire_before` (epoch) neste mundo.
+pub async fn load_expired_market_offers(
+    pool: &MySqlPool,
+    expire_before: u64,
+) -> Result<Vec<MarketOfferRow>> {
+    let rows = sqlx::query("SELECT * FROM market_offers WHERE created <= ? AND world_id = ?")
+        .bind(expire_before)
+        .bind(world_id())
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.iter().map(market_offer_from_row).collect())
+}
+
 /// Load active market offers for browsing (filtered by item + tier).
 pub async fn load_market_offers(pool: &MySqlPool, item_id: u16, tier: u8) -> Result<Vec<MarketOfferRow>> {
     let rows = sqlx::query(
-        "SELECT mo.id, mo.player_id, mo.sale, mo.itemtype, mo.amount, mo.price, mo.created, mo.anonymous, COALESCE(mo.tier, 0) as tier, p.name as player_name
+        "SELECT mo.id, mo.player_id, mo.sale, mo.itemtype, mo.amount, mo.price, mo.created, mo.anonymous, mo.tier, p.name as player_name
          FROM market_offers mo
          LEFT JOIN players p ON mo.player_id = p.id
-         WHERE mo.itemtype = ? AND COALESCE(mo.tier, 0) = ?
+         WHERE mo.itemtype = ? AND mo.tier = ? AND mo.world_id = ?
          ORDER BY mo.price ASC",
     )
     .bind(item_id as i32)
     .bind(tier as i32)
+    .bind(world_id())
     .fetch_all(pool)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|r| MarketOfferRow {
-            id: r.get::<i32, _>("id") as u32,
-            player_id: r.get::<i32, _>("player_id") as u32,
-            sale: r.get::<i32, _>("sale") != 0,
-            item_type: r.get::<i32, _>("itemtype") as u16,
-            amount: r.get::<i32, _>("amount") as u16,
-            price: r.get::<i64, _>("price") as u64,
-            created: r.get::<i64, _>("created") as u64,
-            anonymous: r.get::<i32, _>("anonymous") != 0,
-            tier: r.try_get::<i32, _>("tier").unwrap_or(0) as u8,
-            player_name: r.try_get::<String, _>("player_name").unwrap_or_default(),
-        })
-        .collect())
+    Ok(rows.iter().map(market_offer_from_row).collect())
 }
 
 /// Create a new market offer (legacy — use create_market_offer_full for tier+anonymous).
@@ -2536,31 +2682,18 @@ pub async fn load_market_offers_by_player(
     player_id: u32,
 ) -> Result<Vec<MarketOfferRow>> {
     let rows = sqlx::query(
-        "SELECT mo.id, mo.player_id, mo.sale, mo.itemtype, mo.amount, mo.price, mo.created, mo.anonymous, COALESCE(mo.tier, 0) as tier, p.name as player_name
+        "SELECT mo.id, mo.player_id, mo.sale, mo.itemtype, mo.amount, mo.price, mo.created, mo.anonymous, mo.tier, p.name as player_name
          FROM market_offers mo
          LEFT JOIN players p ON mo.player_id = p.id
-         WHERE mo.player_id = ?
+         WHERE mo.player_id = ? AND mo.world_id = ?
          ORDER BY mo.created DESC",
     )
     .bind(player_id as i32)
+    .bind(world_id())
     .fetch_all(pool)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|r| MarketOfferRow {
-            id: r.get::<i32, _>("id") as u32,
-            player_id: r.get::<i32, _>("player_id") as u32,
-            sale: r.get::<i32, _>("sale") != 0,
-            item_type: r.get::<i32, _>("itemtype") as u16,
-            amount: r.get::<i32, _>("amount") as u16,
-            price: r.get::<i64, _>("price") as u64,
-            created: r.get::<i64, _>("created") as u64,
-            anonymous: r.get::<i32, _>("anonymous") != 0,
-            tier: r.try_get::<i32, _>("tier").unwrap_or(0) as u8,
-            player_name: r.try_get::<String, _>("player_name").unwrap_or_default(),
-        })
-        .collect())
+    Ok(rows.iter().map(market_offer_from_row).collect())
 }
 
 /// Load own market history for a player.
@@ -2569,29 +2702,30 @@ pub async fn load_market_history(
     player_id: u32,
 ) -> Result<Vec<MarketHistoryRow>> {
     let rows = sqlx::query(
-        "SELECT sale, itemtype, amount, price, expires_at, state, COALESCE(tier, 0) as tier
+        "SELECT sale, itemtype, amount, price, expires_at, state, tier
          FROM market_history
-         WHERE player_id = ?
+         WHERE player_id = ? AND world_id = ?
          ORDER BY inserted DESC
          LIMIT 1620",
     )
     .bind(player_id as i32)
+    .bind(world_id())
     .fetch_all(pool)
     .await?;
 
     Ok(rows
         .into_iter()
         .map(|r| MarketHistoryRow {
-            sale: r.get::<i32, _>("sale") != 0,
-            item_type: r.get::<i32, _>("itemtype") as u16,
-            amount: r.get::<i32, _>("amount") as u16,
-            price: r.get::<i64, _>("price") as u64,
-            expires_at: r.get::<i64, _>("expires_at") as u64,
-            state: {
-                let s = r.get::<i32, _>("state") as u8;
-                if s == 255 { 3 } else { s } // ACCEPTEDEX -> ACCEPTED
+            sale: col_u8(&r, "sale") != 0,
+            item_type: col_u16(&r, "itemtype"),
+            amount: col_u16(&r, "amount"),
+            price: col_u64(&r, "price"),
+            expires_at: col_u64(&r, "expires_at"),
+            state: match col_u8(&r, "state") {
+                255 => 3, // ACCEPTEDEX -> ACCEPTED
+                state => state,
             },
-            tier: r.try_get::<i32, _>("tier").unwrap_or(0) as u8,
+            tier: col_u8(&r, "tier"),
         })
         .collect())
 }
@@ -2606,33 +2740,23 @@ pub async fn get_market_offer_by_counter(
     let created = (timestamp as u64).saturating_sub(MARKET_OFFER_DURATION);
     // We need to find the offer where created matches and the obfuscated id matches
     let rows = sqlx::query(
-        "SELECT mo.id, mo.player_id, mo.sale, mo.itemtype, mo.amount, mo.price, mo.created, mo.anonymous, COALESCE(mo.tier, 0) as tier, p.name as player_name
+        "SELECT mo.id, mo.player_id, mo.sale, mo.itemtype, mo.amount, mo.price, mo.created, mo.anonymous, mo.tier, p.name as player_name
          FROM market_offers mo
          LEFT JOIN players p ON mo.player_id = p.id
-         WHERE mo.created = ?
+         WHERE mo.created = ? AND mo.world_id = ?
          LIMIT 100",
     )
     .bind(created as i64)
+    .bind(world_id())
     .fetch_all(pool)
     .await?;
 
     // Filter by counter match (id ^ 0xABCDEF) & 0xFFFF == counter
     for r in rows {
-        let id = r.get::<i32, _>("id") as u32;
+        let id = col_u32(&r, "id");
         let computed_counter = ((id ^ 0xABCDEF) & 0xFFFF) as u16;
         if computed_counter == counter {
-            return Ok(Some(MarketOfferRow {
-                id,
-                player_id: r.get::<i32, _>("player_id") as u32,
-                sale: r.get::<i32, _>("sale") != 0,
-                item_type: r.get::<i32, _>("itemtype") as u16,
-                amount: r.get::<i32, _>("amount") as u16,
-                price: r.get::<i64, _>("price") as u64,
-                created: r.get::<i64, _>("created") as u64,
-                anonymous: r.get::<i32, _>("anonymous") != 0,
-                tier: r.try_get::<i32, _>("tier").unwrap_or(0) as u8,
-                player_name: r.try_get::<String, _>("player_name").unwrap_or_default(),
-            }));
+            return Ok(Some(market_offer_from_row(&r)));
         }
     }
     Ok(None)
@@ -2640,8 +2764,9 @@ pub async fn get_market_offer_by_counter(
 
 /// Count active offers for a player.
 pub async fn get_player_offer_count(pool: &MySqlPool, player_id: u32) -> Result<u32> {
-    let row = sqlx::query("SELECT COUNT(*) as cnt FROM market_offers WHERE player_id = ?")
+    let row = sqlx::query("SELECT COUNT(*) as cnt FROM market_offers WHERE player_id = ? AND world_id = ?")
         .bind(player_id as i32)
+        .bind(world_id())
         .fetch_one(pool)
         .await?;
     Ok(row.get::<i64, _>("cnt") as u32)
@@ -2683,8 +2808,8 @@ pub async fn append_market_history(
         .unwrap_or_default()
         .as_secs();
     sqlx::query(
-        "INSERT INTO market_history (player_id, sale, itemtype, amount, price, expires_at, inserted, state, tier)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO market_history (player_id, sale, itemtype, amount, price, expires_at, inserted, state, tier, world_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(player_id as i32)
     .bind(if sale { 1i32 } else { 0 })
@@ -2695,6 +2820,7 @@ pub async fn append_market_history(
     .bind(now as i64)
     .bind(state as i32)
     .bind(tier as i32)
+    .bind(world_id())
     .execute(pool)
     .await?;
     Ok(())
@@ -2716,8 +2842,8 @@ pub async fn create_market_offer_full(
         .unwrap_or_default()
         .as_secs();
     sqlx::query(
-        "INSERT INTO market_offers (player_id, sale, itemtype, amount, price, created, anonymous, tier)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO market_offers (player_id, sale, itemtype, amount, price, created, anonymous, tier, world_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(player_id as i32)
     .bind(if sale { 1i32 } else { 0 })
@@ -2727,6 +2853,7 @@ pub async fn create_market_offer_full(
     .bind(now as i64)
     .bind(if anonymous { 1i32 } else { 0 })
     .bind(tier as i32)
+    .bind(world_id())
     .execute(pool)
     .await?;
     Ok(())
@@ -2913,9 +3040,10 @@ pub async fn load_player_bosstiary(pool: &MySqlPool, player_id: i32) -> Result<V
 /// Load VIP list for an account.
 pub async fn load_account_viplist(pool: &MySqlPool, account_id: i32) -> Result<Vec<(u32, String)>> {
     let rows = sqlx::query(
-        "SELECT v.player_id, p.name FROM account_viplist v JOIN players p ON v.player_id = p.id WHERE v.account_id = ?",
+        "SELECT v.player_id, p.name FROM account_viplist v JOIN players p ON v.player_id = p.id WHERE v.account_id = ? AND v.world_id = ?",
     )
     .bind(account_id)
+    .bind(world_id())
     .fetch_all(pool)
     .await;
     match rows {
@@ -2934,9 +3062,10 @@ pub async fn load_account_viplist(pool: &MySqlPool, account_id: i32) -> Result<V
 
 /// Add player to VIP list.
 pub async fn add_vip(pool: &MySqlPool, account_id: i32, player_id: i32) -> Result<()> {
-    sqlx::query("INSERT IGNORE INTO account_viplist (account_id, player_id, description, icon, notify) VALUES (?, ?, '', 0, 0)")
+    sqlx::query("INSERT IGNORE INTO account_viplist (account_id, player_id, world_id, description, icon, notify) VALUES (?, ?, ?, '', 0, 0)")
         .bind(account_id)
         .bind(player_id)
+        .bind(world_id())
         .execute(pool)
         .await?;
     Ok(())
@@ -2944,9 +3073,10 @@ pub async fn add_vip(pool: &MySqlPool, account_id: i32, player_id: i32) -> Resul
 
 /// Remove player from VIP list.
 pub async fn remove_vip(pool: &MySqlPool, account_id: i32, player_id: i32) -> Result<()> {
-    sqlx::query("DELETE FROM account_viplist WHERE account_id = ? AND player_id = ?")
+    sqlx::query("DELETE FROM account_viplist WHERE account_id = ? AND player_id = ? AND world_id = ?")
         .bind(account_id)
         .bind(player_id)
+        .bind(world_id())
         .execute(pool)
         .await?;
     Ok(())

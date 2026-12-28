@@ -1,0 +1,5 @@
+function onUpdateDatabase()
+	logger.info("Updating database to version 57 (loyalty highscore)")
+
+	addColumn("players", "loyalty_points", "int(10) UNSIGNED NOT NULL DEFAULT '0' AFTER `boss_points`")
+end

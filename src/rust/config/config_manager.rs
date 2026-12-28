@@ -56,6 +56,7 @@ const PROJECT_DEFAULTS: &[(&str, &str)] = &[
     ("mapName", "\"canary\""),
     ("mysqlDatabase", "\"canary\""),
     ("statusProtocolPort", "7171"),
+    ("worldId", "1"),
     ("blockRespawn", "false"),
     ("halfLossExp", "false"),
     ("halfLossMagicLevel", "false"),
@@ -224,6 +225,12 @@ pub fn get_integer(key: &str) -> i64 {
 /// Same as [`get_integer`] for durations and counts: negatives read as `0`.
 pub fn get_unsigned(key: &str) -> u64 {
     get_integer(key).max(0) as u64
+}
+
+/// World this process serves: `worldId`, the key of every per-world row in the
+/// database. World 1 when the key is missing or invalid.
+pub fn world_id() -> u32 {
+    u32::try_from(get_integer("worldId")).unwrap_or(1).max(1)
 }
 
 pub fn reload_config(path: &Path) -> Result<ServerConfig> {

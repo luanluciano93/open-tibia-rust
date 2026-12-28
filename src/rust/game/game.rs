@@ -4195,6 +4195,7 @@ impl GameWorld {
                 receiver,
                 channel_id,
             } => {
+                self.log_statement(player_id, &receiver, channel_id, &text);
                 // Private message: C2S OTClient 1055+ uses 5=PRIVATE_TO with a
                 // receiver string. 16=PRIVATE_RED_TO is the GM red variant.
                 // Legacy code accepted 0x04 (PRIVATE_FROM) too — keep it to not
@@ -5759,13 +5760,10 @@ impl GameWorld {
                 let (vip_guid, online) = target_info.unwrap_or_else(|| {
                     // Player offline — try DB lookup
                     if let Some((pool, handle)) = Self::db_context() {
-                        if let Ok(Some(row)) = handle.block_on(
-                            sqlx::query("SELECT id FROM players WHERE name = ?")
-                            .bind(&name)
-                            .fetch_optional(pool)
+                        if let Ok(Some(guid)) = handle.block_on(
+                            crate::database::queries::find_player_id(pool, &name)
                         ) {
-                            use sqlx::Row;
-                            (row.get::<i32, _>("id") as u32, false)
+                            (guid, false)
                         } else { (0, false) }
                     } else { (0, false) }
                 });
@@ -12901,34 +12899,30 @@ impl GameWorld {
             .unwrap_or_default()
             .as_secs();
         let duration = crate::database::queries::MARKET_OFFER_DURATION;
-        let expire_before = (now - duration) as i64;
+        let expire_before = now.saturating_sub(duration);
 
         // Query expired offers
-        let expired = match handle.block_on(sqlx::query(
-            "SELECT id, player_id, sale, itemtype, amount, price, created, COALESCE(tier, 0) as tier
-             FROM market_offers WHERE created <= ?"
-        )
-        .bind(expire_before)
-        .fetch_all(pool)) {
+        let expired = match handle.block_on(
+            crate::database::queries::load_expired_market_offers(pool, expire_before)
+        ) {
             Ok(rows) => rows,
             Err(e) => { warn!("Failed to query expired offers: {}", e); return }
         };
 
         if expired.is_empty() { return }
 
-        use sqlx::Row;
         let mut buy_refunded = 0u32;
         let mut sell_returned = 0u32;
 
-        for row in &expired {
-            let offer_id = row.get::<i32, _>("id") as u32;
-            let offer_player_id = row.get::<i32, _>("player_id") as u32;
-            let is_sell = row.get::<i32, _>("sale") != 0;
-            let item_type = row.get::<i32, _>("itemtype") as u16;
-            let amount = row.get::<i32, _>("amount") as u16;
-            let price = row.get::<i64, _>("price") as u64;
-            let created = row.get::<i64, _>("created") as u64;
-            let tier = row.get::<i32, _>("tier") as u8;
+        for offer in &expired {
+            let offer_id = offer.id;
+            let offer_player_id = offer.player_id;
+            let is_sell = offer.sale;
+            let item_type = offer.item_type;
+            let amount = offer.amount;
+            let price = offer.price;
+            let created = offer.created;
+            let tier = offer.tier;
 
             if is_sell {
                 // Return items to seller's inbox
@@ -12962,6 +12956,29 @@ impl GameWorld {
 
         info!("Market cleanup: {} expired offers processed ({} buy refunds, {} sell returns)",
             expired.len(), buy_refunded, sell_returned);
+    }
+
+    /// Grava a fala em `player_statements` com `logPlayersStatements = true`, sem esperar o banco.
+    /// Comandos da equipe ficam de fora, como no C++ `Game::playerSay`.
+    fn log_statement(&self, player_id: CreatureId, receiver: &str, channel_id: u16, text: &str) {
+        if !crate::config::get_boolean("logPlayersStatements") {
+            return;
+        }
+        let Some(player) = self.players.get(&player_id) else { return };
+        if text.is_empty() || (text.starts_with('/') && player.group_id >= 3) {
+            return;
+        }
+        let Some((pool, handle)) = Self::db_context() else { return };
+        let (guid, receiver, text) = (player.id, receiver.to_owned(), text.to_owned());
+        handle.spawn(async move {
+            if let Err(e) = crate::database::queries::save_player_statement(
+                pool, guid, &receiver, channel_id, &text,
+            )
+            .await
+            {
+                warn!("Failed to log statement of player {}: {}", guid, e);
+            }
+        });
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -13203,8 +13220,8 @@ impl GameWorld {
 
         // Count total for pagination
         let count_query = format!(
-            "SELECT COUNT(*) as cnt FROM players WHERE group_id < 2{}",
-            voc_clause
+            "SELECT COUNT(*) as cnt FROM players WHERE world_id = {} AND group_id < 2{}",
+            crate::config::world_id(), voc_clause
         );
         let total_entries = handle.block_on(sqlx::query(&count_query).fetch_one(pool))
             .ok()
@@ -13213,8 +13230,8 @@ impl GameWorld {
         let total_pages = ((total_entries + entries_per_page - 1) / entries_per_page).max(1);
 
         let query = format!(
-            "SELECT id, name, level, vocation, experience, {} as points FROM players WHERE group_id < 2{} ORDER BY {} DESC LIMIT {} OFFSET {}",
-            order_by, voc_clause, order_by, entries_per_page, offset
+            "SELECT id, name, level, vocation, experience, {} as points FROM players WHERE world_id = {} AND group_id < 2{} ORDER BY {} DESC LIMIT {} OFFSET {}",
+            order_by, crate::config::world_id(), voc_clause, order_by, entries_per_page, offset
         );
 
         let rows = match handle.block_on(sqlx::query(&query).fetch_all(pool)) {

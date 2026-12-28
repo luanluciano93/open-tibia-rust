@@ -2,17 +2,21 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Acesso ao banco MySQL via `sqlx`. **4.291 linhas em 5 arquivos**.
+Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal.
 
 ## Estrutura
 
-| Arquivo | LOC | Funcao |
-|---------|----:|--------|
-| `mod.rs` | 12 | Re-exports |
-| `connection.rs` | 441 | Pool creation + tuning (`build_pool_options`) |
-| `queries.rs` | 3.125 | 114 queries (39 SELECT, 30 INSERT, 17 UPDATE, 28 DELETE) |
-| `models.rs` | 235 | Structs de resultado (`PlayerRow`, `ItemRow`, etc.) |
-| `retry.rs` | 478 | `with_deadlock_retry` helper (MySQL 1213/1205/40001 backoff) |
+| Arquivo | Funcao |
+|---------|--------|
+| `connection.rs` | Pool creation + tuning (`build_pool_options`) |
+| `queries.rs` | Consultas do servidor |
+| `models.rs` | Structs de resultado (`PlayerRow`, `ItemRow`, etc.) |
+| `retry.rs` | `with_deadlock_retry` helper (MySQL 1213/1205/40001 backoff) |
+| `migrations.rs` | Roda `data/migrations/N.lua` ao iniciar; reconhece bancos do Canary |
+| `worlds.rs` | Garante a linha deste mundo em `worlds` |
+| `appearance.rs` | Outfits e montarias: storages em memoria, tabelas proprias no banco |
+| `schema_tests.rs` | Testes com banco de verdade (`OTR_TEST_DATABASES`) |
+| `fixtures/` | `schema.sql` antigos usados nesses testes. Nao editar |
 
 ## Equivalencias C++
 
@@ -20,6 +24,8 @@ Acesso ao banco MySQL via `sqlx`. **4.291 linhas em 5 arquivos**.
 |------|-----|
 | `queries.rs` | `database/` + `io/functions/` + `io/*.cpp` |
 | `models.rs` | inline structs no C++ |
+| `migrations.rs` | `database/databasemanager.cpp` |
+| `worlds.rs` | `game/worlds/gameworlds.cpp` |
 
 ## Pool tuning (connection.rs)
 
@@ -71,7 +77,17 @@ Variants: `col_i8`, `col_u8`, `col_i16`, `col_u16`, `col_i32`, `col_u32`,
 `col_i64`, `col_u64`. **Use sempre em vez de `row.get()`** para colunas
 numericas — `load_player_by_name` e `authenticate_session` dependem disso.
 
-## Tabelas acessadas (24)
+## Testes com banco
+
+```bash
+docker run -d --name otr-teste -p 127.0.0.1:3399:3306 -e MARIADB_ROOT_PASSWORD=teste mariadb:11
+OTR_TEST_DATABASES="mysql://root:teste@127.0.0.1:3399" cargo test --lib -- schema_tests
+```
+
+Sem a variavel eles sao pulados. Cada teste cria e apaga bancos `otr_test_*`. No CI, o job `database`
+roda em MariaDB 11 e MySQL 8.0.
+
+## Tabelas acessadas
 
 | Tabela | C | R | U | D |
 |--------|---|---|---|---|
@@ -81,8 +97,14 @@ numericas — `load_player_by_name` e `authenticate_session` dependem disso.
 | player_depotitems | OK | OK | - | OK |
 | player_inboxitems | OK | OK | - | OK |
 | player_storage | OK | OK | - | OK |
+| player_outfits | OK | OK | - | OK |
+| player_mounts | OK | OK | - | OK |
+| player_statements | OK | - | - | - |
+| players_online | OK | OK | - | OK |
+| worlds | OK | OK | OK | - |
+| server_config | OK | OK | OK | - |
 | player_spells | OK | OK | - | OK |
-| player_deaths | OK | OK | - | - |
+| player_deaths | - (death.lua) | OK | - | - |
 | player_skills | - | OK | OK | - |
 | player_bosstiary | - | OK | OK | - |
 | player_stash | OK | OK | - | OK |
@@ -101,44 +123,11 @@ numericas — `load_player_by_name` e `authenticate_session` dependem disso.
 | z_ot_downlogs | OK | - | - | - |
 | kv_store | OK | OK | - | OK |
 
-## Schema externo: player_bounty_tasks
+## player_bounty_tasks
 
-Tabela companion ao port `creatures/player/systems/bounty_tasks.rs`. Persiste
-o estado completo do `BountyTaskData` (C++ `iobountytasks.hpp`) — 18 colunas
-incluindo dois BLOBs (preferred slots e creature list em selecao).
-
-Queries: `load_player_bounty_tasks` (tolera tabela ausente retornando `None`)
-e `save_player_bounty_tasks` (`INSERT … ON DUPLICATE KEY UPDATE`).
-
-**NAO altera `schema.sql`**; aplicar via ALTER em producao se a fork ainda
-nao tiver:
-
-```sql
-CREATE TABLE IF NOT EXISTS `player_bounty_tasks` (
-    `player_id`                INT NOT NULL,
-    `state`                    TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    `difficulty`               TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    `bounty_points`            INT UNSIGNED NOT NULL DEFAULT 0,
-    `reroll_tokens`            TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    `free_reroll`              BIGINT NOT NULL DEFAULT 0,
-    `active_raceid`            INT UNSIGNED NOT NULL DEFAULT 0,
-    `active_kills`             INT UNSIGNED NOT NULL DEFAULT 0,
-    `active_required_kills`    INT UNSIGNED NOT NULL DEFAULT 0,
-    `active_reward_exp`        INT UNSIGNED NOT NULL DEFAULT 0,
-    `active_reward_points`     TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    `active_task_grade`        TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    `active_task_difficulty`   TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    `talisman_damage_level`    TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    `talisman_lifeleech_level` TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    `talisman_loot_level`      TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    `talisman_bestiary_level`  TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    `preferred_lists`          BLOB NOT NULL,
-    `current_creatures_list`   BLOB NOT NULL,
-    PRIMARY KEY (`player_id`),
-    CONSTRAINT `player_bounty_tasks_pid_fk` FOREIGN KEY (`player_id`)
-        REFERENCES `players`(`id`) ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-```
+Persiste o estado completo do `BountyTaskData` (C++ `iobountytasks.hpp`), usado por
+`creatures/player/systems/bounty_tasks.rs`. Queries: `load_player_bounty_tasks` e
+`save_player_bounty_tasks` (`INSERT … ON DUPLICATE KEY UPDATE`).
 
 `free_reroll` e OTSYS_TIME ms (i64). BLOBs: 5B/slot em `preferred_lists`
 (actived | preferred_race | unwanted_race), 14B/entry em `current_creatures_list`
@@ -149,7 +138,8 @@ claim_reward_type | task_grade | task_index).
 
 1. **Todas queries sao async** via `sqlx`.
 2. **Pool e global** — acessado via `GameWorld::db_context()`.
-3. **Nunca alterar `schema.sql`** — compatibilidade com Znote AAC.
+3. **`schema.sql` muda so junto com uma migracao** em `data/migrations/`, e os dois tem de chegar ao
+   mesmo banco: `schema_tests.rs` compara.
 4. **MySQL porta 3306** — config em `config.lua`.
 5. **Use `col_*()` helpers** em vez de `row.get()` para colunas numericas —
    evita panic em schemas variantes.
@@ -157,10 +147,10 @@ claim_reward_type | task_grade | task_index).
 7. **`authenticate_session` aceita SHA1 (canonico) e argon2id PHC (legacy).**
    Detecta pelo prefixo `$argon2id$`; SHA1 e comparacao direta. Mantem
    simetria com Falcon C++ / nexus-login-server / NexusAAC.
+8. **Toda consulta a tabela com `world_id` filtra por `config::world_id()`**, exceto por chave unica.
 
 ## Gaps vs C++
 
 - `player_namelocks` — nao acessada
 - `account_ban_history` — nao acessada
-- `server_config` — nao acessada
 - `player_storage` sem query de busca por key range

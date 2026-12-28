@@ -315,6 +315,17 @@ async fn finalize_login(login: PendingGameLogin) -> Result<GameLoginResult> {
         bail!("account '{}' is banned", login.account_descriptor);
     }
 
+    if crate::config::get_boolean("togglePlayerLock") {
+        let timeout = crate::config::get_unsigned("playerLockTimeout").min(u32::MAX as u64) as u32;
+        if let Some(reason) = queries::active_player_lock(pool, player_id, timeout).await? {
+            bail!(
+                "character '{}' is locked by a web or market transaction ({})",
+                login.character_name,
+                reason
+            );
+        }
+    }
+
     Ok(GameLoginResult {
         character_name: login.character_name,
         account_id,

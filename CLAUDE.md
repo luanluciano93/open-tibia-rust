@@ -107,7 +107,7 @@ open-tibia-rust/
 ├── docs/archive/          — docs historicos
 ├── Cargo.toml/lock        — build Rust
 ├── config.lua(.dist)      — configuracao do servidor
-├── schema.sql             — schema MySQL (nao alterar)
+├── schema.sql             — schema MySQL (muda so junto com data/migrations/)
 ├── data/                  — datapack Lua (5.462 scripts)
 ├── data-otservbr-global/  — datapack global
 ├── deploy/

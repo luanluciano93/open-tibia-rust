@@ -109,7 +109,7 @@ def seed(conn, count: int, start_id: int = 1, password: str = "test") -> int:
                     b'', 800, 1, now,
                     10, 10, 10,
                     10, 10, 10, 10,
-                    0,
+                    1,
                 ),
             )
             created += 1

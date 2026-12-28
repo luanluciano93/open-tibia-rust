@@ -9,6 +9,7 @@
 
 use crate::creatures::creature::Creature;
 use crate::creatures::player::player::Player;
+use crate::database::appearance::{is_appearance_key, PlayerAppearance};
 use crate::database::connection::DB_POOL;
 use crate::database::models::{
     PlayerConditionState, PlayerItemRow, PlayerPreyRow, PlayerRow, PlayerStorageRow,
@@ -389,6 +390,14 @@ pub async fn run_game_loop(
                 }
             }
             Err(e) => tracing::warn!("Failed to load storage for {}: {}", player_name, e),
+        }
+
+        // Um erro aqui recusa o login: seguir sem os outfits faria o proximo save apaga-los.
+        for (key, value) in crate::database::queries::load_player_appearance(pool, row.id)
+            .await?
+            .to_storage()
+        {
+            player.set_storage(key, value);
         }
 
         match crate::database::queries::load_player_spells(pool, row.id).await {
@@ -1004,6 +1013,7 @@ pub async fn run_game_loop(
             let inventory_rows = build_player_item_rows(original.id, &save_player);
             let inbox_rows = build_player_container_rows(original.id, &save_player.depot_inbox);
             let storage_rows = build_player_storage_rows(original.id, &save_player, player_name);
+            let appearance = PlayerAppearance::from_storage(&save_player.storage);
             let wheel_data = save_player.wheel.save_slot_points();
             let prey_rows = build_player_prey_rows(original.id, &save_player);
             let mut learned_spells = save_player
@@ -1195,6 +1205,7 @@ pub async fn run_game_loop(
                     &depot_rows,
                     &wheel_data,
                     &prey_rows,
+                    &appearance,
                 )
                 .await
                 .map_err(|e| sqlx::Error::Protocol(format!("save_player_all: {}", e)))
@@ -1515,6 +1526,9 @@ fn build_player_storage_rows(
     let mut storage = Vec::new();
 
     for (&key, &value) in &player.storage {
+        if is_appearance_key(key) {
+            continue; // vai para player_outfits e player_mounts
+        }
         let Ok(key) = u32::try_from(key) else {
             warn!(
                 "Skipping storage key {} while saving {} because it is negative",

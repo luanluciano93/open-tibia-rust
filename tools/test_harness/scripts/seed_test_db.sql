@@ -82,7 +82,7 @@ INSERT INTO players (
     32369, 32241, 7, 1,
     '', 1000, 1, UNIX_TIMESTAMP(), 10, 10, 10,
     10, 10, 10, 10,
-    0
+    1
 );
 
 -- Character: th_door_user
@@ -102,7 +102,7 @@ INSERT INTO players (
     32370, 32241, 7, 1,
     '', 1000, 1, UNIX_TIMESTAMP(), 10, 10, 10,
     10, 10, 10, 10,
-    0
+    1
 );
 
 -- Character: th_item_tester
@@ -122,7 +122,7 @@ INSERT INTO players (
     32371, 32241, 7, 1,
     '', 1000, 1, UNIX_TIMESTAMP(), 10, 10, 10,
     10, 10, 10, 10,
-    0
+    1
 );
 
 -- Character: th_chatter
@@ -142,7 +142,7 @@ INSERT INTO players (
     32372, 32241, 7, 1,
     '', 1000, 1, UNIX_TIMESTAMP(), 10, 10, 10,
     10, 10, 10, 10,
-    0
+    1
 );
 
 -- Character: th_combat
@@ -162,7 +162,7 @@ INSERT INTO players (
     32373, 32241, 7, 1,
     '', 1000, 1, UNIX_TIMESTAMP(), 10, 10, 10,
     10, 10, 10, 10,
-    0
+    1
 );
 
 -- Character: th_hunter
@@ -195,7 +195,7 @@ INSERT INTO players (
     32374, 32241, 7, 1,
     '', 1000, 1, UNIX_TIMESTAMP(), 10, 10, 10,
     10, 10, 10, 10,
-    0
+    1
 );
 
 -- =============================================================================
@@ -278,11 +278,11 @@ SET @combat_player_id = (SELECT id FROM players WHERE name = 'th_combat' LIMIT 1
 DELETE FROM `guild_membership` WHERE player_id IN (@walker_player_id, @combat_player_id);
 DELETE FROM `guilds` WHERE id IN (100, 101);
 
--- world_id is required on the OTServBR-Global schema (NOT NULL, no default).
+-- world_id points to the `worlds` table; world 1 comes with schema.sql.
 INSERT INTO `guilds` (`id`, `level`, `name`, `ownerid`, `creationdata`, `motd`, `world_id`)
 VALUES
-    (100, 1, 'TH Test Alpha', @walker_player_id, UNIX_TIMESTAMP(), 'test guild alpha', 0),
-    (101, 1, 'TH Test Beta',  @combat_player_id, UNIX_TIMESTAMP(), 'test guild beta',  0);
+    (100, 1, 'TH Test Alpha', @walker_player_id, UNIX_TIMESTAMP(), 'test guild alpha', 1),
+    (101, 1, 'TH Test Beta',  @combat_player_id, UNIX_TIMESTAMP(), 'test guild beta',  1);
 
 -- The trigger auto-populated 3 ranks per guild; pull each leader rank id.
 SET @rank_alpha_leader = (SELECT id FROM guild_ranks WHERE guild_id = 100 AND level = 3 LIMIT 1);

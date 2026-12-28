@@ -123,6 +123,12 @@ async fn main() -> Result<()> {
         }
     };
 
+    // As consultas do servidor contam com a ultima versao do schema.
+    let migrations_dir = std::path::Path::new(&config.core_directory).join("migrations");
+    let db_version = open_tibia_rust::database::migrations::run(&db_pool, &migrations_dir).await?;
+    info!("Database schema at version {}", db_version);
+    open_tibia_rust::database::worlds::ensure_current_world(&db_pool, &config).await?;
+
     let _ = open_tibia_rust::database::DB_POOL.set(db_pool.clone());
     open_tibia_rust::game::kv_store::init();
     let kv_rows = open_tibia_rust::database::queries::load_global_kv(&db_pool).await?;
