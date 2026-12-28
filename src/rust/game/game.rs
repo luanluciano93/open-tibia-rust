@@ -9,11 +9,13 @@ use crate::creatures::monster::monster::{LootEntry, Monster};
 use crate::creatures::npc::npc::Npc;
 use crate::creatures::player::party::{Party, PartyId};
 use crate::creatures::player::player::{ActionDelay, DeathRules, Player};
+use crate::creatures::player::systems::proficiency_shape::{ShapeAction, ShapeReply};
 use crate::enums::combat::FightMode;
 use crate::enums::creature::PartyShield;
 use crate::game::house_system::{HouseAction, HouseSystem};
 use crate::items::container::Container;
 use crate::items::item::Item;
+use crate::server::protocol::protocolgame::parse::MapDonation;
 use crate::utils::definitions::{CreatureId, Direction, ItemId, Position};
 use crate::world::map::Map;
 use fxhash::{FxHashMap, FxHashSet};
@@ -715,10 +717,33 @@ pub enum PlayerToWorldMessage {
         player_id: CreatureId,
     },
 
-    // Depot search
-    OpenDepotSearch {
+    // Cyclopedia map (0x92 and 0xDB)
+    MapRequest {
+        player_id: CreatureId,
+        donation: Option<MapDonation>,
+    },
+    /// 0x2E — turn towards a step that was refused.
+    SetTurnTowardsRefusedStep {
+        player_id: CreatureId,
+        enabled: bool,
+    },
+    /// 0x9B — open the guild message of the day editor.
+    GetGuildMessage {
         player_id: CreatureId,
     },
+    /// 0x9C
+    EditGuildMessage {
+        player_id: CreatureId,
+        message: String,
+    },
+    /// 0x9D
+    GetTextForReport {
+        player_id: CreatureId,
+        pos: Position,
+        item_id: u16,
+    },
+
+    // Depot search
     CloseDepotSearch {
         player_id: CreatureId,
     },
@@ -1138,7 +1163,11 @@ impl PlayerToWorldMessage {
             PlayerToWorldMessage::LookInTrade { .. } => "LookInTrade",
             PlayerToWorldMessage::AcceptTrade { .. } => "AcceptTrade",
             PlayerToWorldMessage::CloseTrade { .. } => "CloseTrade",
-            PlayerToWorldMessage::OpenDepotSearch { .. } => "OpenDepotSearch",
+            PlayerToWorldMessage::MapRequest { .. } => "MapRequest",
+            PlayerToWorldMessage::SetTurnTowardsRefusedStep { .. } => "SetTurnTowardsRefusedStep",
+            PlayerToWorldMessage::GetGuildMessage { .. } => "GetGuildMessage",
+            PlayerToWorldMessage::EditGuildMessage { .. } => "EditGuildMessage",
+            PlayerToWorldMessage::GetTextForReport { .. } => "GetTextForReport",
             PlayerToWorldMessage::CloseDepotSearch { .. } => "CloseDepotSearch",
             PlayerToWorldMessage::DepotSearchItem { .. } => "DepotSearchItem",
             PlayerToWorldMessage::RetrieveDepotItem { .. } => "RetrieveDepotItem",
@@ -1258,6 +1287,8 @@ pub struct GameWorld {
     pub npcs: HashMap<CreatureId, Npc>,
     pub items: HashMap<ItemId, Item>,
     pub guild_system: crate::game::guild_system::GuildSystem,
+    /// Where monsters come back faster, set by `Game.setImprovedRespawnZones`.
+    pub improved_respawn_zones: Vec<crate::game::discovery::ImprovedRespawnZone>,
     pub parties: HashMap<PartyId, Party>,
 
     // Indice de posicoes para busca rapida de criaturas por area
@@ -1365,6 +1396,7 @@ impl GameWorld {
             npcs: HashMap::new(),
             items: HashMap::new(),
             guild_system: crate::game::guild_system::GuildSystem::default(),
+            improved_respawn_zones: Vec::new(),
             parties: HashMap::new(),
             npc_system: crate::game::npc_system::NpcSystem::new(),
             decay_system: crate::game::decay_system::DecaySystem::new(),
@@ -2512,6 +2544,17 @@ impl GameWorld {
 
         if crate::config::get_boolean("playerAlwaysLoginMounted") {
             self.mount_on_login(id);
+        }
+
+        // The guild bank did not go in the login packet: its balance is here.
+        if let Some(balance) = self.players.get(&id).and_then(|p| self.guild_bank_balance(p)) {
+            let mut msg = crate::network::output::OutputMessage::new();
+            crate::server::protocol::protocolgame::send::send_resource_balance(
+                &mut msg,
+                crate::enums::network::Resource::GuildBank as u8,
+                balance,
+            );
+            self.send_raw(id, &msg);
         }
 
         // ── VIP: notify online friends that this player logged in ──
@@ -5068,17 +5111,32 @@ impl GameWorld {
                 });
             }
 
-            // Depot search
-            PlayerToWorldMessage::OpenDepotSearch { player_id } => {
+            PlayerToWorldMessage::MapRequest { player_id, donation } => {
+                self.handle_map_request(player_id, donation);
+            }
+            PlayerToWorldMessage::SetTurnTowardsRefusedStep { player_id, enabled } => {
                 if let Some(player) = self.players.get_mut(&player_id) {
-                    player.depot_search_open = true;
-                    let (items, count) = build_depot_search_summary(player);
-                    self.send_to_player(
-                        player_id,
-                        WorldToPlayerMessage::DepotItems { items, count },
-                    );
+                    player.turn_towards_refused_step = enabled;
                 }
             }
+            PlayerToWorldMessage::GetGuildMessage { player_id } => {
+                if let Some(guild) = self.guild_led_by(player_id) {
+                    let mut msg = crate::network::output::OutputMessage::new();
+                    crate::server::protocol::protocolgame::send::send_edit_guild_message(
+                        &mut msg,
+                        &guild.motd,
+                    );
+                    self.send_raw(player_id, &msg);
+                }
+            }
+            PlayerToWorldMessage::EditGuildMessage { player_id, message } => {
+                self.handle_edit_guild_message(player_id, message);
+            }
+            PlayerToWorldMessage::GetTextForReport { player_id, pos, item_id } => {
+                self.handle_get_text_for_report(player_id, pos, item_id);
+            }
+
+            // Depot search
             PlayerToWorldMessage::CloseDepotSearch { player_id } => {
                 // C++ playerRequestCloseDepotSearch checks isDepotSearchOpen() first
                 let is_open = self.players.get(&player_id)
@@ -5652,15 +5710,25 @@ impl GameWorld {
                     }
                     4 => {
                         // Increase dust limit
-                        let dust_limit = {
-                            let Some(player) = self.players.get_mut(&player_id) else { return };
-                            player.forge.dust_limit = (player.forge.dust_limit + 100).min(500);
-                            player.forge.dust_limit
-                        };
-                        self.send_to_player(player_id, WorldToPlayerMessage::TextMessage {
-                            text: format!("Dust limit increased to {}.", dust_limit),
-                            message_type: 21, // MESSAGE_FAILURE (C++ value)
-                        });
+                        let max_level = crate::config::get_unsigned("forgeMaxDust");
+                        let Some(player) = self.players.get_mut(&player_id) else { return };
+                        let level = player.forge.dust_limit;
+                        let cost = 25 + level.saturating_sub(100) / 20;
+                        let mut msg = crate::network::output::OutputMessage::new();
+                        use crate::server::protocol::protocolgame::send as s;
+                        if level >= max_level || player.forge.dust < cost {
+                            s::send_forge_error(&mut msg, "An error has occurred, please contact your administrator.");
+                        } else {
+                            player.forge.dust -= cost;
+                            player.forge.dust_limit = level + 20;
+                            s::send_resource_balance(
+                                &mut msg,
+                                crate::enums::network::Resource::ForgeDust as u8,
+                                player.forge.dust,
+                            );
+                            s::send_forging_data(&mut msg, player.forge.dust_limit);
+                        }
+                        self.send_raw(player_id, &msg);
                     }
                     _ => {
                         tracing::warn!("[Forge] Unknown action type: {}", action_type);
@@ -5961,32 +6029,24 @@ impl GameWorld {
                 });
             }
 
-            // ── Resource Balance: echo requested resource type ──
-            // TRIAGE (bucket C small, fixes prey_slots_info + task_hunting_dashboard):
-            // Canary echoes the `resource_type` byte the client sent, then
-            // the appropriate value. Previously we hardcoded 0x00 (bank
-            // gold) regardless of what was asked for, so any F9 request
-            // for prey bonus rerolls (0x0A) or task hunting points (0x32)
-            // came back as bank gold.
+            // ── Resource Balance: only the requested one (0xED) ──
+            // Without a type the client asks for the portable forge window, which
+            // this server does not open yet.
             PlayerToWorldMessage::SendResourceBalance { player_id, resource_type } => {
-                let resource = resource_type.unwrap_or(0x00);
-                let value: u64 = match resource {
-                    0x00 => self.players.get(&player_id).map(|p| p.balance).unwrap_or(0), // bank
-                    0x01 => self.players.get(&player_id).map(|p| p.balance).unwrap_or(0), // bank-available
-                    0x0A => 0, // prey bonus reroll — zero until we track them
-                    0x32 => 0, // task hunting points — zero until we track them
-                    _ => 0,
+                let Some(player) = self.players.get(&player_id) else { return };
+                let Some(resource_type) = resource_type else { return };
+                use crate::enums::network::Resource;
+                let value = match (resource_type, Resource::from_u8(resource_type)) {
+                    (0x1E, _) => u64::from(player.bestiary.charm_points),
+                    (_, Some(Resource::GuildBank)) => self.guild_bank_balance(player).unwrap_or(0),
+                    (_, Some(resource)) => player.resource_balance(resource),
+                    _ => return,
                 };
-                // Delegate to send_resource_balance so charm resources (0x1E-0x21)
-                // and bounty/soulseals (0x56/0x57) are serialized as u32 instead
-                // of u64 — Cipsoft client crashes when the wire length mismatches.
                 let mut msg = crate::network::output::OutputMessage::new();
                 crate::server::protocol::protocolgame::send::send_resource_balance(
-                    &mut msg, resource, value,
+                    &mut msg, resource_type, value,
                 );
-                self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                    data: msg.as_bytes().to_vec(),
-                });
+                self.send_raw(player_id, &msg);
             }
 
             // ── Prey Action: process prey slot action ──
@@ -6171,15 +6231,12 @@ impl GameWorld {
 
                 // ── C++ reloadPreySlot: sendPreyData + sendResourcesBalance ──
                 // Clone prey slot to release the mutable borrow on self.players
-                let bank_balance = player.balance;
                 let prey_slot_clone = player.prey.slots[slot_idx].clone();
                 let mut msg = crate::network::output::OutputMessage::new();
                 self.append_prey_slot_to_msg(&mut msg, slot, &prey_slot_clone);
                 // C++ sendResourcesBalance(getMoney(), getBankBalance(), getPreyCards(), getTaskHuntingPoints())
-                s::send_resources_balance(&mut msg, bank_balance);
-                self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                    data: msg.as_bytes().to_vec(),
-                });
+                self.send_raw(player_id, &msg);
+                self.send_resource_balances(player_id);
             }
 
             // ── Inventory Imbuements: send real durations ──
@@ -7553,43 +7610,16 @@ impl GameWorld {
             && self.has_other_player_at(&new_pos, player_id)
             && !crate::config::get_boolean("walkThroughPlayers")
         {
-            self.send_text_message(
-                player_id,
-                crate::game::movement::MESSAGE_FAILURE,
-                crate::game::movement::return_value_message(&crate::world::tile::ReturnValue::NotEnoughRoom),
-            );
-            let direction = self.creatures.get(&player_id).map_or(0, |c| c.direction as u8);
-            self.send_to_player(player_id, WorldToPlayerMessage::CancelWalk { direction });
+            self.refuse_step(player_id, direction, crate::world::tile::ReturnValue::NotEnoughRoom);
             return;
         }
 
         // Validate destination tile using C++ Tile::queryAdd logic
-        {
-            let map_ref = self.map.read();
-            match crate::game::movement::check_player_walk(&map_ref, &old_pos, direction) {
-                Ok(_to) => { /* walkable, continue */ }
-                Err(rv) => {
-                    // Send error message + CancelWalk (matches C++ behavior)
-                    let msg = crate::game::movement::return_value_message(&rv);
-                    self.send_to_player(
-                        player_id,
-                        WorldToPlayerMessage::TextMessage {
-                            text: msg.to_string(),
-                            message_type: crate::game::movement::MESSAGE_FAILURE,
-                        },
-                    );
-                    let dir = if let Some(c) = self.creatures.get(&player_id) {
-                        c.direction as u8
-                    } else {
-                        0
-                    };
-                    self.send_to_player(
-                        player_id,
-                        WorldToPlayerMessage::CancelWalk { direction: dir },
-                    );
-                    return;
-                }
-            }
+        let checked =
+            crate::game::movement::check_player_walk(&self.map.read(), &old_pos, direction);
+        if let Err(reason) = checked {
+            self.refuse_step(player_id, direction, reason);
+            return;
         }
 
         // Atualizar posicao e direcao
@@ -9201,6 +9231,123 @@ impl GameWorld {
         None
     }
 
+    /// Tell the client a step did not happen. Players who chose it in the client
+    /// options face where they tried to go instead of getting the message
+    /// (C++ `Player::turnTowardsRefusedStep`).
+    pub(crate) fn refuse_step(
+        &mut self,
+        player_id: CreatureId,
+        direction: Direction,
+        reason: crate::world::tile::ReturnValue,
+    ) {
+        use crate::world::tile::ReturnValue;
+        let facing = match direction {
+            Direction::NorthEast | Direction::SouthEast => Direction::East,
+            Direction::NorthWest | Direction::SouthWest => Direction::West,
+            straight => straight,
+        };
+        let current = self.creatures.get(&player_id).map_or(facing, |c| c.direction);
+        let turn = matches!(reason, ReturnValue::NotPossible | ReturnValue::NotEnoughRoom)
+            && current != facing
+            && self.players.get(&player_id).is_some_and(|p| p.turn_towards_refused_step);
+        if turn {
+            self.handle_turn(player_id, facing);
+        } else {
+            self.send_text_message(
+                player_id,
+                crate::game::movement::MESSAGE_FAILURE,
+                crate::game::movement::return_value_message(&reason),
+            );
+        }
+        let direction = if turn { facing } else { current } as u8;
+        self.send_to_player(player_id, WorldToPlayerMessage::CancelWalk { direction });
+    }
+
+    fn guild_led_by(&self, player_id: CreatureId) -> Option<&crate::game::guild_system::Guild> {
+        let player = self.players.get(&player_id)?;
+        let guild = self.guild_system.get(player.guild_id?)?;
+        (player.guild_rank == Some(crate::game::guild_system::RANK_LEADER)).then_some(guild)
+    }
+
+    fn handle_edit_guild_message(&mut self, player_id: CreatureId, message: String) {
+        if message.len() > 255 {
+            return;
+        }
+        let Some(guild_id) = self.guild_led_by(player_id).map(|guild| guild.id) else { return };
+        self.guild_system.set_motd(guild_id, message.clone());
+        if let Some((pool, handle)) = Self::db_context() {
+            let message = message.clone();
+            handle.spawn(async move {
+                if let Err(error) =
+                    crate::database::queries::update_guild_motd(pool, guild_id, &message).await
+                {
+                    warn!("Failed to save the message of guild {guild_id}: {error}");
+                }
+            });
+        }
+        for member in self.guild_system.get_online_members(guild_id) {
+            self.send_guild_motd(member);
+        }
+    }
+
+    fn send_guild_motd(&self, player_id: CreatureId) {
+        let motd = self
+            .players
+            .get(&player_id)
+            .and_then(|player| self.guild_system.get(player.guild_id?))
+            .map(|guild| guild.motd.clone())
+            .unwrap_or_default();
+        if !motd.is_empty() {
+            self.send_to_player(player_id, WorldToPlayerMessage::ChannelMessage {
+                statement_id: 0,
+                name: "Message of the Day".into(),
+                level: 0,
+                speak_type: 14, // TALKTYPE_CHANNEL_R1 (red)
+                channel_id: 0x00,
+                text: motd,
+            });
+        }
+    }
+
+    /// 0x9D — text of a book or sign the player sees or wears, for the report
+    /// window. Items inside containers are not answered.
+    fn handle_get_text_for_report(&mut self, player_id: CreatureId, pos: Position, item_id: u16) {
+        use crate::enums::item::ItemAttribute;
+        let readable = crate::items::item_type::get_item_type(item_id)
+            .is_some_and(|item| item.flags.readable || item.flags.writable);
+        let Some(player) = self.players.get(&player_id).filter(|_| readable) else { return };
+        let found = match decode_item_location(pos, 0) {
+            Some(ItemLocation::Ground { pos, .. }) => {
+                let near = self
+                    .creatures
+                    .get(&player_id)
+                    .is_some_and(|c| Self::can_see_position(&c.position, &pos));
+                let map = self.map.read();
+                map.get_tile(&pos)
+                    .filter(|_| near)
+                    .and_then(|tile| tile.items.iter().rev().find(|i| i.type_id == item_id))
+                    .map(|item| (item.text.clone().unwrap_or_default(), String::new()))
+            }
+            Some(ItemLocation::Inventory { slot }) => player
+                .get_inventory_item(slot as u8)
+                .filter(|item| item.type_id == item_id)
+                .map(|item| {
+                    let attribute = |key| {
+                        item.get_attribute_string(key).unwrap_or_default().to_string()
+                    };
+                    (attribute(ItemAttribute::Text), attribute(ItemAttribute::Writer))
+                }),
+            _ => None,
+        };
+        if let Some((text, author)) = found {
+            let mut msg = crate::network::output::OutputMessage::new();
+            crate::server::protocol::protocolgame::send::send_text_for_report(
+                &mut msg, 0, &text, &author,
+            );
+            self.send_raw(player_id, &msg);
+        }
+    }
+
     fn handle_turn(&mut self, player_id: CreatureId, direction: Direction) {
         let pos = if let Some(creature) = self.creatures.get_mut(&player_id) {
             creature.direction = direction;
@@ -9925,7 +10072,7 @@ impl GameWorld {
                         7,
                         WorldToPlayerMessage::MagicEffect {
                             position: pos,
-                            effect_id: 2, // CONST_ME_MAGIC_BLUE
+                            effect_id: 13, // CONST_ME_MAGIC_BLUE
                         },
                     );
                 }
@@ -12292,7 +12439,7 @@ impl GameWorld {
     }
 
     /// Helper: send text message to player.
-    fn send_text_message(&self, player_id: CreatureId, message_type: u8, text: &str) {
+    pub(crate) fn send_text_message(&self, player_id: CreatureId, message_type: u8, text: &str) {
         self.send_to_player(player_id, WorldToPlayerMessage::TextMessage {
             text: text.into(),
             message_type,
@@ -12925,24 +13072,7 @@ impl GameWorld {
 
         // Send guild MOTD if opening guild channel
         if channel_id == 0x00 {
-            if let Some(player) = self.players.get(&player_id) {
-                if let Some(gid) = player.guild_id {
-                    if let Some(guild) = self.guild_system.get(gid) {
-                        if !guild.motd.is_empty() {
-                            // C++ Game::sendGuildMotd uses TALKTYPE_CHANNEL_R1 = 14 (red).
-                            // Value 12 was TALKTYPE_PRIVATE_PN (NPC->player private) — wrong color.
-                            self.send_to_player(player_id, WorldToPlayerMessage::ChannelMessage {
-                                statement_id: 0,
-                                name: "Message of the Day".into(),
-                                level: 0,
-                                speak_type: 14, // TALKTYPE_CHANNEL_R1 (red)
-                                channel_id: 0x00,
-                                text: guild.motd.clone(),
-                            });
-                        }
-                    }
-                }
-            }
+            self.send_guild_motd(player_id);
         }
     }
 
@@ -13456,9 +13586,7 @@ impl GameWorld {
     }
 
     /// 0xD6 — Send creature list for a bestiary class.
-    /// C++ parseBestiarySendCreatures: format is 0xD6 + string(className) +
-    /// u16(count) + per-monster: u16(raceId), u8(progress) [+ u8(occurrence) if progress>0],
-    /// u16(animusBonus) — then u16(animusMasteryPoints) at the end.
+    /// C++ parseBestiarySendCreatures.
     fn handle_bestiary_send_creatures(&self, player_id: CreatureId, data: &[u8]) {
         let Some(player) = self.players.get(&player_id) else { return };
         let Some(types) = crate::creatures::monster::monster::MONSTER_TYPES.get() else { return };
@@ -13468,8 +13596,20 @@ impl GameWorld {
         let search = data[0];
 
         let mut class_name = String::new();
-        // race -> (raceId, progress, occurrence)
-        let mut race_list: Vec<(u16, u8, u8)> = Vec::new();
+        use crate::server::protocol::protocolgame::send::{self as s, BestiaryOverviewEntry};
+        let entry = |mt: &crate::creatures::monster::monster::MonsterType, kill_count: u32| {
+            BestiaryOverviewEntry {
+                race_id: mt.race_id,
+                leader_killed: crate::game::echo_warden::has_killed_warden(player, &mt.name),
+                progress: bestiary_overview_progress(
+                    kill_count,
+                    bestiary_meta_for_race(mt.race_id, mt.bestiary_stars),
+                ),
+                occurrence: mt.bestiary_occurrence,
+                animus_bonus: 0,
+            }
+        };
+        let mut race_list: Vec<BestiaryOverviewEntry> = Vec::new();
 
         if search == 1 {
             // Search by race IDs — parse u16(count) + u16[] raceIds
@@ -13483,9 +13623,7 @@ impl GameWorld {
                 let kill_count = player.bestiary.entries.get(&race_id).map(|e| e.kill_count).unwrap_or(0);
                 if kill_count > 0 {
                     if let Some(mt) = types.values().find(|m| m.race_id == race_id) {
-                        let meta = bestiary_meta_for_race(race_id, mt.bestiary_stars);
-                        let progress = bestiary_overview_progress(kill_count, meta);
-                        race_list.push((race_id, progress, mt.bestiary_occurrence));
+                        race_list.push(entry(mt, kill_count));
                     }
                 }
             }
@@ -13508,33 +13646,13 @@ impl GameWorld {
             monsters.sort_by_key(|(mt, _)| mt.race_id);
 
             for (mt, kill_count) in &monsters {
-                let meta = bestiary_meta_for_race(mt.race_id, mt.bestiary_stars);
-                let progress = bestiary_overview_progress(*kill_count, meta);
-                race_list.push((mt.race_id, progress, mt.bestiary_occurrence));
+                race_list.push(entry(mt, *kill_count));
             }
         }
 
         let mut msg = crate::network::output::OutputMessage::new();
-        msg.write_u8(0xD6);
-        msg.write_string(&class_name);
-        msg.write_u16(race_list.len() as u16);
-        for &(race_id, progress, occurrence) in &race_list {
-            msg.write_u16(race_id);
-            if progress > 0 {
-                msg.write_u8(progress);
-                msg.write_u8(occurrence);
-            } else {
-                msg.write_u8(0);
-            }
-            // Animus mastery bonus per monster (0 for now)
-            msg.write_u16(0);
-        }
-        // Animus mastery points at the end
-        msg.write_u16(0);
-
-        self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
-        });
+        s::send_bestiary_overview(&mut msg, &class_name, &race_list, 0);
+        self.send_raw(player_id, &msg);
     }
 
     /// 0xD7 — Send detailed monster data for bestiary entry.
@@ -13547,19 +13665,7 @@ impl GameWorld {
 
         // Find monster by race_id
         let mt = types.values().find(|m| m.race_id == race_id);
-        let Some(mt) = mt else {
-            // Send empty response using the proper function
-            let mut msg = crate::network::output::OutputMessage::new();
-            use crate::server::protocol::protocolgame::send as s;
-            s::send_bestiary_monster_data(
-                &mut msg, race_id, "Unknown", 1, 0, 0, 0,
-                (0, 0, 0), 0, 0, &[], None, None,
-            );
-            self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                data: msg.as_bytes().to_vec(),
-            });
-            return;
-        };
+        let Some(mt) = mt else { return };
 
         let kill_count = player.bestiary.entries.get(&race_id)
             .map(|e| e.kill_count).unwrap_or(0);
@@ -13572,34 +13678,44 @@ impl GameWorld {
             meta.to_kill,
         );
 
-        // Build loot entries — only include loot items from monster type
+        // The easier drops show up first as the entry is unlocked. A hidden one goes
+        // out as id 0 and, unlike the others, without name.
+        let show_all = crate::config::get_boolean("showLootsInBestiary");
         let mut loot_entries = Vec::new();
         for loot in &mt.loot {
             if loot.item_id == 0 { continue; }
-            let difficulty = bestiary_loot_difficulty(loot.chance as u32);
+            let difficulty = bestiary_loot_difficulty(loot.chance);
+            let shown = show_all
+                || match current_level {
+                    2 => difficulty < 2,
+                    3 => difficulty < 3,
+                    level => level >= 4,
+                };
             loot_entries.push(crate::server::protocol::protocolgame::send::BestiaryLootEntryData {
-                item_id: loot.item_id,
+                item_id: if shown { loot.item_id } else { 0 },
                 difficulty,
                 special_event: false,
-                name: None,
-                has_stack: false,
+                name: shown.then(|| crate::game::item_system::item_name(loot.item_id)),
+                has_stack: loot.count_max > 0,
             });
         }
 
         // Core stats (sent when level > 1)
-        let core_stats = if current_level > 1 {
-            Some(crate::server::protocol::protocolgame::send::BestiaryMonsterCoreStats {
+        let core_stats = (current_level > 1).then(|| {
+            crate::server::protocol::protocolgame::send::BestiaryMonsterCoreStats {
                 charm_points: mt.bestiary_charm_points,
-                attack_mode: 0,
+                attack_mode: match (mt.is_hostile, mt.target_distance) {
+                    (false, _) => 2,
+                    (true, 0) => 0,
+                    (true, _) => 1,
+                },
                 health_max: mt.health_max.max(0) as u32,
                 experience: mt.experience as u32,
                 speed: mt.speed,
                 armor: mt.armor as u16,
-                mitigation: 0.0,
-            })
-        } else {
-            None
-        };
+                mitigation: f64::from(mt.mitigation),
+            }
+        });
 
         // Advanced stats (sent when level > 2)
         let advanced_stats = if current_level > 2 {
@@ -13621,6 +13737,7 @@ impl GameWorld {
             0, // animus points
             kill_count,
             thresholds,
+            crate::game::echo_warden::earned_charm_points(player, &mt.name, mt.bestiary_stars),
             mt.bestiary_stars,
             mt.bestiary_occurrence,
             &loot_entries,
@@ -13846,28 +13963,40 @@ impl GameWorld {
         let total_slots = if player.is_premium() { 6u8 } else { 2u8 };
         let available_slots = total_slots.saturating_sub(used_charms);
 
-        // Finished races: those at second unlock threshold (getBestiaryStageTwo in C++)
-        let mut finished: Vec<u32> = Vec::new();
+        // The races a charm can go to: second stage of the bestiary done, unless
+        // they already hold one of each kind.
+        let mut assigned: HashMap<u16, (bool, bool)> = HashMap::new();
+        for (charm_id, &race_id) in &player.bestiary.active_charms {
+            let major = crate::creatures::player::bestiary::CHARM_DEFS
+                .iter()
+                .any(|charm| charm.id == *charm_id && charm.major);
+            let kinds = assigned.entry(race_id).or_default();
+            kinds.0 |= major;
+            kinds.1 |= !major;
+        }
+        let mut finished: Vec<s::CharmRace> = Vec::new();
         if let Some(types) = crate::creatures::monster::monster::MONSTER_TYPES.get() {
             for mt in types.values() {
                 if mt.bestiary_class.is_empty() { continue; }
-                if let Some(entry) = player.bestiary.entries.get(&mt.race_id) {
-                    let meta = bestiary_meta_for_race(mt.race_id, mt.bestiary_stars);
-                    if entry.kill_count >= u32::from(meta.second_unlock) {
-                        finished.push(mt.race_id as u32);
-                    }
+                let Some(entry) = player.bestiary.entries.get(&mt.race_id) else { continue };
+                let meta = bestiary_meta_for_race(mt.race_id, mt.bestiary_stars);
+                let kinds = assigned.get(&mt.race_id).copied().unwrap_or_default();
+                if entry.kill_count < u32::from(meta.second_unlock) || kinds == (true, true) {
+                    continue;
                 }
+                finished.push(s::CharmRace {
+                    race_id: mt.race_id,
+                    only_minor: entry.kill_count < u32::from(meta.to_kill),
+                    assigned: match kinds {
+                        (_, true) => Some(s::AssignedCharm::Minor),
+                        (true, false) => Some(s::AssignedCharm::Major),
+                        _ => None,
+                    },
+                });
             }
         }
-        // Remove races with 2+ charms assigned (C++ logic)
-        let mut charm_assignment_counts: HashMap<u16, u8> = HashMap::new();
-        for &race_id in player.bestiary.active_charms.values() {
-            *charm_assignment_counts.entry(race_id).or_default() += 1;
-        }
-        finished.retain(|&race_id| {
-            charm_assignment_counts.get(&(race_id as u16)).copied().unwrap_or(0) < 2
-        });
-        finished.sort();
+        finished.sort_by_key(|race| race.race_id);
+        finished.dedup_by_key(|race| race.race_id);
 
         s::send_bestiary_charms(msg, reset_cost, &charms_data, available_slots, &finished);
 
@@ -13948,6 +14077,9 @@ impl GameWorld {
     ///   - type 1 (LIST_INFO)    → empty
     ///   - type 2 (RESET_PERKS)  → u16 item_id
     ///   - type 3 (APPLY_PERKS)  → u16 item_id + u8 count + (u8 level, u8 pos)*count
+    ///   - types 4 to 7 and 9 (modify, refine, maximise, reshape and clear a slot)
+    ///     → u16 item_id + u8 level + u8 pos
+    ///   - type 8 (pick a reshape offer) → u16 item_id + u8 level + u8 pos + u8 offer
     fn handle_weapon_proficiency(
         &mut self,
         player_id: CreatureId,
@@ -13965,6 +14097,9 @@ impl GameWorld {
             // 0 = ITEM_INFO → reply with one sendWeaponProficiencyInfo for the item
             0 => {
                 let Some(item_id) = read_u16(data, 0) else { return };
+                if let Some(player) = self.players.get_mut(&player_id) {
+                    player.sanitize_shaped_slots(item_id);
+                }
                 self.send_weapon_proficiency_info_for_item(player_id, item_id);
             }
             // 1 = LIST_INFO → reply with sendWeaponProficiencyInfo for every known item
@@ -13975,6 +14110,9 @@ impl GameWorld {
                     .map(|p| p.weapon_proficiencies.keys().copied().collect())
                     .unwrap_or_default();
                 for item_id in item_ids {
+                    if let Some(player) = self.players.get_mut(&player_id) {
+                        player.sanitize_shaped_slots(item_id);
+                    }
                     self.send_weapon_proficiency_info_for_item(player_id, item_id);
                 }
             }
@@ -13995,7 +14133,7 @@ impl GameWorld {
                     return;
                 }
                 let count = data[2] as usize;
-                let mut perks = Vec::with_capacity(count);
+                let mut perks: Vec<(u8, u8)> = Vec::with_capacity(count);
                 let mut off = 3;
                 for _ in 0..count {
                     if data.len() < off + 2 {
@@ -14004,17 +14142,47 @@ impl GameWorld {
                     // C++: proficiency.activePerks.push_back({level + 1, position + 1})
                     let level = data[off].saturating_add(1);
                     let position = data[off + 1].saturating_add(1);
+                    // One perk for each level.
+                    if perks.iter().any(|perk| perk.0 == level) {
+                        return;
+                    }
                     perks.push((level, position));
                     off += 2;
                 }
                 if let Some(player) = self.players.get_mut(&player_id) {
-                    let entry = player
-                        .weapon_proficiencies
-                        .entry(item_id)
-                        .or_default();
+                    let Some(entry) = player.weapon_proficiencies.get_mut(&item_id) else {
+                        return;
+                    };
                     entry.active_perks = perks;
                 }
                 self.send_weapon_proficiency_info_for_item(player_id, item_id);
+            }
+            4..=7 | 9 => {
+                let (Some(item_id), Some(&level), Some(&position)) =
+                    (read_u16(data, 0), data.get(2), data.get(3))
+                else {
+                    return;
+                };
+                let action = match proficiency_type {
+                    4 => ShapeAction::Modify,
+                    5 => ShapeAction::Refine,
+                    6 => ShapeAction::Maximise,
+                    7 => ShapeAction::Reshape,
+                    _ => ShapeAction::Clear,
+                };
+                self.shape_weapon_proficiency(player_id, item_id, action, level, position);
+            }
+            8 => {
+                let (Some(item_id), Some(&offer)) = (read_u16(data, 0), data.get(4)) else {
+                    return;
+                };
+                if self
+                    .players
+                    .get_mut(&player_id)
+                    .is_some_and(|player| player.pick_reshape_offer(item_id, offer))
+                {
+                    self.send_weapon_proficiency_info_for_item(player_id, item_id);
+                }
             }
             _ => {
                 tracing::trace!(
@@ -14026,25 +14194,75 @@ impl GameWorld {
         }
     }
 
+    fn shape_weapon_proficiency(
+        &mut self,
+        player_id: CreatureId,
+        item_id: u16,
+        action: ShapeAction,
+        level: u8,
+        position: u8,
+    ) {
+        use crate::enums::network::Resource;
+        use crate::server::protocol::protocolgame::send as s;
+        let in_protection_zone = self.creatures.get(&player_id).is_some_and(|creature| {
+            self.map
+                .read()
+                .get_tile(&creature.position)
+                .is_some_and(|tile| tile.flags.protection_zone)
+        });
+        let Some(player) = self.players.get_mut(&player_id) else { return };
+        let reply = player.shape_weapon_proficiency(
+            item_id, action, level, position, in_protection_zone,
+        );
+        let mut msg = crate::network::output::OutputMessage::new();
+        match reply {
+            Err(text) => {
+                self.send_text_message(player_id, crate::game::movement::MESSAGE_FAILURE, &text);
+                return;
+            }
+            Ok(ShapeReply::Offers) => {
+                let entry = &player.weapon_proficiencies[&item_id];
+                if let Some(pending) = &entry.reshape {
+                    if let Some(slot) = entry.shaped.iter().find(|slot| {
+                        (slot.level, slot.position) == (pending.level, pending.position)
+                    }) {
+                        s::send_weapon_proficiency_reshape_offers(
+                            &mut msg, item_id, slot, &pending.offers,
+                        );
+                    }
+                }
+            }
+            Ok(reply) => {
+                if reply == ShapeReply::InfoAndOrbs {
+                    s::send_resource_balance(
+                        &mut msg,
+                        Resource::LunarAscensionOrbs as u8,
+                        player.resource_balance(Resource::LunarAscensionOrbs),
+                    );
+                }
+                self.send_weapon_proficiency_info_for_item(player_id, item_id);
+            }
+        }
+        let Some(player) = self.players.get(&player_id) else { return };
+        s::send_resource_balance(&mut msg, Resource::ForgeDust as u8, player.forge.dust);
+        self.send_raw(player_id, &msg);
+    }
+
     /// Build and send 0xC4 SERVER_WEAPON_PROFICIENCY_INFO for `item_id`.
-    fn send_weapon_proficiency_info_for_item(&mut self, player_id: CreatureId, item_id: u16) {
-        let (experience, perks) = self
+    /// Weapons without progress get no answer, as in C++.
+    fn send_weapon_proficiency_info_for_item(&self, player_id: CreatureId, item_id: u16) {
+        let Some(entry) = self
             .players
             .get(&player_id)
-            .and_then(|p| p.weapon_proficiencies.get(&item_id))
-            .map(|e| (e.experience, e.active_perks.clone()))
-            .unwrap_or((0, Vec::new()));
-
+            .and_then(|player| player.weapon_proficiencies.get(&item_id))
+        else {
+            return;
+        };
         let mut msg = crate::network::output::OutputMessage::new();
         crate::server::protocol::protocolgame::send::send_weapon_proficiency_info(
-            &mut msg, item_id, experience, &perks,
+            &mut msg, item_id, entry.experience, &entry.active_perks, &entry.shaped,
         );
-        self.send_to_player(
-            player_id,
-            WorldToPlayerMessage::RawMessage {
-                data: msg.as_bytes().to_vec(),
-            },
-        );
+        self.send_raw(player_id, &msg);
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -14563,44 +14781,6 @@ fn depot_search_item_count(item: &Item) -> u32 {
     } else {
         1
     }
-}
-
-fn collect_depot_summary_entries(
-    item: &Item,
-    counts: &mut HashMap<(u16, u8), u32>,
-    count_entries: &mut u16,
-) {
-    let key = (item.type_id, item.tier);
-    let entry = counts.entry(key).or_default();
-    if *entry == 0 {
-        *count_entries = count_entries.saturating_add(1);
-    }
-    *entry = entry.saturating_add(depot_search_item_count(item));
-
-    if let Some(container) = item.container.as_deref() {
-        for child in &container.items {
-            collect_depot_summary_entries(child, counts, count_entries);
-        }
-    }
-}
-
-fn build_depot_search_summary(player: &Player) -> (Vec<(u16, u8, u16)>, u16) {
-    let mut counts = HashMap::<(u16, u8), u32>::new();
-    let mut entry_count = 0u16;
-
-    for item in &player.depot_items {
-        collect_depot_summary_entries(item, &mut counts, &mut entry_count);
-    }
-    for item in &player.depot_inbox.items {
-        collect_depot_summary_entries(item, &mut counts, &mut entry_count);
-    }
-
-    let mut items = counts
-        .into_iter()
-        .map(|((item_id, tier), count)| (item_id, tier, count.min(u16::MAX as u32) as u16))
-        .collect::<Vec<_>>();
-    items.sort_by_key(|(item_id, tier, _)| (*item_id, *tier));
-    (items, entry_count)
 }
 
 fn item_matches_depot_search(item: &Item, item_id: u16, tier: u8) -> bool {
@@ -15384,7 +15564,7 @@ pub fn check_level_up(world: &mut GameWorld, player_id: CreatureId) {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_depot_search_detail, build_depot_search_summary, build_wheel_grade_modifiers,
+        build_depot_search_detail, build_wheel_grade_modifiers,
         remove_first_matching_container_item,
     };
     use crate::creatures::player::player::Player;
@@ -15484,7 +15664,7 @@ mod tests {
     }
 
     #[test]
-    fn test_build_depot_search_summary_and_detail_include_depot_and_inbox() {
+    fn test_build_depot_search_detail_includes_depot_and_inbox() {
         let mut player = Player::new(1, 1);
 
         let mut depot_item = Item::from_type(2160, 1);
@@ -15495,10 +15675,6 @@ mod tests {
         let mut inbox_item = Item::from_type(2160, 1);
         inbox_item.tier = 2;
         let _ = player.depot_inbox.add_item(inbox_item.clone());
-
-        let (summary, count) = build_depot_search_summary(&player);
-        assert_eq!(count, 1);
-        assert!(summary.contains(&(2160, 2, 3)));
 
         let (depot_count, depot_items, inbox_count, inbox_items, stash_count) =
             build_depot_search_detail(&player, 2160, 2);

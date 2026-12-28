@@ -158,7 +158,12 @@ pub enum GamePacket {
     }, // 0x91
 
     // ── Depot Search ───────────────────────────────────────────────
-    OpenDepotSearch,  // 0x92
+    /// 0x92 — request over the Cyclopedia map. Until 15.25 it opened the depot
+    /// search; now a donation can come here, and anything else asks for the
+    /// discovery data again.
+    CyclopediaMapRequest {
+        donation: Option<MapDonation>,
+    }, // 0x92
     CloseDepotSearch, // 0x93
     DepotSearchItemRequest {
         item_id: u16,
@@ -300,18 +305,22 @@ pub enum GamePacket {
     ConnectionPingBack, // 0x1C
     /// 0x1F — PerformanceMetrics. Drain remaining bytes. Telemetria Cipsoft.
     PerformanceMetrics, // 0x1F
-    /// 0x2E — CLIENT_PACKET_UNKNOWN. Cipsoft envia u16 (sempre 0). No-op.
-    PacketUnknown { value: u16 }, // 0x2E
+    /// 0x2E — SetClientOptions. Option 0 = turn towards a refused step.
+    SetClientOption { option: u8, enabled: bool }, // 0x2E
     /// 0x44 — ClientVerification. String identifier. No-op.
     ClientVerification, // 0x44
     /// 0x75 — ContainerFilters. 5-6 u8 bytes (cid, sortType, containersFirst, nested, manualSort, moveToObtain). No-op.
     ContainerFilters, // 0x75
     /// 0x76 — CharacterTradeConfigAction. u8 action + drain. No-op.
     CharacterTradeConfigAction, // 0x76
-    /// 0x9B — GuildMessage. string message. No-op (guild MOTD edit, not handled server-side).
-    GuildMessage, // 0x9B
-    /// 0x9C — EditGuildMessage. string message. No-op.
-    EditGuildMessage, // 0x9C
+    /// 0x9B — the guild leader opens the message of the day editor.
+    GetGuildMessage, // 0x9B
+    /// 0x9C — the guild leader saves the message of the day.
+    EditGuildMessage { message: String }, // 0x9C
+    /// 0x9D — text of a readable item, for the report window.
+    GetTextForReport { pos: Position, item_id: u16, stack_pos: u8 }, // 0x9D
+    /// 0xC2 — boss difficulty window. Action 0 = start, 2 = preview.
+    BossDifficultySelection { action: u8, difficulty: u16 }, // 0xC2
     /// 0xA9 — DisbandParty. No payload. No-op.
     DisbandParty, // 0xA9
     /// 0xC1 — CLIENT_OPERATION_SYSTEM_INFO. Cipsoft envia string com info do SO. No-op.
@@ -340,8 +349,8 @@ pub enum GamePacket {
     /// 0xDA — CollectDailyReward. u8 bonusShrine + u8 count + N*(u16+u8).
     /// `bonus_shrine == 0` = shrine path, `== 1` = panel path.
     CollectDailyReward { bonus_shrine: u8 }, // 0xDA
-    /// 0xDB — CyclopediaMapAction. u8 action + drain. No-op.
-    CyclopediaMapAction, // 0xDB
+    /// 0xDB — CyclopediaMapAction. Action 1 donates gold to an area.
+    CyclopediaMapAction { donation: Option<MapDonation> }, // 0xDB
     /// 0xE0 — MarkGameNewsAsRead. No payload. No-op.
     MarkGameNewsAsRead, // 0xE0
     /// 0xE9 — StoreEvent. u8 eventType + u32 offerId.
@@ -667,6 +676,89 @@ fn read_say_aim(msg: &mut NetworkMessage) -> Result<Option<Position>> {
     Ok((position.x != 0 && position.z <= 15).then_some(position))
 }
 
+/// Gold given to an area of the Cyclopedia map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MapDonation {
+    pub area_id: u16,
+    pub amount: u64,
+}
+
+impl MapDonation {
+    fn new(area_id: u64, amount: u64) -> Option<Self> {
+        ((1..1000).contains(&area_id) && amount > 0)
+            .then_some(Self { area_id: area_id as u16, amount })
+    }
+}
+
+/// Take a protobuf varint from the front of `data`.
+fn take_varint(data: &mut &[u8]) -> Option<u64> {
+    let mut value = 0u64;
+    for shift in (0..64).step_by(7) {
+        let (&byte, rest) = data.split_first()?;
+        *data = rest;
+        value |= u64::from(byte & 0x7F) << shift;
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+    }
+    None
+}
+
+/// Body of 0x92, a protobuf message without a published schema. Donations come
+/// as the top fields 5 (area) and 6 (amount), or as a submessage with the
+/// fields 1 and 2 (C++ `parseCyclopediaMapAction`).
+fn parse_map_request(mut body: &[u8]) -> Option<MapDonation> {
+    fn read_numbers(data: &mut &[u8], wanted: [u64; 2]) -> [Option<u64>; 2] {
+        let mut found = [None; 2];
+        while let Some(tag) = take_varint(data) {
+            if tag & 7 != 0 {
+                break;
+            }
+            let Some(value) = take_varint(data) else { break };
+            if let Some(index) = wanted.iter().position(|&field| field == tag >> 3) {
+                found[index] = Some(value);
+            }
+        }
+        found
+    }
+
+    let mut top = [None; 2];
+    let mut nested = None;
+    while !body.is_empty() {
+        let mut rest = body;
+        let Some(tag) = take_varint(&mut rest) else { break };
+        match tag & 7 {
+            0 => {
+                let Some(value) = take_varint(&mut rest) else { break };
+                match tag >> 3 {
+                    5 => top[0] = Some(value),
+                    6 => top[1] = Some(value),
+                    _ => {}
+                }
+            }
+            2 => {
+                let Some(length) = take_varint(&mut rest) else { break };
+                let Some((mut inner, after)) =
+                    usize::try_from(length).ok().and_then(|length| rest.split_at_checked(length))
+                else {
+                    break;
+                };
+                if let [Some(area), Some(amount)] = read_numbers(&mut inner, [1, 2]) {
+                    nested.get_or_insert((area, amount));
+                }
+                rest = after;
+            }
+            _ => break,
+        }
+        body = rest;
+    }
+    let (area, amount) = match top {
+        [Some(area), Some(amount)] => (area, amount),
+        _ => nested?,
+    };
+    MapDonation::new(area, amount)
+}
+
 /// Faz parse de um pacote do game protocol vindo do client.
 /// Corresponde ao C++ ProtocolGame::parsePacketFromDispatcher().
 pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
@@ -730,7 +822,8 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
         // ── Party Analyzer Action ──────────────────────────────────
         0x2B => {
             // Canary PARTYANALYZERACTION: RESET=0, PRICETYPE=1, PRICEVALUE=2
-            // Only PRICEVALUE (2) sends the price list; PRICETYPE (1) is a no-op with no payload.
+            // PRICEVALUE (2) sends the price list. PRICETYPE (1) names the price since
+            // 15.30 (0 market, 1 leader); the server keeps no price type.
             let action = msg.read_u8()?;
             let mut prices = Vec::new();
             if action == 0x02 {
@@ -742,6 +835,9 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
                         prices.push((item_id, price));
                     }
                 }
+            }
+            if action == 0x01 && msg.remaining() >= 1 {
+                let _ = msg.read_u8()?;
             }
             GamePacket::PartyAnalyzerAction { action, prices }
         }
@@ -767,17 +863,11 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
             GamePacket::MemberFinderWindow { action, leader_id }
         }
 
-        // ── CLIENT_PACKET_UNKNOWN (Cipsoft, no-op) ─────────────────
-        // Cipsoft official sends u16 (sempre 0). Canary/TFS não catalogam.
-        // Servidor apenas consome os bytes para não desyncar.
-        0x2E => {
-            let value = if msg.remaining() >= 2 {
-                msg.read_u16()?
-            } else {
-                0
-            };
-            GamePacket::PacketUnknown { value }
-        }
+        // ── Set Client Options ─────────────────────────────────────
+        0x2E => GamePacket::SetClientOption {
+            option: msg.read_u8()?,
+            enabled: msg.read_u8()? != 0,
+        },
 
         // ── Extended Opcode (OTClient) ─────────────────────────────
         0x32 => {
@@ -1142,7 +1232,10 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
         }
 
         // ── Depot Search ───────────────────────────────────────────
-        0x92 => GamePacket::OpenDepotSearch,
+        0x92 => {
+            let body = msg.read_bytes(msg.remaining())?;
+            GamePacket::CyclopediaMapRequest { donation: parse_map_request(&body) }
+        }
         0x93 => GamePacket::CloseDepotSearch,
         0x94 => {
             let item_id = msg.read_u16()?;
@@ -1903,14 +1996,27 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
             GamePacket::CharacterTradeConfigAction
         }
         0x9B => {
-            // GuildMessage: string
-            let _ = msg.read_string().unwrap_or_default();
-            GamePacket::GuildMessage
+            let _ = msg.read_bytes(msg.remaining())?;
+            GamePacket::GetGuildMessage
         }
         0x9C => {
-            // EditGuildMessage: string
-            let _ = msg.read_string().unwrap_or_default();
-            GamePacket::EditGuildMessage
+            GamePacket::EditGuildMessage { message: msg.read_string()? }
+        }
+        0x9D => GamePacket::GetTextForReport {
+            pos: msg.read_position()?,
+            item_id: msg.read_u16()?,
+            stack_pos: msg.read_u8()?,
+        },
+        0xC2 => {
+            let _context = msg.read_u32()?;
+            let action = msg.read_u8()?;
+            let difficulty = if matches!(action, 0 | 2) && msg.remaining() >= 2 {
+                msg.read_u16()?
+            } else {
+                0
+            };
+            let _ = msg.read_bytes(msg.remaining())?;
+            GamePacket::BossDifficultySelection { action, difficulty }
         }
         0xA9 => GamePacket::DisbandParty,
         0xC3 => GamePacket::ClaimTournamentReward,
@@ -1978,10 +2084,14 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
             GamePacket::CollectDailyReward { bonus_shrine }
         }
         0xDB => {
-            // CyclopediaMapAction: u8 action + drain
-            if msg.remaining() >= 1 { let _ = msg.read_u8()?; }
-            while msg.remaining() > 0 { let _ = msg.read_u8()?; }
-            GamePacket::CyclopediaMapAction
+            let action = if msg.remaining() >= 1 { msg.read_u8()? } else { 0xFF };
+            let donation = if action == 1 && msg.remaining() >= 6 {
+                MapDonation::new(u64::from(msg.read_u16()?), u64::from(msg.read_u32()?))
+            } else {
+                None
+            };
+            let _ = msg.read_bytes(msg.remaining())?;
+            GamePacket::CyclopediaMapAction { donation }
         }
         0xE0 => GamePacket::MarkGameNewsAsRead,
         0xE9 => {
@@ -2785,7 +2895,8 @@ mod tests {
         let noops = [
             (0x8E, "JoinAggression"),
             (0xC9, "UpdateTile"),
-            (0x92, "OpenDepotSearch"),
+            (0x92, "CyclopediaMapRequest"),
+            (0x9B, "GetGuildMessage"),
             (0x93, "CloseDepotSearch"),
             (0xAE, "SendBosstiary"),
             (0xAF, "SendBosstiarySlots"),
@@ -2803,6 +2914,60 @@ mod tests {
                 "None para {name} (0x{opcode:02X})"
             );
         }
+    }
+
+    // ── 15.30 ──────────────────────────────────────────────────────
+
+    fn parse(bytes: &[u8]) -> GamePacket {
+        parse_packet(&mut NetworkMessage::from_bytes(bytes.to_vec())).unwrap().unwrap()
+    }
+
+    #[test]
+    fn map_requests_find_the_donation() {
+        let donation = |bytes: &[u8]| match parse(bytes) {
+            GamePacket::CyclopediaMapRequest { donation }
+            | GamePacket::CyclopediaMapAction { donation } => {
+                donation.map(|d| (d.area_id, d.amount))
+            }
+            other => panic!("{other:?}"),
+        };
+        // 0xDB: action, area, amount, trailing byte
+        assert_eq!(donation(&[0xDB, 1, 5, 0, 0x10, 0x27, 0, 0, 0]), Some((5, 10_000)));
+        assert_eq!(donation(&[0xDB, 2]), None);
+        assert_eq!(donation(&[0xDB, 1, 5, 0]), None);
+        // 0x92: fields 5 and 6 at the top, or 1 and 2 inside a submessage
+        assert_eq!(donation(&[0x92, 0x28, 7, 0x30, 0xAC, 0x02]), Some((7, 300)));
+        assert_eq!(donation(&[0x92, 0x1A, 4, 0x08, 9, 0x10, 50]), Some((9, 50)));
+        // Area out of range, nothing donated, cut message, length past the end
+        assert_eq!(donation(&[0x92, 0x28, 0xE8, 0x07, 0x30, 1]), None);
+        assert_eq!(donation(&[0x92, 0x28, 7, 0x30, 0]), None);
+        assert_eq!(donation(&[0x92, 0x28, 7, 0x30, 0x80]), None);
+        assert_eq!(donation(&[0x92, 0x1A, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F, 8, 1]), None);
+        assert_eq!(donation(&[&[0x92][..], &[0xFF; 20][..]].concat()), None);
+    }
+
+    #[test]
+    fn options_guild_message_report_and_boss_window() {
+        assert!(matches!(
+            parse(&[0x2E, 0, 1]),
+            GamePacket::SetClientOption { option: 0, enabled: true }
+        ));
+        assert!(matches!(
+            parse(&[0x9C, 2, 0, b'o', b'i']),
+            GamePacket::EditGuildMessage { message } if message == "oi"
+        ));
+        assert!(matches!(
+            parse(&[0x9D, 100, 0, 200, 0, 7, 9, 1, 3]),
+            GamePacket::GetTextForReport { item_id: 265, stack_pos: 3, .. }
+        ));
+        assert!(matches!(
+            parse(&[0xC2, 1, 0, 0, 0, 0, 12, 0, 0]),
+            GamePacket::BossDifficultySelection { action: 0, difficulty: 12 }
+        ));
+        assert!(matches!(
+            parse(&[0xC2, 1, 0, 0, 0, 1]),
+            GamePacket::BossDifficultySelection { action: 1, difficulty: 0 }
+        ));
     }
 
     // ── LookAt ─────────────────────────────────────────────────────

@@ -4,6 +4,7 @@
 //! Maps to C++ `src/creatures/players/`.
 
 pub mod bestiary;
+pub mod carried;
 pub mod forge;
 pub mod guild;
 pub mod party;

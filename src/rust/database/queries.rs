@@ -423,7 +423,7 @@ pub async fn load_player(pool: &MySqlPool, name: &str) -> Result<Option<PlayerRo
                 p.lookmounthead, p.lookmountbody, p.lookmountlegs, p.lookmountfeet,
                 p.lookfamiliarstype, p.randomize_mount,
                 p.prey_wildcard, p.task_points, p.boss_points,
-                p.forge_dusts, p.forge_dust_level,
+                p.forge_dusts, p.forge_dust_level, p.weapon_proficiencies,
                 p.isreward, p.save
          FROM players p
          LEFT JOIN guild_membership gm ON gm.player_id = p.id
@@ -535,6 +535,11 @@ pub async fn load_player(pool: &MySqlPool, name: &str) -> Result<Option<PlayerRo
         boss_points: col_i32(&r, "boss_points"),
         forge_dusts: col_u64(&r, "forge_dusts"),
         forge_dust_level: col_u64(&r, "forge_dust_level"),
+        weapon_proficiencies: r
+            .try_get::<Option<Vec<u8>>, _>("weapon_proficiencies")
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
         isreward: col_i8(&r, "isreward"),
         save: col_u8(&r, "save"),
     }))
@@ -586,7 +591,7 @@ pub async fn save_player(pool: &MySqlPool, player: &PlayerRow) -> Result<()> {
             xpboost_value = ?, xpboost_stamina = ?,
             quickloot_fallback = ?,
             prey_wildcard = ?, task_points = ?, boss_points = ?,
-            forge_dusts = ?, forge_dust_level = ?,
+            forge_dusts = ?, forge_dust_level = ?, weapon_proficiencies = ?,
             isreward = ?
          WHERE id = ?",
     )
@@ -649,6 +654,7 @@ pub async fn save_player(pool: &MySqlPool, player: &PlayerRow) -> Result<()> {
     .bind(player.boss_points)
     .bind(player.forge_dusts)
     .bind(player.forge_dust_level)
+    .bind(&player.weapon_proficiencies)
     .bind(player.isreward)
     .bind(player.id)
     .execute(pool)
@@ -714,6 +720,8 @@ pub struct PlayerRuntimeSave {
     pub manashield: u32,
     pub max_manashield: u32,
     pub forge_dusts: u64,
+    pub forge_dust_level: u64,
+    pub weapon_proficiencies: Vec<u8>,
     /// Skills [fist, club, sword, axe, dist, shielding, fishing] level + tries
     pub skills: [(u32, u64); 7],
     /// Crit/leech skills (7..=12): level + tries
@@ -749,7 +757,8 @@ pub async fn save_player_runtime(pool: &MySqlPool, snap: &PlayerRuntimeSave) -> 
             skull = ?, skulltime = ?,
             offlinetraining_time = ?, offlinetraining_skill = ?,
             manashield = ?, max_manashield = ?,
-            forge_dusts = ?
+            forge_dusts = ?, forge_dust_level = GREATEST(forge_dust_level, ?),
+            weapon_proficiencies = ?
          WHERE id = ?",
     )
     .bind(snap.group_id)
@@ -799,6 +808,8 @@ pub async fn save_player_runtime(pool: &MySqlPool, snap: &PlayerRuntimeSave) -> 
     .bind(snap.manashield)
     .bind(snap.max_manashield)
     .bind(snap.forge_dusts)
+    .bind(snap.forge_dust_level)
+    .bind(&snap.weapon_proficiencies)
     .bind(snap.id)
     .execute(pool)
     .await?;
@@ -1210,7 +1221,7 @@ pub async fn save_player_all(
             xpboost_value = ?, xpboost_stamina = ?,
             quickloot_fallback = ?,
             prey_wildcard = ?, task_points = ?, boss_points = ?,
-            forge_dusts = ?, forge_dust_level = ?,
+            forge_dusts = ?, forge_dust_level = ?, weapon_proficiencies = ?,
             isreward = ?
          WHERE id = ?",
     )
@@ -1273,6 +1284,7 @@ pub async fn save_player_all(
     .bind(player.boss_points)
     .bind(player.forge_dusts)
     .bind(player.forge_dust_level)
+    .bind(&player.weapon_proficiencies)
     .bind(player.isreward)
     .bind(player.id)
     .execute(&mut *tx)

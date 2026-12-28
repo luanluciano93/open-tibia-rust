@@ -255,5 +255,10 @@
 	<mount id="249" clientid="1910" name="Crimson Bay Predator" speed="10" premium="yes" type="quest" />
 
 	<!-- Targuna Update (15.24) -->
-	<mount id="250" clientid="1936" name="Reliable Ram" speed="10" premium="no" type="quest" />
+	<mount id="250" clientid="1934" name="Reliable Ram" speed="10" premium="no" type="quest" />
+
+	<!-- Summer Update 2026 (15.30). O Crystal usa 250 para o Jaracal; aqui o 250 continua do Reliable Ram,
+	     porque os jogadores ja tem a montaria gravada por esse id. -->
+	<mount id="251" clientid="1975" name="Radiant Nimbus" speed="10" premium="yes" type="quest" />
+	<mount id="252" clientid="1962" name="Jaracal" speed="10" premium="yes" type="quest" />
 </mounts>

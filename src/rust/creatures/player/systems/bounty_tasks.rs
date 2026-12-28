@@ -758,7 +758,7 @@ pub fn difficulty_accepts_stars(difficulty: BountyTaskDifficulty, stars: u8) -> 
     match difficulty {
         BountyTaskDifficulty::Beginner => stars <= 1,
         BountyTaskDifficulty::Adept => stars <= 3,
-        BountyTaskDifficulty::Expert => (2..=5).contains(&stars),
+        BountyTaskDifficulty::Expert => (3..=4).contains(&stars),
         BountyTaskDifficulty::Master => stars >= 4,
     }
 }
@@ -1056,9 +1056,9 @@ mod tests {
         assert!(!difficulty_accepts_stars(BountyTaskDifficulty::Beginner, 2));
         assert!(difficulty_accepts_stars(BountyTaskDifficulty::Adept, 3));
         assert!(!difficulty_accepts_stars(BountyTaskDifficulty::Adept, 4));
-        assert!(!difficulty_accepts_stars(BountyTaskDifficulty::Expert, 1));
+        assert!(!difficulty_accepts_stars(BountyTaskDifficulty::Expert, 2));
         assert!(difficulty_accepts_stars(BountyTaskDifficulty::Expert, 4));
-        assert!(!difficulty_accepts_stars(BountyTaskDifficulty::Expert, 6));
+        assert!(!difficulty_accepts_stars(BountyTaskDifficulty::Expert, 5));
         assert!(!difficulty_accepts_stars(BountyTaskDifficulty::Master, 3));
         assert!(difficulty_accepts_stars(BountyTaskDifficulty::Master, 4));
         assert!(difficulty_accepts_stars(BountyTaskDifficulty::Master, 6));

@@ -128,7 +128,7 @@ impl Guild {
 /// `Game::playerExpelFromGuild`, etc. (>= Vice = 2 para invite/kick/setMotd,
 /// >= Leader = 3 para promote/disband).
 const RANK_VICE: u32 = 2;
-const RANK_LEADER: u32 = 3;
+pub const RANK_LEADER: u32 = 3;
 
 #[derive(Debug, Clone, Default)]
 pub struct GuildSystem {

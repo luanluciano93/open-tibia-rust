@@ -1,7 +1,7 @@
 //! Protocol Game opcodes — C2S (Client) and S2C (Server).
 //!
 //! Enums validadas contra TibiaTrace ClientOpcodes.hpp / ServerOpcodes.hpp.
-//! Somente protocolo mais recente (15.25+) — branches oldProtocol IGNORADAS.
+//! Somente protocolo mais recente (15.30+) — branches oldProtocol IGNORADAS.
 
 // ════════════════════════════════════════════════════════════════════════════════
 // Client -> Server (C2S) opcodes
@@ -27,7 +27,7 @@ pub enum ClientOpcodes {
     ClientPartyAnalyzerAction = 0x2B,
     ClientTeamFinderAssemble = 0x2C,
     ClientTeamFinderJoin = 0x2D,
-    ClientPacketUnknown = 0x2E, // Cipsoft: "unknown" — reads u16, no server action
+    ClientSetClientOptions = 0x2E,
     ClientExtendedOpcode = 0x32,
     ClientPlayerTyping = 0x38,
     ClientVerification = 0x44, // Cipsoft: reads string identifier
@@ -81,7 +81,7 @@ pub enum ClientOpcodes {
     ClientQuickLoot = 0x8F,
     ClientLootContainer = 0x90,
     ClientQuickLootBlackWhitelist = 0x91,
-    ClientOpenDepotSearch = 0x92,
+    ClientCyclopediaMapRequest = 0x92,
     ClientCloseDepotSearch = 0x93,
     ClientDepotSearchType = 0x94,
     ClientOpenParentContainer = 0x95,
@@ -92,6 +92,7 @@ pub enum ClientOpcodes {
     ClientPrivateChannel = 0x9A,
     ClientGuildMessage = 0x9B,
     ClientEditGuildMessage = 0x9C,
+    ClientGetTextForReport = 0x9D,
     ClientCloseNpcChannel = 0x9E,
     ClientSetMonsterPodium = 0x9F,
     ClientSetTactics = 0xA0,
@@ -119,6 +120,7 @@ pub enum ClientOpcodes {
     ClientForgeEnter = 0xBF,
     ClientForgeBrowseHistory = 0xC0,
     ClientOperationSystemInfo = 0xC1, // Cipsoft: reads string OS info — not in Canary/TFS
+    ClientBossDifficultySelection = 0xC2,
     ClientClaimTournamentReward = 0xC3, // Cipsoft: tournament (legacy)
     ClientTournamentInformation = 0xC4, // Cipsoft: tournament info (legacy)
     ClientSubscribeToUpdates = 0xC6, // Cipsoft: updates subscription
@@ -202,7 +204,7 @@ impl ClientOpcodes {
             0x2B => Some(Self::ClientPartyAnalyzerAction),
             0x2C => Some(Self::ClientTeamFinderAssemble),
             0x2D => Some(Self::ClientTeamFinderJoin),
-            0x2E => Some(Self::ClientPacketUnknown),
+            0x2E => Some(Self::ClientSetClientOptions),
             0x32 => Some(Self::ClientExtendedOpcode),
             0x38 => Some(Self::ClientPlayerTyping),
             0x44 => Some(Self::ClientVerification),
@@ -256,7 +258,7 @@ impl ClientOpcodes {
             0x8F => Some(Self::ClientQuickLoot),
             0x90 => Some(Self::ClientLootContainer),
             0x91 => Some(Self::ClientQuickLootBlackWhitelist),
-            0x92 => Some(Self::ClientOpenDepotSearch),
+            0x92 => Some(Self::ClientCyclopediaMapRequest),
             0x93 => Some(Self::ClientCloseDepotSearch),
             0x94 => Some(Self::ClientDepotSearchType),
             0x95 => Some(Self::ClientOpenParentContainer),
@@ -267,6 +269,7 @@ impl ClientOpcodes {
             0x9A => Some(Self::ClientPrivateChannel),
             0x9B => Some(Self::ClientGuildMessage),
             0x9C => Some(Self::ClientEditGuildMessage),
+            0x9D => Some(Self::ClientGetTextForReport),
             0x9E => Some(Self::ClientCloseNpcChannel),
             0x9F => Some(Self::ClientSetMonsterPodium),
             0xA0 => Some(Self::ClientSetTactics),
@@ -294,6 +297,7 @@ impl ClientOpcodes {
             0xBF => Some(Self::ClientForgeEnter),
             0xC0 => Some(Self::ClientForgeBrowseHistory),
             0xC1 => Some(Self::ClientOperationSystemInfo),
+            0xC2 => Some(Self::ClientBossDifficultySelection),
             0xC3 => Some(Self::ClientClaimTournamentReward),
             0xC4 => Some(Self::ClientTournamentInformation),
             0xC6 => Some(Self::ClientSubscribeToUpdates),
@@ -376,7 +380,7 @@ impl ClientOpcodes {
             Self::ClientPartyAnalyzerAction => "CLIENT_PARTY_ANALYZER_ACTION",
             Self::ClientTeamFinderAssemble => "CLIENT_TEAM_FINDER_ASSEMBLE",
             Self::ClientTeamFinderJoin => "CLIENT_TEAM_FINDER_JOIN",
-            Self::ClientPacketUnknown => "CLIENT_PACKET_UNKNOWN",
+            Self::ClientSetClientOptions => "CLIENT_SET_CLIENT_OPTIONS",
             Self::ClientExtendedOpcode => "CLIENT_EXTENDED_OPCODE",
             Self::ClientPlayerTyping => "CLIENT_PLAYER_TYPING",
             Self::ClientVerification => "CLIENT_VERIFICATION",
@@ -430,7 +434,7 @@ impl ClientOpcodes {
             Self::ClientQuickLoot => "CLIENT_QUICK_LOOT",
             Self::ClientLootContainer => "CLIENT_LOOT_CONTAINER",
             Self::ClientQuickLootBlackWhitelist => "CLIENT_QUICK_LOOT_BLACK_WHITELIST",
-            Self::ClientOpenDepotSearch => "CLIENT_OPEN_DEPOT_SEARCH",
+            Self::ClientCyclopediaMapRequest => "CLIENT_CYCLOPEDIA_MAP_REQUEST",
             Self::ClientCloseDepotSearch => "CLIENT_CLOSE_DEPOT_SEARCH",
             Self::ClientDepotSearchType => "CLIENT_DEPOT_SEARCH_TYPE",
             Self::ClientOpenParentContainer => "CLIENT_OPEN_PARENT_CONTAINER",
@@ -441,6 +445,7 @@ impl ClientOpcodes {
             Self::ClientPrivateChannel => "CLIENT_PRIVATE_CHANNEL",
             Self::ClientGuildMessage => "CLIENT_GUILD_MESSAGE",
             Self::ClientEditGuildMessage => "CLIENT_EDIT_GUILD_MESSAGE",
+            Self::ClientGetTextForReport => "CLIENT_GET_TEXT_FOR_REPORT",
             Self::ClientCloseNpcChannel => "CLIENT_CLOSE_NPC_CHANNEL",
             Self::ClientSetMonsterPodium => "CLIENT_SET_MONSTER_PODIUM",
             Self::ClientSetTactics => "CLIENT_SET_TACTICS",
@@ -468,6 +473,7 @@ impl ClientOpcodes {
             Self::ClientForgeEnter => "CLIENT_FORGE_ENTER",
             Self::ClientForgeBrowseHistory => "CLIENT_FORGE_BROWSE_HISTORY",
             Self::ClientOperationSystemInfo => "CLIENT_OPERATION_SYSTEM_INFO",
+            Self::ClientBossDifficultySelection => "CLIENT_BOSS_DIFFICULTY_SELECTION",
             Self::ClientClaimTournamentReward => "CLIENT_CLAIM_TOURNAMENT_REWARD",
             Self::ClientTournamentInformation => "CLIENT_TOURNAMENT_INFORMATION",
             Self::ClientSubscribeToUpdates => "CLIENT_SUBSCRIBE_TO_UPDATES",
@@ -997,7 +1003,7 @@ mod tests {
             (0x2B, ClientOpcodes::ClientPartyAnalyzerAction),
             (0x2C, ClientOpcodes::ClientTeamFinderAssemble),
             (0x2D, ClientOpcodes::ClientTeamFinderJoin),
-            (0x2E, ClientOpcodes::ClientPacketUnknown),
+            (0x2E, ClientOpcodes::ClientSetClientOptions),
             (0x32, ClientOpcodes::ClientExtendedOpcode),
             (0x38, ClientOpcodes::ClientPlayerTyping),
             (0x44, ClientOpcodes::ClientVerification),
@@ -1051,7 +1057,7 @@ mod tests {
             (0x8F, ClientOpcodes::ClientQuickLoot),
             (0x90, ClientOpcodes::ClientLootContainer),
             (0x91, ClientOpcodes::ClientQuickLootBlackWhitelist),
-            (0x92, ClientOpcodes::ClientOpenDepotSearch),
+            (0x92, ClientOpcodes::ClientCyclopediaMapRequest),
             (0x93, ClientOpcodes::ClientCloseDepotSearch),
             (0x94, ClientOpcodes::ClientDepotSearchType),
             (0x95, ClientOpcodes::ClientOpenParentContainer),
@@ -1062,6 +1068,7 @@ mod tests {
             (0x9A, ClientOpcodes::ClientPrivateChannel),
             (0x9B, ClientOpcodes::ClientGuildMessage),
             (0x9C, ClientOpcodes::ClientEditGuildMessage),
+            (0x9D, ClientOpcodes::ClientGetTextForReport),
             (0x9E, ClientOpcodes::ClientCloseNpcChannel),
             (0x9F, ClientOpcodes::ClientSetMonsterPodium),
             (0xA0, ClientOpcodes::ClientSetTactics),
@@ -1089,6 +1096,7 @@ mod tests {
             (0xBF, ClientOpcodes::ClientForgeEnter),
             (0xC0, ClientOpcodes::ClientForgeBrowseHistory),
             (0xC1, ClientOpcodes::ClientOperationSystemInfo),
+            (0xC2, ClientOpcodes::ClientBossDifficultySelection),
             (0xC3, ClientOpcodes::ClientClaimTournamentReward),
             (0xC4, ClientOpcodes::ClientTournamentInformation),
             (0xC6, ClientOpcodes::ClientSubscribeToUpdates),
@@ -1174,7 +1182,7 @@ mod tests {
         // Sentinel: se alguem adiciona/remove sem atualizar o teste, falha aqui.
         assert_eq!(
             all_client_opcodes().len(),
-            167,
+            169,
             "Adicionou/removeu opcode? atualize all_client_opcodes() e este sentinel."
         );
     }
@@ -1217,10 +1225,8 @@ mod tests {
             0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A,
             0x5B, 0x5C, 0x5D, 0x5E, // 0x5F = task board
             0x63, // 0x64 = autowalk (0x74 agora mapeado para ClientStartOfflineTraining)
-            0x9D, // 0x9E = close npc channel (0x9D nao mapeado)
             0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, // 0xBA = soul seals
             0xBB, 0xBC, 0xBD, // 0xBE = cancel atk
-            0xC2, // 0xC3 = tournament
             0xC5, // 0xC6 = subscribe
         ];
         for b in gaps {
@@ -1498,7 +1504,7 @@ mod tests {
     fn client_opcode_depot_search_cluster() {
         // 0x29 retrieve, 0x92 open, 0x93 close, 0x94 type.
         assert_eq!(ClientOpcodes::from_u8(0x29), Some(ClientOpcodes::ClientDepotSearchRetrieve));
-        assert_eq!(ClientOpcodes::from_u8(0x92), Some(ClientOpcodes::ClientOpenDepotSearch));
+        assert_eq!(ClientOpcodes::from_u8(0x92), Some(ClientOpcodes::ClientCyclopediaMapRequest));
         assert_eq!(ClientOpcodes::from_u8(0x93), Some(ClientOpcodes::ClientCloseDepotSearch));
         assert_eq!(ClientOpcodes::from_u8(0x94), Some(ClientOpcodes::ClientDepotSearchType));
     }

@@ -27,7 +27,7 @@ pub const CONNECTION_READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Server tick interval in milliseconds (50ms = 20 ticks/second).
 pub const SERVER_BEAT: u16 = 50; // 0x32
 
-pub const CLIENT_VERSION: u32 = 1525;
+pub const CLIENT_VERSION: u32 = 1530;
 pub const SERVER_RELEASE_VERSION: &str = "3.2.0";
 
 pub const AUTHENTICATOR_DIGITS: u32 = 6;
@@ -238,8 +238,8 @@ mod tests {
     }
 
     #[test]
-    fn client_version_is_1525() {
-        assert_eq!(CLIENT_VERSION, 1525);
+    fn client_version_is_1530() {
+        assert_eq!(CLIENT_VERSION, 1530);
     }
 
     #[test]

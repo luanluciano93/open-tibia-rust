@@ -11,6 +11,7 @@ pub mod container_functions;
 pub mod creature_functions;
 pub mod creatureevent_functions;
 pub mod db_functions;
+pub mod discovery_functions;
 pub mod game_functions;
 pub mod global_functions;
 pub mod globalevent_functions;

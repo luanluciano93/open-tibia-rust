@@ -685,6 +685,22 @@ playerLockTimeout = 60
 -- Save what players say in the "player_statements" table
 logPlayersStatements = false
 
+-- Echo Wardens: a rare, stronger version of a bestiary creature. A kill may open a portal
+-- (chance Num/Den, after Delay ms, kept for Ttl ms) that calls the warden and its minions.
+-- echoWardenAllowAllBestiary = false: only creatures of 1 and 2 bestiary stars
+echoWardenAllowAllBestiary = false
+echoWardenPortalTtlMs = 30 * 60 * 1000
+echoWardenPortalDelayMs = 30000
+echoWardenSpawnChanceNum = 100
+echoWardenSpawnChanceDen = 200000
+echoWardenHpMult = 4.0
+echoWardenAtkMult = 1.5
+echoWardenUseCppAtk = true
+echoWardenAuraRange = 5
+echoWardenAuraMs = 2000
+echoWardenScatterRadius = 3
+echoWardenSpawnStepMs = 400
+
 -- Keys of Crystal Server without effect yet
 -- The server reads them, and Lua scripts can too, but the system behind each one is not ported.
 -- The stage in parentheses is the one of docs/CRYSTAL_PORT.md that brings it.
@@ -752,15 +768,3 @@ guildWarsMinimunFrags = 10
 levelToFormGuild = 8
 createGuildOnlyPremium = true
 toggleGuildHallNeedGuild = true
-echoWardenAllowAllBestiary = false
-echoWardenPortalTtlMs = 30 * 60 * 1000
-echoWardenPortalDelayMs = 30000
-echoWardenSpawnChanceNum = 100
-echoWardenSpawnChanceDen = 200000
-echoWardenHpMult = 4.0
-echoWardenAtkMult = 1.5
-echoWardenUseCppAtk = true
-echoWardenAuraRange = 5
-echoWardenAuraMs = 2000
-echoWardenScatterRadius = 3
-echoWardenSpawnStepMs = 400

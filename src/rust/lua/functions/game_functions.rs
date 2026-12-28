@@ -1406,6 +1406,7 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
             Ok(true)
         })?,
     )?;
+    super::discovery_functions::register_game_functions(lua, &game)?;
     game.set("loadMap", lua.create_function(|_, _path: String| Ok(()))?)?;
 
     // Storage

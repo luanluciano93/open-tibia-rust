@@ -451,14 +451,22 @@ pub struct Player {
 
     // ── Friend System title (C++ Title::currentTitle, Winter 2025) ───────
     pub current_title_id: u8,
+
+    /// Client option (0x2E): face the direction of a step that was refused.
+    pub turn_towards_refused_step: bool,
+    /// Last discovery state sent by the scripts, for when the client asks again.
+    pub discovery: crate::server::protocol::protocolgame::send::DiscoveryData,
 }
 
 /// Per-item weapon proficiency state.
 /// Mirrors C++ `Player::weaponProficiencies[itemId]`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WeaponProficiencyEntry {
     pub experience: u32,
     pub active_perks: Vec<(u8, u8)>, // (level, position), 1-indexed
+    /// Slots replaced with "Perk Shaping" (15.30).
+    pub shaped: Vec<crate::creatures::player::systems::proficiency_shape::ShapedSlot>,
+    pub reshape: Option<crate::creatures::player::systems::proficiency_shape::PendingReshape>,
 }
 
 /// Hatred entry attached to a target creature.
@@ -664,6 +672,8 @@ impl Player {
             hireling_active_outfit: 0,
             weapon_proficiencies: HashMap::new(),
             current_title_id: 0,
+            turn_towards_refused_step: false,
+            discovery: Default::default(),
         }
     }
 

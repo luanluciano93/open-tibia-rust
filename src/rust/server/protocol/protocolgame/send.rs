@@ -33,7 +33,9 @@ use crate::creatures::creature::Creature;
 use crate::creatures::monster::monster::{LootEntry, MonsterType, MONSTER_TYPES};
 use crate::creatures::player::player::Player;
 use crate::creatures::player::prey::{PreySlot, PreySlotState};
+use crate::creatures::player::systems::proficiency_shape::ShapedSlot;
 use crate::enums::creature::CreatureType;
+use crate::enums::network::Resource;
 use crate::io::xml::{
     get_all_mounts, get_outfits_for_sex, get_vocation, load_mounts, load_outfits, MOUNTS, OUTFITS,
 };
@@ -140,7 +142,7 @@ pub fn send_game_world(
     // These are sent by the existing send_resources_balance() call at the end of this function.
 
     // 0xBF — Forging data
-    send_forging_data(msg);
+    send_forging_data(msg, player.forge.dust_limit);
 
     // 0x82 — World light
     send_world_light(msg, 215, 215);
@@ -188,13 +190,13 @@ pub fn send_game_world(
     );
 
     // 0x83 — Login magic effect (teleport effect at player position)
-    send_magic_effect(msg, &creature.position, 10); // CONST_ME_TELEPORT
+    send_magic_effect(msg, &creature.position, 11); // CONST_ME_TELEPORT
 
     // 0xDE — Disable login music
     send_disable_login_music(msg);
 
     // 0xEE — Resource balances (bank balance from player)
-    send_resources_balance(msg, player.balance);
+    send_resources_balance(msg, player, None);
 }
 
 const CYCLOPEDIA_BLESSING_NAMES: [&str; 8] = [
@@ -644,8 +646,22 @@ pub fn send_update_tile(msg: &mut OutputMessage, pos: &Position, tile: Option<&T
     }
 }
 
+/// Whether the client knows how to draw `type_id` on a tile. Since 15.30 it
+/// refuses the whole map packet when a tile holds an unknown appearance, so
+/// those items are left out (C++ `Item::items[id].id == 0`). Without a loaded
+/// `appearances.dat` only id 0 is refused.
+fn has_client_appearance(type_id: u16) -> bool {
+    type_id != 0
+        && crate::io::appearances::APPEARANCE_FLAGS
+            .get()
+            .is_none_or(|flags| flags.is_empty() || flags.contains_key(&type_id))
+}
+
 /// 0x6A — Tile add thing (SERVER_TILE_ADD_THING).
 pub fn send_add_tile_item(msg: &mut OutputMessage, pos: &Position, stack_pos: u8, item_id: u16) {
+    if !has_client_appearance(item_id) {
+        return;
+    }
     msg.write_u8(0x6A);
     msg.write_position(pos);
     msg.write_u8(stack_pos);
@@ -659,6 +675,9 @@ pub fn send_add_tile_item_real(
     stack_pos: u8,
     item: &crate::items::item::Item,
 ) {
+    if !has_client_appearance(item.type_id) {
+        return;
+    }
     msg.write_u8(0x6A);
     msg.write_position(pos);
     msg.write_u8(stack_pos);
@@ -672,6 +691,9 @@ pub fn send_update_tile_item_real(
     stack_pos: u8,
     item: &crate::items::item::Item,
 ) {
+    if !has_client_appearance(item.type_id) {
+        return;
+    }
     msg.write_u8(0x6B);
     msg.write_position(pos);
     msg.write_u8(stack_pos);
@@ -695,6 +717,9 @@ pub fn send_add_tile_creature(
 
 /// 0x6B — Update tile thing (SERVER_TILE_UPDATE_THING).
 pub fn send_update_tile_item(msg: &mut OutputMessage, pos: &Position, stack_pos: u8, item_id: u16) {
+    if !has_client_appearance(item_id) {
+        return;
+    }
     msg.write_u8(0x6B);
     msg.write_position(pos);
     msg.write_u8(stack_pos);
@@ -1087,10 +1112,16 @@ fn write_creature_icons_block(msg: &mut OutputMessage, icons: &[(u8, u8, u16)]) 
     let icon_count = icons.len().min(3);
     msg.write_u8(icon_count as u8);
     for &(serialize_id, category, count) in icons.iter().take(3) {
-        msg.write_u8(serialize_id);
-        msg.write_u8(category);
-        msg.write_u16(count);
+        write_creature_icon(msg, serialize_id, category, count);
     }
+}
+
+/// One icon entry. The trailing byte exists since 15.30 (C++ always sends 0).
+fn write_creature_icon(msg: &mut OutputMessage, serialize_id: u8, category: u8, count: u16) {
+    msg.write_u8(serialize_id);
+    msg.write_u8(category);
+    msg.write_u16(count);
+    msg.write_u8(0);
 }
 
 /// Adiciona creature ao stream do protocolo.
@@ -1228,6 +1259,7 @@ fn add_creature_inner_with_extra(
         merged.extend_from_slice(extra_icons);
         write_creature_icons_block(msg, &merged);
     }
+    msg.write_u8(0); // 15.30: count of a second icon list, only in AddCreature
     msg.write_u8(creature.skull as u8); // Static skull (viewer-relative only differs in guild war edge cases)
     msg.write_u8(creature.party_shield); // C++: player->getPartyShield()
 
@@ -1415,6 +1447,25 @@ pub fn send_creature_square(msg: &mut OutputMessage, creature_id: CreatureId, co
     msg.write_u8(color);
 }
 
+/// 0x93 — Mark over a creature. With a weapon type it is the melee swing the
+/// client draws in the direction of the attacker; without one, the old square.
+pub fn send_creature_mark(
+    msg: &mut OutputMessage,
+    creature_id: CreatureId,
+    mark: u8,
+    weapon_type: Option<u8>,
+) {
+    match weapon_type.filter(|&weapon| weapon != u8::MAX) {
+        None => send_creature_square(msg, creature_id, mark),
+        Some(weapon) => {
+            msg.write_u8(0x93);
+            msg.write_u32(creature_id);
+            msg.write_u8(mark);
+            msg.write_u8(weapon);
+        }
+    }
+}
+
 /// 0x95 — Creature type (SERVER_CREATURE_TYPE).
 pub fn send_creature_type(
     msg: &mut OutputMessage,
@@ -1447,12 +1498,7 @@ pub fn send_creature_icon(
     msg.write_u8(0x8B);
     msg.write_u32(creature_id);
     msg.write_u8(14); // type: creature icon
-    msg.write_u8(icons.len().min(3) as u8); // max 3 icons
-    for &(serialize_id, category, count) in icons.iter().take(3) {
-        msg.write_u8(serialize_id); // icon.serialize() — was MISSING
-        msg.write_u8(category);
-        msg.write_u16(count);
-    }
+    write_creature_icons_block(msg, icons);
 }
 
 /// 0x8B type 14 — Creature icon vazio (sem icones).
@@ -1503,18 +1549,14 @@ pub fn send_creature_icon_with_augment(
         if written >= total {
             return;
         }
-        msg.write_u8(serialize_id);
-        msg.write_u8(category);
-        msg.write_u16(count);
+        write_creature_icon(msg, serialize_id, category, count);
         written += 1;
     }
     for &(serialize_id, category, count) in extra.iter() {
         if written >= total {
             return;
         }
-        msg.write_u8(serialize_id);
-        msg.write_u8(category);
-        msg.write_u16(count);
+        write_creature_icon(msg, serialize_id, category, count);
         written += 1;
     }
 }
@@ -2115,7 +2157,14 @@ pub fn send_bless_status(msg: &mut OutputMessage, player: &Player) {
     // C++: glow = vocation > 0 && (blessCount >= 5 || level < 21)
     // adventurerBlessingLevel is typically 21 in config
     let glow = player.vocation as u16 > 0 && (bless_count >= 5 || player.level < 21);
-    msg.write_u16(if glow { 1 } else { 0 });
+    // 15.30: the owned blessings as `1 << id` (Twist of Fate included), and the
+    // old glow flag only when there is none.
+    let mask = player
+        .blessings
+        .iter()
+        .filter(|&&id| id < 16)
+        .fold(0u16, |mask, &id| mask | (1 << id));
+    msg.write_u16(if mask > 0 { mask } else { u16::from(glow) });
     // C++: tier = blessCount>=7 → 3, blessCount>=5 → 2, else 1
     let tier = if bless_count >= 7 {
         3u8
@@ -2266,19 +2315,34 @@ pub fn send_resource_balance(msg: &mut OutputMessage, resource_type: u8, value: 
     }
 }
 
-/// Envia todas as balancas de recursos comuns.
-/// C++ sendResourcesBalance(money, bank, preyCards, taskHunting, forgeDust, forgeSliver, forgeCores):
-///   RESOURCE_BANK=0x00, RESOURCE_INVENTORY_MONEY=0x01, RESOURCE_PREY_CARDS=0x0A,
-///   RESOURCE_TASK_HUNTING=0x32, RESOURCE_FORGE_DUST=0x46, RESOURCE_FORGE_SLIVER=0x47,
-///   RESOURCE_FORGE_CORES=0x48
-pub fn send_resources_balance(msg: &mut OutputMessage, bank_balance: u64) {
-    send_resource_balance(msg, 0x00, bank_balance); // RESOURCE_BANK
-    send_resource_balance(msg, 0x01, 0);             // RESOURCE_INVENTORY_MONEY
-    send_resource_balance(msg, 0x0A, 0);             // RESOURCE_PREY_CARDS
-    send_resource_balance(msg, 0x32, 0);             // RESOURCE_TASK_HUNTING
-    send_resource_balance(msg, 0x46, 0);             // RESOURCE_FORGE_DUST
-    send_resource_balance(msg, 0x47, 0);             // RESOURCE_FORGE_SLIVER
-    send_resource_balance(msg, 0x48, 0);             // RESOURCE_FORGE_CORES
+/// Every common balance, in the C++ `sendResourcesBalance` order. The guild
+/// bank only goes out for guild members: receiving it is what makes the 15.30
+/// client show the guild bank.
+pub fn send_resources_balance(
+    msg: &mut OutputMessage,
+    player: &Player,
+    guild_bank_balance: Option<u64>,
+) {
+    let mut resources = vec![Resource::Bank, Resource::InventoryMoney];
+    if guild_bank_balance.is_some() {
+        resources.push(Resource::GuildBank);
+    }
+    resources.extend([
+        Resource::PreyCards,
+        Resource::TaskHunting,
+        Resource::SoulSealsPoints,
+        Resource::ForgeDust,
+        Resource::ForgeSliver,
+        Resource::ForgeCores,
+        Resource::LunarAscensionOrbs,
+    ]);
+    for resource in resources {
+        let value = match resource {
+            Resource::GuildBank => guild_bank_balance.unwrap_or(0),
+            other => player.resource_balance(other),
+        };
+        send_resource_balance(msg, resource as u8, value);
+    }
 }
 
 /// 0xAF — Experience tracker (SERVER_EXPERIENCE_TRACKER).
@@ -2441,6 +2505,7 @@ pub fn send_disable_login_music(msg: &mut OutputMessage) {
 pub fn send_cancel_target(msg: &mut OutputMessage) {
     msg.write_u8(0xA3);
     msg.write_u32(0x00);
+    msg.write_u32(0x00); // 15.30
 }
 
 /// 0xA7 — Fight modes (SERVER_FIGHT_MODES).
@@ -3387,14 +3452,39 @@ pub fn send_bestiary_races(msg: &mut OutputMessage, races: &[(&str, u16, u16)]) 
     }
 }
 
+/// One creature of the 0xD6 list.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BestiaryOverviewEntry {
+    pub race_id: u16,
+    /// The player has beaten this creature's Echo Warden (15.30).
+    pub leader_killed: bool,
+    /// 0 = never killed, 1..4 = unlocked stages.
+    pub progress: u8,
+    pub occurrence: u8,
+    pub animus_bonus: u16,
+}
+
 /// 0xD6 — Bestiary overview (SERVER_BESTIARY_OVERVIEW).
-pub fn send_bestiary_overview(msg: &mut OutputMessage, monsters: &[(u16, u8)]) {
+pub fn send_bestiary_overview(
+    msg: &mut OutputMessage,
+    class_name: &str,
+    entries: &[BestiaryOverviewEntry],
+    animus_points: u16,
+) {
     msg.write_u8(0xD6);
-    msg.write_u16(monsters.len() as u16);
-    for &(race_id, progress) in monsters {
-        msg.write_u16(race_id);
-        msg.write_u8(progress);
+    msg.write_string(class_name);
+    msg.write_u16(entries.len() as u16);
+    for entry in entries {
+        msg.write_u16(entry.race_id);
+        msg.write_u8(u8::from(entry.leader_killed));
+        msg.write_u8(entry.progress);
+        if entry.progress > 0 {
+            msg.write_u8(entry.occurrence);
+            msg.write_u8(0); // 15.30, meaning unknown; C++ sends 0
+        }
+        msg.write_u16(entry.animus_bonus);
     }
+    msg.write_u16(animus_points);
 }
 
 /// 0xD9 — Bestiary entry changed (SERVER_BESTIARY_ENTRY_CHANGED).
@@ -3440,6 +3530,7 @@ pub fn send_bestiary_monster_data(
     animus_points: u16,
     kill_counter: u32,
     thresholds: (u16, u16, u16),
+    leader_charm_points: u8,
     stars: u8,
     occurrence: u8,
     loot: &[BestiaryLootEntryData],
@@ -3456,7 +3547,12 @@ pub fn send_bestiary_monster_data(
     msg.write_u16(thresholds.0);
     msg.write_u16(thresholds.1);
     msg.write_u16(thresholds.2);
+    // 15.30: charm points earned from this creature's Echo Warden, 0 = not beaten.
+    msg.write_u8(leader_charm_points);
     msg.write_u8(stars);
+    if current_level == 0 {
+        return;
+    }
     msg.write_u8(occurrence);
     msg.write_u8(loot.len().min(u8::MAX as usize) as u8);
 
@@ -3517,16 +3613,33 @@ pub fn send_refresh_monster_tracker(
     }
 }
 
+/// Kind of the charm a race already holds, as 0xD8 writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum AssignedCharm {
+    Major = 0,
+    Minor = 2,
+}
+
+/// A race that can still take a charm (15.30 layout of the 0xD8 tail).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CharmRace {
+    pub race_id: u16,
+    /// The bestiary entry is not complete, so no major charm yet.
+    pub only_minor: bool,
+    pub assigned: Option<AssignedCharm>,
+}
+
 /// 0xD8 — Bestiary charms (SERVER_BESTIARY_CHARMS_DATA).
 /// C++ first u64 = resetAllCharmsCost (NOT charm_points).
 /// C++ per-charm format: u8(id) + u8(tier) + u8(hasRace) [+ u16(raceId) + u32(removeCost)]
-/// After charms: u8(availableSlots) + u16(finishedCount) + u32[] finishedRaceIds
+/// After charms: u8(availableSlots) + u16(count) + the races that can take a charm.
 pub fn send_bestiary_charms(
     msg: &mut OutputMessage,
     reset_all_charms_cost: u64,
     charms: &[(u8, u8, bool, u16, u32)], // (id, tier, has_race, race_id, remove_cost)
     available_slots: u8,
-    finished_races: &[u32],
+    finished_races: &[CharmRace],
 ) {
     msg.write_u8(0xD8);
     msg.write_u64(reset_all_charms_cost);
@@ -3544,8 +3657,16 @@ pub fn send_bestiary_charms(
     }
     msg.write_u8(available_slots);
     msg.write_u16(finished_races.len() as u16);
-    for &race_id in finished_races {
-        msg.write_u32(race_id);
+    for race in finished_races {
+        msg.write_u16(race.race_id);
+        msg.write_u8(u8::from(race.only_minor));
+        match race.assigned {
+            Some(charm) => {
+                msg.write_u8(0x01);
+                msg.write_u8(charm as u8);
+            }
+            None => msg.write_u8(0x00),
+        }
     }
 }
 
@@ -3687,9 +3808,15 @@ pub fn send_prey_prices(
 // 15. FORGE
 // ════════════════════════════════════════════════════════════════════════════════
 
+/// The dust limit as the 15.30 client reads it: how many upgrades of 20 were
+/// bought on top of the initial 100. The other forge settings left the packet.
+pub fn forge_dust_level_byte(dust_limit: u64) -> u8 {
+    (dust_limit.saturating_sub(100) / 20).min(225) as u8
+}
+
 /// 0x86 — Forging data (SERVER_FORGING_DATA).
-/// C++ sendForgingData: classifications + core prices + convergence prices + config bytes.
-pub fn send_forging_data(msg: &mut OutputMessage) {
+/// C++ sendForgingData: classifications + core prices + convergence prices + dust limit level.
+pub fn send_forging_data(msg: &mut OutputMessage, dust_limit: u64) {
     msg.write_u8(0x86);
     msg.write_u8(0); // classifications count (0 = no tiers)
                      // Exalted core table per tier
@@ -3698,20 +3825,7 @@ pub fn send_forging_data(msg: &mut OutputMessage) {
     msg.write_u8(0); // convergence fusion prices count
                      // Convergence transfer prices per tier
     msg.write_u8(0); // convergence transfer prices count
-                     // Forge config bytes (C++ sends 13 config values):
-    msg.write_u8(20); // cost to make 1 sliver
-    msg.write_u8(3); // sliver amount
-    msg.write_u8(50); // core cost
-    msg.write_u8(75); // dust limit increase cost offset
-    msg.write_u16(100); // current forge dust level (default)
-    msg.write_u16(325); // max dust
-    msg.write_u8(100); // normal fusion dust cost
-    msg.write_u8(130); // convergence fusion dust cost
-    msg.write_u8(100); // normal transfer dust cost
-    msg.write_u8(160); // convergence transfer dust cost
-    msg.write_u8(50); // base success rate
-    msg.write_u8(15); // bonus success rate
-    msg.write_u8(50); // tier loss reduction
+    msg.write_u8(forge_dust_level_byte(dust_limit));
 }
 
 /// 0x87 — Open forge (SERVER_TRAPPERS).
@@ -3743,7 +3857,7 @@ pub fn send_open_forge(
     convergence_fusion_groups: &[Vec<(u16, u8, u16)>],
     transfer_donors: &[(u16, Vec<(u8, u16)>, Vec<(u16, u16)>)],
     convergence_transfer_groups: &[(Vec<(u16, u8, u16)>, Vec<(u16, u16)>)],
-    dust_level: u16,
+    dust_limit: u64,
 ) {
     msg.write_u8(0x87);
     msg.write_u16(fusion_items.len() as u16);
@@ -3797,7 +3911,7 @@ pub fn send_open_forge(
         }
     }
 
-    msg.write_u16(dust_level);
+    msg.write_u8(forge_dust_level_byte(dust_limit));
 }
 
 /// 0x88 — Forge history (SERVER_BROWSE_FORGE_HISTORY).
@@ -4394,7 +4508,7 @@ pub fn send_weapon_proficiency_experience(msg: &mut OutputMessage, item_id: u16,
     msg.write_u8(0x5C);
     msg.write_u16(item_id);
     msg.write_u32(experience);
-    msg.write_u8(0x01);
+    msg.write_u8(0x00);
 }
 
 /// 0xC4 — Weapon proficiency info (SERVER_WEAPON_PROFICIENCY_INFO).
@@ -4403,6 +4517,7 @@ pub fn send_weapon_proficiency_info(
     item_id: u16,
     experience: u32,
     perks: &[(u8, u8)],
+    shaped: &[ShapedSlot],
 ) {
     msg.write_u8(0xC4);
     msg.write_u16(item_id);
@@ -4411,6 +4526,33 @@ pub fn send_weapon_proficiency_info(
     for &(level, position) in perks {
         msg.write_u8(level.saturating_sub(1));
         msg.write_u8(position.saturating_sub(1));
+    }
+    // 15.30: the slots changed with "Perk Shaping".
+    msg.write_u8(shaped.len() as u8);
+    for slot in shaped {
+        msg.write_u8(slot.level.saturating_sub(1));
+        msg.write_u8(slot.position.saturating_sub(1));
+        msg.write_u16(slot.perk);
+        msg.write_u8(slot.rank);
+    }
+}
+
+/// 0xBB — The perks offered by a reshape (15.30). `slot` is the slot being
+/// reshaped; every offer is shown at the rank it already has.
+pub fn send_weapon_proficiency_reshape_offers(
+    msg: &mut OutputMessage,
+    item_id: u16,
+    slot: &ShapedSlot,
+    offers: &[u16],
+) {
+    msg.write_u8(0xBB);
+    msg.write_u16(item_id);
+    msg.write_u8(slot.level.saturating_sub(1));
+    msg.write_u8(slot.position.saturating_sub(1));
+    msg.write_u8(offers.len() as u8);
+    for &perk in offers {
+        msg.write_u16(perk);
+        msg.write_u8(slot.rank);
     }
 }
 
@@ -5832,6 +5974,193 @@ pub fn send_banner_spell(msg: &mut OutputMessage, spell_id: u16) {
     msg.write_u32(u32::from(spell_id));
 }
 
+/// 0x75 sub 14 — First Echo Warden of a creature beaten (15.30).
+pub fn send_banner_leader_monster(msg: &mut OutputMessage, race_id: u16, charm_points: u32) {
+    msg.write_u8(0x75);
+    msg.write_u8(0x0E); // SCREENSHOT_AND_BANNER_TYPE_LEADER_MONSTER
+    msg.write_u16(race_id);
+    msg.write_u32(charm_points);
+}
+
+// ════════════════════════════════════════════════════════════════════════════════
+// 18i-b. PROTOCOLO 15.30
+// ════════════════════════════════════════════════════════════════════════════════
+
+/// Discovery state of a main area of the Cyclopedia map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiscoveryMainArea {
+    pub area_id: u16,
+    /// 0..3
+    pub status: u8,
+    /// Percentage, or 0xFF when the area cannot be discovered.
+    pub progress: u8,
+}
+
+/// Last discovery state sent to a player, repeated when the client asks for it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DiscoveryData {
+    pub main_areas: Vec<DiscoveryMainArea>,
+    pub discovered: Vec<u16>,
+    pub discoverable: Vec<u16>,
+}
+
+/// Gold donated to an area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiscoveryDonation {
+    pub area_id: u16,
+    pub improved_respawn: bool,
+    pub donated: u64,
+}
+
+/// 0xDD sub 1 — Discovery progress of the Cyclopedia map.
+pub fn send_map_discovery_data(msg: &mut OutputMessage, data: &DiscoveryData) {
+    msg.write_u8(0xDD);
+    msg.write_u8(1);
+    msg.write_u16(data.main_areas.len() as u16);
+    for area in &data.main_areas {
+        msg.write_u16(area.area_id);
+        msg.write_u8(area.status);
+        msg.write_u8(area.progress);
+    }
+    for areas in [&data.discovered, &data.discoverable] {
+        msg.write_u16(areas.len() as u16);
+        for &area_id in areas {
+            msg.write_u16(area_id);
+        }
+    }
+}
+
+/// 0xDD sub 5 — Viewpoints of the area being discovered.
+pub fn send_map_discovery_area(
+    msg: &mut OutputMessage,
+    area_id: u16,
+    active: bool,
+    target: u8,
+    points: &[(Position, u8)],
+) {
+    msg.write_u8(0xDD);
+    msg.write_u8(5);
+    msg.write_u16(area_id);
+    msg.write_u8(u8::from(active));
+    msg.write_u8(target);
+    msg.write_u8(points.len().min(u8::MAX as usize) as u8);
+    for (position, state) in points.iter().take(u8::MAX as usize) {
+        msg.write_position(position);
+        msg.write_u8(*state);
+    }
+}
+
+/// 0xDD sub 9 — Donations for the improved respawn of each area.
+pub fn send_map_donations(msg: &mut OutputMessage, goal: u64, donations: &[DiscoveryDonation]) {
+    msg.write_u8(0xDD);
+    msg.write_u8(9);
+    msg.write_u64(goal);
+    msg.write_u8(donations.len().min(u8::MAX as usize) as u8);
+    for donation in donations.iter().take(u8::MAX as usize) {
+        msg.write_u16(donation.area_id);
+        msg.write_u8(u8::from(donation.improved_respawn));
+        msg.write_u64(donation.donated);
+    }
+}
+
+/// 0xDD sub 10 — Area the player is standing in.
+pub fn send_map_current_area(msg: &mut OutputMessage, area_id: u16) {
+    msg.write_u8(0xDD);
+    msg.write_u8(10);
+    msg.write_u16(area_id);
+}
+
+/// 0xDD sub 11 — Area the player is discovering (0 = none).
+pub fn send_map_exploring_area(msg: &mut OutputMessage, area_id: u16) {
+    msg.write_u8(0xDD);
+    msg.write_u8(11);
+    msg.write_u16(area_id);
+}
+
+/// Numbers of the boss difficulty window. The names are what the client shows;
+/// the first, second and fourth have no known meaning.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BossDifficultyWindow {
+    pub selected: u8,
+    pub field1: u32,
+    pub field2: u8,
+    pub race_id: u16,
+    pub field4: u16,
+    pub group_highest: u16,
+    pub personal_highest: u16,
+    pub bad_luck: u32,
+    pub banners: [String; 5],
+    pub drawbacks: Vec<String>,
+    pub benefits: Vec<String>,
+}
+
+/// 0x2F — Open the boss difficulty window.
+pub fn send_boss_difficulty_selection(msg: &mut OutputMessage, window: &BossDifficultyWindow) {
+    msg.write_u8(0x2F);
+    msg.write_u8(window.selected);
+    msg.write_u32(window.field1);
+    msg.write_u8(window.field2);
+    msg.write_u16(window.race_id);
+    msg.write_u16(window.field4);
+    msg.write_u16(window.group_highest);
+    msg.write_u16(window.personal_highest);
+    msg.write_u32(window.bad_luck);
+    for banner in &window.banners {
+        msg.write_string(banner);
+    }
+    msg.write_u16(0);
+    for mods in [&window.drawbacks, &window.benefits] {
+        msg.write_u8(mods.len().min(u8::MAX as usize) as u8);
+        for text in mods.iter().take(u8::MAX as usize) {
+            msg.write_string(text);
+        }
+    }
+}
+
+/// 0x2F — Close the boss difficulty window.
+pub fn send_boss_difficulty_close(msg: &mut OutputMessage) {
+    msg.write_u8(0x2F);
+    msg.write_u8(0x01);
+}
+
+/// 0xDB — Ask for a hireling's new name.
+pub fn send_hireling_name_change(msg: &mut OutputMessage, creature_id: u32, object_id: u32) {
+    msg.write_u8(0xDB);
+    msg.write_u32(creature_id);
+    msg.write_u32(object_id);
+}
+
+/// 0x60 — Wheel of Destiny grade of each upgraded spell, `(spell_id, grade)`.
+pub fn send_spell_data_modification(msg: &mut OutputMessage, grades: &[(u16, u32)]) {
+    msg.write_u8(0x60);
+    msg.write_u16(grades.len() as u16);
+    for &(spell_id, grade) in grades {
+        msg.write_u16(spell_id);
+        msg.write_u8(0); // SpellDataModification: WHEEL_GRADE
+        msg.write_u32(grade);
+    }
+}
+
+/// 0xC5 — A gem was revealed in the gem atelier.
+pub fn send_gem_revealed(msg: &mut OutputMessage, gem_index: u16) {
+    msg.write_u8(0xC5);
+    msg.write_u16(gem_index);
+}
+
+/// 0xAE — Editor of the guild message, for the leader.
+pub fn send_edit_guild_message(msg: &mut OutputMessage, message: &str) {
+    msg.write_u8(0xAE);
+    msg.write_string(message);
+}
+
+/// 0x81 — Text of a readable item, for the report window.
+pub fn send_text_for_report(msg: &mut OutputMessage, text_id: u32, text: &str, author: &str) {
+    msg.write_u8(0x81);
+    msg.write_u32(text_id);
+    msg.write_string(text);
+    msg.write_string(author);
+}
+
 // ════════════════════════════════════════════════════════════════════════════════
 // 18j. MORTE / RESPAWN
 // ════════════════════════════════════════════════════════════════════════════════
@@ -6343,7 +6672,7 @@ fn get_tile_description_for_viewer(
 
     // 1) Ground item
     if let Some(ground_id) = tile.ground {
-        if ground_id > 0 {
+        if has_client_appearance(ground_id as u16) {
             add_item(msg, ground_id as u16);
             count += 1;
         }
@@ -6358,7 +6687,7 @@ fn get_tile_description_for_viewer(
         if is_player_tile && count >= 9 {
             break;
         }
-        if is_item_on_top(item.type_id) {
+        if is_item_on_top(item.type_id) && has_client_appearance(item.type_id) {
             add_tile_item_desc(msg, item.type_id, item.subtype);
             count += 1;
         }
@@ -6387,7 +6716,7 @@ fn get_tile_description_for_viewer(
         if count >= 10 {
             break;
         }
-        if !is_item_on_top(item.type_id) {
+        if !is_item_on_top(item.type_id) && has_client_appearance(item.type_id) {
             add_tile_item_desc(msg, item.type_id, item.subtype);
             count += 1;
         }
@@ -7222,14 +7551,12 @@ mod tests {
     // ── 0xA3 send_cancel_target ─────────────────────────────────────────
 
     #[test]
-    fn send_cancel_target_format_5_bytes() {
+    fn send_cancel_target_format_9_bytes() {
         let mut msg = OutputMessage::new();
         send_cancel_target(&mut msg);
         let bytes = msg.as_bytes();
-        // Formato: 1 byte opcode + 4 bytes u32(0)
-        assert_eq!(bytes.len(), 5);
-        assert_eq!(bytes[0], 0xA3);
-        assert_eq!(u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]), 0);
+        // 15.30: opcode + two u32(0)
+        assert_eq!(bytes, &[0xA3, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
 
     // ── 0x5D send_inventory_imbuements ──────────────────────────────────
@@ -7722,8 +8049,8 @@ mod tests {
         assert_eq!(read_u8(bytes, &mut cursor), 78);
 
         let mount_count = read_u16(bytes, &mut cursor);
-        // 250 mounts em 15.24 (Reliable Ram adicionada na Targuna update).
-        assert_eq!(mount_count, 250);
+        // 250 mounts em 15.24, mais Radiant Nimbus e Jaracal em 15.30.
+        assert_eq!(mount_count, 252);
         for _ in 0..mount_count {
             let _client_id = read_u16(bytes, &mut cursor);
             let _name = read_string(bytes, &mut cursor);
@@ -7791,6 +8118,7 @@ mod tests {
             0,
             0,
             (10, 100, 250),
+            0,
             1,
             0,
             &loot,
@@ -7800,8 +8128,8 @@ mod tests {
 
         let expected = bytes_from_hex(
             "D7 15 00 06 00 4D 61 6D 6D 61 6C 01 00 00 00 00
-             00 00 00 00 0A 00 64 00 FA 00 01 00 03 00 00 00
-             00 00 00 00 00 00 00 00 00",
+             00 00 00 00 0A 00 64 00 FA 00 00 01 00 03 00 00
+             00 00 00 00 00 00 00 00 00 00",
         );
         assert_eq!(msg.as_bytes(), expected.as_slice());
     }
@@ -8187,7 +8515,7 @@ mod tests {
         let bytes = msg.as_bytes();
         let icon_count_offset = 2 + 4 + 1 + 1 + 6 + 1 + 1 + 2;
         assert_eq!(bytes[icon_count_offset], 3, "icon count deve ser capped a 3");
-        // Os 3 primeiros icons: (id, cat, count u16) = 4 bytes cada
+        // Os 3 primeiros icons: (id, cat, count u16, 0) = 5 bytes cada
         let mut c = icon_count_offset + 1;
         for &(expected_id, expected_cat, expected_count) in
             &[(1u8, 0u8, 100u16), (2, 0, 200), (3, 0, 300)]
@@ -8195,10 +8523,12 @@ mod tests {
             assert_eq!(bytes[c], expected_id);
             assert_eq!(bytes[c + 1], expected_cat);
             assert_eq!(u16::from_le_bytes([bytes[c + 2], bytes[c + 3]]), expected_count);
-            c += 4;
+            assert_eq!(bytes[c + 4], 0);
+            c += 5;
         }
-        // O byte SEGUINTE deve ser skull (nao mais um icon)
-        assert_eq!(bytes[c], Skull::None as u8);
+        // Depois, a segunda lista de icons (vazia) e o skull
+        assert_eq!(bytes[c], 0);
+        assert_eq!(bytes[c + 1], Skull::None as u8);
     }
 
     #[test]
@@ -8210,9 +8540,9 @@ mod tests {
         let bytes = msg.as_bytes();
         // Para Player (known), apos: 0x62(2) + cid(4) + h_pct(1) + dir(1)
         //  + outfit(6) + l_level(1) + l_color(1) + speed(2) + icon_count(1)
-        //  + skull(1) + party_shield(1) + type2(1) = offset 22
+        //  + icon_count_2(1) + skull(1) + party_shield(1) + type2(1) = offset 23
         // (sem guild_emblem porque known=true)
-        let vocation_offset = 2 + 4 + 1 + 1 + 6 + 1 + 1 + 2 + 1 + 1 + 1 + 1;
+        let vocation_offset = 2 + 4 + 1 + 1 + 6 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1;
         assert_eq!(bytes[vocation_offset], 4);
     }
 
@@ -8868,8 +9198,8 @@ mod tests {
         assert_eq!(bytes[0], 0x8B);
         assert_eq!(bytes[5], 14); // type icon
         assert_eq!(bytes[6], 3); // count capped a 3
-        // Esperado 3*4 = 12 bytes adicionais
-        assert_eq!(bytes.len(), 1 + 4 + 1 + 1 + 12);
+        // 5 bytes por icone desde o 15.30
+        assert_eq!(bytes.len(), 1 + 4 + 1 + 1 + 15);
         // Primeiro icon
         assert_eq!(bytes[7], 1);
         assert_eq!(bytes[8], 0);
@@ -8948,8 +9278,8 @@ mod tests {
         let bytes = msg.as_bytes();
         assert_eq!(bytes[6], 2); // intrinsic + weekly
         assert_eq!(bytes[7], 4); // Influenced first
-        assert_eq!(bytes[11], CREATURE_ICON_WEEKLY_TASK); // weekly second
-        assert_eq!(bytes[12], CREATURE_ICON_CATEGORY_MODIFICATIONS);
+        assert_eq!(bytes[12], CREATURE_ICON_WEEKLY_TASK); // weekly second
+        assert_eq!(bytes[13], CREATURE_ICON_CATEGORY_MODIFICATIONS);
     }
 
     #[test]
@@ -8985,10 +9315,10 @@ mod tests {
         assert_eq!(bytes[6], 3); // capped at 3
         // Only the 3 intrinsic should fit; augment displaced
         assert_eq!(bytes[7], 1);
-        assert_eq!(bytes[11], 2);
-        assert_eq!(bytes[15], 3);
-        // Total length = header(1) + cid(4) + type(1) + count(1) + 3*4 = 19
-        assert_eq!(bytes.len(), 19);
+        assert_eq!(bytes[12], 2);
+        assert_eq!(bytes[17], 3);
+        // Total length = header(1) + cid(4) + type(1) + count(1) + 3*5 = 22
+        assert_eq!(bytes.len(), 22);
     }
 
     #[test]
@@ -9898,14 +10228,16 @@ mod tests {
     #[test]
     fn forge_settings_layout() {
         let mut msg = OutputMessage::new();
-        send_forging_data(&mut msg);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0x86);
-        // 4 zero counts + 13 config bytes (4 u8 + 2 u16 + 7 u8) = 1 + 4 + 4 + 4 + 7 = 20
-        // Header(1) + 4*u8(4) + 4*u8(4) + 2*u16(4) + 7*u8(7) = 20
-        assert_eq!(bytes.len(), 20);
-        assert_eq!(bytes[1], 0); // classifications
-        assert_eq!(bytes[5], 20); // sliver cost
+        send_forging_data(&mut msg, 100);
+        // Four empty price lists and the dust limit level.
+        assert_eq!(msg.as_bytes(), &[0x86, 0, 0, 0, 0, 0]);
+
+        let mut msg = OutputMessage::new();
+        send_forging_data(&mut msg, 240);
+        assert_eq!(msg.as_bytes(), &[0x86, 0, 0, 0, 0, 7]);
+        assert_eq!(forge_dust_level_byte(0), 0);
+        assert_eq!(forge_dust_level_byte(119), 0);
+        assert_eq!(forge_dust_level_byte(u64::MAX), 225);
     }
 
     #[test]
@@ -9919,7 +10251,7 @@ mod tests {
     fn forge_open_layout() {
         let mut msg = OutputMessage::new();
         let fusion = [(123u16, 2u8, 5u16)];
-        send_open_forge(&mut msg, &fusion, &[], &[], &[], 250);
+        send_open_forge(&mut msg, &fusion, &[], &[], &[], 260);
         let bytes = msg.as_bytes();
         assert_eq!(bytes[0], 0x87);
         let mut cursor = 1;
@@ -9931,7 +10263,8 @@ mod tests {
         assert_eq!(read_u16(bytes, &mut cursor), 0); // convergence fusion (u16)
         assert_eq!(read_u8(bytes, &mut cursor), 0); // transfer (u8)
         assert_eq!(read_u8(bytes, &mut cursor), 0); // convergence transfer (u8)
-        assert_eq!(read_u16(bytes, &mut cursor), 250); // dust level
+        assert_eq!(read_u8(bytes, &mut cursor), 8); // dust limit level
+        assert_eq!(cursor, bytes.len());
     }
 
     #[test]
@@ -9948,7 +10281,7 @@ mod tests {
             vec![(400u16, 1u8, 1u16)],
             vec![(401u16, 3u16)],
         )];
-        send_open_forge(&mut msg, &fusion, &conv_fusion, &donors, &conv_transfer, 99);
+        send_open_forge(&mut msg, &fusion, &conv_fusion, &donors, &conv_transfer, 100);
         let bytes = msg.as_bytes();
         assert_eq!(bytes[0], 0x87);
         let mut c = 1;
@@ -9968,7 +10301,7 @@ mod tests {
         c += 2 + 1 + 2;
         assert_eq!(read_u16(bytes, &mut c), 1); // receivers
         c += 2 + 2;
-        assert_eq!(read_u16(bytes, &mut c), 99); // dust
+        assert_eq!(read_u8(bytes, &mut c), 0); // dust limit level
         assert_eq!(c, bytes.len());
     }
 
@@ -10081,16 +10414,24 @@ mod tests {
     #[test]
     fn bestiary_overview_layout() {
         let mut msg = OutputMessage::new();
-        let monsters = [(123u16, 3u8), (456u16, 1u8)];
-        send_bestiary_overview(&mut msg, &monsters);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xD6);
-        let mut cursor = 1;
-        assert_eq!(read_u16(bytes, &mut cursor), 2);
-        assert_eq!(read_u16(bytes, &mut cursor), 123);
-        assert_eq!(read_u8(bytes, &mut cursor), 3);
-        assert_eq!(read_u16(bytes, &mut cursor), 456);
-        assert_eq!(read_u8(bytes, &mut cursor), 1);
+        let entries = [
+            BestiaryOverviewEntry {
+                race_id: 123,
+                leader_killed: true,
+                progress: 3,
+                occurrence: 2,
+                animus_bonus: 5,
+            },
+            BestiaryOverviewEntry { race_id: 456, ..Default::default() },
+        ];
+        send_bestiary_overview(&mut msg, "Bird", &entries, 9);
+        let expected = bytes_from_hex(
+            "D6 04 00 42 69 72 64 02 00
+             7B 00 01 03 02 00 05 00
+             C8 01 00 00 00 00
+             09 00",
+        );
+        assert_eq!(msg.as_bytes(), expected.as_slice());
     }
 
     #[test]
@@ -10107,7 +10448,7 @@ mod tests {
     fn bestiary_monster_data_level_one_no_stats() {
         let mut msg = OutputMessage::new();
         send_bestiary_monster_data(
-            &mut msg, 100, "rats", 1, 0, 0, 5, (10u16, 50u16, 100u16), 0, 0, &[], None, None,
+            &mut msg, 100, "rats", 1, 0, 0, 5, (10u16, 50u16, 100u16), 30, 0, 0, &[], None, None,
         );
         let bytes = msg.as_bytes();
         assert_eq!(bytes[0], 0xD7);
@@ -10121,6 +10462,7 @@ mod tests {
         assert_eq!(read_u16(bytes, &mut cursor), 10);
         assert_eq!(read_u16(bytes, &mut cursor), 50);
         assert_eq!(read_u16(bytes, &mut cursor), 100);
+        assert_eq!(read_u8(bytes, &mut cursor), 30); // Echo Warden charm points
         assert_eq!(read_u8(bytes, &mut cursor), 0); // stars
         assert_eq!(read_u8(bytes, &mut cursor), 0); // occurrence
         assert_eq!(read_u8(bytes, &mut cursor), 0); // loot count
@@ -10141,7 +10483,7 @@ mod tests {
             mitigation: 1.5,
         };
         send_bestiary_monster_data(
-            &mut msg, 1, "x", 2, 0, 0, 0, (0u16, 0u16, 0u16), 0, 0, &[], Some(&core), None,
+            &mut msg, 1, "x", 2, 0, 0, 0, (0u16, 0u16, 0u16), 0, 0, 0, &[], Some(&core), None,
         );
         let bytes = msg.as_bytes();
         // Após contagens base + loot count(0): inclui core stats
@@ -10150,7 +10492,7 @@ mod tests {
         // Não testamos cursor exato — apenas sanity de que ficou maior do que level 1
         let mut msg2 = OutputMessage::new();
         send_bestiary_monster_data(
-            &mut msg2, 1, "x", 1, 0, 0, 0, (0u16, 0u16, 0u16), 0, 0, &[], None, None,
+            &mut msg2, 1, "x", 1, 0, 0, 0, (0u16, 0u16, 0u16), 0, 0, 0, &[], None, None,
         );
         assert!(bytes.len() > msg2.as_bytes().len());
     }
@@ -10159,7 +10501,11 @@ mod tests {
     fn bestiary_charms_with_finished_races() {
         let mut msg = OutputMessage::new();
         let charms = [(1u8, 2u8, true, 100u16, 5000u32), (2u8, 0u8, false, 0u16, 0u32)];
-        let finished = [10u32, 20u32, 30u32];
+        let finished = [
+            CharmRace { race_id: 10, only_minor: true, assigned: None },
+            CharmRace { race_id: 20, only_minor: false, assigned: Some(AssignedCharm::Major) },
+            CharmRace { race_id: 30, only_minor: false, assigned: Some(AssignedCharm::Minor) },
+        ];
         send_bestiary_charms(&mut msg, 100_000, &charms, 5, &finished);
         let bytes = msg.as_bytes();
         assert_eq!(bytes[0], 0xD8);
@@ -10186,9 +10532,94 @@ mod tests {
         assert_eq!(read_u8(bytes, &mut cursor), 5);
         // finished
         assert_eq!(read_u16(bytes, &mut cursor), 3);
-        assert_eq!(read_u32(bytes, &mut cursor), 10);
-        assert_eq!(read_u32(bytes, &mut cursor), 20);
-        assert_eq!(read_u32(bytes, &mut cursor), 30);
+        assert_eq!(
+            &bytes[cursor..],
+            &[10, 0, 1, 0, 20, 0, 0, 1, 0, 30, 0, 0, 1, 2]
+        );
+    }
+
+    #[test]
+    fn protocol_1530_packets_layout() {
+        fn packet(write: impl FnOnce(&mut OutputMessage)) -> Vec<u8> {
+            let mut msg = OutputMessage::new();
+            write(&mut msg);
+            msg.as_bytes().to_vec()
+        }
+
+        assert_eq!(
+            packet(|m| send_banner_leader_monster(m, 0x0102, 30)),
+            [0x75, 14, 2, 1, 30, 0, 0, 0]
+        );
+        let data = DiscoveryData {
+            main_areas: vec![DiscoveryMainArea { area_id: 1, status: 2, progress: 50 }],
+            discovered: vec![7],
+            discoverable: vec![8, 9],
+        };
+        assert_eq!(
+            packet(|m| send_map_discovery_data(m, &data)),
+            [0xDD, 1, 1, 0, 1, 0, 2, 50, 1, 0, 7, 0, 2, 0, 8, 0, 9, 0]
+        );
+        let points = [(Position::new(0x0102, 0x0304, 7), 1u8)];
+        assert_eq!(
+            packet(|m| send_map_discovery_area(m, 5, true, 7, &points)),
+            [0xDD, 5, 5, 0, 1, 7, 1, 2, 1, 4, 3, 7, 1]
+        );
+        let donation = DiscoveryDonation { area_id: 3, improved_respawn: true, donated: 4 };
+        assert_eq!(
+            packet(|m| send_map_donations(m, 10, &[donation])),
+            [0xDD, 9, 10, 0, 0, 0, 0, 0, 0, 0, 1, 3, 0, 1, 4, 0, 0, 0, 0, 0, 0, 0]
+        );
+        assert_eq!(packet(|m| send_map_current_area(m, 6)), [0xDD, 10, 6, 0]);
+        assert_eq!(packet(|m| send_map_exploring_area(m, 6)), [0xDD, 11, 6, 0]);
+        assert_eq!(packet(send_boss_difficulty_close), [0x2F, 1]);
+        assert_eq!(packet(|m| send_gem_revealed(m, 4)), [0xC5, 4, 0]);
+        assert_eq!(packet(|m| send_edit_guild_message(m, "ab")), [0xAE, 2, 0, b'a', b'b']);
+        assert_eq!(
+            packet(|m| send_text_for_report(m, 1, "a", "b")),
+            [0x81, 1, 0, 0, 0, 1, 0, b'a', 1, 0, b'b']
+        );
+        assert_eq!(
+            packet(|m| send_hireling_name_change(m, 1, 2)),
+            [0xDB, 1, 0, 0, 0, 2, 0, 0, 0]
+        );
+        assert_eq!(
+            packet(|m| send_spell_data_modification(m, &[(261, 2)])),
+            [0x60, 1, 0, 5, 1, 0, 2, 0, 0, 0]
+        );
+        let window = BossDifficultyWindow {
+            selected: 3,
+            race_id: 9,
+            drawbacks: vec!["x".into()],
+            ..Default::default()
+        };
+        let bytes = packet(|m| send_boss_difficulty_selection(m, &window));
+        // selected + 17 bytes of numbers + 5 empty strings + u16 + lists
+        assert_eq!(bytes.len(), 2 + 17 + 10 + 2 + 1 + 3 + 1);
+        assert_eq!(&bytes[..9], &[0x2F, 3, 0, 0, 0, 0, 0, 9, 0]);
+
+        let slot = ShapedSlot { level: 2, position: 3, perk: 251, rank: 4 };
+        assert_eq!(
+            packet(|m| send_weapon_proficiency_info(m, 1, 2, &[(1, 1)], &[slot])),
+            [0xC4, 1, 0, 2, 0, 0, 0, 1, 0, 0, 1, 1, 2, 251, 0, 4]
+        );
+        assert_eq!(
+            packet(|m| send_weapon_proficiency_reshape_offers(m, 1, &slot, &[281, 1])),
+            [0xBB, 1, 0, 1, 2, 2, 25, 1, 4, 1, 0, 4]
+        );
+        assert_eq!(
+            packet(|m| send_weapon_proficiency_experience(m, 1, 2)),
+            [0x5C, 1, 0, 2, 0, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn bless_status_sends_the_blessings_mask() {
+        let mut player = Player::new(1, 1);
+        player.level = 100;
+        player.blessings = vec![1, 2, 8];
+        let mut msg = OutputMessage::new();
+        send_bless_status(&mut msg, &player);
+        assert_eq!(msg.as_bytes(), &[0x9C, 0b0000_0110, 0b0000_0001, 1]);
     }
 
     #[test]
