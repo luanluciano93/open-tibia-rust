@@ -325,6 +325,12 @@ impl BountyTasks {
     /// Mirrors C++ `IOBountyTasks::onCreatureKill` body.
     /// Returns true if the kill completed the task.
     pub fn track_kill(&mut self, race_id: u16) -> bool {
+        let kills = crate::config::get_unsigned("bountyTasksKillMultiplier");
+        self.track_kills(race_id, kills.min(u64::from(u16::MAX)) as u16)
+    }
+
+    /// [`Self::track_kill`] with the number of kills one death is worth.
+    pub fn track_kills(&mut self, race_id: u16, kills: u16) -> bool {
         if self.state != BountyTaskState::Active {
             return false;
         }
@@ -334,7 +340,11 @@ impl BountyTasks {
         if self.active_task.current_kills >= self.active_task.required_kills {
             return false;
         }
-        self.active_task.current_kills = self.active_task.current_kills.saturating_add(1);
+        self.active_task.current_kills = self
+            .active_task
+            .current_kills
+            .saturating_add(kills)
+            .min(self.active_task.required_kills);
         // Mirror legacy progress so the existing icon path (in send.rs) still
         // works the same way.
         self.current_race = self.active_task.race_id;
@@ -1506,5 +1516,16 @@ mod tests {
         // Post-claim: a new track_kill on the same race is a no-op (cleared).
         assert!(!bt.track_kill(7777));
         assert!(!bt.is_task_complete(7777));
+    }
+
+    #[test]
+    fn track_kills_applies_multiplier_and_caps_at_required() {
+        let mut bt = make_active(7777, 0, 10);
+        assert!(!bt.track_kills(7777, 4));
+        assert_eq!(bt.active_task.current_kills, 4);
+        assert!(!bt.track_kills(7777, 4));
+        assert!(bt.track_kills(7777, 4));
+        assert_eq!(bt.active_task.current_kills, 10);
+        assert_eq!(bt.state, BountyTaskState::Completed);
     }
 }

@@ -13,8 +13,56 @@ use std::sync::{OnceLock, RwLock};
 /// Initialized at startup and may be replaced on reload.
 pub static CONFIG: OnceLock<RwLock<ServerConfig>> = OnceLock::new();
 
-const CANARY_CONFIG_MANAGER_CPP: &str = include_str!("../../config/configmanager.cpp");
-const CANARY_CONFIG_ENUMS_HPP: &str = include_str!("../../config/config_enums.hpp");
+const REFERENCE_CONFIG_MANAGER_CPP: &str = include_str!("../../config/configmanager.cpp");
+const REFERENCE_CONFIG_ENUMS_HPP: &str = include_str!("../../config/config_enums.hpp");
+
+/// Keys that Crystal Server does not bind but that this project still reads.
+///
+/// They leave the list when stage 8 of `docs/CRYSTAL_PORT.md` replaces the Lua
+/// scripts that use them.
+const PROJECT_SPECS: &[ConfigSpec] = &[
+    // data/global.lua and data/libs/systems/blessing.lua
+    ConfigSpec {
+        enum_key: "TOGGLE_SERVER_IS_RETRO",
+        lua_name: "toggleServerIsRetroPVP",
+        kind: ConfigValueKind::Boolean,
+        default_expr: "false",
+    },
+    // data/scripts/creaturescripts/player/offline_training.lua
+    ConfigSpec {
+        enum_key: "BASE_MANA_REGEN_INTERVAL",
+        lua_name: "baseManaRegenInterval",
+        kind: ConfigValueKind::Integer,
+        default_expr: "6000",
+    },
+    // Crystal keeps LOCATION in the enum without loading it from config.lua.
+    ConfigSpec {
+        enum_key: "LOCATION",
+        lua_name: "location",
+        kind: ConfigValueKind::String,
+        default_expr: "\"\"",
+    },
+];
+
+/// Defaults that stay different from Crystal's, as `(lua_name, default_expr)`.
+///
+/// The first two follow the datapack in this repository (until stage 8). The
+/// next two keep an installation whose `config.lua` omits the key pointing at
+/// the same database and status port. The rest are new keys that would change
+/// the rules of a running server; their value is the one in Crystal's
+/// `config.lua.dist`, which is also how this server behaved before them.
+const PROJECT_DEFAULTS: &[(&str, &str)] = &[
+    ("dataPackDirectory", "\"data-otservbr-global\""),
+    ("mapName", "\"canary\""),
+    ("mysqlDatabase", "\"canary\""),
+    ("statusProtocolPort", "7171"),
+    ("blockRespawn", "false"),
+    ("halfLossExp", "false"),
+    ("halfLossMagicLevel", "false"),
+    ("halfLossSkill", "false"),
+    ("toggleLearnSpells", "false"),
+];
+
 const DEFAULT_OTCR_FEATURES: &[u8] = &[101, 102, 103, 118];
 
 /// Scalar config value.
@@ -34,7 +82,7 @@ pub enum ConfigValueKind {
     Float,
 }
 
-/// Config metadata extracted from Canary C++.
+/// Config metadata extracted from the Crystal Server C++.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConfigSpec {
     pub enum_key: &'static str,
@@ -43,20 +91,32 @@ pub struct ConfigSpec {
     pub default_expr: &'static str,
 }
 
+impl ConfigSpec {
+    fn default_value(&self) -> ConfigValue {
+        let number = || eval_numeric_expression(self.default_expr).unwrap_or_default();
+        match self.kind {
+            ConfigValueKind::String => ConfigValue::String(parse_string_default(self.default_expr)),
+            ConfigValueKind::Boolean => ConfigValue::Boolean(parse_bool_default(self.default_expr)),
+            ConfigValueKind::Integer => ConfigValue::Integer(number().round() as i64),
+            ConfigValueKind::Float => ConfigValue::Float(number()),
+        }
+    }
+}
+
 static CONFIG_SPECS: OnceLock<Vec<ConfigSpec>> = OnceLock::new();
 static CONFIG_ENUM_KEYS: OnceLock<Vec<String>> = OnceLock::new();
 
-/// Full set of config keys loaded from Canary C++.
+/// Every config key: the ones from the Crystal Server C++ plus `PROJECT_SPECS`.
 pub fn config_specs() -> &'static [ConfigSpec] {
     CONFIG_SPECS
-        .get_or_init(parse_canary_config_specs)
+        .get_or_init(parse_reference_config_specs)
         .as_slice()
 }
 
-/// Full enum key list from `config_enums.hpp`.
+/// Full enum key list: `config_enums.hpp` plus the keys only `PROJECT_SPECS` has.
 pub fn config_enum_keys() -> &'static [String] {
     CONFIG_ENUM_KEYS
-        .get_or_init(parse_canary_config_enum_keys)
+        .get_or_init(parse_reference_enum_keys)
         .as_slice()
 }
 
@@ -81,22 +141,17 @@ pub fn config_key_bindings() -> Vec<(String, String)> {
 }
 
 fn fallback_lua_name_for_enum(enum_key: &str) -> String {
-    match enum_key {
-        "ONE_PLAYER_ON_ACCOUNT" => "maxPlayersOnlinePerAccount".to_string(),
-        _ => {
-            // Audit: log when config_enums.hpp has a key that configmanager.cpp
-            // does not bind to a Lua name. Helps catch typos / drift between
-            // the two C++ sources we mirror at compile time.
-            tracing::warn!(
-                target: "open_tibia_rust::config",
-                "ConfigKey enum '{}' has no matching loadStringConfig/loadIntConfig/loadBoolConfig/loadFloatConfig binding; \
-                 falling back to placeholder '__missing_config_key__{}'. Audit configmanager.cpp / config_enums.hpp drift.",
-                enum_key,
-                enum_key
-            );
-            format!("__missing_config_key__{}", enum_key)
-        }
-    }
+    // Audit: log when config_enums.hpp has a key that configmanager.cpp does
+    // not bind to a Lua name. Helps catch typos / drift between the two C++
+    // sources we mirror at compile time.
+    tracing::warn!(
+        target: "open_tibia_rust::config",
+        "ConfigKey enum '{}' has no matching loadStringConfig/loadIntConfig/loadBoolConfig/loadFloatConfig binding; \
+         falling back to placeholder '__missing_config_key__{}'. Audit configmanager.cpp / config_enums.hpp drift.",
+        enum_key,
+        enum_key
+    );
+    format!("__missing_config_key__{}", enum_key)
 }
 
 pub fn set_config(config: ServerConfig) {
@@ -125,6 +180,50 @@ pub fn current_config() -> Option<ServerConfig> {
             })
             .clone()
     })
+}
+
+/// Read one key without cloning the whole config, falling back to the default
+/// in the spec when the server has no config loaded (unit tests).
+fn read_key<T>(
+    key: &str,
+    get: impl Fn(&ServerConfig, &str) -> Option<T>,
+    from_default: impl Fn(ConfigValue) -> Option<T>,
+) -> Option<T> {
+    CONFIG
+        .get()
+        .and_then(|lock| {
+            let guard = lock.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+            get(&guard, key)
+        })
+        .or_else(|| {
+            config_specs()
+                .iter()
+                .find(|spec| spec.lua_name == key)
+                .and_then(|spec| from_default(spec.default_value()))
+        })
+}
+
+/// Boolean key by its `config.lua` name. Unknown keys read as `false`.
+pub fn get_boolean(key: &str) -> bool {
+    read_key(key, ServerConfig::get_boolean, |value| match value {
+        ConfigValue::Boolean(value) => Some(value),
+        _ => None,
+    })
+    .unwrap_or_default()
+}
+
+/// Integer key by its `config.lua` name. Unknown keys read as `0`.
+pub fn get_integer(key: &str) -> i64 {
+    read_key(key, ServerConfig::get_integer, |value| match value {
+        ConfigValue::Integer(value) => Some(value),
+        _ => None,
+    })
+    .unwrap_or_default()
+}
+
+/// Same as [`get_integer`] for durations and counts: negatives read as `0`.
+pub fn get_unsigned(key: &str) -> u64 {
+    get_integer(key).max(0) as u64
 }
 
 pub fn reload_config(path: &Path) -> Result<ServerConfig> {
@@ -212,7 +311,7 @@ impl Default for ServerConfig {
             motd: String::new(),
             world_type: "pvp".into(),
             map_name: "canary".into(),
-            map_author: "Eduardo Dantas".into(),
+            map_author: String::new(),
             house_rent_period: "never".into(),
             house_price_per_sqm: 1000,
             mysql_host: "127.0.0.1".into(),
@@ -349,29 +448,18 @@ impl ServerConfig {
         clamp_port(raw, default, keys.first().copied().unwrap_or("port"))
     }
 
-    fn seed_defaults_from_canary(&mut self) {
+    /// Whether `config.lua` set the key, as opposed to it holding the default.
+    pub fn is_explicit(&self, key: &str) -> bool {
+        self.loaded_keys.contains(key)
+    }
+
+    fn seed_defaults(&mut self) {
         for spec in config_specs() {
-            match spec.kind {
-                ConfigValueKind::String => {
-                    self.set_string(spec.lua_name, parse_string_default(spec.default_expr));
-                }
-                ConfigValueKind::Boolean => {
-                    self.set_boolean(spec.lua_name, parse_bool_default(spec.default_expr));
-                }
-                ConfigValueKind::Integer => {
-                    self.set_integer(
-                        spec.lua_name,
-                        eval_numeric_expression(spec.default_expr)
-                            .unwrap_or_default()
-                            .round() as i64,
-                    );
-                }
-                ConfigValueKind::Float => {
-                    self.set_float(
-                        spec.lua_name,
-                        eval_numeric_expression(spec.default_expr).unwrap_or_default(),
-                    );
-                }
+            match spec.default_value() {
+                ConfigValue::String(value) => self.set_string(spec.lua_name, value),
+                ConfigValue::Boolean(value) => self.set_boolean(spec.lua_name, value),
+                ConfigValue::Integer(value) => self.set_integer(spec.lua_name, value),
+                ConfigValue::Float(value) => self.set_float(spec.lua_name, value),
             }
         }
     }
@@ -404,7 +492,7 @@ impl ServerConfig {
         self.map_name = self.get_string("mapName").unwrap_or("canary").to_string();
         self.map_author = self
             .get_string("mapAuthor")
-            .unwrap_or("Eduardo Dantas")
+            .unwrap_or_default()
             .to_string();
         self.house_rent_period = self
             .get_string("houseRentPeriod")
@@ -507,7 +595,7 @@ pub fn load_config(path: &Path) -> Result<ServerConfig> {
         .map_err(|e| anyhow::anyhow!("Failed to execute config.lua: {e}"))?;
 
     let mut config = ServerConfig::default();
-    config.seed_defaults_from_canary();
+    config.seed_defaults();
     load_runtime_globals(&globals, &base_globals, &mut config)
         .map_err(|e| anyhow::anyhow!("Failed to load config globals: {e}"))?;
     load_lua_otc_features(&globals, &mut config)
@@ -516,11 +604,11 @@ pub fn load_config(path: &Path) -> Result<ServerConfig> {
     Ok(config)
 }
 
-fn parse_canary_config_specs() -> Vec<ConfigSpec> {
+fn parse_reference_config_specs() -> Vec<ConfigSpec> {
     let mut specs = Vec::new();
     let mut seen = HashSet::new();
 
-    for raw_line in CANARY_CONFIG_MANAGER_CPP.lines() {
+    for raw_line in REFERENCE_CONFIG_MANAGER_CPP.lines() {
         let line = raw_line.trim();
         let kind = if line.starts_with("loadStringConfig(L,") {
             ConfigValueKind::String
@@ -563,18 +651,27 @@ fn parse_canary_config_specs() -> Vec<ConfigSpec> {
             enum_key,
             lua_name,
             kind,
-            default_expr: default_expr.trim(),
+            default_expr: PROJECT_DEFAULTS
+                .iter()
+                .find(|(name, _)| *name == lua_name)
+                .map_or(default_expr.trim(), |(_, expr)| *expr),
         });
     }
 
+    specs.extend(
+        PROJECT_SPECS
+            .iter()
+            .copied()
+            .filter(|spec| !seen.contains(spec.enum_key)),
+    );
     specs
 }
 
-fn parse_canary_config_enum_keys() -> Vec<String> {
+fn parse_reference_enum_keys() -> Vec<String> {
     let mut keys = Vec::new();
     let mut in_enum = false;
 
-    for raw_line in CANARY_CONFIG_ENUMS_HPP.lines() {
+    for raw_line in REFERENCE_CONFIG_ENUMS_HPP.lines() {
         let line = raw_line.trim();
         if line.starts_with("enum ConfigKey_t") {
             in_enum = true;
@@ -597,6 +694,12 @@ fn parse_canary_config_enum_keys() -> Vec<String> {
                 .all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_')
         {
             keys.push(candidate.to_string());
+        }
+    }
+
+    for spec in PROJECT_SPECS {
+        if !keys.iter().any(|key| key == spec.enum_key) {
+            keys.push(spec.enum_key.to_string());
         }
     }
 
@@ -656,7 +759,7 @@ fn load_runtime_globals(
                 if (value - value.trunc()).abs() > f64::EPSILON {
                     tracing::warn!(
                         target: "open_tibia_rust::config",
-                        "config key '{}' is declared as integer in Canary but config.lua \
+                        "config key '{}' is declared as integer but config.lua \
                          supplied fractional value {}; rounded to {}. Fix config.lua to \
                          silence this warning.",
                         key,
@@ -920,7 +1023,7 @@ mod tests {
     }
 
     #[test]
-    fn test_canary_config_specs_loaded_from_cpp() {
+    fn test_config_specs_loaded_from_cpp() {
         let specs = config_specs();
         assert!(specs.len() > 250);
         assert!(specs
@@ -937,30 +1040,68 @@ mod tests {
     #[test]
     fn test_config_enum_keys_cover_header_and_bindings_cover_missing_entries() {
         let keys = config_enum_keys();
-        assert_eq!(keys.len(), 340);
+        // 413 from Crystal's header + TOGGLE_SERVER_IS_RETRO + BASE_MANA_REGEN_INTERVAL.
+        assert_eq!(keys.len(), 415);
         assert!(keys
             .iter()
             .any(|key| key == "COMBAT_CHAIN_SKILL_FORMULA_FIST"));
-        assert!(keys.iter().any(|key| key == "ONE_PLAYER_ON_ACCOUNT"));
 
         let bindings = config_key_bindings();
         assert!(bindings
             .iter()
             .any(|(enum_key, lua_name)| enum_key == "SERVER_NAME" && lua_name == "serverName"));
-        // COMBAT_CHAIN_SKILL_FORMULA_FIST agora tem binding (mirror C++ upstream
-        // bug: enum tinha 4 keys mas configmanager.cpp so vinculava 3). Ver
-        // commit 'fix drift: COMBAT_CHAIN_SKILL_FORMULA_FIST binding'.
         assert!(bindings.iter().any(|(enum_key, lua_name)| {
             enum_key == "COMBAT_CHAIN_SKILL_FORMULA_FIST"
                 && lua_name == "combatChainSkillFormulaFist"
         }));
-        assert!(bindings.iter().any(|(enum_key, lua_name)| {
-            enum_key == "ONE_PLAYER_ON_ACCOUNT" && lua_name == "maxPlayersOnlinePerAccount"
-        }));
     }
 
     #[test]
-    fn test_eval_numeric_expression_matches_canary_defaults() {
+    fn test_every_enum_key_has_a_binding_and_every_default_parses() {
+        for (enum_key, lua_name) in config_key_bindings() {
+            assert!(!lua_name.starts_with("__missing"), "{enum_key} sem binding");
+        }
+        for spec in config_specs() {
+            if matches!(spec.kind, ConfigValueKind::Integer | ConfigValueKind::Float) {
+                assert!(
+                    eval_numeric_expression(spec.default_expr).is_some(),
+                    "default de {} nao e numerico: {}",
+                    spec.lua_name,
+                    spec.default_expr
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_seeded_defaults_follow_crystal_except_project_overrides() {
+        let mut config = ServerConfig::default();
+        config.seed_defaults();
+        assert_eq!(config.get_boolean("enableMarket"), Some(true));
+        assert_eq!(config.get_integer("blackSkulledDeathHealth"), Some(40));
+        assert_eq!(config.get_integer("fairFightTimeRange"), Some(300_000));
+        assert_eq!(config.get_float("combatChainSkillFormulaFist"), Some(1.0));
+        assert_eq!(config.get_string("worldLocation"), Some("South America"));
+        assert_eq!(config.get_boolean("toggleServerIsRetroPVP"), Some(false));
+        assert_eq!(config.get_integer("baseManaRegenInterval"), Some(6000));
+        assert_eq!(config.get_string("mysqlDatabase"), Some("canary"));
+        assert_eq!(config.get_integer("statusProtocolPort"), Some(7171));
+        assert_eq!(config.get_boolean("toggleLearnSpells"), Some(false));
+        assert_eq!(config.get_boolean("halfLossExp"), Some(false));
+        assert!(!config.is_explicit("enableMarket"));
+    }
+
+    #[test]
+    fn test_global_getters_fall_back_to_spec_defaults() {
+        // Keys no other test writes, so the shared CONFIG does not matter.
+        assert!(get_boolean("enableMarket"));
+        assert_eq!(get_integer("maxExivaWhitelist"), 100);
+        assert!(!get_boolean("naoExiste"));
+        assert_eq!(get_unsigned("naoExiste"), 0);
+    }
+
+    #[test]
+    fn test_eval_numeric_expression_matches_cpp_defaults() {
         assert_eq!(
             eval_numeric_expression("30 * 24 * 60 * 60"),
             Some(2_592_000.0)

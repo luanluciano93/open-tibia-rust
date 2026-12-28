@@ -6,6 +6,6 @@
 pub mod config_manager;
 
 pub use config_manager::{
-    config_enum_keys, config_key_bindings, config_specs, current_config, load_config,
-    reload_config, set_config, ConfigSpec, ConfigValue, ConfigValueKind, ServerConfig, CONFIG,
+    config_enum_keys, config_key_bindings, config_specs, current_config, get_boolean, get_integer,
+    get_unsigned, load_config, reload_config, set_config, ConfigSpec, ConfigValue, ConfigValueKind, ServerConfig, CONFIG,
 };

@@ -3202,7 +3202,7 @@ impl LuaUserData for LuaPlayerRef {
             };
             Ok(with_world(|w| {
                 w.players.get(&this.0).map(|p| match lookup_type {
-                    Some(lt) => p.unlocked_familiars.contains(&lt),
+                    Some(lt) => p.has_familiar(lt),
                     None => p.active_familiar != 0 || !p.unlocked_familiars.is_empty(),
                 })
             })
@@ -10383,7 +10383,7 @@ impl LuaUserData for LuaNpcRef {
                 _ => return Ok(false),
             };
             Ok(with_world(|w| {
-                w.players.get(&this.0).map(|p| p.unlocked_outfits.contains(&look_type))
+                w.players.get(&this.0).map(|p| p.has_outfit(look_type))
             }).flatten().unwrap_or(false))
         });
         methods.add_method("hasMount", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(false));

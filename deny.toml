@@ -4,7 +4,7 @@
 #     cargo install --locked cargo-deny
 #     cargo deny check
 #
-# Inspired by suonengine/suon's deny.toml. Tuned for the GPL-2.0 umbrella
+# Inspired by suonengine/suon's deny.toml. Tuned for the GPL-3.0 umbrella
 # license of open-tibia-rust and the MySQL/sqlx + Tokio + LuaJIT dependency
 # tree. Schema follows cargo-deny v2.
 
@@ -26,7 +26,7 @@ ignore = []
 
 [licenses]
 version = 2
-# open-tibia-rust is GPL-2.0. The list below is what we actually pull in today
+# open-tibia-rust is GPL-3.0. The list below is what we actually pull in today
 # (verified against `cargo tree`). Add new licenses explicitly when a new
 # dependency surfaces them — never widen this list reflexively.
 allow = [
@@ -48,10 +48,10 @@ allow = [
 ]
 confidence-threshold = 0.93
 exceptions = [
-  # Project itself is GPL-2.0. Carve it out so cargo-deny does not flag the
+  # Project itself is GPL-3.0. Carve it out so cargo-deny does not flag the
   # workspace crate against its own allow-list (we never want to "depend"
-  # on GPL-2.0 transitively from any third party — only from ourselves).
-  { allow = ["GPL-2.0"], crate = "open-tibia-rust" },
+  # on GPL-3.0 transitively from any third party — only from ourselves).
+  { allow = ["GPL-3.0-only"], crate = "open-tibia-rust" },
 ]
 
 [[licenses.clarify]]

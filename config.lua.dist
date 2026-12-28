@@ -1,8 +1,7 @@
 -- Core settings
--- Note: If you want to use datapack folder canary (custom), put only "data-canary"
+-- NOTE: the keys are the ones of Crystal Server. The last section of this file lists
+-- those that are read but have no effect yet (see docs/CRYSTAL_PORT.md)
 -- If you want to use the global datapack folder, put "data-otservbr-global"
--- If "useAnyDatapackFolder" is set to true then you can choose any datapack folder for your server
-useAnyDatapackFolder = false
 dataPackDirectory = "data-otservbr-global"
 -- Don't change this unless you know what you're doing
 coreDirectory = "data"
@@ -26,7 +25,8 @@ maintainModeMessage = ""
 -- NOTE: valid values for worldType are: "pvp", "no-pvp" and "pvp-enforced"
 -- NOTE: removeBeginningWeaponAmmunition: spears, arrows, bolt have endless ammo (allows training for paladins)
 -- NOTE: refundManaOnBeginningWeapons: wand of vortex and snakebite refund mana used (allows training for mages)
--- NOTE: loginProtectionTime in MS
+-- NOTE: loginProtectionPeriod in MS, monsters ignore the player for this time after login
+-- NOTE: blackSkulledDeathHealth and blackSkulledDeathMana are what a black skulled player respawns with
 worldType = "pvp"
 hotkeyAimbotEnabled = true
 protectionLevel = 7
@@ -48,7 +48,9 @@ monthKillsToRedSkull = 10
 redSkullDuration = 1
 blackSkullDuration = 3
 orangeSkullDuration = 7
-loginProtectionTime = 10 * 1000
+loginProtectionPeriod = 10 * 1000
+blackSkulledDeathHealth = 40
+blackSkulledDeathMana = 0
 
 cleanProtectionZones = false
 
@@ -71,6 +73,9 @@ replaceKickOnLogin = true
 maxPacketsPerSecond = 25
 maxPlayersOnlinePerAccount = 1
 maxPlayersOutsidePZPerAccount = 1
+-- NOTE: toggleMaxConnectionsByIP = true refuses the login when the IP already has maxIPConnections characters online
+toggleMaxConnectionsByIP = false
+maxIPConnections = 3
 
 -- Packet Compression
 -- Minimize network bandwith and reduce ping
@@ -84,11 +89,9 @@ depotBoxes = 20
 
 -- Item and containers limit
 -- NOTE: 'maxContainerDepth' defines the maximum depth to which containers can be nested
--- NOTE: 'maxInboxItems' defines the maximum items allowed in inbox, set to 0 for limit it to uint32_t max limit (4.294.967.295)
 maxItem = 5000
 maxContainer = 500
 maxContainerDepth = 200
-maxInboxItems = 0
 
 -- Animus Mastery - SoulPit (Get more info in: https://github.com/opentibiabr/canary/pull/3230)
 -- NOTE: animusMasteryMaxMonsterXpMultiplier is the maximum experience the multiplier can be.
@@ -145,6 +148,8 @@ bountyTasksExpMultiplier = 1
 bountyTasksPointsMultiplier = 1
 bountyTasksRerollMultiplier = 1
 bountyTasksFreeRerollTime = 20 * 60 * 60
+-- NOTE: bountyTasksKillMultiplier: how many kills each kill is worth
+bountyTasksKillMultiplier = 1
 
 -- Weekly tasks system (Winter Update 2025)
 weeklyTasksEnabled = true
@@ -275,7 +280,6 @@ tibiadromeConcoctionTickType = "online" -- "online" | "experience"
 onlyPremiumAccount = false
 
 -- Customs
--- NOTE: depotChest, the non-stackable items will be moved to the selected depot chest(I - XVIII).
 -- NOTE: autoBank = true, the dropped coins from monsters will be automatically deposited to your bank account.
 -- NOTE: toggleGoldPouchAllowAnything will allow players to move items or gold to gold pouch
 -- NOTE: toggleGoldPouchQuickLootOnly will ONLY allow quickloot to move items to gold pouch
@@ -291,7 +295,6 @@ onlyPremiumAccount = false
 -- NOTE: if showLootsInBestiary is true, will cause all loots to be shown in the bestiary even if the player has not reached the required number of kills
 -- NOTE: minTownIdToBankTransferFromMain blocks towns less than defined from receiving money transfers
 -- NOTE: enableSupportOutfit enable GODS and GMS to select support outfit (gamemaster, customer support or community manager)
-depotChest = 4
 autoLoot = false
 autoBank = false
 toggleGoldPouchAllowAnything = false
@@ -310,6 +313,15 @@ startStreakLevel = 0
 showLootsInBestiary = false
 minTownIdToBankTransferFromMain = 4
 enableSupportOutfit = true
+
+-- NOTE: blockRespawn = true, any monster waits for the player to leave before it respawns; false, only the blockable ones wait
+-- NOTE: walkThroughPlayers = false, a tile with a player is blocked for other players
+-- NOTE: unlockAll*, every player can use all outfits, mounts and familiars
+blockRespawn = false
+walkThroughPlayers = true
+unlockAllOutfits = false
+unlockAllMounts = false
+unlockAllFamiliars = false
 
 -- NOTE: stashMoving = true, stow an container inside your stash
 -- NOTE: stashManageAmount = max items add/remove from stash at once
@@ -367,6 +379,12 @@ freeQuestStage = 1
 -- no skill/experience loss, set it to 0.
 deathLosePercent = -1
 leavePartyOnDeath = false
+-- NOTE: halfLoss* = true, the player loses 50% less experience, skills or magic level upon death
+-- NOTE: fairFightTimeRange in MS, only the damage taken in this last period decides if the death was PvP
+halfLossExp = false
+halfLossSkill = false
+halfLossMagicLevel = false
+fairFightTimeRange = 5 * 60 * 1000
 
 -- Houses
 -- NOTE: set housePriceEachSQM to -1 to disable the ingame buy house functionality
@@ -395,6 +413,10 @@ togglehouseTransferOnRestart = true
 -- Item Usage
 timeBetweenActions = 200
 timeBetweenExActions = 1000
+-- Delay in MS between actions of the interface (buy and sell), of the market and of imbuements
+uiActionsDelay = 500
+marketActionsDelay = 1200
+imbueActionsDelay = 1500
 
 -- Push
 -- NOTE: pushDelay: interval for every push
@@ -406,12 +428,11 @@ pushWhenAttacking = false
 
 -- Map
 -- Note: Set mapName without .otbm at the end.
--- Note: If toggleDownloadMap is set to false, the mapDownloadUrl will not be used.
--- Note: If a map with the same name already exists in the world folder, the map will not be downloaded, even if toggleDownloadMap is set to true.
-toggleDownloadMap = true
-mapDownloadUrl = "https://github.com/opentibiabr/canary/releases/download/v3.2.0/otservbr.otbm"
+-- Note: The server does not download the map, README.md has the command to do it.
+-- Note: toggleCompressedMap must be true to load a gzip .otbm (RME "Optimized map save")
 mapName = "otservbr"
 mapAuthor = "OpenTibiaBR"
+toggleCompressedMap = true
 
 -- Party List limitations
 -- max distance in which players in party list are visible
@@ -425,6 +446,8 @@ toggleMapCustom = true
 -- Market
 -- NOTE: marketRefreshPricesInterval (in minutes, minimum is 1 minute)
 -- NOTE: set it to 0 for disable, is the time in which the task will run updating the prices of the items that will be sent to the client
+-- NOTE: enableMarket = false closes the market for everyone
+enableMarket = true
 marketOfferDuration = 30 * 24 * 60 * 60
 marketRefreshPricesInterval = 30
 premiumToCreateMarketOffer = true
@@ -439,6 +462,8 @@ mysqlDatabase = "canary"
 mysqlDatabaseBackup = false
 mysqlPort = 3306
 mysqlSock = ""
+-- NOTE: mysqlPoolSize is the maximum of simultaneous connections; without it the server uses 150
+mysqlPoolSize = 150
 passwordType = "sha1"
 
 -- NOTE: memoryConst: This is the memory cost for the Argon2 hash algorithm. It specifies the amount of memory that the algorithm will use when calculating a hash.
@@ -465,7 +490,11 @@ freePremium = false
 kickIdlePlayerAfterMinutes = 15
 maxMessageBuffer = 4
 emoteSpells = false
-allowWalkthrough = true
+playerAlwaysLoginMounted = false
+-- NOTE: toggleLearnSpells = true, spells have to be learned before they can be used
+-- NOTE: spellNameInsteadOfWords = true, the name of the spell is shown instead of its words
+toggleLearnSpells = false
+spellNameInsteadOfWords = false
 coinPacketSize = 25
 coinImagesURL = "http://127.0.0.1/images/store/"
 classicAttackSpeed = false
@@ -478,12 +507,6 @@ inventoryGlowOnFiveBless = false
 adventurersBlessingLevel = 21
 skulledDeathLoseStoreItem = false
 experienceDisplayRates = true
--- configure attack base on Fist Fighting skill/experience
--- multiplierSpeedOnFist * 5  (multiplies the value obtained from the player fist skill and multiplies it * 5) max 25 is recommended due minTicks limits else player stop attack
--- maxSpeedOnFist 500 miliseconds  (The maximum attack speed that can be obtained no matter how high the player has the Fist Fighting skill.)
-toggleAttackSpeedOnFist = false
-multiplierSpeedOnFist = 5
-maxSpeedOnFist = 500
 disableLegacyRaids = false
 disableMonsterArmor = false
 minElementalResistance = -200
@@ -539,14 +562,8 @@ rateManaRegenSpeed = 1.0
 rateSoulRegen = 1.0
 rateSoulRegenSpeed = 1.0
 
--- Regeneration intervals (in milliseconds)
--- Base regeneration (without food effect)
-baseHealthRegenInterval = 4000
+-- Base mana regeneration interval in MS, used by offline training
 baseManaRegenInterval = 6000
-
--- Regeneration with food effect
-foodHealthRegenInterval = 3000
-foodManaRegenInterval = 5000
 
 rateSpellCooldown = 1.0
 rateAttackSpeed = 1.0
@@ -649,3 +666,90 @@ OTCRFeatures = {
     disableFeature = {
     }
 }
+
+-- Keys of Crystal Server without effect yet
+-- The server reads them, and Lua scripts can too, but the system behind each one is not ported.
+-- The stage in parentheses is the one of docs/CRYSTAL_PORT.md that brings it.
+
+-- Worlds (stage 3)
+worldId = 1
+worldLocation = "South America"
+
+-- Locks and web orders, need the new tables (stage 3)
+togglePlayerLock = true
+playerLockTimeout = 60
+toggleWebMarketOrders = true
+webMarketOrdersInterval = 2000
+logPlayersStatements = false
+
+-- Character bazaar (stages 3 and 8)
+charBazaarEnabled = true
+charBazaarFee = 50
+charBazaarTaxPercent = 12
+charBazaarVaultAccount = 1
+charBazaarMinLevel = 8
+charBazaarShowcaseSlots = 4
+charBazaarMinDays = 1
+charBazaarMaxDays = 28
+
+-- Weapon proficiency and exiva (stage 7)
+rateWeaponProficiency = 1
+exivaRestrictionsOnlyOptionalWorlds = true
+maxExivaWhitelist = 100
+
+-- Elemental protection: today the values are added, as with false (stage 6)
+multiplyElementalProtection = false
+
+-- Combat, party and item delays (stage 7)
+fieldOwnershipDuration = 5 * 1000
+advancedPartyProtection = false
+experienceShareActivity = 2 * 60 * 1000
+timeBetweenNecklace = 500
+timeBetweenRing = 500
+timeAfterParalyze = 500
+
+-- Chain system (stage 7)
+chainSystemVipOnly = true
+combatChainSkillFormulaFist = 1.0
+combatChainSkillFormulaDistance = 0.9
+combatChainSkillFormulaMissile = 0.9
+combatChainSkillFormulaWandsAndRods = 1.0
+
+-- World systems (stage 7)
+allowLureCreatures = false
+enableOfflineTraining = true
+bedsOnlyPremium = true
+maxHousesLimit = 3
+toggleSpecialTiles = false
+freeTownId = 8
+forgeInfluencedIntervalType = "minute"
+forgeInfluencedIntervalTime = "30"
+dropSurpriseBagsFromMonsters = false
+
+-- Read only by the Lua scripts of the Crystal datapack (stage 8)
+logPlayerIP = false
+luaDebugHook = false
+mountSounds = false
+storeCombinedCoins = true
+storeCoinType = 0
+timeToRegenMinuteStamina = 3 * 60
+timeToRegenMinutePremiumStamina = 6 * 60
+ingameGuildManagement = true
+toggleGuildWars = false
+guildWarsDefaultFrags = 100
+guildWarsMinimunFrags = 10
+levelToFormGuild = 8
+createGuildOnlyPremium = true
+toggleGuildHallNeedGuild = true
+echoWardenAllowAllBestiary = false
+echoWardenPortalTtlMs = 30 * 60 * 1000
+echoWardenPortalDelayMs = 30000
+echoWardenSpawnChanceNum = 100
+echoWardenSpawnChanceDen = 200000
+echoWardenHpMult = 4.0
+echoWardenAtkMult = 1.5
+echoWardenUseCppAtk = true
+echoWardenAuraRange = 5
+echoWardenAuraMs = 2000
+echoWardenScatterRadius = 3
+echoWardenSpawnStepMs = 400

@@ -339,7 +339,9 @@ fn candidate_players(
                     && target.position.z == monster_pos.z
                     && monster_pos.distance_to(&target.position) <= range
                     // Skip invisible players (most monsters can see invisible in modern Tibia)
-                    && !world.players.get(creature_id).map(|p| p.ghost_mode).unwrap_or(false)
+                    && !world.players.get(creature_id).is_some_and(|p| {
+                        p.ghost_mode || world.tick_count < p.login_protection_until_tick
+                    })
             })
         })
         // C++ Monster::isTarget (monster.cpp:941-957) rejeita target em PZ.

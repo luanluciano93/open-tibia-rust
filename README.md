@@ -9,10 +9,10 @@
   <a href="https://github.com/luanluciano93/open-tibia-rust/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/luanluciano93/open-tibia-rust/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/luanluciano93/open-tibia-rust/actions/workflows/datapack-startup.yml"><img alt="Datapack startup" src="https://github.com/luanluciano93/open-tibia-rust/actions/workflows/datapack-startup.yml/badge.svg?branch=main"></a>
   <img alt="Linguagem" src="https://img.shields.io/badge/Rust-1.85+-orange?logo=rust">
-  <img alt="Licenca" src="https://img.shields.io/badge/license-GPL--2.0-blue">
+  <img alt="Licenca" src="https://img.shields.io/badge/license-GPL--3.0-blue">
   <img alt="Status" src="https://img.shields.io/badge/status-beta-yellow">
   <img alt="LOC" src="https://img.shields.io/badge/lines-192.2k%20Rust-informational">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-5662%20PASS-brightgreen">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-5675%20PASS-brightgreen">
   <img alt="Cross-val" src="https://img.shields.io/badge/cross--val-404%2F404%20byte--match-brightgreen">
   <img alt="Lua" src="https://img.shields.io/badge/lua--bindings-100%25-brightgreen">
 </p>
@@ -279,7 +279,7 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 | **Banco MySQL** | Sim | Mesmo schema SQL (24 tabelas); migracao de banco existente ainda nao testada |
 | **Mapas OTBM** | Sim | Parser identico, carrega mapas existentes |
 | **Items/Monsters XML** | Sim | Mesmos formatos de datapack |
-| **config.lua** | Sim | Mesmo arquivo de configuracao |
+| **config.lua** | Parcial | Todas as chaves do Crystal sao lidas; parte ainda nao tem efeito (ver [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md)) |
 | **Znote AAC** | Sim | Login HTTP pela porta 80 (padrao) |
 
 **Faca backup antes de testar**: use uma copia do banco, nunca o banco de um servidor em producao.
@@ -299,7 +299,7 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 | Bindings Lua | **2659/2659 (100%)** |
 | Queries no banco | 114 (24 tabelas) |
 | Warnings de compilacao | 0 |
-| Unit tests | **5662 PASS / 0 FAIL** |
+| Unit tests | **5675 PASS / 0 FAIL** |
 | Cross-val byte-a-byte vs C++ Canary | **404/404 MATCH (100%)** |
 | `unimplemented!()` no codigo | 0 |
 
@@ -386,7 +386,7 @@ cargo test
 
 ### Configuracao
 
-Edite o `config.lua` para ajustar portas, rates, e features do servidor. O formato e identico ao do Canary C++.
+Edite o `config.lua` para ajustar portas, rates, e features do servidor. O formato e as chaves sao os do Crystal Server; as que ainda nao tem efeito estao no fim do arquivo.
 
 ### Servicos auxiliares (Docker)
 
@@ -498,8 +498,8 @@ R: Ainda nao sabemos. Foi testado com ate 400 bots simultaneos; falta teste de l
 
 ## Licenca
 
-Este projeto e licenciado sob a [GPL-2.0](LICENSE), mesma licenca do Canary C++ original,
-do qual e obra derivada. Autores e projetos de origem em [AUTHORS.md](AUTHORS.md).
+Este projeto e licenciado sob a [GPL-3.0](LICENSE), a licenca do Crystal Server, que ele segue
+desde 12/2026. O codigo deriva do Canary C++, publicado sob GPL-2.0. Autores e projetos de origem em [AUTHORS.md](AUTHORS.md).
 
 Tibia e marca registrada da CipSoft GmbH. Este projeto nao e afiliado a CipSoft nem
 endossado por ela.

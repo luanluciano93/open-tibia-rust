@@ -14,7 +14,7 @@ O codigo atual foi portado do Canary (15.24) e esta sendo levado para o Crystal:
 | Metrica | Valor |
 |---------|-------|
 | Build | `cargo build --release` — 0 warnings |
-| Unit tests | **5661 PASS / 0 FAIL** |
+| Unit tests | **5675 PASS / 0 FAIL** |
 | Lua bindings | **100%** (2659/2659) |
 | Cross-val byte-a-byte vs C++ Canary | **100%** (404/404 MATCH, 0 DIVERGE) |
 | C2S packets | 106/106 |
@@ -93,7 +93,7 @@ src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
 ```bash
 cargo build --release
 RUST_LOG=info cargo run --release -- --config config.lua
-cargo test --release    # 5661 tests
+cargo test --release    # 5675 tests
 ```
 
 ## Estrutura

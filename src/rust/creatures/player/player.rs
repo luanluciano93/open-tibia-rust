@@ -23,6 +23,62 @@ pub struct SkillData {
     pub percent: u8,
 }
 
+/// Kinds of action with their own delay in `config.lua`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionDelay {
+    Ui = 0,
+    Market = 1,
+    Imbuement = 2,
+}
+
+impl ActionDelay {
+    pub fn config_key(self) -> &'static str {
+        match self {
+            Self::Ui => "uiActionsDelay",
+            Self::Market => "marketActionsDelay",
+            Self::Imbuement => "imbueActionsDelay",
+        }
+    }
+}
+
+/// Death penalties read from `config.lua`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeathRules {
+    pub fair_fight_time_range_ms: u64,
+    pub half_loss_exp: bool,
+    pub half_loss_magic: bool,
+    pub half_loss_skill: bool,
+    pub black_skull_health: i32,
+    pub black_skull_mana: i32,
+}
+
+impl DeathRules {
+    pub fn from_config() -> Self {
+        use crate::config::{get_boolean, get_unsigned};
+        let vital = |key| get_unsigned(key).min(i32::MAX as u64) as i32;
+        Self {
+            fair_fight_time_range_ms: get_unsigned("fairFightTimeRange"),
+            half_loss_exp: get_boolean("halfLossExp"),
+            half_loss_magic: get_boolean("halfLossMagicLevel"),
+            half_loss_skill: get_boolean("halfLossSkill"),
+            black_skull_health: vital("blackSkulledDeathHealth"),
+            black_skull_mana: vital("blackSkulledDeathMana"),
+        }
+    }
+
+    /// Health and mana a black-skulled player comes back with. Health is at
+    /// least 1, so a bad config value cannot revive a dead player.
+    pub fn black_skull_vitals(
+        &self,
+        creature: &crate::creatures::creature::Creature,
+    ) -> (i32, i32) {
+        (
+            self.black_skull_health.min(creature.health_max).max(1),
+            self.black_skull_mana.min(creature.mana_max).max(0),
+        )
+    }
+}
+
 /// Player-specific data (extends Creature via creature_id reference).
 #[derive(Debug, Clone)]
 pub struct Player {
@@ -337,6 +393,14 @@ pub struct Player {
     /// safe spot. Falls back to current `position` when zeroed.
     pub login_position: Position,
 
+    /// Earliest time (ms since UNIX epoch) for the next action of each
+    /// [`ActionDelay`]. C++ nextExAction / nextMarketAction / nextImbuementAction.
+    pub next_delayed_action_ms: [u64; 3],
+
+    /// Monsters ignore the player until this world tick (`loginProtectionPeriod`).
+    /// C++ Player::checkLoginDelay.
+    pub login_protection_until_tick: u64,
+
     // UI exhaustion (C++ Player::lastUIInteraction) — milliseconds since UNIX epoch
     pub last_ui_interaction_ms: u64,
 
@@ -563,6 +627,8 @@ impl Player {
             task_points: 0,
             isreward: 0,
             login_position: Position::default(),
+            next_delayed_action_ms: [0; 3],
+            login_protection_until_tick: 0,
             last_ui_interaction_ms: 0,
             last_toggle_mount_ms: 0,
             hatred: HashMap::new(),
@@ -660,6 +726,19 @@ impl Player {
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
         now.saturating_sub(self.last_ui_interaction_ms) < exhaustion_time_ms
+    }
+
+    /// C++ Player::canDoExAction / canDoMarketAction / canDoImbuement.
+    pub fn can_do_action(&self, delay: ActionDelay, now_ms: u64) -> bool {
+        self.next_delayed_action_ms[delay as usize] <= now_ms
+    }
+
+    /// C++ Player::setNextExAction / setNextMarketAction / setNextImbuement,
+    /// with the 10 ms slack the callers subtract.
+    pub fn start_action_delay(&mut self, delay: ActionDelay, now_ms: u64, interval_ms: u64) {
+        let next = now_ms + interval_ms.saturating_sub(10);
+        let slot = &mut self.next_delayed_action_ms[delay as usize];
+        *slot = next.max(*slot);
     }
 
     /// C++ Player::updateUIExhausted — stamps `lastUIInteraction` with current time.
@@ -1466,15 +1545,25 @@ impl Player {
         (loss_percent * (1.0 - percent_reduction)) / 100.0
     }
 
-    /// Process player death: XP loss, skill loss, magic level loss, blessing removal.
-    /// C++ Player::death() — simplified (no charm bless, no wheel).
+    /// Process player death with the rules in `config.lua`.
     /// Returns (exp_lost, levels_lost, pvp_death).
     pub fn death(
         &mut self,
         creature: &mut crate::creatures::creature::Creature,
         last_hit_is_player: bool,
     ) -> (u64, u32, bool) {
-        let in_fight_window = 5 * 60 * 1000; // 5 minutes in ms
+        self.death_with_rules(creature, last_hit_is_player, &DeathRules::from_config())
+    }
+
+    /// XP loss, skill loss, magic level loss, blessing removal.
+    /// C++ Player::death() — simplified (no charm bless, no wheel).
+    pub fn death_with_rules(
+        &mut self,
+        creature: &mut crate::creatures::creature::Creature,
+        last_hit_is_player: bool,
+        rules: &DeathRules,
+    ) -> (u64, u32, bool) {
+        let in_fight_window = rules.fair_fight_time_range_ms;
         let current_tick = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -1513,6 +1602,10 @@ impl Player {
         };
 
         let death_loss_percent = self.get_lost_percent() * (unfair_fight_reduction as f64 / 100.0);
+        let halved_if = |half: bool| if half { death_loss_percent / 2.0 } else { death_loss_percent };
+        let magic_loss_percent = halved_if(rules.half_loss_magic);
+        let skill_loss_percent = halved_if(rules.half_loss_skill);
+        let exp_loss_percent = halved_if(rules.half_loss_exp);
 
         let voc = crate::io::xml::get_vocation(self.vocation as u16);
 
@@ -1523,7 +1616,7 @@ impl Player {
         }
         sum_mana += self.magic_level_tries;
 
-        let mut lost_mana = (sum_mana as f64 * death_loss_percent) as u64;
+        let mut lost_mana = (sum_mana as f64 * magic_loss_percent) as u64;
         while lost_mana > self.magic_level_tries && self.magic_level > 0 {
             lost_mana -= self.magic_level_tries;
             self.magic_level_tries = voc.map(|v| v.get_req_mana(self.magic_level)).unwrap_or(0);
@@ -1550,7 +1643,7 @@ impl Player {
             }
             sum_tries += self.skills[idx].tries;
 
-            let mut lost_tries = (sum_tries as f64 * death_loss_percent) as u64;
+            let mut lost_tries = (sum_tries as f64 * skill_loss_percent) as u64;
             while lost_tries > self.skills[idx].tries {
                 lost_tries -= self.skills[idx].tries;
                 if self.skills[idx].level <= 10 {
@@ -1578,7 +1671,7 @@ impl Player {
         }
 
         // ── Experience / level loss ──
-        let exp_loss = (self.experience as f64 * death_loss_percent).ceil() as u64;
+        let exp_loss = (self.experience as f64 * exp_loss_percent).ceil() as u64;
         let old_level = self.level;
 
         if self.vocation != crate::enums::creature::VocationType::None || self.level > 7 {
@@ -1611,8 +1704,7 @@ impl Player {
         // ── Reset HP/mana ──
         if self.skull == 5 {
             // black skull
-            creature.health = 40;
-            creature.mana = 0;
+            (creature.health, creature.mana) = rules.black_skull_vitals(creature);
         } else {
             creature.health = creature.health_max;
             creature.mana = creature.mana_max;
@@ -1895,7 +1987,7 @@ impl Player {
 
     /// Check if the player has unlocked a specific outfit (lookType).
     pub fn has_outfit(&self, look_type: u16) -> bool {
-        self.unlocked_outfits.contains(&look_type)
+        self.unlocked_outfits.contains(&look_type) || crate::config::get_boolean("unlockAllOutfits")
     }
 
     /// Unlock an outfit for this player.
@@ -1910,7 +2002,7 @@ impl Player {
 
     /// Check if the player has unlocked a specific mount.
     pub fn has_mount(&self, mount_id: u16) -> bool {
-        self.unlocked_mounts.contains(&mount_id)
+        self.unlocked_mounts.contains(&mount_id) || crate::config::get_boolean("unlockAllMounts")
     }
 
     /// Unlock a mount for this player.
@@ -2062,6 +2154,7 @@ impl Player {
     /// Check if player has a familiar unlocked.
     pub fn has_familiar(&self, look_type: u16) -> bool {
         self.unlocked_familiars.contains(&look_type)
+            || crate::config::get_boolean("unlockAllFamiliars")
     }
 
     /// Unlock a familiar for this player.
@@ -2994,5 +3087,64 @@ mod tests {
         let c = Creature::new(p.creature_id, "x".to_string(), CreatureType::Player);
         let icons = p.get_client_icons(&c);
         assert!(icons & (1 << 13) != 0);
+    }
+
+    fn no_halving() -> DeathRules {
+        DeathRules {
+            fair_fight_time_range_ms: 300_000,
+            half_loss_exp: false,
+            half_loss_magic: false,
+            half_loss_skill: false,
+            black_skull_health: 40,
+            black_skull_mana: 0,
+        }
+    }
+
+    fn die(skull: u8, rules: &DeathRules) -> (u64, crate::creatures::creature::Creature) {
+        let mut p = new_player();
+        p.level = 100;
+        p.experience = Player::exp_for_level(100);
+        p.skull = skull;
+        let mut c = crate::creatures::creature::Creature::new(
+            0x10000001,
+            "Morto".into(),
+            crate::enums::creature::CreatureType::Player,
+        );
+        (c.health_max, c.mana_max) = (500, 300);
+        let (lost, _, _) = p.death_with_rules(&mut c, false, rules);
+        (lost, c)
+    }
+
+    #[test]
+    fn test_half_loss_exp_halves_only_the_experience_rule() {
+        let (full, _) = die(0, &no_halving());
+        let (half, _) = die(0, &DeathRules { half_loss_exp: true, ..no_halving() });
+        let (other, _) = die(0, &DeathRules { half_loss_skill: true, half_loss_magic: true, ..no_halving() });
+        assert!(full > 0);
+        assert!(half.abs_diff(full / 2) <= 1, "{half} x {full}");
+        assert_eq!(other, full);
+    }
+
+    #[test]
+    fn test_black_skull_death_uses_configured_vitals() {
+        let rules = DeathRules { black_skull_health: 70, black_skull_mana: 10, ..no_halving() };
+        let (_, c) = die(5, &rules);
+        assert_eq!((c.health, c.mana), (70, 10));
+        // Never dead and never above the maximum.
+        let rules = DeathRules { black_skull_health: 0, black_skull_mana: 9999, ..no_halving() };
+        assert_eq!(rules.black_skull_vitals(&c).0, 1);
+        assert_eq!(rules.black_skull_vitals(&c).1, c.mana_max);
+    }
+
+    #[test]
+    fn test_action_delays_are_independent_and_keep_the_longest() {
+        let mut p = new_player();
+        assert!(p.can_do_action(ActionDelay::Ui, 1_000));
+        p.start_action_delay(ActionDelay::Ui, 1_000, 500);
+        assert!(!p.can_do_action(ActionDelay::Ui, 1_489));
+        assert!(p.can_do_action(ActionDelay::Ui, 1_490));
+        assert!(p.can_do_action(ActionDelay::Market, 1_000));
+        p.start_action_delay(ActionDelay::Ui, 1_000, 20);
+        assert!(!p.can_do_action(ActionDelay::Ui, 1_489));
     }
 }

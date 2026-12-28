@@ -49,7 +49,7 @@ jobs:
         run: cargo build --release --locked --bin open-tibia-rust
 
   # ============================================================================
-  # test: cargo test --release (5659 tests).
+  # test: cargo test --release (5675 tests).
   # Em paralelo com build e clippy.
   # ============================================================================
   test:

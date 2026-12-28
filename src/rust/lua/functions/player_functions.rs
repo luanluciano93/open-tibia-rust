@@ -561,7 +561,8 @@ pub fn register_player(lua: &Lua) -> LuaResult<()> {
         // ── Outfit ───────────────────────────────────────────────
         reg.add_method("hasOutfit", |_, p, (look_type, _addon): (u16, u8)| {
             // Track outfits via storage: key = 70000 + look_type
-            Ok(p.get_storage(70000 + look_type as i32) > 0)
+            Ok(p.get_storage(70000 + look_type as i32) > 0
+                || crate::config::get_boolean("unlockAllOutfits"))
         });
         reg.add_method_mut("addOutfit", |_, p, (look_type, addon): (u16, u8)| {
             let key = 70000 + look_type as i32;
@@ -585,7 +586,9 @@ pub fn register_player(lua: &Lua) -> LuaResult<()> {
         reg.add_method("hasMount", |_, p, mount_id: u16| {
             // Track mounts via storage: key = 80000 + mount_id
             // Also check unlocked_mounts HashSet for consistency
-            if p.get_storage(80000 + mount_id as i32) > 0 {
+            if p.get_storage(80000 + mount_id as i32) > 0
+                || crate::config::get_boolean("unlockAllMounts")
+            {
                 return Ok(true);
             }
             // Fallback: check clientId in unlocked_mounts
@@ -852,7 +855,7 @@ pub fn register_player(lua: &Lua) -> LuaResult<()> {
             with_world(|w| {
                 let mut msg = crate::network::output::OutputMessage::new();
                 crate::server::protocol::protocolgame::send::send_special_containers_available(
-                    &mut msg, stash, market,
+                    &mut msg, stash, market && crate::config::get_boolean("enableMarket"),
                 );
                 w.send_to_player(pid, crate::game::game::WorldToPlayerMessage::RawMessage {
                     data: msg.as_bytes().to_vec(),
@@ -863,6 +866,9 @@ pub fn register_player(lua: &Lua) -> LuaResult<()> {
         reg.add_method("openMarket", |_, p, ()| {
             use crate::lua::world_bridge::with_world_mut;
             let pid = p.creature_id;
+            if !crate::config::get_boolean("enableMarket") {
+                return Ok(false);
+            }
             with_world_mut(|w| {
                 if let Some(player) = w.players.get_mut(&pid) {
                     player.in_market = true;

@@ -48,11 +48,20 @@ pub static TOKIO_HANDLE: OnceLock<tokio::runtime::Handle> = OnceLock::new();
 ///   losing a player save.
 fn build_pool_options() -> MySqlPoolOptions {
     MySqlPoolOptions::new()
-        .max_connections(150)
+        .max_connections(max_connections(crate::config::current_config().as_ref()))
         .acquire_timeout(Duration::from_secs(10))
         .idle_timeout(Some(Duration::from_secs(600)))
         .max_lifetime(Some(Duration::from_secs(1800)))
         .test_before_acquire(true)
+}
+
+/// `mysqlPoolSize` when `config.lua` sets it, 150 otherwise. Crystal's default
+/// of 4 fits its few database threads, not the concurrent tasks of this server.
+fn max_connections(config: Option<&crate::config::ServerConfig>) -> u32 {
+    config
+        .filter(|config| config.is_explicit("mysqlPoolSize"))
+        .and_then(|config| config.get_integer("mysqlPoolSize"))
+        .map_or(150, |size| size.clamp(1, 1000) as u32)
 }
 
 /// Validate database name to prevent SQL identifier injection in
@@ -437,5 +446,20 @@ mod tests {
         let _b = build_pool_options();
         let _c = build_pool_options();
         // Compilar e rodar = sucesso
+    }
+
+    #[test]
+    fn max_connections_only_follows_an_explicit_mysql_pool_size() {
+        assert_eq!(max_connections(None), 150);
+        let dir = std::env::temp_dir();
+        let path = dir.join("test_config_pool_size.lua");
+        std::fs::write(&path, "serverName = \"x\"").unwrap();
+        let config = crate::config::load_config(&path).unwrap();
+        assert_eq!(config.get_integer("mysqlPoolSize"), Some(4));
+        assert_eq!(max_connections(Some(&config)), 150);
+        std::fs::write(&path, "mysqlPoolSize = 20").unwrap();
+        let config = crate::config::load_config(&path).unwrap();
+        assert_eq!(max_connections(Some(&config)), 20);
+        std::fs::remove_file(path).ok();
     }
 }

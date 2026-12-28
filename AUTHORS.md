@@ -5,8 +5,8 @@ O **Open Tibia Rust** e mantido por Luan Luciano ([@luanluciano93](https://githu
 ## Obra derivada
 
 Este projeto e um port para Rust do **Canary**, modificado a partir de 26/03/2026. Os dados de
-jogo (`data/`, `data-otservbr-global/`), o `schema.sql`, o `config.lua.dist` e os arquivos em
-`src/config/` vem do projeto original, com alteracoes.
+jogo (`data/`, `data-otservbr-global/`), o `schema.sql` e o `config.lua.dist` vem do projeto
+original, com alteracoes.
 
 > Canary - A free and open-source MMORPG server emulator
 > Copyright (c) 2019-present OpenTibiaBR <opentibiabr@outlook.com>
@@ -21,12 +21,14 @@ O Canary, por sua vez, descende de:
 - [The Forgotten Server](https://github.com/otland/forgottenserver), de Mark Samman e contribuidores
 - OpenTibia, o projeto original da comunidade
 
-Todos sob GPL-2.0, a mesma licenca deste repositorio (ver [LICENSE](LICENSE)).
+Todos sob GPL-2.0. Este repositorio usa a GPL-3.0 (ver [LICENSE](LICENSE)) desde que passou a incluir
+codigo do Crystal Server; a situacao dessa mudanca esta em [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md#licenca).
 
 ## Base de referencia
 
 Desde 12/2026 o projeto segue o [Crystal Server](https://github.com/zimbadev/crystalserver), de zimbadev e contribuidores
-(GPL-3.0). Ate aqui nenhum codigo dele foi copiado; o andamento esta em
+(GPL-3.0). Vem dele os arquivos em `src/config/`, copiados sem alteracao do commit `bd77467a`, parte
+do `config.lua.dist` e as regras que as chaves novas ligam. O andamento esta em
 [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
 
 ## Marcas
