@@ -799,6 +799,11 @@ pub enum Action {
     /// Mark game news as read (0xE0, no payload).
     MarkGameNewsAsRead,
 
+    /// Socials (0x81 + u8 action + raw bytes).
+    FriendSystem {
+        data_hex: String,
+    },
+
     /// Feature event (0xEA + raw bytes).
     FeatureEvent {
         #[serde(default)]
@@ -1241,6 +1246,9 @@ impl Action {
                 format!("CyclopediaMapAction(action={}, {} hex)", action, data_hex.len())
             }
             Action::MarkGameNewsAsRead => "MarkGameNewsAsRead".to_string(),
+            Action::FriendSystem { data_hex } => {
+                format!("FriendSystem({} hex)", data_hex.len())
+            }
             Action::FeatureEvent { data_hex } => {
                 format!("FeatureEvent({} hex)", data_hex.len())
             }
@@ -2114,6 +2122,12 @@ impl Action {
             }
             Action::MarkGameNewsAsRead => {
                 msg.add_u8(0xE0);
+            }
+            Action::FriendSystem { data_hex } => {
+                msg.add_u8(0x81);
+                for b in decode_hex(data_hex)? {
+                    msg.add_u8(b);
+                }
             }
             Action::FeatureEvent { data_hex } => {
                 msg.add_u8(0xEA);

@@ -493,7 +493,10 @@ impl Player {
     pub const STORE_INBOX_SLOT: u8 = 11;
     pub const STORE_INBOX_ITEM_ID: u16 = 23396;
     pub const DEPOT_INBOX_ITEM_ID: u16 = 12902;
+    /// One page of the inbox in the client.
     pub const DEPOT_INBOX_CAPACITY: u16 = 30;
+    /// C++ `Inbox::maxInboxItems`.
+    pub const MAX_INBOX_ITEMS: u16 = u16::MAX;
 
     pub fn new(creature_id: CreatureId, account_id: AccountId) -> Self {
         Self {
@@ -529,10 +532,13 @@ impl Player {
             open_containers: std::collections::HashMap::new(),
             next_container_cid: 0,
             depot_items: Vec::new(),
-            depot_inbox: Container::new(
-                Self::DEPOT_INBOX_ITEM_ID as ItemId,
-                Self::DEPOT_INBOX_CAPACITY,
-            ),
+            depot_inbox: Container {
+                max_size: Self::MAX_INBOX_ITEMS,
+                ..Container::new(
+                    Self::DEPOT_INBOX_ITEM_ID as ItemId,
+                    Self::DEPOT_INBOX_CAPACITY,
+                )
+            },
             storage: HashMap::new(),
             spell_cooldowns: HashMap::new(),
             spell_group_cooldowns: HashMap::new(),
@@ -1023,9 +1029,9 @@ impl Player {
         leveled_up
     }
 
-    /// Experience needed for a given level (Tibia formula).
+    /// Experience at which `level` starts: 0 for level 1, 4200 for level 8.
     pub fn exp_for_level(level: u32) -> u64 {
-        let l = i128::from(level);
+        let l = i128::from(level) - 1;
         let exp = (50 * l * l * l - 150 * l * l + 400 * l) / 3;
         exp.max(0) as u64
     }
@@ -1085,6 +1091,9 @@ impl Player {
             creature.health = creature.health.min(creature.health_max);
             creature.mana = creature.mana.min(creature.mana_max);
             self.capacity = self.capacity.min(self.max_capacity);
+            if self.level < old_level {
+                self.reclaim_wheel_points();
+            }
         }
 
         let levels_gained = self.level.saturating_sub(old_level);
@@ -1204,6 +1213,9 @@ impl Player {
     }
 
     pub fn is_premium(&self) -> bool {
+        if crate::config::get_boolean("freePremium") {
+            return true;
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -1340,6 +1352,13 @@ impl Player {
         let mut total = Abilities::default();
         let mut total_armor: i32 = 0;
         let mut total_defense: i32 = 0;
+        // Part of the damage that is left, by element (`multiplyElementalProtection`).
+        let mut damage_left = [1.0f64; crate::items::abilities::COMBAT_COUNT];
+        let mut protect = |absorb: &[i16; crate::items::abilities::COMBAT_COUNT]| {
+            for (left, percent) in damage_left.iter_mut().zip(absorb) {
+                *left *= 1.0 - f64::from(*percent) / 100.0;
+            }
+        };
 
         // Iterate equipped slots (1=Head through 10=Ammo, skip 0=Whereever and 11=StoreInbox)
         for slot in Self::FIRST_INVENTORY_SLOT..=10 {
@@ -1355,6 +1374,7 @@ impl Player {
                 // Merge abilities from the item type
                 if let Some(ref abilities) = it.abilities {
                     total.merge(abilities);
+                    protect(&abilities.absorb_percent);
                 }
             }
 
@@ -1363,12 +1383,28 @@ impl Player {
                 if let Some((imbuement_id, duration)) = slot_data {
                     if *duration > 0 {
                         if let Some(imbuement) = crate::game::imbuement_system::get_imbuement(*imbuement_id) {
+                            let before = total.absorb_percent;
                             crate::game::imbuement_system::apply_imbuement_to_abilities(
                                 &imbuement, &mut total,
                             );
+                            let mut own = total.absorb_percent;
+                            own.iter_mut().zip(before).for_each(|(now, old)| *now -= old);
+                            protect(&own);
                         }
                     }
                 }
+            }
+        }
+
+        // Added up, or each source over what the others let through.
+        if crate::config::get_boolean("multiplyElementalProtection") {
+            for (percent, left) in total.absorb_percent.iter_mut().zip(damage_left) {
+                *percent = ((1.0 - left) * 100.0).round() as i16;
+            }
+        } else {
+            let lowest = crate::config::get_integer("minElementalResistance").min(0) as i16;
+            for percent in &mut total.absorb_percent {
+                *percent = (*percent).clamp(lowest, 100);
             }
         }
 
@@ -1708,6 +1744,9 @@ impl Player {
         }
 
         let levels_lost = old_level.saturating_sub(self.level);
+        if levels_lost > 0 {
+            self.reclaim_wheel_points();
+        }
 
         // ── Blessing removal ──
         let has_skull = self.skull >= 4; // red or black skull
@@ -1761,19 +1800,7 @@ impl Player {
     }
 
     pub fn vocation_name(&self) -> &'static str {
-        match self.vocation {
-            VocationType::Sorcerer => "Sorcerer",
-            VocationType::Druid => "Druid",
-            VocationType::Paladin => "Paladin",
-            VocationType::Knight => "Knight",
-            VocationType::MasterSorcerer => "Master Sorcerer",
-            VocationType::ElderDruid => "Elder Druid",
-            VocationType::RoyalPaladin => "Royal Paladin",
-            VocationType::EliteKnight => "Elite Knight",
-            VocationType::Monk => "Monk",
-            VocationType::ExaltedMonk => "Exalted Monk",
-            VocationType::None => "None",
-        }
+        self.vocation.name()
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -2328,8 +2355,9 @@ impl Player {
         pz_lock: bool,
     ) {
         use crate::game::condition_system::{Condition, ConditionType};
-        // Set/refresh InFight condition (60 seconds = 60000ms)
-        creature.upsert_condition(Condition::new(ConditionType::InFight, 60_000, 0, 0));
+        const MS_PER_TICK: i64 = 50;
+        let ticks = crate::config::get_integer("pzLocked") / MS_PER_TICK;
+        creature.upsert_condition(Condition::new(ConditionType::InFight, ticks.max(1) as u32, 0, 0));
         if pz_lock {
             self.pz_locked = true;
         }
@@ -2552,11 +2580,11 @@ mod tests {
 
     #[test]
     fn test_exp_for_level_formula() {
-        // Tibia formula: (50*l^3 - 150*l^2 + 400*l)/3
-        assert_eq!(Player::exp_for_level(1), 100);
-        assert_eq!(Player::exp_for_level(2), 200);
-        // exp_for_level(8) = (50*512 - 150*64 + 3200)/3 = (25600-9600+3200)/3 = 6400
-        assert_eq!(Player::exp_for_level(8), 6400);
+        assert_eq!(Player::exp_for_level(0), 0);
+        assert_eq!(Player::exp_for_level(1), 0);
+        assert_eq!(Player::exp_for_level(2), 100);
+        assert_eq!(Player::exp_for_level(8), 4200);
+        assert_eq!(Player::exp_for_level(100), 15_694_800);
     }
 
     #[test]

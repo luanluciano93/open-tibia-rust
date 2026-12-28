@@ -96,9 +96,10 @@ pub enum WheelStat {
 #[derive(Debug, Clone, Default)]
 pub struct WheelSpellBonus {
     // Increases
-    pub damage: i32,
-    pub heal: i32,
-    pub critical_damage: i32,
+    /// The first three add up in fractions and are rounded when read.
+    pub damage: f64,
+    pub heal: f64,
+    pub critical_damage: f64,
     pub critical_chance: i32,
     pub damage_reduction: i32,
     pub area: bool,
@@ -629,8 +630,10 @@ pub struct PlayerWheel {
     // ── Slot points (loaded from DB) ──
     /// Points per slot (index 1-36). Index 0 unused.
     pub slot_points: [u16; WHEEL_SLOT_COUNT],
-    /// Extra points from promotion scrolls.
-    pub extra_points: u16,
+    /// Item ids of the promotion scrolls already used.
+    pub scrolls: Vec<u16>,
+    /// The Way of the Monk quest, worth 10 points.
+    pub monk_quest: bool,
     /// Extra points from hunting task shop.
     pub extra_points_hunting: u16,
     /// Points per level (default 1).
@@ -703,7 +706,8 @@ impl Default for PlayerWheel {
     fn default() -> Self {
         Self {
             slot_points: [0; WHEEL_SLOT_COUNT],
-            extra_points: 0,
+            scrolls: Vec::new(),
+            monk_quest: false,
             extra_points_hunting: 0,
             points_per_level: 1,
             stats: [0; WHEEL_STAT_COUNT],
@@ -730,98 +734,6 @@ impl Default for PlayerWheel {
 }
 
 impl PlayerWheel {
-    /// Get total wheel points for a player level.
-    /// C++: max(0, (level - 50)) * pointsPerLevel + extraPoints
-    pub fn get_wheel_points(&self, level: u32) -> u16 {
-        if level <= WHEEL_MIN_LEVEL {
-            return 0;
-        }
-        let base = ((level - WHEEL_MIN_LEVEL) as u16) * self.points_per_level;
-        base + self.extra_points + self.extra_points_hunting
-    }
-
-    /// Get total spent points across all slots.
-    pub fn total_spent_points(&self) -> u16 {
-        self.slot_points.iter().sum()
-    }
-
-    /// Get unused (available to spend) points.
-    pub fn get_unused_points(&self, level: u32) -> u16 {
-        let total = self.get_wheel_points(level);
-        total.saturating_sub(self.total_spent_points())
-    }
-
-    /// Check if player can spend this many points.
-    pub fn can_spend(&self, level: u32, amount: u16) -> bool {
-        self.get_unused_points(level) >= amount
-    }
-
-    /// Set points for a specific slot.
-    pub fn set_slot_points(&mut self, slot: u8, points: u16) {
-        if (1..WHEEL_SLOT_COUNT).contains(&(slot as usize)) {
-            self.slot_points[slot as usize] = points;
-        }
-    }
-
-    /// Get points for a specific slot.
-    pub fn get_slot_points(&self, slot: u8) -> u16 {
-        self.slot_points.get(slot as usize).copied().unwrap_or(0)
-    }
-
-    /// Validate if points can be allocated to a slot.
-    /// Maps to C++ PlayerWheel::canPlayerSelectPointOnSlot().
-    /// Rules:
-    /// 1. Slot must be valid (1-36)
-    /// 2. Player must have unspent points
-    /// 3. Slot max capacity check (inner slots=50, mid=75-150, outer=100-200)
-    /// 4. Dependency slots must have minimum points
-    pub fn validate_slot_allocation(
-        &self,
-        slot: u8,
-        points_to_add: u16,
-        level: u32,
-    ) -> Result<(), &'static str> {
-        if !(1..WHEEL_SLOT_COUNT as u8).contains(&slot) {
-            return Err("Invalid slot");
-        }
-        if !self.can_spend(level, points_to_add) {
-            return Err("Not enough points");
-        }
-
-        let current = self.get_slot_points(slot);
-        let max = slot_max_points(slot);
-        if current + points_to_add > max {
-            return Err("Slot is full");
-        }
-
-        // Check dependency: inner slots require outer slots to have minimum points
-        let deps = slot_dependencies(slot);
-        for (dep_slot, min_required) in deps {
-            if self.get_slot_points(dep_slot) < min_required {
-                return Err("Dependency slot needs more points");
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Allocate points to a slot (after validation).
-    pub fn allocate_points(&mut self, slot: u8, amount: u16, level: u32) -> bool {
-        if self.validate_slot_allocation(slot, amount, level).is_err() {
-            return false;
-        }
-        self.slot_points[slot as usize] += amount;
-        true
-    }
-
-    /// Reset all slot points (for respec).
-    pub fn reset_all_points(&mut self) {
-        for i in 0..WHEEL_SLOT_COUNT {
-            self.slot_points[i] = 0;
-        }
-        self.reset_bonus_data();
-    }
-
     /// Recalculate all stat bonuses from slot_points, revelation perks, and gems.
     /// C++ PlayerWheel::prepareStageSystem.
     pub fn recalculate(&mut self, vocation_id: u8) {
@@ -936,10 +848,10 @@ impl PlayerWheel {
             WheelSpellBoostType::ManaCost => bonus.mana_cost,
             WheelSpellBoostType::SecondaryGroupCooldown => bonus.secondary_group_cooldown,
             WheelSpellBoostType::CriticalChance => bonus.critical_chance,
-            WheelSpellBoostType::CriticalDamage => bonus.critical_damage,
-            WheelSpellBoostType::Damage => bonus.damage,
+            WheelSpellBoostType::CriticalDamage => bonus.critical_damage.round() as i32,
+            WheelSpellBoostType::Damage => bonus.damage.round() as i32,
             WheelSpellBoostType::DamageReduction => bonus.damage_reduction,
-            WheelSpellBoostType::Heal => bonus.heal,
+            WheelSpellBoostType::Heal => bonus.heal.round() as i32,
             WheelSpellBoostType::LifeLeech => bonus.life_leech,
             WheelSpellBoostType::ManaLeech => bonus.mana_leech,
         }
@@ -1756,7 +1668,7 @@ impl PlayerWheel {
             if perks[7] > 0 {
                 let s = perks[7] as i32;
                 self.add_spell_bonus("executioner's throw", WheelSpellBonus {
-                    damage: s * 8, cooldown: -(s * 1000), critical_chance: s * 3,
+                    damage: f64::from(s * 8), cooldown: -(s * 1000), critical_chance: s * 3,
                     ..Default::default()
                 });
             }
@@ -1770,10 +1682,10 @@ impl PlayerWheel {
                 self.add_stat(WheelStat::Mitigation, s * 3);
             }
             // Knight extra spell perks
-            if perks[1] > 0 { self.add_spell_bonus("exori gran", WheelSpellBonus { damage: perks[1] as i32 * 5, ..Default::default() }); }
-            if perks[1] > 0 { self.add_spell_bonus("exori min", WheelSpellBonus { damage: perks[1] as i32 * 3, ..Default::default() }); }
-            if perks[1] > 0 { self.add_spell_bonus("exori", WheelSpellBonus { damage: perks[1] as i32 * 4, cooldown: -(perks[1] as i32 * 200), ..Default::default() }); }
-            if perks[7] > 0 { self.add_spell_bonus("exori mas", WheelSpellBonus { damage: perks[7] as i32 * 3, ..Default::default() }); }
+            if perks[1] > 0 { self.add_spell_bonus("exori gran", WheelSpellBonus { damage: f64::from(perks[1] as i32 * 5), ..Default::default() }); }
+            if perks[1] > 0 { self.add_spell_bonus("exori min", WheelSpellBonus { damage: f64::from(perks[1] as i32 * 3), ..Default::default() }); }
+            if perks[1] > 0 { self.add_spell_bonus("exori", WheelSpellBonus { damage: f64::from(perks[1] as i32 * 4), cooldown: -(perks[1] as i32 * 200), ..Default::default() }); }
+            if perks[7] > 0 { self.add_spell_bonus("exori mas", WheelSpellBonus { damage: f64::from(perks[7] as i32 * 3), ..Default::default() }); }
             if perks[10] > 0 { self.add_spell_bonus("utito tempo", WheelSpellBonus { duration: perks[10] as i32 * 2000, ..Default::default() }); }
         }
 
@@ -1783,7 +1695,7 @@ impl PlayerWheel {
             if perks[5] > 0 {
                 let s = perks[5] as i32;
                 self.add_spell_bonus("divine empowerment", WheelSpellBonus {
-                    damage: s * 8, duration: s * 2000, ..Default::default()
+                    damage: f64::from(s * 8), duration: s * 2000, ..Default::default()
                 });
                 self.add_stat(WheelStat::Healing, s * 2);
             }
@@ -1791,7 +1703,7 @@ impl PlayerWheel {
             if perks[8] > 0 {
                 let s = perks[8] as i32;
                 self.add_spell_bonus("avatar of light", WheelSpellBonus {
-                    damage: s * 6, duration: s * 3000, ..Default::default()
+                    damage: f64::from(s * 6), duration: s * 3000, ..Default::default()
                 });
                 self.add_stat(WheelStat::Distance, s * 2);
             }
@@ -1800,15 +1712,15 @@ impl PlayerWheel {
             if perks[13] > 0 {
                 let s = perks[13] as i32;
                 self.add_spell_bonus("divine grenade", WheelSpellBonus {
-                    damage: s * 10, cooldown: -(s * 1000), critical_chance: s * 3,
+                    damage: f64::from(s * 10), cooldown: -(s * 1000), critical_chance: s * 3,
                     ..Default::default()
                 });
             }
             // Paladin extra spell perks
-            if perks[5] > 0 { self.add_spell_bonus("exori san", WheelSpellBonus { damage: perks[5] as i32 * 5, ..Default::default() }); }
-            if perks[5] > 0 { self.add_spell_bonus("exori con", WheelSpellBonus { damage: perks[5] as i32 * 5, ..Default::default() }); }
-            if perks[13] > 0 { self.add_spell_bonus("exevo mas san", WheelSpellBonus { damage: perks[13] as i32 * 3, ..Default::default() }); }
-            if perks[8] > 0 { self.add_spell_bonus("exura san", WheelSpellBonus { heal: perks[8] as i32 * 4, ..Default::default() }); }
+            if perks[5] > 0 { self.add_spell_bonus("exori san", WheelSpellBonus { damage: f64::from(perks[5] as i32 * 5), ..Default::default() }); }
+            if perks[5] > 0 { self.add_spell_bonus("exori con", WheelSpellBonus { damage: f64::from(perks[5] as i32 * 5), ..Default::default() }); }
+            if perks[13] > 0 { self.add_spell_bonus("exevo mas san", WheelSpellBonus { damage: f64::from(perks[13] as i32 * 3), ..Default::default() }); }
+            if perks[8] > 0 { self.add_spell_bonus("exura san", WheelSpellBonus { heal: f64::from(perks[8] as i32 * 4), ..Default::default() }); }
         }
 
         // ── Sorcerer (voc 1/5) ──
@@ -1825,7 +1737,7 @@ impl PlayerWheel {
             if perks[4] > 0 {
                 let s = perks[4] as i32;
                 self.add_spell_bonus("great death beam", WheelSpellBonus {
-                    damage: s * 10, cooldown: -(s * 1000), critical_damage: s * 5,
+                    damage: f64::from(s * 10), cooldown: -(s * 1000), critical_damage: f64::from(s * 5),
                     ..Default::default()
                 });
             }
@@ -1833,16 +1745,16 @@ impl PlayerWheel {
             if perks[11] > 0 {
                 let s = perks[11] as i32;
                 self.add_spell_bonus("avatar of storm", WheelSpellBonus {
-                    damage: s * 8, duration: s * 3000, ..Default::default()
+                    damage: f64::from(s * 8), duration: s * 3000, ..Default::default()
                 });
                 self.add_stat(WheelStat::Magic, s * 2);
             }
             // Sorcerer extra spell perks
-            if perks[4] > 0 { self.add_spell_bonus("exori vis", WheelSpellBonus { damage: perks[4] as i32 * 5, ..Default::default() }); }
-            if perks[4] > 0 { self.add_spell_bonus("exori gran vis", WheelSpellBonus { damage: perks[4] as i32 * 5, cooldown: -(perks[4] as i32 * 300), ..Default::default() }); }
-            if perks[11] > 0 { self.add_spell_bonus("exori mort", WheelSpellBonus { damage: perks[11] as i32 * 4, ..Default::default() }); }
-            if perks[3] > 0 { self.add_spell_bonus("exori flam", WheelSpellBonus { damage: perks[3] as i32 * 4, ..Default::default() }); }
-            if perks[3] > 0 { self.add_spell_bonus("exevo gran mas vis", WheelSpellBonus { damage: perks[3] as i32 * 3, ..Default::default() }); }
+            if perks[4] > 0 { self.add_spell_bonus("exori vis", WheelSpellBonus { damage: f64::from(perks[4] as i32 * 5), ..Default::default() }); }
+            if perks[4] > 0 { self.add_spell_bonus("exori gran vis", WheelSpellBonus { damage: f64::from(perks[4] as i32 * 5), cooldown: -(perks[4] as i32 * 300), ..Default::default() }); }
+            if perks[11] > 0 { self.add_spell_bonus("exori mort", WheelSpellBonus { damage: f64::from(perks[11] as i32 * 4), ..Default::default() }); }
+            if perks[3] > 0 { self.add_spell_bonus("exori flam", WheelSpellBonus { damage: f64::from(perks[3] as i32 * 4), ..Default::default() }); }
+            if perks[3] > 0 { self.add_spell_bonus("exevo gran mas vis", WheelSpellBonus { damage: f64::from(perks[3] as i32 * 3), ..Default::default() }); }
         }
 
         // ── Druid (voc 2/6) ──
@@ -1857,27 +1769,27 @@ impl PlayerWheel {
             if perks[6] > 0 {
                 let s = perks[6] as i32;
                 self.add_spell_bonus("terra burst", WheelSpellBonus {
-                    damage: s * 8, cooldown: -(s * 1000), ..Default::default()
+                    damage: f64::from(s * 8), cooldown: -(s * 1000), ..Default::default()
                 });
                 self.add_spell_bonus("ice burst", WheelSpellBonus {
-                    damage: s * 8, cooldown: -(s * 1000), ..Default::default()
+                    damage: f64::from(s * 8), cooldown: -(s * 1000), ..Default::default()
                 });
             }
             // 9: Avatar of Nature — nature avatar
             if perks[9] > 0 {
                 let s = perks[9] as i32;
                 self.add_spell_bonus("avatar of nature", WheelSpellBonus {
-                    heal: s * 8, duration: s * 3000, ..Default::default()
+                    heal: f64::from(s * 8), duration: s * 3000, ..Default::default()
                 });
                 self.add_stat(WheelStat::Healing, s * 3);
             }
             // Druid extra spell perks
-            if perks[2] > 0 { self.add_spell_bonus("exura gran", WheelSpellBonus { heal: perks[2] as i32 * 5, ..Default::default() }); }
-            if perks[2] > 0 { self.add_spell_bonus("exura vita", WheelSpellBonus { heal: perks[2] as i32 * 5, mana_cost: -(perks[2] as i32 * 5), ..Default::default() }); }
-            if perks[6] > 0 { self.add_spell_bonus("exori tera", WheelSpellBonus { damage: perks[6] as i32 * 4, ..Default::default() }); }
-            if perks[6] > 0 { self.add_spell_bonus("exori frigo", WheelSpellBonus { damage: perks[6] as i32 * 4, ..Default::default() }); }
-            if perks[9] > 0 { self.add_spell_bonus("exura sio", WheelSpellBonus { heal: perks[9] as i32 * 4, ..Default::default() }); }
-            if perks[9] > 0 { self.add_spell_bonus("exevo gran mas tera", WheelSpellBonus { damage: perks[9] as i32 * 3, ..Default::default() }); }
+            if perks[2] > 0 { self.add_spell_bonus("exura gran", WheelSpellBonus { heal: f64::from(perks[2] as i32 * 5), ..Default::default() }); }
+            if perks[2] > 0 { self.add_spell_bonus("exura vita", WheelSpellBonus { heal: f64::from(perks[2] as i32 * 5), mana_cost: -(perks[2] as i32 * 5), ..Default::default() }); }
+            if perks[6] > 0 { self.add_spell_bonus("exori tera", WheelSpellBonus { damage: f64::from(perks[6] as i32 * 4), ..Default::default() }); }
+            if perks[6] > 0 { self.add_spell_bonus("exori frigo", WheelSpellBonus { damage: f64::from(perks[6] as i32 * 4), ..Default::default() }); }
+            if perks[9] > 0 { self.add_spell_bonus("exura sio", WheelSpellBonus { heal: f64::from(perks[9] as i32 * 4), ..Default::default() }); }
+            if perks[9] > 0 { self.add_spell_bonus("exevo gran mas tera", WheelSpellBonus { damage: f64::from(perks[9] as i32 * 3), ..Default::default() }); }
         }
     }
 
@@ -2203,16 +2115,16 @@ impl PlayerWheel {
         // Stat scaler for integer base * grade multiplier.
         let scaled = |base: i32| -> i32 { (base as f64 * mult) as i32 };
         // Float-base scaler for `bonus` fields where C++ uses `5 * gradeMultiplier`.
-        let scaledf = |base: f64| -> i32 { (base * mult) as i32 };
+        let scaledf = |base: f64| -> f64 { base * mult };
         // Cooldown reduction is in milliseconds. Grade-flat momentum bonus
         // matches C++ `momentum += grade < 3 ? 0.33 * grade : 1`.
         let momentum_bonus = |g: u8| -> f64 {
             if g < 3 { 0.33 * g as f64 } else { 1.0 }
         };
         // Pre-built helpers for spell bonuses below.
-        let damage_bonus = |dmg: i32| WheelSpellBonus { damage: dmg, ..Default::default() };
-        let crit_bonus = |c: i32| WheelSpellBonus { critical_damage: c, ..Default::default() };
-        let heal_bonus = |h: i32| WheelSpellBonus { heal: h, ..Default::default() };
+        let damage_bonus = |dmg: f64| WheelSpellBonus { damage: dmg, ..Default::default() };
+        let crit_bonus = |c: f64| WheelSpellBonus { critical_damage: c, ..Default::default() };
+        let heal_bonus = |h: f64| WheelSpellBonus { heal: h, ..Default::default() };
         let cd_bonus = |cd_ms: i32| WheelSpellBonus { cooldown: -cd_ms, ..Default::default() };
 
         match modifier {
@@ -2297,9 +2209,7 @@ impl PlayerWheel {
                 self.add_spell_bonus("front sweep", crit_bonus(scaledf(12.0)))
             }
             S::KnightGroundshakerDamageIncrease => {
-                // C++ uses `std::round(6.5 * gradeMultiplier)`.
-                let v = (6.5 * mult).round() as i32;
-                self.add_spell_bonus("groundshaker", damage_bonus(v))
+                self.add_spell_bonus("groundshaker", damage_bonus(scaledf(6.5)))
             }
             S::KnightGroundshakerCriticalExtraDamage => {
                 self.add_spell_bonus("groundshaker", crit_bonus(scaledf(12.0)))
@@ -2490,13 +2400,13 @@ impl PlayerWheel {
                 self.add_spell_bonus("greater flurry of blows", crit_bonus(scaledf(8.0)))
             }
             S::MonkSweepingTakedownDamageIncrease => {
-                self.add_spell_bonus("sweeping takedown", damage_bonus(scaledf(5.0)))
+                self.add_spell_bonus("sweeping takedown", damage_bonus(scaledf(8.0)))
             }
             S::MonkSweepingTakedownCriticalExtraDamage => {
                 self.add_spell_bonus("sweeping takedown", crit_bonus(scaledf(8.0)))
             }
             S::MonkFocusSerenityCooldown => {
-                self.add_spell_bonus("focus serenity", cd_bonus(300 * 1000));
+                self.add_spell_bonus("focus serenity", cd_bonus(150 * 1000));
                 self.momentum += momentum_bonus(grade);
             }
             S::MonkFocusHarmonyCooldown => {
@@ -2620,67 +2530,6 @@ pub enum AmmoType {
     Bolt,
 }
 
-// ═══════════════════════════════════════════════════════════════
-// Slot configuration — max points and dependencies
-// Maps to C++ canPlayerSelectPointOnSlot() validation logic
-// ═══════════════════════════════════════════════════════════════
-
-/// Max points that can be allocated to a slot.
-/// C++: outer ring (200), second ring (150), third ring (100), inner ring (75), center (50).
-fn slot_max_points(slot: u8) -> u16 {
-    match slot {
-        // Outer ring: 200 points max
-        1 | 6 | 31 | 36 => 200,
-        // Second ring: 150 points max
-        2 | 5 | 7 | 12 | 25 | 30 | 32 | 35 => 150,
-        // Third ring: 100 points max
-        3 | 4 | 8 | 11 | 13 | 18 | 19 | 24 | 26 | 29 | 33 | 34 => 100,
-        // Inner ring: 75 points max
-        9 | 10 | 14 | 17 | 20 | 23 | 27 | 28 => 75,
-        // Center: 50 points max
-        15 | 16 | 21 | 22 => 50,
-        _ => 0,
-    }
-}
-
-/// Dependencies: list of (required_slot, min_points) that must be met before allocating.
-/// Simplified model: inner slots depend on adjacent outer slots.
-/// C++ has a full dependency graph; this is the essential structure.
-fn slot_dependencies(slot: u8) -> Vec<(u8, u16)> {
-    match slot {
-        // Center slots depend on adjacent inner slots having some points
-        15 => vec![(14, 1), (9, 1)],
-        16 => vec![(10, 1), (17, 1)],
-        21 => vec![(20, 1), (27, 1)],
-        22 => vec![(23, 1), (28, 1)],
-        // Inner slots depend on mid ring
-        9 => vec![(8, 1)],
-        10 => vec![(11, 1)],
-        14 => vec![(13, 1)],
-        17 => vec![(18, 1)],
-        20 => vec![(19, 1)],
-        23 => vec![(24, 1)],
-        27 => vec![(26, 1)],
-        28 => vec![(29, 1)],
-        // Mid ring depends on outer ring
-        8 => vec![(7, 1)],
-        11 => vec![(12, 1)],
-        13 => vec![(7, 1)],
-        18 => vec![(12, 1)],
-        19 => vec![(25, 1)],
-        24 => vec![(30, 1)],
-        26 => vec![(25, 1)],
-        29 => vec![(30, 1)],
-        // Second ring depends on outer
-        7 => vec![(1, 1)],
-        12 => vec![(6, 1)],
-        25 => vec![(31, 1)],
-        30 => vec![(36, 1)],
-        // Outer ring (200 slots) and third ring: no dependencies
-        _ => vec![],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2709,7 +2558,7 @@ mod tests {
         wheel.add_spell_bonus(
             "exori gran",
             WheelSpellBonus {
-                damage: 15,
+                damage: 15.0,
                 cooldown: -500,
                 ..Default::default()
             },
@@ -3217,10 +3066,10 @@ mod tests {
             Some(WheelGemSupremeModifier::KnightExecutionersThrowDamageIncrease),
         ));
         wheel.process_active_gems(VOCATION_KNIGHT);
-        // 6 * 1.1 = 6.6 → 6 (truncated by integer cast)
+        // 6 * 1.1 = 6.6 → 7
         assert_eq!(
             wheel.get_spell_bonus("executioner's throw", WheelSpellBoostType::Damage),
-            6
+            7
         );
     }
 
@@ -3281,8 +3130,6 @@ mod tests {
 
     #[test]
     fn test_supreme_modifier_monk_flurry_of_blows_damage_uses_round() {
-        // 6.5 base — confirm the float arithmetic is preserved (no integer
-        // truncation surprise at grade 0).
         let mut wheel = PlayerWheel::default();
         wheel.vessel_resonances = [3, 0, 0, 0];
         wheel.active_gems[0] = Some(make_gem(
@@ -3293,10 +3140,16 @@ mod tests {
             Some(WheelGemSupremeModifier::MonkFlurryOfBlowsDamageIncrease),
         ));
         wheel.process_active_gems(VOCATION_MONK);
-        // 6.5 * 1.0 = 6.5 → 6 (truncated). C++ uses integer cast too.
         assert_eq!(
             wheel.get_spell_bonus("flurry of blows", WheelSpellBoostType::Damage),
-            6
+            7
+        );
+        // Two sources add up before the rounding.
+        let same = wheel.spell_bonuses["flurry of blows"].clone();
+        wheel.add_spell_bonus("flurry of blows", same);
+        assert_eq!(
+            wheel.get_spell_bonus("flurry of blows", WheelSpellBoostType::Damage),
+            13
         );
     }
 

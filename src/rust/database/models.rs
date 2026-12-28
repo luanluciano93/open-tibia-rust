@@ -3,17 +3,6 @@
 //! Structs that map directly to MySQL table rows.
 //! Maps to C++ `src/io/iologindata.hpp` and `src/account/account.hpp`.
 
-/// Account row from `accounts` table.
-#[derive(Debug, Clone)]
-pub struct AccountRow {
-    pub id: u32,
-    pub name: String,
-    pub password: String,
-    pub email: String,
-    pub premium_ends_at: i64,
-    pub account_type: u8,
-}
-
 /// Player row from `players` table.
 /// Types match MySQL schema.sql exactly:
 ///   int(11)           → i32

@@ -376,9 +376,9 @@ impl PlayerWeeklyTasks {
 
     /// Back-compat shim for the old skeleton. Generates a fresh weekly cycle
     /// (kill tasks only — delivery requires the static delivery item table)
-    /// using the live `MONSTER_TYPES` registry. Mirrors C++ `generateWeeklyTasks`,
-    /// minus the bestiary-stars filter (we approximate with experience tiers).
+    /// using the live `MONSTER_TYPES` registry. Mirrors C++ `generateWeeklyTasks`.
     pub fn generate(&mut self, difficulty: u8, player_level: u32) {
+        use super::bounty_tasks::{difficulty_accepts_stars, BountyTaskDifficulty};
         use crate::creatures::monster::monster::MONSTER_TYPES;
 
         let diff = WeeklyDifficulty::from_u8(difficulty);
@@ -388,7 +388,8 @@ impl PlayerWeeklyTasks {
             .as_secs();
         self.begin_new_week(diff, now);
 
-        // Filter monsters by approximate difficulty (experience tiers).
+        // Same bestiary stars as the bounty tasks.
+        let difficulty = BountyTaskDifficulty::from_u8(difficulty);
         let candidates: Vec<u16> = MONSTER_TYPES
             .get()
             .map(|registry| {
@@ -397,14 +398,10 @@ impl PlayerWeeklyTasks {
                     .filter(|(_, mt)| {
                         mt.experience > 0
                             && mt.race_id > 0
-                            && !mt.is_boss
-                            && match difficulty {
-                                0 => mt.experience <= 100,
-                                1 => mt.experience <= 500,
-                                2 => mt.experience > 100 && mt.experience <= 2000,
-                                3 => mt.experience > 500,
-                                _ => true,
-                            }
+                            && mt.is_preyable
+                            && !mt.is_prey_exclusive
+                            && !mt.is_any_boss()
+                            && difficulty_accepts_stars(difficulty, mt.bestiary_stars)
                     })
                     .map(|(_, mt)| mt.race_id)
                     .collect()

@@ -27173,6 +27173,7 @@
 	</item>
 	<!-- Start Update 15.00 -->
 	<item id="10389" article="a" name="traditional sai">
+		<attribute key="meleeAttackEffect" value="monkdaggers"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="physical"/>
@@ -27217,6 +27218,7 @@
 	</item>
 	<!-- Start Update 15.00 -->
 	<item id="10391" article="a" name="drachaku">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="energy"/>
@@ -83739,6 +83741,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50159" article="a" name="soulkamas">
+		<attribute key="meleeAttackEffect" value="monkdaggers"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="energy"/>
@@ -83764,6 +83767,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50160" article="a" name="naga katar">
+		<attribute key="meleeAttackEffect" value="monkdaggers"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="earth"/>
@@ -83787,6 +83791,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50161" article="a" name="falcon sai">
+		<attribute key="meleeAttackEffect" value="monkdaggers"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="physical"/>
@@ -83833,6 +83838,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50163" article="a" name="crude umbral katar">
+		<attribute key="meleeAttackEffect" value="monkdaggers"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="physical"/>
@@ -83849,6 +83855,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50164" article="an" name="umbral katar">
+		<attribute key="meleeAttackEffect" value="monkdaggers"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="physical"/>
@@ -83871,6 +83878,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50165" article="an" name="umbral master katar">
+		<attribute key="meleeAttackEffect" value="monkdaggers"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="physical"/>
@@ -83893,6 +83901,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50166" article="a" name="light jo staff">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="energy"/>
@@ -83907,6 +83916,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50167" article="a" name="cobra bo">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="earth"/>
@@ -83931,6 +83941,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50168" article="a" name="nunchaku of destruction">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="physical"/>
@@ -83952,6 +83963,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50169" article="an" name="eldritch crescent moon spade">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="energy"/>
@@ -83976,6 +83988,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50170" article="a" name="gilded eldritch crescent moon spade">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="description" value="Refined by the legendary artisan Gnomaurum"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
@@ -84001,6 +84014,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50171" article="a" name="jo staff">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="energy"/>
@@ -84067,6 +84081,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50182" article="a" name="nunchaku">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="earth"/>
@@ -84083,6 +84098,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50183" article="a" name="sai">
+		<attribute key="meleeAttackEffect" value="monkdaggers"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="energy"/>
@@ -84450,6 +84466,7 @@ Granted by TibiaGoals.com"/>
 		<attribute key="wrapableto" value="23398"/>
 	</item>
 	<item id="50239" article="a" name="amber kusarigama">
+		<attribute key="meleeAttackEffect" value="monkdaggers"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="physical"/>
@@ -84860,6 +84877,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50270" article="a" name="bambus jo">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="earth"/>
@@ -84910,6 +84928,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50272" article="a" name="sai of enlightenment">
+		<attribute key="meleeAttackEffect" value="monkdaggers"/>
 		<attribute key="description" value="Traditional sai worn by pilgrims of the Three-Fold Path. Its design features elements of the natural appearance of moths"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
@@ -84938,6 +84957,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="50273" article="a" name="nunchaku of enlightenment">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="description" value="Traditional nunchaku used by pilgrims of the Three-Fold Path. Its design features elements of the natural appearance of moths"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
@@ -85248,6 +85268,7 @@ Granted by TibiaGoals.com"/>
 		<attribute key="wrapableto" value="23398"/>
 	</item>
 	<item id="51119" article="a" name="simple jo staff">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>
 		<attribute key="elementalbond" value="earth"/>
@@ -86844,6 +86865,7 @@ Granted by TibiaGoals.com"/>
 		</attribute>
 	</item>
 	<item id="52335" article="a" name="crypt strike">
+		<attribute key="meleeAttackEffect" value="monkstaff"/>
 		<attribute key="description" value="Referred to as Wailing Wrecker in ancient scriptures, this bone-forged staff channels both agony and focus into devastating echoing strikes. One of the creations of the mysterious soul-smith."/>
 		<attribute key="primarytype" value="fist weapons"/>
 		<attribute key="weaponType" value="fist"/>

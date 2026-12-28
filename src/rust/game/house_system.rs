@@ -744,6 +744,14 @@ impl HouseSystem {
 
         let old_owner = house.owner_guid;
         let mut actions = Vec::new();
+        // Nothing moves to the depot and the lists stay when nobody new comes in.
+        if old_owner == new_owner_guid {
+            return Ok(OwnershipChangeResult {
+                old_owner,
+                new_owner: new_owner_guid,
+                actions,
+            });
+        }
 
         // Se tinha owner, transferir itens para depot e chutar sleepers
         if old_owner != 0 {

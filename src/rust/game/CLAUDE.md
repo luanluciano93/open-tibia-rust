@@ -10,7 +10,11 @@ Hub central da logica de jogo. **50.748 LOC, 24 arquivos**. Todos os C2S packets
 |---------|----:|--------|-----------------|
 | `game.rs` | 15.992 | `GameWorld`: state central + handlers C2S; `PlayerToWorldMessage` consumer | `game/game.cpp` |
 | `combat_system.rs` | 5.267 | Calculo de dano, PvP, leech, crit, charm procs, prey, AoE | `creatures/combat/combat.cpp` |
-| `item_system.rs` | 4.316 | Use, equip, food, runes, containers, stash, market, mailbox, quick loot | `items/item.cpp` + `items/functions/` |
+| `item_system.rs` | 4.316 | Use, equip, food, runes, containers, mailbox, quick loot | `items/item.cpp` + `items/functions/` |
+| `market.rs` | 667 | Market: ofertas, historico, inbox, limites | `io/iomarket.cpp` + `game/game.cpp` |
+| `stash.rs` | 295 | Stash: guardar, retirar, reenviar as janelas do inventario | `game/game.cpp` + `player.cpp` |
+| `socials.rs` | 557 | Janela social: amigos, convites, bloqueios, perfil, distintivos | `protocolgame_socials.cpp` |
+| `world_clock.rs` | 221 | Hora e luz do mundo | `game/game.cpp` (`updateWorldTime`, `checkLight`) |
 | `spell_registry.rs` | 3.625 | 816 spells, cooldowns, group exhaustion | `creatures/combat/spells.cpp` |
 | `advanced_systems.rs` | 2.654 | Cyclopedia, bestiary, bosstiary, task hunting | `io/iobestiary.cpp` + `io_bosstiary` + `iocyclopedia` |
 | `house_system.rs` | 2.324 | Houses: load, doors, access lists, rent, beds, transfer, store | `map/house/house.cpp` |

@@ -5,6 +5,7 @@
 //! (`otr_test_*`), e nao toca em nenhum outro.
 
 use super::appearance::PlayerAppearance;
+use super::socials::{self, Change};
 use super::{migrations, queries, worlds};
 use crate::config::ServerConfig;
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
@@ -298,6 +299,51 @@ fn older_crystal_databases_reach_the_schema() {
 }
 
 #[test]
+fn socials_follow_two_accounts() {
+    on_each_server(|server| async move {
+        let db = TestDatabase::create(&server, "socials", SCHEMA).await;
+        db.run(
+            "INSERT INTO accounts (id, name, email, password, type) VALUES (10, 'ana', 'ana@exemplo', 'x', 1), (11, 'bia', 'bia@exemplo', 'y', 1);
+             INSERT INTO players (id, name, account_id, level, vocation, conditions) VALUES
+               (100, 'Ana', 10, 8, 5, ''), (101, 'Bia', 11, 20, 1, ''), (102, 'Bia Maior', 11, 300, 9, '');",
+        )
+        .await;
+        let change = |change, account, other| socials::change(&db.pool, change, account, other, 500);
+        let entries = |account| socials::entries(&db.pool, account);
+
+        assert!(!change(Change::Invite { character: 100 }, 10, 77).await.unwrap(), "no such account");
+        assert!(!change(Change::Invite { character: 100 }, 10, 10).await.unwrap(), "itself");
+        assert!(change(Change::Invite { character: 101 }, 11, 10).await.unwrap());
+        assert!(!change(Change::Invite { character: 100 }, 10, 11).await.unwrap(), "already invited");
+        for (account, main) in [(10, "Bia Maior"), (11, "Ana")] {
+            let [entry] = entries(account).await.unwrap().try_into().unwrap();
+            assert_eq!(entry.character.name, main);
+            assert_eq!(entry.inviter_name, "Bia");
+            assert_eq!((entry.relation.inviter, entry.relation.invite_date), (11, 500));
+        }
+
+        assert!(change(Change::Accept { group: 3 }, 10, 11).await.unwrap());
+        let relation = socials::relation(&db.pool, 11, 10).await.unwrap();
+        assert!(relation.friends());
+        assert_eq!((relation.side(10).group, relation.side(11).group), (3, 2));
+
+        // The block is seen only by who made it.
+        assert!(change(Change::Block, 10, 11).await.unwrap());
+        assert_eq!(entries(10).await.unwrap().len(), 1);
+        assert!(entries(11).await.unwrap().is_empty());
+        assert!(change(Change::Unblock, 10, 11).await.unwrap());
+        assert_eq!(db.rows("COUNT(*)", "account_socials").await, ["0"]);
+
+        let found = socials::find_character(&db.pool, "bia").await.unwrap().unwrap();
+        assert_eq!((found.id, found.account, found.level), (101, 11, 20));
+        assert!(!found.world.is_empty());
+        let characters = socials::account_characters(&db.pool, 11, 32).await.unwrap();
+        assert_eq!(characters.iter().map(|c| c.id).collect::<Vec<_>>(), [102, 101]);
+        db.drop().await;
+    });
+}
+
+#[test]
 fn unusable_databases_are_refused_untouched() {
     on_each_server(|server| async move {
         let empty = TestDatabase::create(&server, "empty", "").await;
@@ -398,11 +444,35 @@ fn queries_work_on_the_migrated_database_and_see_only_their_world() {
         assert_eq!((history[0].price, history[0].state), (7, 3));
         queries::create_market_offer_full(pool, 100, false, 3035, 2, 10, 0, true).await.unwrap();
         assert_eq!(queries::get_player_offer_count(pool, 100).await.unwrap(), 2);
-        let counter = ((8u32 ^ 0xABCDEF) & 0xFFFF) as u16;
+        let counts = queries::count_market_offers(pool, 100, 3031, 2, true).await.unwrap();
+        assert_eq!((counts.own, counts.own_side, counts.item_side), (2, 1, 1));
+        assert_eq!(queries::load_player_account(pool, 100).await.unwrap(), Some(10));
+        let counter = queries::market_offer_counter(8);
         let timestamp = (1_700_000_000 + queries::MARKET_OFFER_DURATION) as u32;
         let found = queries::get_market_offer_by_counter(pool, timestamp, counter).await.unwrap();
-        assert_eq!(found.unwrap().id, 8);
-        queries::append_market_history(pool, 100, true, 3031, 1, 9, 1, 0, 2).await.unwrap();
+        let offer = found.unwrap();
+        assert_eq!(offer.id, 8);
+
+        // Aceitar tira da oferta, paga o dono ausente e registra os dois lados.
+        let accept = |amount| queries::accept_market_offer(pool, &offer, amount, 101, (255, 3), &[], 7);
+        let before: u64 = db.rows("balance", "players WHERE id = 100").await[0].parse().unwrap();
+        assert!(accept(1000).await.unwrap());
+        assert!(!accept(39_001).await.unwrap());
+        assert_eq!(db.rows("balance", "players WHERE id = 100").await, [(before + 7).to_string()]);
+        assert_eq!(db.rows("amount", "market_offers WHERE id = 8").await, ["39000"]);
+        assert_eq!(db.rows("player_id", "market_history WHERE amount = 1000 ORDER BY sale").await, ["101", "100"]);
+
+        // Cancelar com a quantidade antiga nao vale; com a atual devolve tudo ao inbox.
+        let item = |count| crate::database::models::PlayerItemRow {
+            player_id: 100, pid: 0, sid: 100, itemtype: 3031, count, attributes: vec![1],
+        };
+        let items = [item(100), item(50)];
+        assert!(!queries::close_market_offer(pool, &offer, 1, &items, 0).await.unwrap());
+        let offer = queries::get_market_offer_by_counter(pool, timestamp, counter).await.unwrap().unwrap();
+        let had = db.rows("sid", "player_inboxitems WHERE player_id = 100").await.len();
+        assert!(queries::close_market_offer(pool, &offer, 1, &items, 0).await.unwrap());
+        assert!(!queries::close_market_offer(pool, &offer, 1, &items, 0).await.unwrap());
+        assert_eq!(db.rows("sid", "player_inboxitems WHERE player_id = 100").await.len(), had + 2);
 
         // Casas
         let houses = queries::load_houses(pool).await.unwrap();

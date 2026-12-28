@@ -6,7 +6,7 @@
 use crate::config::world_id;
 use crate::database::appearance::PlayerAppearance;
 use crate::database::models::{
-    AccountRow, CharacterListEntry, GuildMemberRow, GuildRow, HouseListRow, HouseRow,
+    CharacterListEntry, GuildMemberRow, GuildRow, HouseListRow, HouseRow,
     PlayerConditionState, PlayerItemRow, PlayerPreyRow, PlayerRow, PlayerStorageRow,
 };
 use crate::game::guild_system::{Guild, GuildMember, GuildRank};
@@ -149,42 +149,14 @@ fn col_u64(r: &MySqlRow, col: &str) -> u64 {
     0
 }
 
-/// Find account by name.
-pub async fn find_account(pool: &MySqlPool, name: &str) -> Result<Option<AccountRow>> {
-    let row = sqlx::query(
-        "SELECT id, name, password, email, premium_ends_at, type FROM accounts WHERE name = ?",
-    )
-    .bind(name)
-    .fetch_optional(pool)
-    .await?;
-
-    Ok(row.map(|r| AccountRow {
-        id: r.get("id"),
-        name: r.get("name"),
-        password: r.get("password"),
-        email: r.get("email"),
-        premium_ends_at: r.get("premium_ends_at"),
-        account_type: r.get("type"),
-    }))
-}
-
-/// Find account by email.
-pub async fn find_account_by_email(pool: &MySqlPool, email: &str) -> Result<Option<AccountRow>> {
-    let row = sqlx::query(
-        "SELECT id, name, password, email, premium_ends_at, type FROM accounts WHERE email = ?",
-    )
-    .bind(email)
-    .fetch_optional(pool)
-    .await?;
-
-    Ok(row.map(|r| AccountRow {
-        id: r.get("id"),
-        name: r.get("name"),
-        password: r.get("password"),
-        email: r.get("email"),
-        premium_ends_at: r.get("premium_ends_at"),
-        account_type: r.get("type"),
-    }))
+/// When the premium of an account ends, in Unix seconds (0 = no premium).
+pub async fn load_account_premium_end(pool: &MySqlPool, account_id: u32) -> Result<i64> {
+    let end: Option<i64> =
+        sqlx::query_scalar("SELECT CAST(lastday AS SIGNED) FROM accounts WHERE id = ?")
+            .bind(account_id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(end.unwrap_or(0))
 }
 
 /// Find account by email or name + validate password (SHA1).
@@ -2602,38 +2574,17 @@ pub async fn load_market_offers(pool: &MySqlPool, item_id: u16, tier: u8) -> Res
          FROM market_offers mo
          LEFT JOIN players p ON mo.player_id = p.id
          WHERE mo.itemtype = ? AND mo.tier = ? AND mo.world_id = ?
-         ORDER BY mo.price ASC",
+         ORDER BY mo.id DESC
+         LIMIT ?",
     )
     .bind(item_id as i32)
     .bind(tier as i32)
     .bind(world_id())
+    .bind(MAX_LISTED_MARKET_OFFERS)
     .fetch_all(pool)
     .await?;
 
     Ok(rows.iter().map(market_offer_from_row).collect())
-}
-
-/// Create a new market offer (legacy — use create_market_offer_full for tier+anonymous).
-pub async fn create_market_offer(
-    pool: &MySqlPool,
-    player_id: u32,
-    sale: bool,
-    item_type: u16,
-    amount: u16,
-    price: u64,
-) -> Result<()> {
-    create_market_offer_full(pool, player_id, sale, item_type, amount, price, 0, false).await
-}
-
-/// Cancel a market offer.
-pub async fn cancel_market_offer(pool: &MySqlPool, offer_id: u32, player_id: u32) -> Result<bool> {
-    let result = sqlx::query("DELETE FROM market_offers WHERE id = ? AND player_id = ?")
-        .bind(offer_id as i32)
-        .bind(player_id as i32)
-        .execute(pool)
-        .await?;
-
-    Ok(result.rows_affected() > 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -2688,6 +2639,16 @@ pub struct MarketHistoryRow {
 /// Market offer duration in seconds (30 days).
 pub const MARKET_OFFER_DURATION: u64 = 30 * 24 * 60 * 60;
 
+/// The most offers that one list of the market shows.
+const MAX_LISTED_MARKET_OFFERS: u32 = 1500;
+
+const MARKET_COUNTER_MASK: u32 = 0xABCDEF;
+
+/// The client names an offer by its end time and this number.
+pub fn market_offer_counter(id: u32) -> u16 {
+    ((id ^ MARKET_COUNTER_MASK) & 0xFFFF) as u16
+}
+
 /// Load active market offers filtered by player_id (own offers).
 pub async fn load_market_offers_by_player(
     pool: &MySqlPool,
@@ -2698,10 +2659,12 @@ pub async fn load_market_offers_by_player(
          FROM market_offers mo
          LEFT JOIN players p ON mo.player_id = p.id
          WHERE mo.player_id = ? AND mo.world_id = ?
-         ORDER BY mo.created DESC",
+         ORDER BY mo.id DESC
+         LIMIT ?",
     )
     .bind(player_id as i32)
     .bind(world_id())
+    .bind(MAX_LISTED_MARKET_OFFERS)
     .fetch_all(pool)
     .await?;
 
@@ -2742,98 +2705,227 @@ pub async fn load_market_history(
         .collect())
 }
 
-/// Get a market offer by timestamp+counter pair (C++ getOfferByCounter).
-/// Counter = (id ^ 0xABCDEF) & 0xFFFF, timestamp = created + MARKET_OFFER_DURATION.
+/// C++ `IOMarket::getOfferByCounter`.
 pub async fn get_market_offer_by_counter(
     pool: &MySqlPool,
     timestamp: u32,
     counter: u16,
 ) -> Result<Option<MarketOfferRow>> {
-    let created = (timestamp as u64).saturating_sub(MARKET_OFFER_DURATION);
-    // We need to find the offer where created matches and the obfuscated id matches
-    let rows = sqlx::query(
+    let created = u64::from(timestamp).saturating_sub(MARKET_OFFER_DURATION);
+    let row = sqlx::query(
         "SELECT mo.id, mo.player_id, mo.sale, mo.itemtype, mo.amount, mo.price, mo.created, mo.anonymous, mo.tier, p.name as player_name
          FROM market_offers mo
          LEFT JOIN players p ON mo.player_id = p.id
-         WHERE mo.created = ? AND mo.world_id = ?
-         LIMIT 100",
+         WHERE mo.created = ? AND mo.world_id = ? AND ((mo.id ^ ?) & 65535) = ?
+         LIMIT 1",
     )
-    .bind(created as i64)
+    .bind(created)
     .bind(world_id())
-    .fetch_all(pool)
+    .bind(MARKET_COUNTER_MASK)
+    .bind(counter)
+    .fetch_optional(pool)
     .await?;
-
-    // Filter by counter match (id ^ 0xABCDEF) & 0xFFFF == counter
-    for r in rows {
-        let id = col_u32(&r, "id");
-        let computed_counter = ((id ^ 0xABCDEF) & 0xFFFF) as u16;
-        if computed_counter == counter {
-            return Ok(Some(market_offer_from_row(&r)));
-        }
-    }
-    Ok(None)
+    Ok(row.as_ref().map(market_offer_from_row))
 }
 
 /// Count active offers for a player.
 pub async fn get_player_offer_count(pool: &MySqlPool, player_id: u32) -> Result<u32> {
-    let row = sqlx::query("SELECT COUNT(*) as cnt FROM market_offers WHERE player_id = ? AND world_id = ?")
-        .bind(player_id as i32)
-        .bind(world_id())
-        .fetch_one(pool)
-        .await?;
-    Ok(row.get::<i64, _>("cnt") as u32)
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM market_offers WHERE player_id = ? AND world_id = ?")
+            .bind(player_id)
+            .bind(world_id())
+            .fetch_one(pool)
+            .await?;
+    Ok(count as u32)
 }
 
-/// Accept a market offer (decrease amount).
-pub async fn accept_market_offer(pool: &MySqlPool, offer_id: u32, amount: u16) -> Result<()> {
-    sqlx::query("UPDATE market_offers SET amount = amount - ? WHERE id = ?")
-        .bind(amount as i32)
-        .bind(offer_id as i32)
-        .execute(pool)
-        .await?;
-    Ok(())
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MarketOfferCounts {
+    /// Offers of the player, on both sides.
+    pub own: u32,
+    /// Offers of the player on the side asked for.
+    pub own_side: u32,
+    /// Offers of anybody for the item and tier on that side.
+    pub item_side: u32,
 }
 
-/// Delete a market offer (when amount reaches 0).
-pub async fn delete_market_offer(pool: &MySqlPool, offer_id: u32) -> Result<()> {
-    sqlx::query("DELETE FROM market_offers WHERE id = ?")
-        .bind(offer_id as i32)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
-/// Append a market history entry.
-pub async fn append_market_history(
+pub async fn count_market_offers(
     pool: &MySqlPool,
     player_id: u32,
-    sale: bool,
-    item_type: u16,
-    amount: u16,
-    price: u64,
-    expires_at: u64,
+    item_id: u16,
     tier: u8,
-    state: u8,
+    sale: bool,
+) -> Result<MarketOfferCounts> {
+    let own_side: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM market_offers WHERE player_id = ? AND sale = ? AND world_id = ?",
+    )
+    .bind(player_id)
+    .bind(sale)
+    .bind(world_id())
+    .fetch_one(pool)
+    .await?;
+    let item_side: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM market_offers WHERE itemtype = ? AND tier = ? AND sale = ? AND world_id = ?",
+    )
+    .bind(item_id)
+    .bind(tier)
+    .bind(sale)
+    .bind(world_id())
+    .fetch_one(pool)
+    .await?;
+    Ok(MarketOfferCounts {
+        own: get_player_offer_count(pool, player_id).await?,
+        own_side: own_side as u32,
+        item_side: item_side as u32,
+    })
+}
+
+pub async fn load_player_account(pool: &MySqlPool, player_id: u32) -> Result<Option<u32>> {
+    let account: Option<i64> =
+        sqlx::query_scalar("SELECT CAST(account_id AS SIGNED) FROM players WHERE id = ?")
+            .bind(player_id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(account.map(|id| id as u32))
+}
+
+/// What goes to a player who is offline, inside the transaction of the offer.
+async fn deliver_offline(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    player_id: u32,
+    items: &[PlayerItemRow],
+    gold: u64,
 ) -> Result<()> {
-    let now = std::time::SystemTime::now()
+    if gold > 0 {
+        sqlx::query("UPDATE players SET balance = balance + ? WHERE id = ?")
+            .bind(gold)
+            .bind(player_id)
+            .execute(&mut **tx)
+            .await?;
+    }
+    if items.is_empty() {
+        return Ok(());
+    }
+    // `sid` is unique for each player: go on from the last one.
+    let last: i64 = sqlx::query_scalar(
+        "SELECT CAST(COALESCE(MAX(sid), 100) AS SIGNED) FROM player_inboxitems WHERE player_id = ? FOR UPDATE",
+    )
+    .bind(player_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    for (sid, item) in (last + 1..).zip(items) {
+        sqlx::query(
+            "INSERT INTO player_inboxitems (player_id, pid, sid, itemtype, count, attributes) VALUES (?, 0, ?, ?, ?, ?)",
+        )
+        .bind(player_id)
+        .bind(sid)
+        .bind(item.itemtype)
+        .bind(item.count)
+        .bind(&item.attributes)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Cancel or expire an offer and return what it held to an owner who is offline.
+/// `false` when the offer changed meanwhile; then nothing is written.
+pub async fn close_market_offer(
+    pool: &MySqlPool,
+    offer: &MarketOfferRow,
+    state: u8,
+    items: &[PlayerItemRow],
+    gold: u64,
+) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    let closed = sqlx::query("DELETE FROM market_offers WHERE id = ? AND amount = ?")
+        .bind(offer.id)
+        .bind(offer.amount)
+        .execute(&mut *tx)
+        .await?;
+    if closed.rows_affected() != 1 {
+        return Ok(false);
+    }
+    append_market_history(
+        &mut tx,
+        offer.player_id,
+        offer.sale,
+        offer,
+        offer.amount,
+        offer.created + MARKET_OFFER_DURATION,
+        state,
+    )
+    .await?;
+    deliver_offline(&mut tx, offer.player_id, items, gold).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Take `amount` out of an offer. `states` are the ones of who accepted and of
+/// the owner; `items` and `gold` go to an owner who is offline. `false` when
+/// the offer no longer has that much; then nothing is written.
+pub async fn accept_market_offer(
+    pool: &MySqlPool,
+    offer: &MarketOfferRow,
+    amount: u16,
+    accepted_by: u32,
+    states: (u8, u8),
+    items: &[PlayerItemRow],
+    gold: u64,
+) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    let claimed = sqlx::query("UPDATE market_offers SET amount = amount - ? WHERE id = ? AND amount >= ?")
+        .bind(amount)
+        .bind(offer.id)
+        .bind(amount)
+        .execute(&mut *tx)
+        .await?;
+    if claimed.rows_affected() != 1 {
+        return Ok(false);
+    }
+    sqlx::query("DELETE FROM market_offers WHERE id = ? AND amount = 0")
+        .bind(offer.id)
+        .execute(&mut *tx)
+        .await?;
+    let now = now_seconds();
+    append_market_history(&mut tx, accepted_by, !offer.sale, offer, amount, now, states.0).await?;
+    append_market_history(&mut tx, offer.player_id, offer.sale, offer, amount, now, states.1).await?;
+    deliver_offline(&mut tx, offer.player_id, items, gold).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
-        .as_secs();
+        .as_secs()
+}
+
+async fn append_market_history(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    player_id: u32,
+    sale: bool,
+    offer: &MarketOfferRow,
+    amount: u16,
+    expires_at: u64,
+    state: u8,
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO market_history (player_id, sale, itemtype, amount, price, expires_at, inserted, state, tier, world_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(player_id as i32)
-    .bind(if sale { 1i32 } else { 0 })
-    .bind(item_type as i32)
-    .bind(amount as i32)
-    .bind(price as i64)
-    .bind(expires_at as i64)
-    .bind(now as i64)
-    .bind(state as i32)
-    .bind(tier as i32)
+    .bind(player_id)
+    .bind(sale)
+    .bind(offer.item_type)
+    .bind(amount)
+    .bind(offer.price)
+    .bind(expires_at)
+    .bind(now_seconds())
+    .bind(state)
+    .bind(offer.tier)
     .bind(world_id())
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
     Ok(())
 }

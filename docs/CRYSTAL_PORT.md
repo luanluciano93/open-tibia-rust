@@ -32,7 +32,8 @@ tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo porta
   e itens (ver "Protocolo 15.25"). Exige o client 15.25.
 - [x] **5. Protocolo 15.30.** Commit `9d4f337a`, com `appearances.dat`, `items.xml` e as correcoes seguintes
   desses arquivos (ver "Protocolo 15.30"). Exige o client 15.30.
-- [ ] **6. Correcoes de comportamento.** Triar os demais commits de `src/` desde o 15.24.
+- [x] **6. Correcoes de comportamento.** Os 162 commits de `src/` desde o 15.24 triados: o que cabia no
+  Rust entrou, o resto tem etapa marcada (ver "Correcoes de comportamento").
 - [ ] **7. Diferencas anteriores ao 15.24.** Sistemas que o Crystal tem e o nosso codigo nao, a partir
   dos metodos Lua ausentes.
 - [ ] **8. Datapack.** Migrar de `data-otservbr-global` para `data-global`, com o mapa `world`. Decidir
@@ -198,8 +199,65 @@ O client exigido passou a ser o **15.30**. O 15.25 nao entra mais.
   nao tem grau por magia nem revelacao de gema.
 - `CONST_ANI_WEAPONTYPE`: as magias que usam a arma como projetil saem sem projetil.
 
-**Fica para a etapa 6:** luz das montarias, arredondamento dos bonus da Roda, dano das magias do monge e
-social por conta (`835c0f50`). **Para a etapa 8:** mapa, monstros, NPCs e chefes do 15.30.
+**Ficou para a etapa 7:** dano das magias do monge. **Para a etapa 8:** mapa, monstros, NPCs e chefes do 15.30.
+
+## Correcoes de comportamento
+
+Os 162 commits de `src/` entre `3b334ac5` (15.24) e `c9f82d5e` foram lidos um a um. Cada um tem um
+destino na tabela do fim da secao.
+
+**O que entrou**
+
+- **Roda do Destino:** pontos extras com sinal, contados so com a Roda disponivel; perder nivel devolve
+  o excedente; bonus somados em fracao e arredondados so na leitura; Gift of Life recarrega certo.
+- **Market:** as regras do Crystal para criar, aceitar e cancelar (limites, inbox, saldo, historico).
+- **Stash:** so perto do deposito e com premium, quantidade conferida; o item so sai do stash depois
+  de caber no inventario.
+- **Login:** recusa e queda mostram o motivo no client; a resposta ao desafio e conferida; a sessao
+  anterior so cai depois da senha certa.
+- **Combate corpo a corpo:** o golpe usa o efeito da arma (0x93). `multiplyElementalProtection` decide
+  entre multiplicar e somar as protecoes.
+- **Social por conta** (`game/socials.rs`): amigos, convites, bloqueios, perfil, privacidade por grupo e
+  distintivos. Inspecionar outro personagem na Cyclopedia depende da permissao dele.
+- **Relogio do mundo** (`game/world_clock.rs`): um dia por hora real, com amanhecer e anoitecer; scripts
+  podem fixar a luz e mudar a hora.
+- **Tipos de item:** `ITEM_TYPE_*` com os numeros do Crystal, `itemType:getType()` e
+  `tile:getItemByType()`.
+- **Equipar pela barra de acoes** (`creatures/player/hotkey_equip.rs`): procura na mochila inteira, tira
+  o que ocupa a mao e nao muda nada quando falta espaco.
+- Luz das montarias; chefes fora da prey e das tarefas; tarefas semanais por estrelas; compra em NPC em
+  64 bits com o banco; casa com o mesmo dono nao e esvaziada; KV gravado na hora.
+
+**Defeitos antigos corrigidos no caminho**
+
+- Equipar pela barra tirava o item so da janela aberta: ele continuava na mochila, duplicado.
+- As janelas de container nao acompanhavam mudancas do inventario feitas por fora delas.
+- `itemType:getType()` devolvia o grupo do item, e `tile:getItemByType()` respondia sempre `true`.
+- Entrar em luta por script durava 50 minutos, nao 60 segundos.
+- `onTime` dos scripts seguia o relogio do Tibia, nao o da maquina.
+- Monges apareciam sem vocacao na Cyclopedia.
+
+**Fica para a etapa 7** (o sistema inteiro falta no Rust)
+
+- Ninguem entra em luta ao atacar: PZ lock e a trava de sair da party e do jogo nao disparam.
+- Loja de NPC: so ve itens nos slots, so aceita ouro e nao entrega dentro de mochilas compradas.
+- Ganho de vida e mana no golpe, cadeia de armas, harmonia do monge, runas, criticos e charms.
+- Arvore de proficiencia, graus de magia e gemas da Roda; bestiario e charms gravados no banco.
+- Corpo do jogador, itens do mapa que se decompoem, lances de casa, validacao da forja, agendador de
+  eventos (`events.json`), recompensa diaria em C++, fila de ordens do mercado pelo site, sorteio de
+  criaturas influenciadas e cargo da guilda atualizado em quem esta online.
+- Titulo de lealdade e distintivos publicos no perfil social vao vazios.
+
+**Destino de cada commit**
+
+| Destino | Commits |
+| --- | --- |
+| Portado nesta etapa | `6264d3be` `5d05d145` `92a61d17` `29a29671` `fe92e5f9` `ca35c1d1` `34cbec0c` `cfc0c5c4` `baf0aab9` `2071cadc` `44831a6f` `0ec8fc93` `1bff5f77` `c00fd4b0` `67ac667b` `3d41fb7d` `34b832e2` `c9f82d5e` `41adc7ed` `c79ea9ac` `b2b95bb4` `e2052b08` `dc6c5e2d` `2b59b15e` `05f48360` `cfa2ead2` `ddfdb797` `c33bc7fa` `75e9c72e` `a5b81921` `2df06803` `835c0f50` `21271277` `49799db0` |
+| Ja valia no Rust | `ebd1171b` `5d77412d` `1b2e4b7c` `7fa09eaa` `d67f5392` `daaa7769` `291cd5cb` `b9073dd6` `d053b176` `11217901` `85a02a9b` `7be8658e` `4452200c` `7c6c3308` `6c8f639b` `d2b8ca26` `ceab1f75` `3a999327` `8c6c3e51` `ebbea977` `5e89bf83` `0b7b59b9` `955b4705` `c933144e` `b2ac00d7` `b8268351` `8ce23e6d` `638d22b7` `a7350014` `7c8bc2f4` `99d1b478` `ecb81182` `5a42cf2f` `e7092bb0` |
+| Entrou nas etapas 2 a 5 | `b3026cc4` `9d4f337a` `6be8396b` `ff7ede59` `a89d7c55` `c3cb4c94` `b9c5ea4c` `836ddf08` `d70722fe` `e7d661f5` `b7db0ece` `2908aa02` `e27d6dd1` `e3ebc085` `c4fcce7e` `f515cc97` |
+| Etapa 7: falta o sistema | `a9b18e79` `89de8abf` `49f6bbbb` `3de9a5f3` `82978a12` `14d00955` `e1d677c2` `9f096777` `37e251eb` `b3d82f77` `baee24e5` `5b68e141` `eba7b12b` `05c9ee53` `05f51a5a` `217e56ec` `0b1b4c83` `c7fce326` `28363a98` `92b998a8` `25e86843` `90605d64` `96d13eff` `37d0d543` `8634fa27` `ba21c6a1` `ace5bb99` `9bddc571` `0913c325` `5dd4098a` `63b93e2c` `44ef5363` `0cda1fe1` `35fb760b` `02892f1a` `6b572010` `8c74e4c4` |
+| Etapa 8: serve ao datapack | `7860e6a5` `a9badcb7` |
+| So existe no C++ (memoria, desempenho, build) | `08936ebd` `32bf2233` `f0b953e1` `3a5a3676` `15819164` `2c2e1f77` `7da8d13d` `d3601822` `521632c7` `96391dc5` `13bd2c4d` `bb0ff3b7` `201189f8` `66b1d688` `75f2dad2` `69fd2ba2` `c44920a2` `170009f4` `4ec61be4` `ad5510a2` `1c8415f8` `ae4975ef` `a799654c` `b883f019` `056c094f` `ffe06b63` `a7982c79` `28d04b1d` `be02437c` `97a3d85c` `2bc3a9b1` `b5abc88f` `d8a353e7` `8def9d85` `fc0d53b9` `0c0f1aca` `3a298c2b` `90ac0eb7` `0d11b79a` |
 
 ## Regras do porte
 

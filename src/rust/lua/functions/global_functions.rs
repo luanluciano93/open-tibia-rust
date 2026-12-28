@@ -810,15 +810,7 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
     // Returns minutes since midnight (0..1439)
     globals.set(
         "getWorldTime",
-        lua.create_function(|_, ()| {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            // 1 real second = 1 tibia minute, cycle every 24 tibia hours
-            let tibia_minutes = (now % 1440) as u32;
-            Ok(tibia_minutes)
-        })?,
+        lua.create_function(|_, ()| Ok(crate::game::world_clock::now().minutes()))?,
     )?;
     globals.set(
         "getWorldUpTime",
@@ -830,23 +822,10 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
             Ok(start.elapsed().as_secs())
         })?,
     )?;
-    // getWorldLight() -> number (light level: 40 = night, 255 = full day)
+    // getWorldLight() -> number (light level: 40 = night, 250 = full day)
     globals.set(
         "getWorldLight",
-        lua.create_function(|_, ()| {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            let tibia_minutes = (now % 1440) as i32;
-            // Day (06:00-18:00) = 215, night (00:00-06:00, 18:00-24:00) = 40
-            let light = if tibia_minutes >= 360 && tibia_minutes < 1080 {
-                215u8
-            } else {
-                40u8
-            };
-            Ok(light)
-        })?,
+        lua.create_function(|_, ()| Ok(crate::game::world_clock::now().level()))?,
     )?;
 
     // ── Global combat functions (legacy TFS + Canary compat) ──────
@@ -2254,10 +2233,10 @@ mod tests {
     }
 
     #[test]
-    fn get_world_light_returns_day_or_night() {
+    fn get_world_light_stays_between_night_and_day() {
         let lua = create_lua_state().unwrap();
         let r: u8 = lua.load("return getWorldLight()").eval().unwrap();
-        assert!(r == 215 || r == 40);
+        assert!((40..=250).contains(&r));
     }
 
     #[test]

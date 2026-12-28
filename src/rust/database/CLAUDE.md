@@ -15,6 +15,7 @@ Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal.
 | `migrations.rs` | Roda `data/migrations/N.lua` ao iniciar; reconhece bancos do Canary |
 | `worlds.rs` | Garante a linha deste mundo em `worlds` |
 | `appearance.rs` | Outfits e montarias: storages em memoria, tabelas proprias no banco |
+| `socials.rs` | Relacoes entre contas (`account_socials`): regras e consultas |
 | `schema_tests.rs` | Testes com banco de verdade (`OTR_TEST_DATABASES`) |
 | `fixtures/` | `schema.sql` antigos usados nesses testes. Nao editar |
 
@@ -26,6 +27,7 @@ Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal.
 | `models.rs` | inline structs no C++ |
 | `migrations.rs` | `database/databasemanager.cpp` |
 | `worlds.rs` | `game/worlds/gameworlds.cpp` |
+| `socials.rs` | `protocolgame_socials.cpp` |
 
 ## Pool tuning (connection.rs)
 

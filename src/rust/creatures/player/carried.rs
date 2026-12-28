@@ -79,8 +79,91 @@ impl Player {
         money
     }
 
+    /// Open windows of the inventory, the ones closest to it first.
+    pub(super) fn held_windows(&self) -> Vec<u8> {
+        let mut windows: Vec<(usize, u8)> = Vec::new();
+        for &cid in self.open_containers.keys() {
+            let (mut depth, mut current) = (0, cid);
+            while let Some(window) = self.open_containers.get(&current) {
+                if window.inventory_slot.is_some() {
+                    windows.push((depth, cid));
+                    break;
+                }
+                depth += 1;
+                match window.parent_cid {
+                    Some(parent) if depth <= self.open_containers.len() => current = parent,
+                    _ => break,
+                }
+            }
+        }
+        windows.sort_unstable();
+        windows.into_iter().map(|(_, cid)| cid).collect()
+    }
+
+    /// An open window is a copy of its container. Write what changed in the
+    /// windows back to the inventory.
+    pub(super) fn store_open_windows(&mut self) {
+        for cid in self.held_windows().into_iter().rev() {
+            let window = &self.open_containers[&cid];
+            let items = window.items.clone();
+            let owner = match (window.inventory_slot, window.parent_cid, window.parent_index) {
+                (Some(slot), _, _) => self.inventory.get_mut(usize::from(slot)).and_then(Option::as_mut),
+                (None, Some(parent), Some(index)) => self
+                    .open_containers
+                    .get_mut(&parent)
+                    .and_then(|parent| parent.items.get_mut(index)),
+                _ => None,
+            };
+            if let Some(container) = owner.and_then(|item| item.container.as_mut()) {
+                container.items = items;
+            }
+        }
+    }
+
+    /// The other way round, after the inventory changed. Only loose items may
+    /// have come or gone: the containers inside a container keep their order.
+    pub(super) fn reload_open_windows(&mut self) {
+        let before = self.open_containers.clone();
+        for cid in self.held_windows() {
+            let window = &before[&cid];
+            let mut index = window.parent_index;
+            let owner = match (window.inventory_slot, window.parent_cid, window.parent_index) {
+                (Some(slot), _, _) => self.inventory.get(usize::from(slot)).and_then(Option::as_ref),
+                (None, Some(parent), Some(old_index)) => {
+                    let order = before[&parent]
+                        .items
+                        .iter()
+                        .take(old_index)
+                        .filter(|item| item.container.is_some())
+                        .count();
+                    let found = self.open_containers[&parent]
+                        .items
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, item)| item.container.is_some())
+                        .nth(order);
+                    index = found.map(|(index, _)| index);
+                    found.map(|(_, item)| item)
+                }
+                _ => None,
+            };
+            let items = owner.and_then(|item| item.container.as_ref()).map(|c| c.items.clone());
+            if let (Some(items), Some(window)) = (items, self.open_containers.get_mut(&cid)) {
+                window.items = items;
+                window.parent_index = index;
+            }
+        }
+    }
+
     /// Remove `count` units, or nothing at all when there are not enough.
     pub fn remove_carried_items(&mut self, item_id: u16, count: u32) -> bool {
+        self.store_open_windows();
+        let removed = self.take_carried(item_id, count);
+        self.reload_open_windows();
+        removed
+    }
+
+    fn take_carried(&mut self, item_id: u16, count: u32) -> bool {
         if self.carried_item_count(item_id) < count {
             return false;
         }
@@ -100,13 +183,20 @@ impl Player {
     /// `Game::removeMoney` with `useBalance`). Nothing is taken when the player
     /// does not have it all.
     pub fn pay_with_bank(&mut self, amount: u64) -> bool {
+        self.store_open_windows();
+        let paid = self.pay(amount);
+        self.reload_open_windows();
+        paid
+    }
+
+    fn pay(&mut self, amount: u64) -> bool {
         let carried = self.carried_money();
         if carried.saturating_add(self.balance) < amount {
             return false;
         }
         if amount >= carried {
             for coin in [ITEM_GOLD_COIN, ITEM_PLATINUM_COIN, ITEM_CRYSTAL_COIN] {
-                self.remove_carried_items(coin, self.carried_item_count(coin));
+                self.take_carried(coin, self.carried_item_count(coin));
             }
             self.balance -= amount - carried;
             return true;
@@ -118,7 +208,7 @@ impl Player {
             let coins = due
                 .div_ceil(value)
                 .min(u64::from(self.carried_item_count(coin)));
-            self.remove_carried_items(coin, coins as u32);
+            self.take_carried(coin, coins as u32);
             let paid = coins * value;
             if paid >= due {
                 crate::game::bank_system::gold_to_inventory(self, paid - due);
@@ -175,6 +265,35 @@ mod tests {
         backpack.container = Some(Box::new(container));
         player.inventory[3] = Some(backpack);
         player
+    }
+
+    #[test]
+    fn open_windows_follow_the_inventory() {
+        let mut player = player_with(&[(3031, 30), (2853, 1), (2853, 1)]);
+        let bags = &mut player.inventory[3].as_mut().unwrap().container.as_mut().unwrap().items;
+        for (bag, coins) in bags[1..].iter_mut().zip([10, 20]) {
+            let mut inside = Container::new(2853, 8);
+            inside.items.push(Item::from_type_with_id(0, 3031, coins));
+            bag.container = Some(Box::new(inside));
+        }
+        let mut window = *player.inventory[3].as_ref().unwrap().container.clone().unwrap();
+        window.inventory_slot = Some(3);
+        let mut inner = *window.items[2].container.clone().unwrap();
+        (inner.parent_cid, inner.parent_index) = (Some(0), Some(2));
+        // Something that only the window knows yet.
+        inner.items.push(Item::from_type_with_id(0, 3035, 1));
+        player.open_containers.insert(0, window);
+        player.open_containers.insert(1, inner);
+
+        assert!(player.remove_carried_items(3031, 35));
+        assert_eq!((player.carried_item_count(3031), player.carried_item_count(3035)), (25, 1));
+        assert_eq!(player.open_containers[&0].items.len(), 2);
+        assert_eq!(player.open_containers[&1].parent_index, Some(1));
+        assert_eq!(player.open_containers[&1].items.len(), 2);
+        // The copies do not bring the coins back.
+        assert!(player.pay_with_bank(125));
+        assert_eq!(player.carried_money(), 0);
+        assert!(player.open_containers[&1].items.is_empty());
     }
 
     #[test]

@@ -470,7 +470,7 @@ fn build_monster_list(blacklist: &[u16], player_level: u32, slot_index: u8) -> V
 fn is_valid_prey_candidate(monster: &MonsterType, blacklist: &[u16]) -> bool {
     monster.race_id != 0
         && monster.experience > 0
-        && !monster.is_boss
+        && !monster.is_any_boss()
         && !blacklist.contains(&monster.race_id)
 }
 

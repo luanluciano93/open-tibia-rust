@@ -733,17 +733,9 @@ fn register_enums(lua: &Lua) -> Result<()> {
     set_enum!("WEAPON_QUIVER", 10);
 
     // ── Item types ─────────────────────────────────────────────
-    set_enum!("ITEM_TYPE_DEPOT", 1);
-    set_enum!("ITEM_TYPE_MAILBOX", 2);
-    set_enum!("ITEM_TYPE_TRASHHOLDER", 3);
-    set_enum!("ITEM_TYPE_CONTAINER", 4);
-    set_enum!("ITEM_TYPE_DOOR", 5);
-    set_enum!("ITEM_TYPE_MAGICFIELD", 6);
-    set_enum!("ITEM_TYPE_TELEPORT", 7);
-    set_enum!("ITEM_TYPE_BED", 8);
-    set_enum!("ITEM_TYPE_KEY", 9);
-    set_enum!("ITEM_TYPE_RUNE", 10);
-    set_enum!("ITEM_TYPE_PODIUM", 11);
+    for (value, name) in crate::items::item_type::ITEM_KINDS.iter().enumerate() {
+        set_enum!(format!("ITEM_TYPE_{name}"), value);
+    }
 
     // ── Common item IDs ────────────────────────────────────────
     set_enum!("ITEM_GOLD_COIN", 3031);
@@ -1168,6 +1160,13 @@ fn register_enums(lua: &Lua) -> Result<()> {
     set_enum!("CONST_ME_STUN", 32);
     set_enum!("CONST_ME_SLEEP", 33);
     set_enum!("CONST_ME_WATERCREATURE", 34);
+    set_enum!("LIGHT_STATE_DAY", 0);
+    set_enum!("LIGHT_STATE_NIGHT", 1);
+    set_enum!("LIGHT_STATE_SUNSET", 2);
+    set_enum!("LIGHT_STATE_SUNRISE", 3);
+    set_enum!("FORCED_LIGHT_NONE", 0);
+    set_enum!("FORCED_LIGHT_DAY", 1);
+    set_enum!("FORCED_LIGHT_NIGHT", 2);
     set_enum!("CONST_ME_GROUNDSHAKER", 35);
     set_enum!("CONST_ME_HEARTS", 36);
     set_enum!("CONST_ME_FIREATTACK", 37);

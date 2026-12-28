@@ -578,6 +578,12 @@ pub fn create_kv_ref(lua: &Lua, prefix: String) -> LuaResult<LuaValue> {
         })?,
     )?;
 
+    // Every write already goes to the database at once.
+    kv.set(
+        "persist",
+        lua.create_function(|_, _key: mlua::Variadic<LuaValue>| Ok(true))?,
+    )?;
+
     let keys_prefix = prefix.clone();
     kv.set(
         "keys",
@@ -1826,8 +1832,25 @@ impl LuaUserData for LuaPlayerRef {
 
         methods.add_method("removeExperience", |_, this, xp: u64| {
             with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.experience = p.experience.saturating_sub(xp);
+                if let (Some(player), Some(creature)) =
+                    (w.players.get_mut(&this.0), w.creatures.get_mut(&this.0))
+                {
+                    let old_level = player.level;
+                    player.add_experience(creature, -(xp.min(i64::MAX as u64) as i64));
+                    if player.level < old_level {
+                        creature.health = creature.health_max;
+                        creature.mana = creature.mana_max;
+                        player.health = creature.health;
+                        player.health_max = creature.health_max;
+                        player.mana = creature.mana;
+                        player.mana_max = creature.mana_max;
+                        let text = format!(
+                            "You were downgraded from Level {old_level} to Level {}.",
+                            player.level
+                        );
+                        w.send_text_message(this.0, 19, &text);
+                    }
+                    crate::game::game::send_stats_update(w, this.0);
                 }
             });
             Ok(true)
@@ -3579,6 +3602,31 @@ impl LuaUserData for LuaPlayerRef {
             with_world_mut(|w| {
                 if let Some(p) = w.players.get_mut(&this.0) {
                     p.transferable_coins = p.transferable_coins.saturating_sub(amount);
+                }
+            });
+            Ok(true)
+        });
+
+        // Transferable coins first, then the others; nothing when both are short.
+        methods.add_method("removeTransferableAndTibiaCoins", |_, this, amount: f64| {
+            let amount = amount.max(0.0) as u64;
+            Ok(with_world_mut(|w| {
+                let player = w.players.get_mut(&this.0)?;
+                let transferable = amount.min(player.transferable_coins);
+                player.tibia_coins = player.tibia_coins.checked_sub(amount - transferable)?;
+                player.transferable_coins -= transferable;
+                Some(())
+            })
+            .flatten()
+            .is_some())
+        });
+
+        methods.add_method("addInFightTicks", |_, this, pz_lock: Option<bool>| {
+            with_world_mut(|w| {
+                if let (Some(player), Some(creature)) =
+                    (w.players.get_mut(&this.0), w.creatures.get_mut(&this.0))
+                {
+                    player.add_in_fight_ticks(creature, pz_lock.unwrap_or(false));
                 }
             });
             Ok(true)
@@ -5362,10 +5410,17 @@ impl LuaUserData for LuaPlayerRef {
             Ok(if args.len() > 1 { LuaValue::Boolean(true) } else { LuaValue::Integer(0) })
         });
         methods.add_method("instantSkillWOD", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(true));
+        methods.add_method("wheelUnlockScroll", |_, this, name: String| {
+            Ok(with_world_mut(|w| {
+                w.players
+                    .get_mut(&this.0)
+                    .is_some_and(|player| player.unlock_wheel_scroll(&name))
+            })
+            .unwrap_or(false))
+        });
         methods.add_method("getWheelSpellAdditionalArea", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(false));
         methods.add_method("getWheelSpellAdditionalTarget", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(0u32));
         methods.add_method("getWheelSpellAdditionalDuration", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(0u32));
-        methods.add_method("wheelUnlockScroll", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(true));
 
         // ── setEditHouse ───────────────────────────────────────────────
         methods.add_method("setEditHouse", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(true));
@@ -8315,7 +8370,7 @@ impl LuaUserData for LuaMonsterTypeRef {
             Ok(get_monster_type(&this.0).map_or(false, |mt| mt.is_boss))
         });
         methods.add_method("isBoss", |_, this, ()| {
-            Ok(get_monster_type(&this.0).map_or(false, |mt| mt.is_boss))
+            Ok(get_monster_type(&this.0).is_some_and(|mt| mt.is_any_boss()))
         });
 
         // ── Stats (dual-mode getter/setter, persist to override registry) ──
@@ -11220,6 +11275,27 @@ impl LuaUserData for LuaTileRef {
                 }
             },
         );
+
+        // Tile:getItemByType(ITEM_TYPE_*): the ground and then the items.
+        methods.add_method("getItemByType", |lua, this, kind: u8| {
+            let pos = Position::new(this.x, this.y, this.z);
+            let found = with_world(|w| {
+                let map = w.map.read();
+                let items = &map.get_tile(&pos)?.items;
+                let stack = items.iter().position(|item| {
+                    crate::items::item_type::get_item_type(item.type_id)
+                        .is_some_and(|it| it.kind() == kind)
+                })?;
+                Some((stack, items[stack].type_id, items[stack].subtype.max(1) as u16))
+            })
+            .flatten();
+            match found {
+                Some((stack, type_id, count)) => {
+                    push_item_ref(lua, None, type_id, Some(pos), Some(stack), count)
+                }
+                None => Ok(LuaNil),
+            }
+        });
 
         // Tile:getByName(name) — lookup item on tile by ItemType name.
         // Returns Item userdata if found, nil otherwise. Returning 0 here

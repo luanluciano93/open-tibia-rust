@@ -4,6 +4,7 @@
 
 use crate::enums::item::ItemAttribute;
 use crate::items::item::{AttributeValue, Item, ItemBehavior};
+use crate::io::appearances::get_appearance_flags;
 use crate::items::item_type::{get_item_id_by_name, get_item_type};
 use crate::lua::functions::game_functions::push_tile_ref;
 use crate::lua::world_bridge::{with_world, with_world_mut};
@@ -1135,6 +1136,10 @@ pub fn register_item(lua: &Lua) -> LuaResult<()> {
                         // ref so downstream getCharges/getSubType return correct
                         // values across the transform.
                         let new_type = get_item_type(new_item_id);
+                        if new_type.is_none() && get_appearance_flags(new_item_id).is_none() {
+                            tracing::error!("Item {old_item_id} can not become {new_item_id}: unknown id");
+                            return Ok(LuaNil);
+                        }
                         let is_fluid = new_type.map(|t| t.is_fluid()).unwrap_or(false);
                         let uses_charges = new_type.map(|t| t.uses_charges()).unwrap_or(false);
 

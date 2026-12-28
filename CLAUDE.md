@@ -3,7 +3,7 @@
 Servidor Open Tibia em Rust. **Base C++ de referencia: [Crystal Server](https://github.com/zimbadev/crystalserver)** (protocolo 15.30).
 O codigo foi portado do Canary (15.24), usa o protocolo 15.30 e esta sendo levado para o Crystal: ver
 [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
-**192.198 LOC Rust, 157 arquivos, 5.489 scripts Lua.**
+**200.843 LOC Rust, 176 arquivos, 5.489 scripts Lua.**
 
 ---
 

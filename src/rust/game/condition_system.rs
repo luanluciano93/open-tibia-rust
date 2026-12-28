@@ -765,16 +765,16 @@ fn process_creature_conditions(
                         color: 0,
                     };
                 }
-                let pos_now = world.creatures.get(&creature_id).map(|c| c.position);
-                if let Some(pos_now) = pos_now {
+                let shown = world.creatures.get(&creature_id).map(|c| (c.position, c.shown_light()));
+                if let Some((pos_now, light)) = shown {
                     world.broadcast_in_range(
                         &pos_now,
                         9,
                         7,
                         WorldToPlayerMessage::CreatureLight {
                             creature_id,
-                            level: 0,
-                            color: 0,
+                            level: light.level,
+                            color: light.color,
                         },
                     );
                 }

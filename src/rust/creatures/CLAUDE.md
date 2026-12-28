@@ -45,6 +45,8 @@ creatures/
 | `creature.rs` | `creature.cpp` + `creature.hpp` | Base compartilhada |
 | `player.rs` | `player.cpp` + `player.hpp` | Hot path; muita logica delegada a `game/` |
 | `wheel.rs` | `player_wheel.cpp` + `wheel_gems.cpp` + `io_wheel.cpp` | 47 basic + 94 supreme modifiers + grade persistence |
+| `player/carried.rs` | `player.cpp` + `game.cpp` | Itens e dinheiro carregados; copia das janelas abertas |
+| `player/hotkey_equip.rs` | `game.cpp` (`playerEquipItem`) | Tudo ou nada |
 | `monster/monster.rs` | `monster.cpp` + `monsters.cpp` | Struct + MonsterType registry |
 | `npc/` | `npc.cpp` + `npcs.cpp` | NPC + dialogue handler |
 | `systems/bounty_tasks.rs` | `io/iobountytasks.cpp` | Port completo (Splitmix64 RNG, blob serialize, lazy daily reset) |

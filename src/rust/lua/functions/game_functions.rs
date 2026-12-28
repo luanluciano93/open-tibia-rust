@@ -2,6 +2,7 @@
 //!
 //! ~50 methods matching C++ `src/lua/functions/core/game/game_functions.cpp`.
 
+use crate::game::world_clock::{self, ForcedLight};
 use crate::creatures::creature::Creature;
 use crate::creatures::monster::monster::{Monster, MONSTER_TYPES};
 use crate::creatures::npc::npc::Npc;
@@ -13,11 +14,9 @@ use crate::lua::functions::house_functions::{push_house_ref, push_town_ref};
 use crate::lua::functions::item_functions::push_item_ref;
 use crate::lua::refs::{LuaCreatureRef, LuaMonsterRef, LuaNpcRef, LuaPlayerRef, LuaTileRef};
 use crate::lua::world_bridge::{with_world, with_world_mut};
-use crate::utils::constants::{DAY_LENGTH_SECONDS, LIGHT_DAY_LENGTH};
 use crate::utils::definitions::{Outfit, Position};
 use crate::world::tile::TileItem;
 use mlua::prelude::*;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const ACHIEVEMENTS_BY_ID_REGISTRY: &str = "__achievement_registry_by_id";
 const ACHIEVEMENTS_BY_NAME_REGISTRY: &str = "__achievement_registry_by_name";
@@ -234,15 +233,6 @@ struct NpcSpec {
     outfit: Outfit,
 }
 
-fn current_world_time() -> u32 {
-    let elapsed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-        % DAY_LENGTH_SECONDS as u64;
-    ((elapsed * LIGHT_DAY_LENGTH as u64) / DAY_LENGTH_SECONDS as u64) as u32
-}
-
 fn split_item_counts(item_id: u16, count: u32) -> Vec<u16> {
     let count = count.max(1);
     let stackable = get_item_type(item_id)
@@ -394,7 +384,46 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
     // World info
     game.set(
         "getWorldTime",
-        lua.create_function(|_, ()| Ok(current_world_time()))?,
+        lua.create_function(|_, ()| Ok(world_clock::now().minutes()))?,
+    )?;
+    game.set(
+        "getForcedLight",
+        lua.create_function(|_, ()| Ok(world_clock::now().forced() as u8))?,
+    )?;
+    let force = |mode: ForcedLight| {
+        with_world(|world| world_clock::set_forced_light(world, mode));
+    };
+    game.set(
+        "setForcedLight",
+        lua.create_function(move |_, mode: Option<i64>| {
+            let mode = ForcedLight::from_number(mode.unwrap_or(0));
+            mode.map(force);
+            Ok(mode.is_some())
+        })?,
+    )?;
+    for (name, mode) in [
+        ("forceDay", ForcedLight::Day),
+        ("forceNight", ForcedLight::Night),
+        ("releaseForcedLight", ForcedLight::None),
+    ] {
+        game.set(
+            name,
+            lua.create_function(move |_, ()| {
+                force(mode);
+                Ok(true)
+            })?,
+        )?;
+    }
+    game.set(
+        "setWorldTime",
+        lua.create_function(|_, (hour, minute): (Option<i32>, Option<i32>)| {
+            let (hour, minute) = (hour.unwrap_or(-1), minute.unwrap_or(0));
+            if !(0..24).contains(&hour) || !(0..60).contains(&minute) {
+                return Ok(false);
+            }
+            with_world(|world| world_clock::set_world_time(world, hour * 60 + minute));
+            Ok(true)
+        })?,
     )?;
     game.set(
         "getWorldUpTime",
@@ -1885,6 +1914,8 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
                 "playerOnCombat",
                 "playerOnInventoryUpdate",
                 "playerOnRotateItem",
+                "playerOnStowItem",
+                "playerOnStashWithdraw",
                 "playerOnSoulSealsFight",
                 "monsterOnDropLoot",
                 "monsterPostDropLoot",

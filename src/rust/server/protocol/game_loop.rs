@@ -28,6 +28,8 @@ use crate::world::map::Map;
 use std::sync::Arc;
 use parking_lot::RwLock;
 
+const SESSION_END_LOGOUT: u8 = 0;
+
 /// Shared reference to the game map. Listener and GameWorld both keep an
 /// `Arc::clone` — no deep copy. Reads take a read guard for the duration of
 /// the snapshot they're building.
@@ -476,6 +478,12 @@ pub async fn run_game_loop(
             Err(e) => tracing::warn!("Failed to load inbox for {}: {}", player_name, e),
         }
 
+        match crate::database::queries::load_account_premium_end(pool, row.account_id).await {
+            Ok(end) => player.premium_ends = end,
+            Err(e) => tracing::warn!("Failed to load premium of {}: {}", player_name, e),
+        }
+
+        player.load_wheel_extra_points();
         match crate::database::queries::load_player_wheeldata(pool, row.id).await {
             Ok(wheel_blob) => {
                 if !wheel_blob.is_empty() {
@@ -1462,6 +1470,11 @@ fn build_player_item_rows(player_id: i32, player: &Player) -> Vec<PlayerItemRow>
     rows
 }
 
+/// Rows of loose items, for a delivery to somebody who is offline.
+pub fn build_item_rows(player_id: u32, items: &[Item]) -> Vec<PlayerItemRow> {
+    build_player_item_list_rows(player_id as i32, 0, items)
+}
+
 fn build_player_container_rows(player_id: i32, container: &Container) -> Vec<PlayerItemRow> {
     let mut rows = Vec::new();
     let mut next_sid = 100i32;
@@ -1784,9 +1797,10 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         }
 
         // HotkeyEquip
-        GamePacket::HotkeyEquip { sprite_id, .. } => Some(PlayerToWorldMessage::HotkeyEquip {
+        GamePacket::HotkeyEquip { sprite_id, tier } => Some(PlayerToWorldMessage::HotkeyEquip {
             player_id,
             sprite_id,
+            tier,
         }),
 
         // Forge
@@ -2264,11 +2278,11 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         }
 
         // Friend system action (0x81) — title update
-        GamePacket::FriendSystemAction { state, title_id } => {
+        GamePacket::FriendSystemAction { state, data } => {
             Some(PlayerToWorldMessage::FriendSystemAction {
                 player_id,
                 state,
-                title_id,
+                data,
             })
         }
 
@@ -3345,9 +3359,11 @@ fn convert_to_protocol(
             game_send::send_player_skills(msg, player);
             true
         }
-        WorldToPlayerMessage::Kick { reason: _ } => {
-            msg.write_u8(0x14);
-            msg.write_string("Logout successful.");
+        WorldToPlayerMessage::Kick { notice } => {
+            match notice {
+                Some((message, reason)) => game_send::send_disconnect(msg, message, *reason),
+                None => game_send::send_session_end(msg, SESSION_END_LOGOUT),
+            }
             true
         }
         WorldToPlayerMessage::PlayerDeath { .. } => {
