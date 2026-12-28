@@ -30,6 +30,7 @@ pub mod spatial_index;
 pub mod spell_cast;
 pub mod spell_registry;
 pub mod stance_system;
+pub mod stash;
 pub mod team_finder;
 pub mod tick;
 

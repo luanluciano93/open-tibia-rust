@@ -1104,6 +1104,7 @@ mod tests {
             can_push_items: false,
             can_push_creatures: false,
             is_boss: false,
+            is_bosstiary: false,
             respawn_type: 0,
             corpse_id: 0,
             change_target_interval_ms: 0,

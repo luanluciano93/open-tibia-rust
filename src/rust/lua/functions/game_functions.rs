@@ -1885,6 +1885,8 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
                 "playerOnCombat",
                 "playerOnInventoryUpdate",
                 "playerOnRotateItem",
+                "playerOnStowItem",
+                "playerOnStashWithdraw",
                 "playerOnSoulSealsFight",
                 "monsterOnDropLoot",
                 "monsterPostDropLoot",

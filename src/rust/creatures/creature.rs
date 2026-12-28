@@ -65,6 +65,7 @@ pub struct Creature {
     // Appearance
     pub outfit: Outfit,
     pub light: LightInfo,
+    pub mount_light: LightInfo,
     pub skull: Skull,
     pub party_shield: u8,       // C++ PartyShields_t — relative to viewer
     pub guild_emblem: u8,       // C++ GuildEmblems_t — relative to viewer (default, overridden per-viewer)
@@ -165,6 +166,11 @@ pub struct Creature {
 }
 
 impl Creature {
+    /// The stronger of the own light and the one of the mount.
+    pub fn shown_light(&self) -> LightInfo {
+        if self.mount_light.level > self.light.level { self.mount_light } else { self.light }
+    }
+
     pub fn new(id: CreatureId, name: String, creature_type: CreatureType) -> Self {
         Self {
             id,
@@ -180,6 +186,7 @@ impl Creature {
             base_speed: 220,
             outfit: Outfit::default(),
             light: LightInfo::default(),
+            mount_light: LightInfo::default(),
             skull: Skull::None,
             party_shield: 0,
             guild_emblem: 0,

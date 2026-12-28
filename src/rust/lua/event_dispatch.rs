@@ -1310,6 +1310,12 @@ pub fn make_item_ref_pub(lua: &Lua, item_id: u16, pos: (u16, u16, u8)) -> LuaVal
     make_item_ref(lua, item_id, pos)
 }
 
+/// Item that is nowhere any more: it went to the stash.
+pub fn make_stowed_item_ref(lua: &Lua, item_id: u16, count: u32) -> LuaValue {
+    let count = count.min(u32::from(u16::MAX)) as u16;
+    push_item_ref(lua, None, item_id, None, None, count).unwrap_or(LuaNil)
+}
+
 fn make_pos_table(lua: &Lua, x: u16, y: u16, z: u8) -> LuaValue {
     match crate::lua::functions::position_functions::make_position_table(
         lua,

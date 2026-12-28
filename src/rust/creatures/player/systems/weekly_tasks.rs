@@ -397,7 +397,7 @@ impl PlayerWeeklyTasks {
                     .filter(|(_, mt)| {
                         mt.experience > 0
                             && mt.race_id > 0
-                            && !mt.is_boss
+                            && !mt.is_any_boss()
                             && match difficulty {
                                 0 => mt.experience <= 100,
                                 1 => mt.experience <= 500,

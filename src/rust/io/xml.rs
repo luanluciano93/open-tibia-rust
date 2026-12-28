@@ -493,6 +493,17 @@ fn parse_item_attribute(
         "extradef" => item.extra_defense = val_str.parse().unwrap_or(0),
         "armor" => item.armor = val_str.parse().unwrap_or(0),
         "hitchance" => item.hit_chance = val_str.parse().unwrap_or(0),
+        "meleeattackeffect" => {
+            item.melee_swing = match val_str.to_ascii_lowercase().trim_end_matches("attack") {
+                "sword" => 1,
+                "club" => 2,
+                "axe" => 3,
+                "fist" => 4,
+                "monkstaff" => 5,
+                "monkdaggers" => 6,
+                _ => 0,
+            }
+        }
         "range" => item.shoot_range = val_str.parse().unwrap_or(0),
         "speed" => {
             let v: i16 = val_str.parse().unwrap_or(0);
@@ -914,6 +925,8 @@ pub struct MountData {
     pub premium: bool,
     pub from_store: bool,   // true se type="store"
     pub mount_type: String, // "quest", "store", "arena", or ""
+    /// Light of the rider while mounted.
+    pub light: crate::utils::definitions::LightInfo,
 }
 
 /// Global outfit registry (loaded once at startup).
@@ -1006,12 +1019,29 @@ pub fn load_mounts(path: &Path) -> Result<Vec<MountData>> {
     let mut reader = Reader::from_str(&content);
     reader.config_mut().trim_text(true);
 
-    let mut mounts = Vec::new();
+    let mut mounts: Vec<MountData> = Vec::new();
     let mut buf = Vec::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Empty(e)) if e.name().as_ref() == b"mount" => {
+            Ok(Event::Empty(e) | Event::Start(e))
+                if matches!(e.name().as_ref(), b"mount" | b"light") =>
+            {
+                if e.name().as_ref() == b"light" {
+                    let attribute = |name: &str| {
+                        e.try_get_attribute(name)
+                            .ok()
+                            .flatten()
+                            .and_then(|attr| std::str::from_utf8(&attr.value).ok()?.parse::<i32>().ok())
+                    };
+                    if let Some(mount) = mounts.last_mut() {
+                        mount.light = crate::utils::definitions::LightInfo {
+                            level: attribute("level").unwrap_or(0).clamp(0, 255) as u8,
+                            color: attribute("color").unwrap_or(215).clamp(0, 255) as u8,
+                        };
+                    }
+                    continue;
+                }
                 let mut id = 0u16;
                 let mut name = String::new();
                 let mut client_id = 0u16;
@@ -1045,6 +1075,7 @@ pub fn load_mounts(path: &Path) -> Result<Vec<MountData>> {
                         premium,
                         from_store,
                         mount_type,
+                        light: Default::default(),
                     });
                 }
             }
@@ -1380,6 +1411,21 @@ mod tests {
     fn test_load_outfits_file_not_found() {
         let path = Path::new("/tmp/nonexistent_outfits.xml");
         assert!(load_outfits(path).is_err());
+    }
+
+    #[test]
+    fn mounts_carry_their_light() {
+        let xml = r#"<mounts>
+            <mount id="1" clientid="368" name="A" type="quest"/>
+            <mount id="2" clientid="369" name="B" type="quest">
+                <light level="7"/>
+            </mount>
+            <mount id="3" clientid="370" name="C" type="quest"><light level="900" color="33"/></mount>
+        </mounts>"#;
+        let mounts = load_mounts(&write_temp_file("mounts_light", xml)).unwrap();
+        let light = |i: usize| (mounts[i].light.level, mounts[i].light.color);
+        assert_eq!(mounts.len(), 3);
+        assert_eq!([light(0), light(1), light(2)], [(0, 0), (7, 215), (255, 33)]);
     }
 
     #[test]
@@ -1901,6 +1947,7 @@ mod tests {
             id: 1,
             name: "Foo".into(),
             client_id: 500,
+            light: Default::default(),
             speed: 20,
             premium: false,
             from_store: false,

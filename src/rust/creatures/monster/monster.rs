@@ -293,7 +293,10 @@ pub struct MonsterType {
     pub is_hostile: bool,
     pub can_push_items: bool,
     pub can_push_creatures: bool,
+    /// The `rewardBoss` flag.
     pub is_boss: bool,
+    /// Listed in the Bosstiary.
+    pub is_bosstiary: bool,
     pub respawn_type: u8,
     pub corpse_id: u16,
     pub change_target_interval_ms: u32,
@@ -382,6 +385,11 @@ pub struct SummonBlock {
 }
 
 impl MonsterType {
+    /// C++ `MonsterType::isBoss`.
+    pub fn is_any_boss(&self) -> bool {
+        self.is_boss || self.is_bosstiary
+    }
+
     /// Lower bound (50ms = one tick) defends against zero/near-zero intervals
     /// that would burn CPU on each tick. Upper bound (10000ms = 10s) defends
     /// against runaway slow attacks from corrupted XML/Lua data; no real
@@ -835,7 +843,7 @@ impl Monster {
         if self.is_reward_boss {
             return true;
         }
-        get_monster_type(&self.type_name).map_or(false, |mt| mt.is_boss)
+        get_monster_type(&self.type_name).is_some_and(MonsterType::is_any_boss)
     }
 
     /// Set the runtime reward-boss override flag.
@@ -1331,6 +1339,7 @@ mod tests {
             can_push_items: false,
             can_push_creatures: false,
             is_boss: false,
+            is_bosstiary: false,
             respawn_type: 0,
             corpse_id: 0,
             change_target_interval_ms: 0,
@@ -1987,6 +1996,7 @@ mod tests {
             can_push_items: false,
             can_push_creatures: false,
             is_boss: false,
+            is_bosstiary: false,
             respawn_type: 0,
             corpse_id: 0,
             change_target_interval_ms: 0,
@@ -2075,6 +2085,7 @@ mod tests {
             can_push_items: false,
             can_push_creatures: false,
             is_boss: false,
+            is_bosstiary: false,
             respawn_type: 0,
             corpse_id: 0,
             change_target_interval_ms: 0,
@@ -2207,6 +2218,7 @@ fn parse_monster_type(name: &str, table: &mlua::Table) -> MonsterType {
             .as_ref()
             .and_then(|inner| inner.get::<bool>("rewardBoss").ok())
             .unwrap_or(false),
+        is_bosstiary: table.get::<mlua::Table>("bosstiary").is_ok(),
         respawn_type: 0,
         corpse_id: table.get::<u16>("corpse").unwrap_or(0),
         change_target_interval_ms: change_target

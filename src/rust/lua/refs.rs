@@ -8339,7 +8339,7 @@ impl LuaUserData for LuaMonsterTypeRef {
             Ok(get_monster_type(&this.0).map_or(false, |mt| mt.is_boss))
         });
         methods.add_method("isBoss", |_, this, ()| {
-            Ok(get_monster_type(&this.0).map_or(false, |mt| mt.is_boss))
+            Ok(get_monster_type(&this.0).is_some_and(|mt| mt.is_any_boss()))
         });
 
         // ── Stats (dual-mode getter/setter, persist to override registry) ──

@@ -28,6 +28,8 @@ use crate::world::map::Map;
 use std::sync::Arc;
 use parking_lot::RwLock;
 
+const SESSION_END_LOGOUT: u8 = 0;
+
 /// Shared reference to the game map. Listener and GameWorld both keep an
 /// `Arc::clone` — no deep copy. Reads take a read guard for the duration of
 /// the snapshot they're building.
@@ -3356,9 +3358,11 @@ fn convert_to_protocol(
             game_send::send_player_skills(msg, player);
             true
         }
-        WorldToPlayerMessage::Kick { reason: _ } => {
-            msg.write_u8(0x14);
-            msg.write_string("Logout successful.");
+        WorldToPlayerMessage::Kick { notice } => {
+            match notice {
+                Some((message, reason)) => game_send::send_disconnect(msg, message, *reason),
+                None => game_send::send_session_end(msg, SESSION_END_LOGOUT),
+            }
             true
         }
         WorldToPlayerMessage::PlayerDeath { .. } => {

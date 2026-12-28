@@ -127,6 +127,8 @@ pub struct ItemType {
     pub extra_defense: i16,
     pub armor: i16,
     pub hit_chance: i8,
+    /// `meleeAttackEffect` as the weapon type of the swing (0 = by weapon).
+    pub melee_swing: u8,
     pub shoot_range: u8,
     pub speed: i16,
     pub slot_position: u32,
@@ -223,6 +225,7 @@ impl Default for ItemType {
             extra_defense: 0,
             armor: 0,
             hit_chance: 0,
+            melee_swing: 0,
             shoot_range: 0,
             speed: 0,
             slot_position: 0,

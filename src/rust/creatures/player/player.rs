@@ -493,8 +493,10 @@ impl Player {
     pub const STORE_INBOX_SLOT: u8 = 11;
     pub const STORE_INBOX_ITEM_ID: u16 = 23396;
     pub const DEPOT_INBOX_ITEM_ID: u16 = 12902;
-    /// C++ `Inbox::maxInboxItems`; the 30 slots of the client are one page.
-    pub const DEPOT_INBOX_CAPACITY: u16 = u16::MAX;
+    /// One page of the inbox in the client.
+    pub const DEPOT_INBOX_CAPACITY: u16 = 30;
+    /// C++ `Inbox::maxInboxItems`.
+    pub const MAX_INBOX_ITEMS: u16 = u16::MAX;
 
     pub fn new(creature_id: CreatureId, account_id: AccountId) -> Self {
         Self {
@@ -530,10 +532,13 @@ impl Player {
             open_containers: std::collections::HashMap::new(),
             next_container_cid: 0,
             depot_items: Vec::new(),
-            depot_inbox: Container::new(
-                Self::DEPOT_INBOX_ITEM_ID as ItemId,
-                Self::DEPOT_INBOX_CAPACITY,
-            ),
+            depot_inbox: Container {
+                max_size: Self::MAX_INBOX_ITEMS,
+                ..Container::new(
+                    Self::DEPOT_INBOX_ITEM_ID as ItemId,
+                    Self::DEPOT_INBOX_CAPACITY,
+                )
+            },
             storage: HashMap::new(),
             spell_cooldowns: HashMap::new(),
             spell_group_cooldowns: HashMap::new(),
@@ -1347,6 +1352,13 @@ impl Player {
         let mut total = Abilities::default();
         let mut total_armor: i32 = 0;
         let mut total_defense: i32 = 0;
+        // Part of the damage that is left, by element (`multiplyElementalProtection`).
+        let mut damage_left = [1.0f64; crate::items::abilities::COMBAT_COUNT];
+        let mut protect = |absorb: &[i16; crate::items::abilities::COMBAT_COUNT]| {
+            for (left, percent) in damage_left.iter_mut().zip(absorb) {
+                *left *= 1.0 - f64::from(*percent) / 100.0;
+            }
+        };
 
         // Iterate equipped slots (1=Head through 10=Ammo, skip 0=Whereever and 11=StoreInbox)
         for slot in Self::FIRST_INVENTORY_SLOT..=10 {
@@ -1362,6 +1374,7 @@ impl Player {
                 // Merge abilities from the item type
                 if let Some(ref abilities) = it.abilities {
                     total.merge(abilities);
+                    protect(&abilities.absorb_percent);
                 }
             }
 
@@ -1370,12 +1383,28 @@ impl Player {
                 if let Some((imbuement_id, duration)) = slot_data {
                     if *duration > 0 {
                         if let Some(imbuement) = crate::game::imbuement_system::get_imbuement(*imbuement_id) {
+                            let before = total.absorb_percent;
                             crate::game::imbuement_system::apply_imbuement_to_abilities(
                                 &imbuement, &mut total,
                             );
+                            let mut own = total.absorb_percent;
+                            own.iter_mut().zip(before).for_each(|(now, old)| *now -= old);
+                            protect(&own);
                         }
                     }
                 }
+            }
+        }
+
+        // Added up, or each source over what the others let through.
+        if crate::config::get_boolean("multiplyElementalProtection") {
+            for (percent, left) in total.absorb_percent.iter_mut().zip(damage_left) {
+                *percent = ((1.0 - left) * 100.0).round() as i16;
+            }
+        } else {
+            let lowest = crate::config::get_integer("minElementalResistance").min(0) as i16;
+            for percent in &mut total.absorb_percent {
+                *percent = (*percent).clamp(lowest, 100);
             }
         }
 

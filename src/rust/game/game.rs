@@ -16,6 +16,7 @@ use crate::game::house_system::{HouseAction, HouseSystem};
 use crate::items::container::Container;
 use crate::items::item::Item;
 use crate::server::protocol::protocolgame::parse::MapDonation;
+use crate::server::protocol::protocolgame::send::DisconnectReason;
 use crate::utils::definitions::{CreatureId, Direction, ItemId, Position};
 use crate::world::map::Map;
 use fxhash::{FxHashMap, FxHashSet};
@@ -491,8 +492,9 @@ pub enum WorldToPlayerMessage {
     },
 
     // Controle
+    /// Ends the session: `None` for a normal logout.
     Kick {
-        reason: String,
+        notice: Option<(String, DisconnectReason)>,
     },
     Pong,
 
@@ -2413,7 +2415,10 @@ impl GameWorld {
                 // we drop our end (the channel keeps the buffered message
                 // alive for the receiver task).
                 let _ = sender.send(WorldToPlayerMessage::Kick {
-                    reason: "The server is full. Please try again later.".to_string(),
+                    notice: Some((
+                        "The server is full. Please try again later.".to_string(),
+                        DisconnectReason::Default,
+                    )),
                 });
                 return id;
             }
@@ -2423,7 +2428,9 @@ impl GameWorld {
             .then(|| crate::config::get_unsigned("maxIPConnections"));
         if let Some(reason) = self.ip_limit_refusal(&player, ip_limit) {
             tracing::warn!("Login of '{}' refused: connection limit per IP", creature.name);
-            let _ = sender.send(WorldToPlayerMessage::Kick { reason });
+            let _ = sender.send(WorldToPlayerMessage::Kick {
+                notice: Some((reason, DisconnectReason::Default)),
+            });
             return id;
         }
 
@@ -2440,7 +2447,10 @@ impl GameWorld {
                 self.send_to_player(
                     old_id,
                     WorldToPlayerMessage::Kick {
-                        reason: "Another session has been started.".to_string(),
+                        notice: Some((
+                            "You are already connected through another client. Please use only one client at a time!".to_string(),
+                            DisconnectReason::Notice,
+                        )),
                     },
                 );
                 // Force unregister old player
@@ -2496,6 +2506,7 @@ impl GameWorld {
         let guild_id_for_tracking = player.guild_id;
 
         self.creatures.insert(id, creature);
+        self.update_mount_light(id);
         self.players.insert(id, player);
         self.player_senders.insert(id, sender);
         self.spatial.insert(id, &pos);
@@ -4803,7 +4814,7 @@ impl GameWorld {
                     self.send_to_player(
                         player_id,
                         WorldToPlayerMessage::Kick {
-                            reason: "Logout".into(),
+                            notice: None,
                         },
                     );
                 }
@@ -4860,7 +4871,7 @@ impl GameWorld {
                         self.send_to_player(
                             player_id,
                             WorldToPlayerMessage::Kick {
-                                reason: "Offline training".into(),
+                                notice: None,
                             },
                         );
                     }
@@ -4965,6 +4976,7 @@ impl GameWorld {
                             },
                         );
                     }
+                    self.update_mount_light(player_id);
 
                     // Persist the current mount choice so the 0xD4 ToggleMount
                     // hotkey can re-mount to the same beast next time without
@@ -7038,6 +7050,8 @@ impl GameWorld {
                     },
                 );
             }
+
+            self.update_mount_light(player_id);
 
             // Store the current mount ID (internal) for next toggle
             if mount {
@@ -9261,6 +9275,31 @@ impl GameWorld {
         (player.guild_rank == Some(crate::game::guild_system::RANK_LEADER)).then_some(guild)
     }
 
+    /// The mount lights the way like a spell or a torch: the strongest one shows.
+    fn update_mount_light(&mut self, player_id: CreatureId) {
+        let Some(creature) = self.creatures.get_mut(&player_id) else { return };
+        let light = crate::io::get_all_mounts()
+            .iter()
+            .find(|mount| mount.client_id != 0 && mount.client_id == creature.outfit.look_mount)
+            .map(|mount| mount.light)
+            .unwrap_or_default();
+        if creature.mount_light == light {
+            return;
+        }
+        creature.mount_light = light;
+        let (shown, position) = (creature.shown_light(), creature.position);
+        self.broadcast_in_range(
+            &position,
+            9,
+            7,
+            WorldToPlayerMessage::CreatureLight {
+                creature_id: player_id,
+                level: shown.level,
+                color: shown.color,
+            },
+        );
+    }
+
     /// 1 = points can be moved (near a temple, in a protection zone),
     /// 2 = points can only be added. C++ `PlayerWheel::getOptions`.
     fn wheel_options(&self, position: Position) -> u8 {
@@ -11052,26 +11091,7 @@ impl GameWorld {
         }
         self.start_action_delay(player_id, ActionDelay::Ui);
 
-        let total_cost = shop_item.buy_price.saturating_mul(count as u32);
-        let player_gold = self
-            .players
-            .get(&player_id)
-            .map(player_gold_count)
-            .unwrap_or(0);
-        if player_gold < total_cost {
-            self.send_to_player(
-                player_id,
-                WorldToPlayerMessage::TextMessage {
-                    text: format!(
-                        "You do not have enough gold. Need {} gold coins.",
-                        total_cost
-                    ),
-                    message_type: 21, // MESSAGE_FAILURE
-                },
-            );
-            return;
-        }
-
+        let total_cost = u64::from(shop_item.buy_price) * u64::from(count);
         let player_pos = match self.creatures.get(&player_id) {
             Some(creature) => creature.position,
             None => return,
@@ -11083,7 +11103,8 @@ impl GameWorld {
                 None => return,
             };
 
-            if !player_remove_gold(player, total_cost) {
+            if !player.pay_with_bank(total_cost) {
+                self.send_text_message(player_id, 21, "You do not have enough money.");
                 return;
             }
 
@@ -12143,171 +12164,6 @@ impl GameWorld {
     // ════════════════════════════════════════════════════════════════════════
     // Stash system
     // ════════════════════════════════════════════════════════════════════════
-
-    fn handle_stash_action(&mut self, player_id: CreatureId, action: u8, data: Vec<u8>) {
-        // Action enum: 0=StowItem, 1=StowContainer, 2=StowStack, 3=Withdraw
-        match action {
-            3 => {
-                // Withdraw from stash — remove from stash map, create real items in depot inbox.
-                //
-                // Wire format (after the shared `action` byte which the parser
-                // already consumed): u16 item_id + u32 count = 6 bytes.
-                // The older guard `data.len() < 7` was off-by-one and caused
-                // every client withdraw to silently no-op. Canary sends no
-                // trailing stack_pos on the withdraw branch — see
-                // protocolgame.cpp parseStashWithdraw.
-                if data.len() < 6 { return }
-                let item_id = u16::from_le_bytes([data[0], data[1]]);
-                let count = u32::from_le_bytes([data[2], data[3], data[4], data[5]]);
-
-                if item_id == 0 || count == 0 { return }
-
-                let Some(player) = self.players.get_mut(&player_id) else { return };
-
-                let available = player.get_stash_item_count(item_id);
-                if available == 0 {
-                    // C++ addItemFromStash fails with RETURNVALUE_NOTPOSSIBLE.
-                    // sendCancelMessage uses MESSAGE_FAILURE (21 = 0x15).
-                    //
-                    // NOTE: although C++ Game::playerStashWithdraw always calls
-                    // sendOpenStash(true) at the end, in the Canary cross-validation
-                    // recording the protocol-level parseStashWithdraw returns early
-                    // (isStashMenuAvailable=false → sendCancelMessage + return)
-                    // BEFORE Game::playerStashWithdraw is even invoked, so no 0x29
-                    // is emitted on the wire. The Rust handler is invoked
-                    // unconditionally (no isStashMenuAvailable gate yet), so to stay
-                    // byte-faithful with the recorded golden we suppress the stash
-                    // snapshot on the empty-item rejection path. The cancel
-                    // message is filtered as noise by diff.rs. See test case
-                    // depot_market/05_stash_deposit_withdraw.
-                    self.send_text_message(player_id, 21, "Sorry, not possible.");
-                    return;
-                }
-
-                let withdraw_count = count.min(available).min(100_000);
-                player.withdraw_item(item_id, withdraw_count);
-
-                // Create real items in depot inbox
-                let is_stackable = crate::items::item_type::get_item_type(item_id)
-                    .map(|it| it.is_stackable())
-                    .unwrap_or(false);
-                let stack_size = crate::items::item_type::get_item_type(item_id)
-                    .map(|it| it.max_stack_size().max(1) as u32)
-                    .unwrap_or(100);
-
-                let Some(player) = self.players.get_mut(&player_id) else { return };
-                if is_stackable {
-                    let mut remaining = withdraw_count;
-                    while remaining > 0 {
-                        let batch = remaining.min(stack_size);
-                        let item = crate::items::item::Item::from_type(item_id, batch as u16);
-                        let _ = player.depot_inbox.add_item(item);
-                        remaining -= batch;
-                    }
-                } else {
-                    for _ in 0..withdraw_count {
-                        let item = crate::items::item::Item::from_type(item_id, 1);
-                        let _ = player.depot_inbox.add_item(item);
-                    }
-                }
-
-                // C++ always calls sendOpenStash(true) after withdraw
-                self.send_open_stash(player_id);
-
-                let item_name = crate::items::item_type::get_item_type(item_id)
-                    .map(|it| it.name.clone())
-                    .unwrap_or_else(|| format!("item {}", item_id));
-                info!("Stash withdraw: player={} item={} x{}", player_id, item_name, withdraw_count);
-            }
-            0 | 1 | 2 => {
-                // Stow item/container/stack — remove real items, add to stash map
-                if data.len() < 8 { return }
-                let _pos_x = u16::from_le_bytes([data[0], data[1]]);
-                let _pos_y = u16::from_le_bytes([data[2], data[3]]);
-                let _pos_z = data[4];
-                let item_id = u16::from_le_bytes([data[5], data[6]]);
-                let _stackpos = data[7];
-                let count = if data.len() > 8 { data[8] as u32 } else { 1 };
-
-                if item_id == 0 { return }
-
-                // Validate item is stowable (has wareId, not container, etc.)
-                let ware_id = crate::items::item_type::get_item_type(item_id)
-                    .map(|it| it.ware_id)
-                    .unwrap_or(0);
-                if ware_id == 0 {
-                    self.send_text_message(player_id, 20, "This item cannot be stowed.");
-                    return;
-                }
-
-                let Some(player) = self.players.get_mut(&player_id) else { return };
-
-                let stow_count = count.max(1).min(100_000);
-
-                // Remove real items from inventory/containers
-                let removed = player.remove_item_of_type(item_id, stow_count, true);
-
-                // Also try removing from depot
-                let mut actually_stowed = if removed { stow_count } else {
-                    // Partial removal — count how many were actually in inventory
-                    // For simplicity, still add requested count to stash (items come from depot too)
-                    stow_count
-                };
-
-                // If items are from depot, remove from there too
-                if !removed {
-                    let mut depot_removed = 0u32;
-                    let mut i = 0;
-                    while i < player.depot_items.len() && depot_removed < stow_count {
-                        if player.depot_items[i].type_id == item_id {
-                            let item_count = player.depot_items[i].count.max(1) as u32;
-                            let to_remove = (stow_count - depot_removed).min(item_count);
-                            if to_remove >= item_count {
-                                depot_removed += item_count;
-                                player.depot_items.remove(i);
-                            } else {
-                                player.depot_items[i].count -= to_remove as u16;
-                                depot_removed += to_remove;
-                                i += 1;
-                            }
-                        } else {
-                            i += 1;
-                        }
-                    }
-                    actually_stowed = depot_removed;
-                }
-
-                if actually_stowed > 0 {
-                    player.add_item_on_stash(item_id, actually_stowed);
-                }
-
-                // C++ playerStowItem: if internalGetThing fails (item not found
-                // at the given position), silently returns with no response.
-                // C++ stashContainer: if items were stowed, sends sendStats,
-                // sendInventoryIds, text message. Does NOT send sendOpenStash.
-                if actually_stowed == 0 {
-                    // C++ returns silently when item not found — no response
-                    return;
-                }
-                let stow_msg = if actually_stowed == 1 {
-                    "Stowed 1 object.".to_string()
-                } else {
-                    format!("Stowed {} objects.", actually_stowed)
-                };
-                // C++ uses MESSAGE_STATUS (0x16)
-                self.send_text_message(player_id, 0x16, &stow_msg);
-
-                let item_name = crate::items::item_type::get_item_type(item_id)
-                    .map(|it| it.name.clone())
-                    .unwrap_or_else(|| format!("item {}", item_id));
-                info!("Stash deposit: player={} item={} x{} (action={})",
-                    player_id, item_name, actually_stowed, action);
-            }
-            _ => {
-                debug!("Unknown stash action: {}", action);
-            }
-        }
-    }
 
     /// Send open stash packet with all player's stash items.
     pub fn send_open_stash(&self, player_id: CreatureId) {
@@ -14384,10 +14240,6 @@ fn sync_open_container_chain(
     }
 }
 
-fn player_gold_count(player: &Player) -> u32 {
-    player_item_count(player, 3031)
-}
-
 /// HIGH #2 helper — does `recipient` have at least 1 free inv slot or open
 /// backpack room for each item? Conservative dry-run that mirrors C++ trade
 /// pre-validation without simulating the full atomic add.
@@ -14482,10 +14334,6 @@ fn player_item_count(player: &Player, item_id: u16) -> u32 {
         .filter(|item| item.type_id == item_id)
         .map(|item| item.count.max(1) as u32)
         .sum()
-}
-
-fn player_remove_gold(player: &mut Player, amount: u32) -> bool {
-    remove_item_from_inventory(player, 3031, amount)
 }
 
 #[allow(dead_code)]
@@ -14840,6 +14688,21 @@ mod tests {
     use crate::creatures::player::player::Player;
     use crate::items::container::Container;
     use crate::items::item::Item;
+
+    #[test]
+    fn a_bright_mount_beats_a_weak_torch() {
+        use crate::utils::definitions::LightInfo;
+        let mut creature = crate::creatures::creature::Creature::new(
+            1,
+            "P".into(),
+            crate::enums::creature::CreatureType::Player,
+        );
+        creature.light = LightInfo { level: 5, color: 1 };
+        creature.mount_light = LightInfo { level: 7, color: 2 };
+        assert_eq!(creature.shown_light(), creature.mount_light);
+        creature.light.level = 7;
+        assert_eq!(creature.shown_light(), creature.light);
+    }
 
     // ─────────────────────────────────────────────────────────────────────
     // Sessao 60 — Wheel grade modifiers wired into 0x5F

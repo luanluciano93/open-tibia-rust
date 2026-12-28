@@ -724,8 +724,9 @@ rateWeaponProficiency = 1
 exivaRestrictionsOnlyOptionalWorlds = true
 maxExivaWhitelist = 100
 
--- Elemental protection: today the values are added, as with false (stage 6)
-multiplyElementalProtection = false
+-- NOTE: multiplyElementalProtection: true = the protection of each item and imbuement
+-- applies over what the others let through; false = they are added up
+multiplyElementalProtection = true
 
 -- Combat, party and item delays (stage 7)
 fieldOwnershipDuration = 5 * 1000

@@ -17,6 +17,7 @@ use crate::database::queries;
 use crate::network::message::NetworkMessage;
 use crate::network::output::OutputMessage;
 use crate::server::connection::Connection;
+use crate::server::protocol::protocolgame::send::{send_disconnect, DisconnectReason};
 use anyhow::{bail, Context, Result};
 use std::time::Duration;
 use tracing::{debug, info};
@@ -33,6 +34,9 @@ const GAME_LOGIN_TIMEOUT: Duration = Duration::from_secs(10);
 /// the RSA block. `1281` ≈ Tibia 12.81, the cutoff documented in TibiaTrace
 /// and in C++ `protocolgame.cpp` `parseLoginInfo`.
 const LOGIN_EXTENDED_LAYOUT_MIN_PROTOCOL: u16 = 1281;
+
+/// Older clients use other opcodes.
+const MIN_PROTOCOL: u16 = 1100;
 
 // Re-export parse + send for backward compatibility
 pub use super::protocolgame::parse::{parse_packet, GamePacket};
@@ -59,6 +63,18 @@ struct PendingGameLogin {
     operating_system: u16,
 }
 
+/// A refusal that the client shows to the player.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+struct LoginRefused {
+    message: String,
+    reason: DisconnectReason,
+}
+
+fn refused(message: impl Into<String>) -> anyhow::Error {
+    LoginRefused { message: message.into(), reason: DisconnectReason::Default }.into()
+}
+
 /// Handle game login — auto-detects protocol format.
 ///
 /// New protocol (Canary 14.x+):
@@ -76,7 +92,14 @@ struct PendingGameLogin {
 /// could exhaust spawned tasks/DB connections by stalling indefinitely.
 pub async fn handle_game_login(conn: &mut Connection, rsa: &RsaManager) -> Result<GameLoginResult> {
     match tokio::time::timeout(GAME_LOGIN_TIMEOUT, handle_game_login_inner(conn, rsa)).await {
-        Ok(result) => result,
+        Ok(result) => {
+            if let Some(refused) = result.as_ref().err().and_then(|e| e.downcast_ref::<LoginRefused>()) {
+                let mut msg = OutputMessage::new();
+                send_disconnect(&mut msg, &refused.message, refused.reason);
+                conn.send_message(&mut msg).await?;
+            }
+            result
+        }
         Err(_) => bail!(
             "game login handshake exceeded {}s — closing slow/stalled connection",
             GAME_LOGIN_TIMEOUT.as_secs()
@@ -152,7 +175,7 @@ async fn handle_game_login_inner(
         &buf[..end]
     );
 
-    finalize_login(parse_login_payload(&mut msg, conn, rsa)?).await
+    finalize_login(parse_login_payload(&mut msg, conn, rsa, &challenge)?).await
 }
 
 /// Parse the login payload (works for both old and new protocol formats).
@@ -160,6 +183,7 @@ fn parse_login_payload(
     msg: &mut NetworkMessage,
     conn: &mut Connection,
     rsa: &RsaManager,
+    challenge: &Challenge,
 ) -> Result<PendingGameLogin> {
     let first_byte = msg.read_u8()?;
     debug!("First byte: 0x{:02X}", first_byte);
@@ -171,14 +195,7 @@ fn parse_login_payload(
     // ── Client version validation (C++ CLIENT_VERSION check) ──
     // Accept protocol versions 1100+ (Tibia 11.x through 15.x clients).
     // Reject ancient clients that would send incompatible opcodes.
-    // Done BEFORE the optional fields so we don't waste cycles parsing a
-    // bogus payload from an unsupported client.
-    if protocol_version < 1100 {
-        bail!(
-            "Unsupported protocol version {} (minimum 1100)",
-            protocol_version
-        );
-    }
+    // The refusal waits for the XTEA key below.
 
     // ── Optional fields appended by Tibia 12.81+ clients ──
     // The exact layout depends on `protocol_version`, NOT on a "remaining
@@ -237,6 +254,19 @@ fn parse_login_payload(
     let _gm_flag = rsa_msg.read_u8()?;
     let session_key = rsa_msg.read_string()?;
     let character_name = rsa_msg.read_string()?;
+
+    if protocol_version < MIN_PROTOCOL {
+        return Err(LoginRefused {
+            message: "Your client is outdated. Please update it.".into(),
+            reason: DisconnectReason::Outdated,
+        }
+        .into());
+    }
+    // The answer to the challenge proves that this packet was not recorded.
+    let answer = (rsa_msg.read_u32()?, rsa_msg.read_u8()?);
+    if answer != (challenge.timestamp, challenge.random) {
+        bail!("wrong answer to the login challenge");
+    }
 
     info!("Game login: character={}", character_name);
 
@@ -304,25 +334,18 @@ async fn finalize_login(login: PendingGameLogin) -> Result<GameLoginResult> {
         &login.character_name,
     )
     .await?
-    .with_context(|| {
-        format!(
-            "invalid session key or character/account mismatch for '{}'",
-            login.character_name
-        )
-    })?;
+    .ok_or_else(|| refused("Your email or password is not correct."))?;
 
     if queries::is_account_banned(pool, account_id as i32).await? {
-        bail!("account '{}' is banned", login.account_descriptor);
+        return Err(refused("Your account has been banned."));
     }
 
     if crate::config::get_boolean("togglePlayerLock") {
         let timeout = crate::config::get_unsigned("playerLockTimeout").min(u32::MAX as u64) as u32;
         if let Some(reason) = queries::active_player_lock(pool, player_id, timeout).await? {
-            bail!(
-                "character '{}' is locked by a web or market transaction ({})",
-                login.character_name,
-                reason
-            );
+            return Err(refused(format!(
+                "Your character is locked by a pending transaction ({reason})."
+            )));
         }
     }
 

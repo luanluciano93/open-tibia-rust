@@ -150,7 +150,7 @@ pub fn send_game_world(
     // 0x8D — Creature light. Usa PlayerViewContext para GM light-override.
     let login_ctx = super::view_context::PlayerViewContext::new(player_id, player.group_id)
         .with_outfit(creature.outfit.look_type);
-    send_creature_light(msg, &login_ctx, player_id, &creature.light);
+    send_creature_light(msg, &login_ctx, player_id, &creature.shown_light());
 
     // 0xD2 — VIP groups
     send_vip_groups(msg, &[]);
@@ -1241,8 +1241,9 @@ fn add_creature_inner_with_extra(
         add_outfit(msg, &creature.outfit);
     }
 
-    msg.write_u8(creature.light.level);
-    msg.write_u8(creature.light.color);
+    let light = creature.shown_light();
+    msg.write_u8(light.level);
+    msg.write_u8(light.color);
     msg.write_u16(creature.speed);
     // C++ addCreatureIcon (protocolgame.cpp:3578-3607): serialize creature
     // icons (fiendish/influenced/boss) + per-viewer task icons (bounty/weekly)
@@ -2982,6 +2983,23 @@ pub fn send_market_enter(
         }
         msg.write_u16(count);
     }
+}
+
+/// `DisconnectClient_t`: how the client treats the message of a 0x14.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum DisconnectReason {
+    Default = 0,
+    /// Another session took over.
+    Notice = 1,
+    Outdated = 2,
+}
+
+/// 0x14 — the session ends with a message.
+pub fn send_disconnect(msg: &mut OutputMessage, message: &str, reason: DisconnectReason) {
+    msg.write_u8(0x14);
+    msg.write_string(message);
+    msg.write_u8(reason as u8);
 }
 
 /// 0xF7 — Market leave (SERVER_MARKET_LEAVE).

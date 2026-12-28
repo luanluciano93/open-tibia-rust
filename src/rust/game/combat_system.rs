@@ -32,12 +32,6 @@ const WEAPON_WAND: u8 = 6;
 const WEAPON_AMMO: u8 = 7;
 const WEAPON_MISSILE: u8 = 8;
 const WEAPON_FIST: u8 = 9;
-const CONST_ME_SWORD_ATTACK: u16 = 304;
-const CONST_ME_CLUB_ATTACK: u16 = 305;
-const CONST_ME_AXE_ATTACK: u16 = 306;
-const CONST_ME_MONK_STAFF_ATTACK: u16 = 307;
-const CONST_ME_MONK_DAGGERS_ATTACK: u16 = 308;
-const CONST_ME_FIST_ATTACK: u16 = 309;
 const TEXTCOLOR_LIGHTGREEN: u8 = 30;
 const TEXTCOLOR_LIGHTBLUE: u8 = 35;
 
@@ -102,7 +96,7 @@ struct DefenseProfile {
     armor: u16,
     defense: u16,
     shield_skill: u16,
-    resistance_percent: i8,
+    resistance_percent: i16,
 }
 
 fn ucfirst_ascii(text: &str) -> String {
@@ -1080,19 +1074,35 @@ fn process_player_attack(
         },
     );
 
-    world.broadcast_in_range(
-        &applied.position,
-        9,
-        7,
-        WorldToPlayerMessage::MagicEffect {
-            position: applied.position,
-            effect_id: if shield_blocked {
-                BLOCK_HIT_EFFECT_ID
-            } else {
-                weapon_impact_effect(&profile)
+    let swing = melee_swing(&profile);
+    if let Some(weapon_type) = swing {
+        crate::game::stance_system::send_packet(world, attacker_id, |msg| {
+            crate::server::protocol::protocolgame::send::send_creature_mark(
+                msg,
+                target_id,
+                MARK_ATTACKED,
+                Some(weapon_type),
+            );
+        });
+    }
+    if shield_blocked || swing.is_none() {
+        world.broadcast_in_range(
+            &applied.position,
+            9,
+            7,
+            WorldToPlayerMessage::MagicEffect {
+                position: applied.position,
+                effect_id: if shield_blocked {
+                    BLOCK_HIT_EFFECT_ID
+                } else {
+                    damage_effect_for_type(match profile.element_type {
+                        CombatType::None => CombatType::PhysicalDamage,
+                        element => element,
+                    })
+                },
             },
-        },
-    );
+        );
+    }
 
     send_target_stats_if_player(world, target_id, !applied.target_dead);
     send_damage_messages(
@@ -1556,23 +1566,29 @@ fn weapon_damage_modifier(
     modifier
 }
 
-fn weapon_impact_effect(profile: &PlayerWeaponProfile) -> u16 {
-    match profile.kind {
-        PlayerWeaponKind::Melee | PlayerWeaponKind::Fist => match profile.display_weapon_type {
-            1 => CONST_ME_SWORD_ATTACK,
-            2 if profile.is_two_handed => CONST_ME_MONK_STAFF_ATTACK,
-            2 => CONST_ME_CLUB_ATTACK,
-            3 if !profile.is_two_handed => CONST_ME_MONK_DAGGERS_ATTACK,
-            3 => CONST_ME_AXE_ATTACK,
-            _ => CONST_ME_FIST_ATTACK,
-        },
-        PlayerWeaponKind::Distance | PlayerWeaponKind::Wand => {
-            if profile.element_type != CombatType::None {
-                damage_effect_for_type(profile.element_type)
-            } else {
-                damage_effect_for_type(CombatType::PhysicalDamage)
-            }
-        }
+/// Mark of a creature under attack: the client draws the swing towards it.
+const MARK_ATTACKED: u8 = 3;
+
+/// Weapon type of the swing. Distance weapons and wands have none.
+fn melee_swing(profile: &PlayerWeaponProfile) -> Option<u8> {
+    if !matches!(profile.kind, PlayerWeaponKind::Melee | PlayerWeaponKind::Fist) {
+        return None;
+    }
+    let own = profile
+        .active_item
+        .as_ref()
+        .and_then(|item| get_item_type(item.type_id))
+        .map_or(0, |it| it.melee_swing);
+    Some(swing_of(own, profile.display_weapon_type))
+}
+
+/// `own` is the `meleeAttackEffect` of the weapon, 0 when it has none.
+fn swing_of(own: u8, weapon_type: u8) -> u8 {
+    const FIST: u8 = 4;
+    match (own, weapon_type) {
+        (0, 1..=3) => weapon_type,
+        (0, _) => FIST,
+        _ => own,
     }
 }
 
@@ -3169,9 +3185,7 @@ fn defense_profile_for_target(
         let idx = damage_type as usize;
         let absorb = player.get_absorb_percent(idx);
         if absorb != 0 {
-            profile.resistance_percent = profile
-                .resistance_percent
-                .saturating_add(absorb.clamp(-127, 127) as i8);
+            profile.resistance_percent = profile.resistance_percent.saturating_add(absorb);
         }
     }
 
@@ -3252,7 +3266,7 @@ fn max_attack_range(world: &GameWorld, attacker_id: CreatureId) -> u16 {
     }
 }
 
-fn monster_resistance(world: &GameWorld, target_id: CreatureId, damage_type: CombatType) -> i8 {
+fn monster_resistance(world: &GameWorld, target_id: CreatureId, damage_type: CombatType) -> i16 {
     let Some(monster) = world.monsters.get(&target_id) else {
         return 0;
     };
@@ -3270,7 +3284,6 @@ fn monster_resistance(world: &GameWorld, target_id: CreatureId, damage_type: Com
     monster_type
         .and_then(|monster_type| monster_type.elements.get(&damage_type).copied())
         .unwrap_or(0)
-        .clamp(i16::from(i8::MIN), i16::from(i8::MAX)) as i8
 }
 
 fn monster_damage_type(type_name: &str) -> CombatType {
@@ -5008,13 +5021,21 @@ mod tests {
     #[test]
     fn test_session55_apply_resistance_i8_max_clamps_to_100() {
         // i8::MAX = 127 but the impl clamps at 100, so behavior matches r=100.
-        assert_eq!(DamageFormula::apply_resistance(500, i8::MAX), 0);
+        assert_eq!(DamageFormula::apply_resistance(500, 127), 0);
     }
 
     #[test]
-    fn test_session55_apply_resistance_i8_min_clamps_to_neg_100() {
-        // i8::MIN = -128 but clamped to -100 → 2x.
-        assert_eq!(DamageFormula::apply_resistance(50, i8::MIN), 100);
+    fn swing_follows_the_weapon() {
+        assert_eq!([1, 2, 3].map(|weapon| swing_of(0, weapon)), [1, 2, 3]);
+        assert_eq!(swing_of(0, 0), 4, "bare hands");
+        assert_eq!(swing_of(0, WEAPON_FIST), 4);
+        assert_eq!(swing_of(6, WEAPON_FIST), 6, "daggers");
+    }
+
+    #[test]
+    fn weakness_below_minus_100_keeps_growing() {
+        // `minElementalResistance` goes down to -200 → 3x.
+        assert_eq!(DamageFormula::apply_resistance(50, -200), 150);
     }
 
     #[test]

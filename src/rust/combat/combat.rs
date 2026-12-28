@@ -206,12 +206,12 @@ impl DamageFormula {
 
     /// Apply elemental resistance where positive values reduce damage and
     /// negative values increase it.
-    pub fn apply_resistance(base_damage: i32, resistance_percent: i8) -> i32 {
+    pub fn apply_resistance(base_damage: i32, resistance_percent: i16) -> i32 {
         if base_damage <= 0 {
             return base_damage;
         }
 
-        let resistance = i32::from(resistance_percent).clamp(-100, 100);
+        let resistance = i32::from(resistance_percent).min(100);
         let multiplier = 100 - resistance;
         ((base_damage as f64) * (multiplier as f64 / 100.0)).round() as i32
     }
