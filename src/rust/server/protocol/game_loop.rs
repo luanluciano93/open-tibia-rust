@@ -292,6 +292,10 @@ pub async fn run_game_loop(
         player.active_familiar = row.lookfamiliarstype.max(0) as u16;
         player.forge.dust = row.forge_dusts;
         player.forge.dust_limit = row.forge_dust_level;
+        player.weapon_proficiencies =
+            crate::creatures::player::systems::proficiency_shape::proficiencies_from_blob(
+                &row.weapon_proficiencies,
+            );
         player.vocation =
             crate::enums::creature::VocationType::from_u16(row.vocation.max(0) as u16);
         creature.vocation_client_id = crate::io::xml::get_vocation(row.vocation.max(0) as u16)
@@ -1176,6 +1180,10 @@ pub async fn run_game_loop(
                 boss_points: save_player.boss_points.min(i32::MAX as u64) as i32,
                 forge_dusts: save_player.forge.dust,
                 forge_dust_level: save_player.forge.dust_limit.max(original.forge_dust_level),
+                weapon_proficiencies:
+                    crate::creatures::player::systems::proficiency_shape::proficiencies_to_blob(
+                        &save_player.weapon_proficiencies,
+                    ),
                 isreward: save_player.isreward,
                 // FIXME(sessao 62): guild_id/guild_rank/guild_nick are owned
                 // by `guild_membership` rows. The `PlayerRow.guild_*`
@@ -1814,8 +1822,25 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
             Some(PlayerToWorldMessage::ClearImbuement { player_id, slot })
         }
 
+        // Cyclopedia map: only 0x92 is answered when it is not a donation
+        GamePacket::CyclopediaMapRequest { donation } => {
+            Some(PlayerToWorldMessage::MapRequest { player_id, donation })
+        }
+        GamePacket::CyclopediaMapAction { donation: Some(donation) } => {
+            Some(PlayerToWorldMessage::MapRequest { player_id, donation: Some(donation) })
+        }
+        GamePacket::SetClientOption { option: 0, enabled } => {
+            Some(PlayerToWorldMessage::SetTurnTowardsRefusedStep { player_id, enabled })
+        }
+        GamePacket::GetGuildMessage => Some(PlayerToWorldMessage::GetGuildMessage { player_id }),
+        GamePacket::EditGuildMessage { message } => {
+            Some(PlayerToWorldMessage::EditGuildMessage { player_id, message })
+        }
+        GamePacket::GetTextForReport { pos, item_id, .. } => {
+            Some(PlayerToWorldMessage::GetTextForReport { player_id, pos, item_id })
+        }
+
         // Depot search
-        GamePacket::OpenDepotSearch => Some(PlayerToWorldMessage::OpenDepotSearch { player_id }),
         GamePacket::CloseDepotSearch => Some(PlayerToWorldMessage::CloseDepotSearch { player_id }),
         GamePacket::DepotSearchItemRequest { item_id, tier } => {
             Some(PlayerToWorldMessage::DepotSearchItem {
@@ -2445,8 +2470,24 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
         // 0x32 EXTENDED_OPCODE — dispatched to GameWorld (Lua onExtendedOpcode)
         GamePacket::ExtendedOpcode { .. } => None,
 
-        // 0x2E PACKET_UNKNOWN — Cipsoft acknowledge-only, no action
-        GamePacket::PacketUnknown { .. } => { Some(OutputMessage::new()) }
+        // 0x2E, 0x92, 0x9B, 0x9C, 0x9D and the donations of 0xDB go to the world.
+        // Client options other than the first have no effect here.
+        GamePacket::SetClientOption { .. }
+        | GamePacket::CyclopediaMapRequest { .. }
+        | GamePacket::CyclopediaMapAction { .. }
+        | GamePacket::GetGuildMessage
+        | GamePacket::EditGuildMessage { .. }
+        | GamePacket::GetTextForReport { .. } => None,
+
+        // 0xC2 — the boss difficulty window closes when the player starts or cancels;
+        // changing the number (2) keeps it open.
+        GamePacket::BossDifficultySelection { action, .. } => {
+            let mut msg = OutputMessage::new();
+            if *action != 2 {
+                game_send::send_boss_difficulty_close(&mut msg);
+            }
+            Some(msg)
+        }
 
         // 0xC1 OPERATION_SYSTEM_INFO — Cipsoft reports client OS, no action
         GamePacket::OperationSystemInfo { .. } => { Some(OutputMessage::new()) }
@@ -2458,8 +2499,6 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
         GamePacket::ClientVerification => { Some(OutputMessage::new()) }
         GamePacket::ContainerFilters => { Some(OutputMessage::new()) }
         GamePacket::CharacterTradeConfigAction => { Some(OutputMessage::new()) }
-        GamePacket::GuildMessage => { Some(OutputMessage::new()) }
-        GamePacket::EditGuildMessage => { Some(OutputMessage::new()) }
         GamePacket::DisbandParty => None, // dispatched to GameWorld as LeaveParty
         GamePacket::ClaimTournamentReward => { Some(OutputMessage::new()) }
         GamePacket::TournamentInformation => { Some(OutputMessage::new()) }
@@ -2516,7 +2555,6 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
                 Some(msg)
             }
         }
-        GamePacket::CyclopediaMapAction => { Some(OutputMessage::new()) }
         GamePacket::MarkGameNewsAsRead => { Some(OutputMessage::new()) }
         // 0xE9 StoreEvent — dispatched to GameWorld (module system)
         GamePacket::StoreEvent => None,

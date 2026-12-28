@@ -6,6 +6,7 @@
 use crate::creatures::monster::monster::{MonsterType, MONSTER_TYPES};
 use crate::creatures::player::player::Player;
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
+use crate::server::protocol::protocolgame::send;
 use crate::utils::definitions::CreatureId;
 use std::collections::HashMap;
 use std::fs;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 const BESTIARY_KILL_BASE: i32 = 100_000;
+const MESSAGE_STATUS: u8 = 30;
 const BOSSTIARY_LEGACY_KILL_BASE: i32 = 500_000;
 
 const PREY_SLOT_BASE: i32 = 300_000;
@@ -259,7 +261,31 @@ pub fn record_bestiary_kill(world: &mut GameWorld, player_id: CreatureId, monste
         return;
     };
 
-    increment_bestiary_kill(world, player_id, monster.race_id, monster.bestiary_stars);
+    if monster.race_id == 0 {
+        return;
+    }
+    let Some((kills, unlocked)) =
+        increment_bestiary_kill(world, player_id, monster.race_id, monster.bestiary_stars)
+    else {
+        return;
+    };
+
+    // What the client shows, in the order of C++ `IOBestiary::addBestiaryKill`:
+    // the first kill already unlocks the first stage.
+    let mut news = Vec::new();
+    if kills == 1 {
+        news.push((format!("You discovered the creature '{}'.", monster.name), 1));
+    }
+    if kills == 1 || unlocked {
+        news.push((format!("You unlocked details for the creature '{}'", monster.name), 0));
+    }
+    for (text, progress) in news {
+        world.send_text_message(player_id, MESSAGE_STATUS, &text);
+        let mut msg = crate::network::output::OutputMessage::new();
+        send::send_bestiary_entry_changed(&mut msg, monster.race_id);
+        send::send_screenshot_banner_progress_race(&mut msg, monster.race_id, progress, false);
+        world.send_raw(player_id, &msg);
+    }
 }
 
 /// Get bestiary kill count for a monster type.
@@ -978,11 +1004,17 @@ pub fn ban_account(world: &mut GameWorld, account_id: u32) {
     }
 }
 
-fn increment_bestiary_kill(world: &mut GameWorld, player_id: CreatureId, race_id: u16, stars: u8) {
-    if let Some(player) = world.players.get_mut(&player_id) {
-        let (kills, _, _) = player.record_bestiary_kill(race_id, stars);
-        player.set_storage(BESTIARY_KILL_BASE + i32::from(race_id), kills as i32);
-    }
+/// Count a kill. Returns the new total and whether it unlocked a stage.
+fn increment_bestiary_kill(
+    world: &mut GameWorld,
+    player_id: CreatureId,
+    race_id: u16,
+    stars: u8,
+) -> Option<(u32, bool)> {
+    let player = world.players.get_mut(&player_id)?;
+    let (kills, unlocked, _) = player.record_bestiary_kill(race_id, stars);
+    player.set_storage(BESTIARY_KILL_BASE + i32::from(race_id), kills as i32);
+    Some((kills, unlocked != 0))
 }
 
 fn bestiary_kill_count_by_race(player: &Player, race_id: u16) -> u32 {

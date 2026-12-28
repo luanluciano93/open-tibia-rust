@@ -802,27 +802,19 @@ fn process_autowalk(world: &mut crate::game::game::GameWorld, tick_count: u64) {
         // creature cap, floor-change) — same validation as handle_walk uses.
         // The old code only checked tile.ground.is_some() with unwrap_or(true),
         // which allowed walking through walls/BLOCKSOLID tiles.
-        let walkable = if let Some(creature) = world.creatures.get(&player_id) {
-            let map_guard = world.map.read();
-            crate::game::movement::check_player_walk(&map_guard, &creature.position, direction)
-                .is_ok()
-        } else {
-            false
+        let Some(from) = world.creatures.get(&player_id).map(|creature| creature.position) else {
+            continue;
         };
-
-        if walkable {
-            world.handle_walk(player_id, direction);
-        } else {
-            // Cancel autowalk — tile blocked
-            if let Some(p) = world.players.get_mut(&player_id) {
-                p.walk_queue.clear();
-            }
-            if let Some(creature) = world.creatures.get(&player_id) {
-                let dir = creature.direction as u8;
-                world.send_to_player(
-                    player_id,
-                    crate::game::game::WorldToPlayerMessage::CancelWalk { direction: dir },
-                );
+        let checked =
+            crate::game::movement::check_player_walk(&world.map.read(), &from, direction);
+        match checked {
+            Ok(_) => world.handle_walk(player_id, direction),
+            Err(reason) => {
+                // Cancel autowalk — tile blocked
+                if let Some(p) = world.players.get_mut(&player_id) {
+                    p.walk_queue.clear();
+                }
+                world.refuse_step(player_id, direction, reason);
             }
         }
     }
@@ -1126,7 +1118,7 @@ fn spawn_persist_house_tile_store(world: &GameWorld, reason: &'static str) {
 /// This is the snapshot used by the periodic autosave path and the synchronous
 /// shutdown save. It only captures fields that live in the runtime structs —
 /// DB-only fields (lastip, xpboost_value, prey_wildcard, task_points,
-/// boss_points, randomize_mount, isreward, forge_dust_level) are NOT touched
+/// boss_points, randomize_mount, isreward) are NOT touched
 /// by the corresponding UPDATE so the existing DB values are preserved.
 fn build_player_runtime_save(
     player: &crate::creatures::player::player::Player,
@@ -1194,6 +1186,11 @@ fn build_player_runtime_save(
         manashield: creature.mana_shield,
         max_manashield: creature.max_mana_shield,
         forge_dusts: player.forge.dust,
+        forge_dust_level: player.forge.dust_limit,
+        weapon_proficiencies:
+            crate::creatures::player::systems::proficiency_shape::proficiencies_to_blob(
+                &player.weapon_proficiencies,
+            ),
         skills: [
             (player.skills[0].level as u32, player.skills[0].tries),
             (player.skills[1].level as u32, player.skills[1].tries),

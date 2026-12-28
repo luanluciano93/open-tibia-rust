@@ -13,9 +13,9 @@
 //!   `with_deadlock_retry_anyhow`. Em shutdown, chamar `flush_pending_writes` para
 //!   aguardar todas as writes pendentes (com timeout configuravel).
 //!
-//! - Cache em-memoria tem politica LRU bounded (`LRU_MAX_ENTRIES`, default 1024).
-//!   Quando excede o limite, a entrada menos recentemente acessada e removida do
-//!   cache (mas o valor permanece persistido em DB e pode ser carregado lazily).
+//! - O mapa em memoria e carregado inteiro no boot e fica completo: `get` nao
+//!   relê o banco, entao descartar uma chave faria ela parecer inexistente (e o
+//!   proximo `set` apagaria o valor antigo).
 //!
 //! - Case sensitivity: chaves sao guardadas raw (preservam case). Recomenda-se que
 //!   scripts Lua usem chaves em lowercase para evitar duplicacao acidental.
@@ -26,16 +26,12 @@ use crate::protobuf::kv::{
 };
 use anyhow::{Context, Result};
 use prost::Message;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::task::JoinHandle;
 use tracing::warn;
-
-/// Limite default do cache LRU em-memoria. Valores alem desse limite sao
-/// evictados (mas permanecem persistidos em DB e podem ser recarregados).
-const LRU_MAX_ENTRIES: usize = 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum KvValue {
@@ -59,11 +55,6 @@ pub struct KvScope {
 }
 
 static GLOBAL_KV: RwLock<Option<HashMap<String, KvEntry>>> = RwLock::new(None);
-
-/// Ordem de uso (LRU): vec deque com a chave mais recente no final.
-/// Acessos via `set/get/remove` sobem a chave para o fim. Quando a vec passa
-/// `LRU_MAX_ENTRIES`, a chave do inicio e removida do cache em-memoria.
-static LRU_ORDER: Mutex<Option<VecDeque<String>>> = Mutex::new(None);
 
 /// Pending DB writes — usado por `flush_pending_writes` para aguardar persistencia
 /// antes de shutdown. Tracking por sequencia (nao por chave; multiplos writes da
@@ -110,10 +101,6 @@ pub fn init() {
     if store.is_none() {
         *store = Some(HashMap::new());
     }
-    let mut lru = LRU_ORDER.lock().unwrap();
-    if lru.is_none() {
-        *lru = Some(VecDeque::new());
-    }
 }
 
 pub fn scoped(scope: &str) -> KvScope {
@@ -125,12 +112,7 @@ pub fn scoped(scope: &str) -> KvScope {
 pub fn get(key: &str) -> Option<KvValue> {
     debug_assert_lowercase_recommended(key);
     let store = GLOBAL_KV.read().unwrap();
-    let value = store.as_ref()?.get(key).map(|entry| entry.value.clone());
-    drop(store);
-    if value.is_some() {
-        lru_touch(key);
-    }
-    value
+    store.as_ref()?.get(key).map(|entry| entry.value.clone())
 }
 
 pub fn set(key: &str, value: KvValue) {
@@ -147,8 +129,6 @@ pub fn set(key: &str, value: KvValue) {
             },
         );
     }
-    lru_touch(key);
-    lru_evict_if_needed();
     persist_upsert(key.to_string(), value, timestamp);
 }
 
@@ -162,10 +142,7 @@ pub fn remove(key: &str) -> Option<KvValue> {
             .map(|entry| entry.value)
     };
 
-    lru_drop(key);
-
-    // Tombstone: sempre enfileira o delete (idempotente). Mesmo que a chave nao
-    // estivesse em cache, ela pode ter sido evictada do LRU e ainda existir no DB.
+    // Tombstone: sempre enfileira o delete (idempotente).
     persist_delete(key.to_string());
 
     removed
@@ -224,17 +201,6 @@ pub fn load_from_rows(rows: &[(String, u64, Vec<u8>)]) -> usize {
     let mut store = GLOBAL_KV.write().unwrap();
     *store = Some(decoded);
 
-    // Reset LRU para refletir o novo cache. Loaded entries entram em ordem
-    // arbitraria; primeiro acesso real promove cada uma.
-    let mut lru = LRU_ORDER.lock().unwrap();
-    let mut order = VecDeque::with_capacity(count);
-    if let Some(map) = store.as_ref() {
-        for k in map.keys() {
-            order.push_back(k.clone());
-        }
-    }
-    *lru = Some(order);
-
     count
 }
 
@@ -291,7 +257,7 @@ pub fn pending_writes_count() -> usize {
     PENDING_WRITES.lock().unwrap().len()
 }
 
-/// Numero atual de entradas no cache LRU (para diagnostico/teste).
+/// Numero atual de entradas em memoria (para diagnostico/teste).
 pub fn cache_len() -> usize {
     GLOBAL_KV
         .read()
@@ -299,12 +265,6 @@ pub fn cache_len() -> usize {
         .as_ref()
         .map(|m| m.len())
         .unwrap_or(0)
-}
-
-/// Forca eviction LRU para o limite default. Usado em testes.
-#[cfg(test)]
-fn force_lru_evict() {
-    lru_evict_if_needed();
 }
 
 fn prefix_scope(prefix: &str, scope: &str) -> String {
@@ -334,54 +294,6 @@ fn current_timestamp() -> u64 {
 fn debug_assert_lowercase_recommended(_key: &str) {
     // Doc-only nudge: nao valida case (alguns nomes legacy usam camelCase).
     // Apenas serve como reminder de que case e significativo.
-}
-
-// ── LRU helpers ─────────────────────────────────────────────────────────────
-
-fn lru_touch(key: &str) {
-    let mut guard = LRU_ORDER.lock().unwrap();
-    let order = guard.get_or_insert_with(VecDeque::new);
-    if let Some(pos) = order.iter().position(|k| k == key) {
-        order.remove(pos);
-    }
-    order.push_back(key.to_string());
-}
-
-fn lru_drop(key: &str) {
-    let mut guard = LRU_ORDER.lock().unwrap();
-    if let Some(order) = guard.as_mut() {
-        if let Some(pos) = order.iter().position(|k| k == key) {
-            order.remove(pos);
-        }
-    }
-}
-
-fn lru_evict_if_needed() {
-    // Pega chaves a evictar sem segurar dois locks ao mesmo tempo.
-    let to_evict: Vec<String> = {
-        let mut guard = LRU_ORDER.lock().unwrap();
-        let order = guard.get_or_insert_with(VecDeque::new);
-        let mut victims = Vec::new();
-        while order.len() > LRU_MAX_ENTRIES {
-            if let Some(k) = order.pop_front() {
-                victims.push(k);
-            } else {
-                break;
-            }
-        }
-        victims
-    };
-
-    if to_evict.is_empty() {
-        return;
-    }
-
-    let mut store = GLOBAL_KV.write().unwrap();
-    if let Some(map) = store.as_mut() {
-        for k in to_evict {
-            map.remove(&k);
-        }
-    }
 }
 
 // ── Persistencia ────────────────────────────────────────────────────────────
@@ -537,9 +449,16 @@ fn from_proto(wrapper: ValueWrapper) -> Option<KvValue> {
     }
 }
 
+/// Mutex global que serializa os testes que dependem do estado global
+/// mutavel (`GLOBAL_KV`). Todo teste que le ou escreve nesse
+/// estado precisa segurar a trava: basta um sem ela para os outros falharem
+/// de vez em quando.
+#[cfg(test)]
+pub(crate) static GLOBAL_KV_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
-    use super::{decode_value, encode_value, scoped, KvValue};
+    use super::{decode_value, encode_value, scoped, KvValue, GLOBAL_KV_TEST_LOCK};
     use std::collections::HashMap;
 
     #[test]
@@ -568,7 +487,6 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
         let root = scoped("quest").scoped("soul-war");
         root.set("access", KvValue::Int(3));
         root.scoped("boss").set("cooldown", KvValue::Int(9));
@@ -622,7 +540,6 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner());
         // Reset store
         *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
 
         super::set("test_key_x", KvValue::Int(123));
         assert_eq!(super::get("test_key_x"), Some(KvValue::Int(123)));
@@ -729,7 +646,6 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner());
         // Reset
         *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
         assert_eq!(super::get("__no_such_key__"), None);
     }
 
@@ -739,7 +655,6 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
         super::set("a", KvValue::Int(1));
         super::set("b", KvValue::Int(2));
         super::set("c", KvValue::Int(3));
@@ -755,7 +670,6 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
         super::set("foo.x", KvValue::Int(1));
         super::set("foo.y", KvValue::Int(2));
         super::set("bar.z", KvValue::Int(3));
@@ -773,7 +687,6 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
         super::set("zzz", KvValue::Int(1));
         super::set("aaa", KvValue::Int(2));
         super::set("mmm", KvValue::Int(3));
@@ -789,7 +702,6 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
         super::set("k1", KvValue::String("v1".into()));
         super::set("k2", KvValue::Int(2));
         let all = super::get_all();
@@ -849,7 +761,6 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
         let scope = scoped("test_scope_remove");
         scope.set("x", KvValue::Int(99));
         assert_eq!(scope.get("x"), Some(KvValue::Int(99)));
@@ -864,7 +775,6 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
         let s = scoped("a").scoped("b").scoped("c");
         s.set("k", KvValue::Int(42));
         // O prefixo gerado eh "a.b.c."
@@ -897,12 +807,6 @@ mod tests {
     }
 
     // ── Sessao 63: regression tests para os fixes ───────────────────────
-
-    /// Mutex global que serializa os testes que dependem do estado global
-    /// mutavel (`GLOBAL_KV` + `LRU_ORDER`). Todo teste que le ou escreve nesse
-    /// estado precisa segurar a trava: basta um sem ela para os outros falharem
-    /// de vez em quando.
-    static GLOBAL_KV_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// HIGH #1: KvValue::Int agora aceita valores i64 (timestamps, gold, GUIDs).
     /// Valores que cabem em i32 sao serializados como IntValue; valores fora do
@@ -950,7 +854,6 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
 
         // Sem DB pool inicializado, persist_* retorna early — pending count == 0.
         assert_eq!(super::pending_writes_count(), 0);
@@ -969,126 +872,18 @@ mod tests {
         assert_eq!(completed, 0);
     }
 
-    /// MEDIUM #5: LRU eviction — testa a logica de eviction diretamente sem
-    /// depender do GLOBAL_KV (outros testes em paralelo limpam-no, tornando
-    /// asserts de tamanho de cache flakey). Usa cenario in-the-small: invoca
-    /// `lru_touch` e `lru_evict_if_needed` apos preparar o estado.
+    /// The map is not a cache: `get` never goes back to the database, so a key
+    /// that left it would read as absent and be overwritten.
     #[test]
-    fn test_kv_lru_evicts_oldest_when_over_limit() {
+    fn many_keys_stay_in_memory() {
         let _guard = GLOBAL_KV_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-
-        // Reset global state.
         *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
-
-        // Popula GLOBAL_KV + LRU_ORDER manualmente para evitar interferencia
-        // de outros testes durante a fase de insert.
-        let total = super::LRU_MAX_ENTRIES + 5;
-        {
-            let mut store = super::GLOBAL_KV.write().unwrap();
-            let map = store.as_mut().unwrap();
-            let mut lru = super::LRU_ORDER.lock().unwrap();
-            let order = lru.as_mut().unwrap();
-            for i in 0..total {
-                let k = format!("lru_k_{:04}", i);
-                map.insert(
-                    k.clone(),
-                    super::KvEntry {
-                        value: KvValue::Int(i as i64),
-                        timestamp: 0,
-                    },
-                );
-                order.push_back(k);
-            }
+        for i in 0..5000 {
+            super::set(&format!("many.{i}"), KvValue::Int(i));
         }
-
-        // Verifica que populamos corretamente antes da eviction.
-        assert!(
-            super::cache_len() >= super::LRU_MAX_ENTRIES,
-            "cache deveria estar acima do limite antes da eviction (got {})",
-            super::cache_len()
-        );
-
-        // Aciona a eviction.
-        super::force_lru_evict();
-
-        // Apos eviction, cache nao excede LRU_MAX_ENTRIES.
-        assert!(
-            super::cache_len() <= super::LRU_MAX_ENTRIES,
-            "cache deveria ter no maximo {} entries apos evict (got {})",
-            super::LRU_MAX_ENTRIES,
-            super::cache_len()
-        );
-
-        // As 5 primeiras chaves (mais antigas no LRU) foram evictadas do GLOBAL_KV.
-        let store = super::GLOBAL_KV.read().unwrap();
-        let map = store.as_ref().unwrap();
-        for i in 0..5 {
-            let k = format!("lru_k_{:04}", i);
-            assert!(
-                !map.contains_key(&k),
-                "expected {} to have been evicted from GLOBAL_KV",
-                k
-            );
-        }
-        // As ultimas continuam.
-        for i in (total - 3)..total {
-            let k = format!("lru_k_{:04}", i);
-            assert!(map.contains_key(&k), "expected {} to still be in cache", k);
-        }
-    }
-
-    /// LRU touch promove a chave acessada — uma chave "tocada" antes da
-    /// eviction sobrevive enquanto outras mais antigas sao removidas.
-    #[test]
-    fn test_kv_lru_touch_promotes_on_get() {
-        let _guard = GLOBAL_KV_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
-        *super::LRU_ORDER.lock().unwrap() = Some(std::collections::VecDeque::new());
-
-        // Popula manualmente: 3 entries a mais que o limite.
-        let total = super::LRU_MAX_ENTRIES + 3;
-        {
-            let mut store = super::GLOBAL_KV.write().unwrap();
-            let map = store.as_mut().unwrap();
-            let mut lru = super::LRU_ORDER.lock().unwrap();
-            let order = lru.as_mut().unwrap();
-            for i in 0..total {
-                let k = format!("touch_k_{:04}", i);
-                map.insert(
-                    k.clone(),
-                    super::KvEntry {
-                        value: KvValue::Int(i as i64),
-                        timestamp: 0,
-                    },
-                );
-                order.push_back(k);
-            }
-        }
-
-        // Toca as 3 primeiras (promove para o fim da LRU).
-        for i in 0..3 {
-            super::lru_touch(&format!("touch_k_{:04}", i));
-        }
-
-        // Aciona eviction.
-        super::force_lru_evict();
-
-        // As 3 promovidas devem sobreviver no GLOBAL_KV.
-        let store = super::GLOBAL_KV.read().unwrap();
-        let map = store.as_ref().unwrap();
-        for i in 0..3 {
-            let k = format!("touch_k_{:04}", i);
-            assert!(
-                map.contains_key(&k),
-                "{} deveria ter sido preservada apos touch",
-                k
-            );
-        }
+        assert_eq!(super::get("many.0"), Some(KvValue::Int(0)));
+        assert_eq!(super::keys("many.").len(), 5000);
     }
 }

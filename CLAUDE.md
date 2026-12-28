@@ -1,7 +1,7 @@
 # CLAUDE.md — Open Tibia Rust
 
 Servidor Open Tibia em Rust. **Base C++ de referencia: [Crystal Server](https://github.com/zimbadev/crystalserver)** (protocolo 15.30).
-O codigo foi portado do Canary (15.24), usa o protocolo 15.25 e esta sendo levado para o Crystal: ver
+O codigo foi portado do Canary (15.24), usa o protocolo 15.30 e esta sendo levado para o Crystal: ver
 [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
 **192.198 LOC Rust, 157 arquivos, 5.489 scripts Lua.**
 
@@ -9,7 +9,7 @@ O codigo foi portado do Canary (15.24), usa o protocolo 15.25 e esta sendo levad
 
 ## Estado Atual (05/2026)
 
-**Beta: codigo completo, validacao operacional pendente.** Codigo limpo, testado, byte-a-byte compativel com C++ Canary quando era 15.24; o 15.25 ainda nao foi validado contra o Crystal nem com o client oficial. Sessoes recentes (15-17/05) focaram em hardening de estabilidade pos-soak (lua_mem leak, creature accumulation, SIGABRT em pairs).
+**Beta: codigo completo, validacao operacional pendente.** Codigo limpo, testado, byte-a-byte compativel com C++ Canary quando era 15.24; o 15.30 ainda nao foi validado contra o Crystal nem com o client oficial. Sessoes recentes (15-17/05) focaram em hardening de estabilidade pos-soak (lua_mem leak, creature accumulation, SIGABRT em pairs).
 
 | Metrica | Valor |
 |---------|-------|

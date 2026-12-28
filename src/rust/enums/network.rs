@@ -71,12 +71,16 @@ pub enum RequestedInfo {
 pub enum Resource {
     Bank = 0,
     InventoryMoney = 1,
-    InventoryCurrencyCustom = 2,
+    /// The client only shows the guild bank after receiving this one.
+    GuildBank = 2,
     PreyCards = 10,
     TaskHunting = 50,
+    /// Money of the NPCs that do not trade in gold.
+    NpcTradeCurrency = 60,
     ForgeDust = 70,
     ForgeSliver = 71,
     ForgeCores = 72,
+    LunarAscensionOrbs = 73,
     LesserGems = 81,
     RegularGems = 82,
     GreaterGems = 83,
@@ -84,6 +88,31 @@ pub enum Resource {
     GreaterFragment = 85,
     BountyPoints = 86,
     SoulSealsPoints = 87,
+}
+
+impl Resource {
+    pub fn from_u8(value: u8) -> Option<Self> {
+        Some(match value {
+            0 => Self::Bank,
+            1 => Self::InventoryMoney,
+            2 => Self::GuildBank,
+            10 => Self::PreyCards,
+            50 => Self::TaskHunting,
+            60 => Self::NpcTradeCurrency,
+            70 => Self::ForgeDust,
+            71 => Self::ForgeSliver,
+            72 => Self::ForgeCores,
+            73 => Self::LunarAscensionOrbs,
+            81 => Self::LesserGems,
+            82 => Self::RegularGems,
+            83 => Self::GreaterGems,
+            84 => Self::LesserFragment,
+            85 => Self::GreaterFragment,
+            86 => Self::BountyPoints,
+            87 => Self::SoulSealsPoints,
+            _ => return None,
+        })
+    }
 }
 
 /// Stash actions. Values match C++ Stash_Actions_t.
@@ -189,6 +218,12 @@ mod tests {
         assert_eq!(Resource::TaskHunting as u8, 50);
         assert_eq!(Resource::ForgeDust as u8, 70);
         assert_eq!(Resource::SoulSealsPoints as u8, 87);
+        for value in 0..=u8::MAX {
+            if let Some(resource) = Resource::from_u8(value) {
+                assert_eq!(resource as u8, value);
+            }
+        }
+        assert_eq!(Resource::from_u8(0x49), Some(Resource::LunarAscensionOrbs));
     }
 
     #[test]

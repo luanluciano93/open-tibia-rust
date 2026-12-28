@@ -1979,6 +1979,7 @@ fn execute_monster_spell(
 
         if spell.combat_type == CombatType::ManaDrain {
             let amount = roll_damage_amount(attacker_id, target_id, current_tick, spell).max(0);
+            let amount = scale_warden_damage(world, attacker_id, amount);
             drain_mana(world, target_id, amount, spell.effect);
         } else if spell.has_direct_damage() {
             apply_monster_spell_damage(world, attacker_id, target_id, spell, current_tick);
@@ -2144,6 +2145,14 @@ fn beam_direction(from: Position, to: Position) -> Option<crate::utils::definiti
         (-1, 0) => Some(crate::utils::definitions::Direction::West),
         (-1, -1) => Some(crate::utils::definitions::Direction::NorthWest),
         _ => None,
+    }
+}
+
+/// Echo Wardens hit harder than the monster they come from.
+fn scale_warden_damage(world: &GameWorld, attacker_id: CreatureId, damage: i32) -> i32 {
+    match world.monsters.get(&attacker_id).and_then(|monster| monster.echo_warden) {
+        Some(warden) => (damage as f32 * warden.attack) as i32,
+        None => damage,
     }
 }
 
@@ -2319,6 +2328,7 @@ fn apply_monster_spell_damage(
     };
 
     let base_damage = roll_damage_amount(attacker_id, target_id, current_tick, spell);
+    let base_damage = scale_warden_damage(world, attacker_id, base_damage);
     let defense = defense_profile_for_target(world, target_id, damage_type);
     let shield_blocked = spell.is_melee()
         && DamageFormula::roll_shield_block(
@@ -3631,7 +3641,8 @@ pub(crate) fn handle_death(
         world.combat_active.remove(&target_id);
 
         if let Some((name, spawn_pos, outfit, respawn_time)) = respawn_info {
-            let respawn_at_tick = world.tick_count + u64::from(respawn_time) * 20;
+            let respawn_in = world.respawn_seconds_at(&spawn_pos, respawn_time);
+            let respawn_at_tick = world.tick_count + u64::from(respawn_in) * 20;
             world.respawn_queue.push(crate::game::game::RespawnEntry {
                 name: name.clone(),
                 position: spawn_pos,

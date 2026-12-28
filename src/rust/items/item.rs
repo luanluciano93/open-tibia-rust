@@ -236,7 +236,7 @@ impl Item {
         Self::from_type_with_id(id, type_id, 1)
     }
 
-    fn from_type_with_id(id: ItemId, type_id: ItemTypeId, count: u16) -> Self {
+    pub fn from_type_with_id(id: ItemId, type_id: ItemTypeId, count: u16) -> Self {
         let item_type = get_item_type(type_id);
         let mut item = Self {
             id,

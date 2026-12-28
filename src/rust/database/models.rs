@@ -118,6 +118,7 @@ pub struct PlayerRow {
     pub boss_points: i32,           // int(11)
     pub forge_dusts: u64,           // bigint(20) UNSIGNED
     pub forge_dust_level: u64,      // bigint(20) UNSIGNED
+    pub weapon_proficiencies: Vec<u8>, // mediumblob
     pub isreward: i8,               // tinyint(1)
     pub save: u8,                   // tinyint(1) — 0 disables full save (sample chars)
 }

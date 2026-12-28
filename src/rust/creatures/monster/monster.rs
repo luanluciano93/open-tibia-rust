@@ -267,6 +267,13 @@ pub struct MonsterVoice {
     pub yell: bool,
 }
 
+/// Multipliers over the monster's own values (15.30).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EchoWarden {
+    pub health: f32,
+    pub attack: f32,
+}
+
 /// Monster type definition extracted from Lua.
 #[derive(Debug, Clone)]
 pub struct MonsterType {
@@ -451,6 +458,9 @@ pub struct Monster {
     // ── Soul Pit (C++ Monster soul pit) ──
     pub soul_pit: bool,
 
+    /// Multipliers of an Echo Warden, `None` for every other monster.
+    pub echo_warden: Option<EchoWarden>,
+
     // ── Storage values (per-monster instance, used by Lua scripts) ──
     pub storage: HashMap<i32, i32>,
 
@@ -560,6 +570,7 @@ impl Monster {
             hazard_damage_boost: false,
             hazard_defense_boost: false,
             soul_pit: false,
+            echo_warden: None,
             storage: HashMap::new(),
             registered_events: Vec::new(),
             soul_pit_stack: 0,
@@ -801,7 +812,8 @@ impl Monster {
     /// Check if monster is fleeing (below run_health threshold).
     pub fn is_fleeing(&self, current_health: i32) -> bool {
         get_monster_type(&self.type_name).map_or(false, |mt| {
-            mt.run_health > 0 && current_health <= mt.run_health
+            let health = self.echo_warden.map_or(1.0, |warden| warden.health);
+            mt.run_health > 0 && current_health <= (mt.run_health as f32 * health).ceil() as i32
         })
     }
 

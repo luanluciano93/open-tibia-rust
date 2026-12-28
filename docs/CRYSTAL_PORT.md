@@ -30,8 +30,8 @@ tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo porta
   os do Canary (ver "Banco de dados").
 - [x] **4. Protocolo 15.25.** Commit `b3026cc4` e correcoes seguintes: posturas, Roda do Destino, magias
   e itens (ver "Protocolo 15.25"). Exige o client 15.25.
-- [ ] **5. Protocolo 15.30.** Commit `9d4f337a` (+2.238 / -133) e correcoes seguintes, junto com
-  `appearances.dat` e `items.xml`.
+- [x] **5. Protocolo 15.30.** Commit `9d4f337a`, com `appearances.dat`, `items.xml` e as correcoes seguintes
+  desses arquivos (ver "Protocolo 15.30"). Exige o client 15.30.
 - [ ] **6. Correcoes de comportamento.** Triar os demais commits de `src/` desde o 15.24.
 - [ ] **7. Diferencas anteriores ao 15.24.** Sistemas que o Crystal tem e o nosso codigo nao, a partir
   dos metodos Lua ausentes.
@@ -39,7 +39,7 @@ tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo porta
   o destino dos 558 arquivos que so existem aqui.
 - [ ] **9. Validacao.** Regravar os goldens de `tools/test_harness/` contra o Crystal.
 
-Cada etapa entra em PR proprio, com a suite completa passando. A etapa 5 muda de novo o client exigido.
+Cada etapa entra em PR proprio, com a suite completa passando.
 
 ## Configuracao
 
@@ -47,7 +47,7 @@ O servidor le `src/config/` do Crystal na compilacao: nomes, tipos e valores pad
 Lua enxerga todas as chaves em `configKeys`. Ler a chave nao basta: o sistema por tras dela precisa
 existir no codigo Rust.
 
-**Com efeito (29 das 88 novas):** `blockRespawn`, `walkThroughPlayers`, `unlockAllOutfits`,
+**Com efeito (41 das 88 novas):** as 12 `echoWarden*`, `blockRespawn`, `walkThroughPlayers`, `unlockAllOutfits`,
 `unlockAllMounts`, `unlockAllFamiliars`, `halfLossExp`, `halfLossSkill`, `halfLossMagicLevel`,
 `fairFightTimeRange`, `blackSkulledDeathHealth`, `blackSkulledDeathMana`, `loginProtectionPeriod`,
 `toggleMaxConnectionsByIP`, `maxIPConnections`, `uiActionsDelay`, `marketActionsDelay`,
@@ -55,7 +55,7 @@ existir no codigo Rust.
 `toggleLearnSpells`, `spellNameInsteadOfWords`, `toggleCompressedMap`, `mysqlPoolSize`,
 `worldId`, `worldLocation`, `togglePlayerLock`, `playerLockTimeout` e `logPlayersStatements`.
 
-**Sem efeito ainda (59):** estao na ultima secao do `config.lua.dist`, com a etapa que traz cada uma.
+**Sem efeito ainda (47):** estao na ultima secao do `config.lua.dist`, com a etapa que traz cada uma.
 
 **Diferencas mantidas em relacao ao Crystal** (`PROJECT_SPECS` e `PROJECT_DEFAULTS` em
 `config_manager.rs`):
@@ -156,6 +156,50 @@ O client exigido passou a ser o **15.25**. O 15.24 nao entra mais.
 
 **Falta no datapack, entra na etapa 8:** as magias `candy_horror_wave`, `lesser_ethereal_spear`,
 `lesser_front_sweep` e `nibblemaw_wave`, e o comando `promotion.lua`.
+
+## Protocolo 15.30
+
+O client exigido passou a ser o **15.30**. O 15.25 nao entra mais.
+
+**O que entrou**
+
+- Pacotes com formato novo: icones de criatura, alvo cancelado, bencaos, saldos de recursos, po da forja,
+  Bestiario, encantos e proficiencia de arma.
+- Mapa da Cyclopedia: descoberta de areas (`discovery_system.lua`) e doacoes que melhoram o respawn.
+- Echo Wardens: portal, chefe com vida e ataque multiplicados, e pontos de encanto na primeira morte.
+- Remodelagem dos perks de proficiencia (0xB3), com custo em po e gravada em `weapon_proficiencies`.
+- Mensagem da guilda (0x9B e 0x9C), texto para denuncia (0x9D) e janela de dificuldade de chefe (0xC2).
+- `appearances.dat`, `proficiencies.json`, 709 entradas novas no `items.xml`, 24 pergaminhos de encantamento e 2
+  montarias.
+
+**Defeitos antigos corrigidos**
+
+- Efeitos visuais e projeteis dos scripts: os numeros em Lua estavam um abaixo dos do client, entao saia
+  o efeito errado, e 111 constantes nao existiam.
+- O KV descartava da memoria as chaves alem de 1.024 e nao as relia do banco: o valor parecia apagado.
+- O jogador nao recebia aviso ao descobrir uma criatura ou liberar uma etapa dela no Bestiario.
+
+**Diferencas em relacao ao Crystal**
+
+- O id 250 de montaria continua sendo o Reliable Ram, porque os jogadores ja a tem gravada por ele. No Crystal o
+  250 passou a ser o Jaracal, que aqui e o 252.
+- A flecha `froststorm arrow` (53171) continua no `items.xml`. O Crystal a apagou, mas a loja dele ainda a vende.
+- As camas `sickbed` (50205 a 50216) mantem os atributos completos que ja tinhamos.
+
+**Falta no motor, entra na etapa 7**
+
+- **Os perks de proficiencia nao tem efeito no combate:** a remodelagem cobra o po e grava o perk, e so.
+- A janela da forja (0x87) nao existe, entao o pedido de saldos vazio (0xED) fica sem resposta.
+- Mortes do Bestiario e pontos de encanto nao sao gravados. O premio do Echo Warden dura ate o jogador
+  sair, mas a marca de "ja venceu" fica no KV e impede receber de novo.
+- Titulos nao sao liberados sozinhos; o do mapa espera isso.
+- Texto para denuncia responde para itens no chao e equipados, nao dentro de containers.
+- Os avisos de grau de magia (0x60) e de gema revelada (0xC5) tem o pacote pronto, sem quem os envie: a Roda ainda
+  nao tem grau por magia nem revelacao de gema.
+- `CONST_ANI_WEAPONTYPE`: as magias que usam a arma como projetil saem sem projetil.
+
+**Fica para a etapa 6:** luz das montarias, arredondamento dos bonus da Roda, dano das magias do monge e
+social por conta (`835c0f50`). **Para a etapa 8:** mapa, monstros, NPCs e chefes do 15.30.
 
 ## Regras do porte
 

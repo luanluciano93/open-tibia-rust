@@ -271,7 +271,7 @@ fn clear_test_race_id_overrides() {
 /// `race_id == 0` (non-bestiary creatures: players, summons, NPCs) bypasses
 /// the augment entirely — `compute_viewer_task_icons` is hard-coded to
 /// return an empty vec for race 0.
-fn broadcast_creature_icon(creature_id: u32, pos: Position) {
+pub(crate) fn broadcast_creature_icon(creature_id: u32, pos: Position) {
     use crate::game::game::WorldToPlayerMessage;
     use crate::network::output::OutputMessage;
     use crate::server::protocol::protocolgame::send::{
@@ -1054,6 +1054,7 @@ fn change_stance(
 
 impl LuaUserData for LuaPlayerRef {
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
+        crate::lua::functions::discovery_functions::add_player_methods(methods, |this| this.0);
         // ── getters from creatures map ───────────────────────────────────
         methods.add_method("getName", |_, this, ()| {
             Ok(
@@ -7167,6 +7168,7 @@ impl LuaUserData for LuaCreatureRef {
 
 impl LuaUserData for LuaMonsterRef {
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
+        crate::lua::functions::discovery_functions::add_monster_methods(methods, |this| this.0);
         methods.add_method("getName", |_, this, ()| {
             Ok(
                 with_world(|w| w.creatures.get(&this.0).map(|c| c.name.clone()))

@@ -13,6 +13,8 @@ pub mod combat_validation;
 pub mod condition;
 pub mod condition_system;
 pub mod decay_system;
+pub mod discovery;
+pub mod echo_warden;
 pub mod game;
 pub mod guild_system;
 pub mod house_system;

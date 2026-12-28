@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>Servidor Open Tibia escrito em Rust</strong><br>
-  Base C++ de referencia: <a href="https://github.com/zimbadev/crystalserver">Crystal Server</a>. Protocolo atual 15.25, a caminho do 15.30. <strong>Projeto em beta.</strong>
+  Base C++ de referencia: <a href="https://github.com/zimbadev/crystalserver">Crystal Server</a>. Protocolo atual 15.30. <strong>Projeto em beta.</strong>
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@ Tibia e um MMORPG criado em 1997 pela CipSoft. A comunidade **Open Tibia** desen
 
 Rust nao impede tudo: erros de logica, panics e crescimento de memoria ainda sao possiveis, e alguns ja foram encontrados e corrigidos nos testes de carga (ver [plan.md](plan.md)). Ainda nao ha benchmark comparativo publicado contra servidores em C++.
 
-> **Base de referencia**: o projeto passou a seguir o Crystal Server em 12/2026. O codigo partiu do Canary 15.24 e ja usa o protocolo 15.25; o que falta portar esta em [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
+> **Base de referencia**: o projeto passou a seguir o Crystal Server em 12/2026. O codigo partiu do Canary 15.24 e ja usa o protocolo 15.30; o que falta portar esta em [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
 >
 > **Origem**: port do Canary C++ do OpenTibiaBR, a partir do fork `canary_newhaven` (`perf: refactor imbuement decay`, 5 Fev 2026). Creditos completos em [AUTHORS.md](AUTHORS.md).
 
@@ -270,11 +270,11 @@ open-tibia-rust/
 
 ## Compatibilidade
 
-O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos formatos, mesma API e mesmo protocolo binario. O codigo foi portado do Canary 15.24, onde essa compatibilidade foi medida; no 15.25 ela ainda nao foi conferida com o client oficial. A migracao de um banco real ainda nao foi validada.
+O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos formatos, mesma API e mesmo protocolo binario. O codigo foi portado do Canary 15.24, onde essa compatibilidade foi medida; no 15.30 ela ainda nao foi conferida com o client oficial. A migracao de um banco real ainda nao foi validada.
 
 | Componente | Compativel? | Detalhes |
 |------------|:-----------:|---------|
-| **Client Tibia** | Parcial | Protocolo 15.25, ainda sem teste com o client oficial. No 15.24, 404/404 casos do harness eram identicos byte-a-byte ao Canary C++ (05/2026) |
+| **Client Tibia** | Parcial | Protocolo 15.30, ainda sem teste com o client oficial. No 15.24, 404/404 casos do harness eram identicos byte-a-byte ao Canary C++ (05/2026) |
 | **Scripts Lua** | Sim | 5.489 scripts carregam, mesma API com 2659 bindings |
 | **Banco MySQL** | Sim | Mesmo schema SQL (24 tabelas); migracao de banco existente ainda nao testada |
 | **Mapas OTBM** | Sim | Parser identico, carrega mapas existentes |
@@ -487,7 +487,7 @@ R: Sim. A API Lua e identica, com 2.659 bindings (100% cobertura). 5.489 scripts
 R: O servidor migra ao iniciar, a partir de bancos do Canary (ate a versao 57) ou do Crystal. Faca backup e teste antes em uma copia: a migracao nao tem volta. Detalhes em `data/migrations/README.md`.
 
 **P: Qual client e compativel?**
-R: O client oficial da CipSoft, versao 15.25. O suporte ao 15.30 faz parte do porte para o Crystal Server.
+R: O client oficial da CipSoft, versao 15.30, a mesma do Crystal Server.
 
 **P: Funciona em Windows?**
 R: Sim. Em Windows usa Lua 5.4 (dev); em Linux usa LuaJIT (producao).

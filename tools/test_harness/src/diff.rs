@@ -266,7 +266,7 @@ pub fn format_report(
 fn known_fixed_size(opcode: u8) -> Option<usize> {
     match opcode {
         0x6D => Some(12),  // CreatureMove: opcode(1) + old_pos(5) + stack(1) + new_pos(5)
-        0xA3 => Some(5),   // CancelTarget: opcode(1) + cid(4)
+        0xA3 => Some(9),   // CancelTarget: opcode(1) + cid(4) + sequence(4)
         0x1E => Some(1),   // Pong: opcode(1) only
         0x1D => Some(1),   // Ping: opcode(1) only
         0xB5 => Some(2),   // CancelWalk: opcode(1) + direction(1)
