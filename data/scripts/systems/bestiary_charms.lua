@@ -211,7 +211,7 @@ local charms = {
 	-- Void's Call charm
 	[19] = {
 		name = "Void's Call",
-		description = "Adds Mana Leech to attacks if wearing equipment that provides mana leech.",
+		description = "Adds 2% Mana Leech to attacks if wearing equipment that provides mana leech.",
 		category = CHARM_MINOR,
 		type = CHARM_PASSIVE,
 		chance = { 0.8, 1.2, 1.6 },
@@ -323,6 +323,12 @@ for charmId, charmsTable in ipairs(charms) do
 		charmConfig.points = charmsTable.points
 	end
 
-	-- Create charm and egister charmConfig table
+	-- Create charm and register charmConfig table
+	if not charm then
+		logger.warning("[bestiary_charms] Charm ID {} not supported by C++, skipping", charmId - 1)
+		goto continue
+	end
 	charm:register(charmConfig)
+
+	::continue::
 end

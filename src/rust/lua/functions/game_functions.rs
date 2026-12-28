@@ -537,19 +537,7 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
     game.set(
         "getWorldType",
         lua.create_function(|_, ()| {
-            use crate::config::config_manager;
-            let wt = config_manager::current_config()
-                .and_then(|c| c.get_string("worldType").map(|s| s.to_string()))
-                .and_then(|v| match v.to_lowercase().as_str() {
-                    "pvp" | "open" | "open-pvp" => Some(0u8),
-                    "no-pvp" | "non-pvp" | "nopvp" | "optional" => Some(1u8),
-                    "pvp-enforced" | "pvpenforced" | "hardcore" => Some(2u8),
-                    "retro-pvp" | "retropvp" => Some(3u8),
-                    "retro-pvp-enforced" | "retrohardcore" | "retro-hardcore" => Some(4u8),
-                    _ => v.parse::<u8>().ok(),
-                })
-                .unwrap_or(0); // default PvP
-            Ok(wt)
+            Ok(crate::server::protocol::protocolgame::view_context::WorldType::from_config().as_u8())
         })?,
     )?;
     game.set(

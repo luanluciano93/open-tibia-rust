@@ -29,7 +29,7 @@ a = lines.append
 a("# DATAPACK_AUDIT -- Auditoria automatizada dos scripts Lua")
 a("")
 a("Auditoria estatica dos 5.325+ scripts Lua do datapack Canary (`data/` +")
-a("`data-otservbr-global/`) para detectar bugs latentes antes que gerem")
+a("`data-global/`) para detectar bugs latentes antes que gerem")
 a("runtime errors em producao.")
 a("")
 

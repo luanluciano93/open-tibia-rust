@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Camada TCP, parse C2S (106 opcodes), build S2C (70 variants), dispatch para `GameWorld`. **25.300 LOC, 16 arquivos**.
+Camada TCP, parse C2S (106 opcodes), build S2C (70 variants), dispatch para `GameWorld`. **25.317 LOC, 16 arquivos**.
 
 ## Estrutura
 
@@ -16,10 +16,10 @@ Camada TCP, parse C2S (106 opcodes), build S2C (70 variants), dispatch para `Gam
 | `protocol/login.rs` | 431 | Login e lista de personagens | `protocollogin.cpp` |
 | `protocol/status.rs` | 428 | Consulta de status (7171) | `protocolstatus.cpp` |
 | `protocol/protocolgame/parse.rs` | 5.711 | Pacotes do client | `protocolgame.cpp` (`parse*`) |
-| `protocol/protocolgame/send.rs` | 10.267 | Pacotes para o client | `protocolgame.cpp` (`send*`) |
+| `protocol/protocolgame/send.rs` | 10.255 | Pacotes para o client | `protocolgame.cpp` (`send*`) |
 | `protocol/protocolgame/task_board.rs`, `protocol/protocolgame/skills.rs` | 338 | Janelas do quadro de tarefas (0x5B) e de skills (0xA1) | `protocolgame.cpp` |
 | `protocol/protocolgame/opcodes.rs` | 1.745 | Opcodes | — |
-| `protocol/protocolgame/view_context.rs` | 482 | `PlayerViewContext`: o que muda conforme quem ve | (`player->...` no C++) |
+| `protocol/protocolgame/view_context.rs` | 511 | `PlayerViewContext`: o que muda conforme quem ve | (`player->...` no C++) |
 
 ## Fluxo de Dados
 

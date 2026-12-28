@@ -12,6 +12,7 @@ use crate::items::abilities::Abilities;
 use crate::items::container::Container;
 use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
+use crate::server::protocol::protocolgame::view_context::WorldType;
 use crate::utils::definitions::{AccountId, CreatureId, Direction, ItemId, Outfit, Position};
 use std::collections::{HashMap, HashSet};
 
@@ -1364,8 +1365,8 @@ impl Player {
     /// C++ Player::getLostPercent() — Tibia formula (player.cpp:7024).
     ///
     /// Modern clients (OTClient or `operating_system` >= CLIENTOS_NEW_WINDOWS=20)
-    /// support all 8 blessings and use the 8.0 factor. Legacy/retro clients
-    /// only count blessings 2..=6 and use the 6.31 factor.
+    /// support all 8 blessings, the others only 2..=6. A retro world uses the
+    /// 6.31 factor instead of 8.0.
     pub fn get_lost_percent(&self) -> f64 {
         let voc = crate::io::xml::get_vocation(self.vocation as u16);
         let is_promoted = voc.map(|v| v.is_promoted()).unwrap_or(false);
@@ -1389,7 +1390,7 @@ impl Player {
             return percent.max(0) as f64 / 100.0;
         }
 
-        let factor = if crate::config::get_boolean("toggleServerIsRetroPVP") { 6.31 } else { 8.0 };
+        let factor = if WorldType::from_config().is_retro() { 6.31 } else { 8.0 };
         let mut percent_reduction = (blessing_count as f64 * factor) / 100.0;
 
         let loss_percent = if self.level >= 24 {

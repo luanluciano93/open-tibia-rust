@@ -22,7 +22,7 @@ fn datapack() -> mlua::Lua {
     crate::io::xml::load_vocations_for_tests();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let lua = crate::lua::environment::create_lua_state().unwrap();
-    for (name, value) in [("CORE_DIRECTORY", "data"), ("DATA_DIRECTORY", "data-otservbr-global")] {
+    for (name, value) in [("CORE_DIRECTORY", "data"), ("DATA_DIRECTORY", "data-global")] {
         lua.globals().set(name, root.join(value).to_string_lossy().into_owned()).unwrap();
     }
     lua.globals().set("SERVER_NAME", "test").unwrap();

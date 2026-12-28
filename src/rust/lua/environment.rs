@@ -19,7 +19,7 @@ pub fn create_lua_state() -> Result<Lua> {
         .map_err(|e| anyhow::anyhow!("Failed to set class MT registry: {e}"))?;
 
     // Configurar package.path para incluir data/libs/ (resolve require('gamestore.xxx'))
-    // e o diretório raiz (resolve require('data-otservbr-global.lib.core.quests') etc.)
+    // e o diretório raiz (resolve require('data-global.lib.core.quests') etc.)
     lua.load(
         r#"
         -- Raiz do projeto: require("a.b.c") -> "a/b/c.lua" (Lua converte "." em sep)

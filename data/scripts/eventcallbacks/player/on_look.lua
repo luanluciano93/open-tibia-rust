@@ -22,16 +22,9 @@ local function getPositionDescription(position)
 	end
 end
 
-local function handleItemDescription(inspectedThing, lookDistance, player)
+local function handleItemDescription(inspectedThing, lookDistance)
 	local descriptionText = inspectedThing:getDescription(lookDistance)
 
-	if not player:getGroup():getAccess() then
-		if inspectedThing:getId() == ITEM_MAGICWALL or inspectedThing:getId() == ITEM_MAGICWALL_SAFE then
-			return "You see a magic wall."
-		elseif inspectedThing:getId() == ITEM_WILDGROWTH or inspectedThing:getId() == ITEM_WILDGROWTH_SAFE then
-			return "You see rush wood."
-		end
-	end
 	if isSpecialItem(inspectedThing.itemid) then
 		local itemCharges = inspectedThing:getCharges()
 		if itemCharges > 0 then
@@ -56,6 +49,31 @@ local function handleCreatureDescription(inspectedThing, lookDistance)
 	end
 
 	return "You see " .. descriptionText
+end
+
+-- Names the Lua file that answers for an item, and how it was hooked: through the
+-- item's unique id, its action id, its item id, or the position it sits on. Only
+-- the first hook of a kind ever runs, so a losing one is marked as shadowed.
+local function appendScriptBindings(descriptionText, inspectedThing)
+	local scriptBindings = inspectedThing:getScriptBindings()
+	if not scriptBindings then
+		return descriptionText
+	end
+
+	for _, binding in ipairs(scriptBindings) do
+		local bindingLabel = binding.kind
+		if binding.event ~= "" then
+			bindingLabel = string.format("%s %s", bindingLabel, binding.event)
+		end
+
+		if binding.shadowed then
+			bindingLabel = bindingLabel .. " (shadowed)"
+		end
+
+		descriptionText = string.format("%s\n%s: %s (%s)", descriptionText, bindingLabel, binding.script, binding.source)
+	end
+
+	return descriptionText
 end
 
 local function appendAdminDetails(descriptionText, inspectedThing, inspectedPosition)
@@ -107,6 +125,10 @@ local function appendAdminDetails(descriptionText, inspectedThing, inspectedPosi
 
 	descriptionText = string.format("%s\n%s", descriptionText, getPositionDescription(inspectedPosition))
 
+	if inspectedThing:isItem() then
+		descriptionText = appendScriptBindings(descriptionText, inspectedThing)
+	end
+
 	if inspectedThing:isCreature() then
 		local creatureBaseSpeed = inspectedThing:getBaseSpeed()
 		local creatureCurrentSpeed = inspectedThing:getSpeed()
@@ -126,7 +148,7 @@ function callback.playerOnLook(player, inspectedThing, inspectedPosition, lookDi
 	local descriptionText
 
 	if inspectedThing:isItem() then
-		descriptionText = handleItemDescription(inspectedThing, lookDistance, player)
+		descriptionText = handleItemDescription(inspectedThing, lookDistance)
 	elseif inspectedThing:isCreature() then
 		descriptionText = handleCreatureDescription(inspectedThing, lookDistance)
 	end

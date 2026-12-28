@@ -2835,30 +2835,31 @@ pub async fn load_global_kv(pool: &MySqlPool) -> Result<Vec<(String, u64, Vec<u8
     }
 }
 
-/// Save a global KV entry.
-pub async fn save_global_kv(
-    pool: &MySqlPool,
-    key: &str,
-    timestamp: u64,
-    value: &[u8],
-) -> Result<()> {
-    sqlx::query(
-        "INSERT INTO kv_store (`key_name`, `timestamp`, `value`) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE `timestamp` = VALUES(`timestamp`), `value` = VALUES(`value`)",
-    )
-    .bind(key)
-    .bind(timestamp as i64)
-    .bind(value)
-    .execute(pool)
-    .await?;
+/// Write global KV entries: key, time and value.
+pub async fn save_global_kv(pool: &MySqlPool, entries: &[(&str, u64, &[u8])]) -> Result<()> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let mut query = sqlx::QueryBuilder::new("INSERT INTO kv_store (`key_name`, `timestamp`, `value`) ");
+    query.push_values(entries, |mut row, (key, time, value)| {
+        row.push_bind(*key).push_bind(*time as i64).push_bind(*value);
+    });
+    query.push(" ON DUPLICATE KEY UPDATE `timestamp` = VALUES(`timestamp`), `value` = VALUES(`value`)");
+    query.build().execute(pool).await?;
     Ok(())
 }
 
-/// Delete a global KV entry.
-pub async fn delete_global_kv(pool: &MySqlPool, key: &str) -> Result<()> {
-    sqlx::query("DELETE FROM kv_store WHERE `key_name` = ?")
-        .bind(key)
-        .execute(pool)
-        .await?;
+/// Delete global KV entries.
+pub async fn delete_global_kv(pool: &MySqlPool, keys: &[&str]) -> Result<()> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let mut query = sqlx::QueryBuilder::new("DELETE FROM kv_store WHERE `key_name` IN (");
+    let mut list = query.separated(", ");
+    for key in keys {
+        list.push_bind(*key);
+    }
+    query.push(")").build().execute(pool).await?;
     Ok(())
 }
 

@@ -80,7 +80,7 @@ Total scope: **~2-3 weeks of work**. Split into 7 sessions, each leaving the har
 
 **Goal:** Cover the other 3 big data sources.
 
-- [ ] `generators/monsters.rs`: for each monster in `data-otservbr-global/monster/`
+- [ ] `generators/monsters.rs`: for each monster in `data-global/monster/`
   - Spawn the monster via talkaction `/test_spawn <race>`
   - Melee kill it, capture packets (takes_damage, dies, loot, xp gain)
   - Validate 0x8C/0x8D health updates, 0x83 attack effects, corpse appearance

@@ -6,7 +6,7 @@ Cruza:
   `dispatch_event_callback(lua, "...", ...)` — é a única forma de um
   EventCallback Lua rodar.
 - Callbacks USED em scripts Lua (data/scripts/** e
-  data-otservbr-global/scripts/**), isto é, identificadores que scripts
+  data-global/scripts/**), isto é, identificadores que scripts
   registram em `function callback.<nome>(...)`.
 
 Reporta:
@@ -38,7 +38,7 @@ RUST_SRC = PROJECT_ROOT / "src" / "rust"
 
 LUA_DIRS = [
     PROJECT_ROOT / "data" / "scripts",
-    PROJECT_ROOT / "data-otservbr-global" / "scripts",
+    PROJECT_ROOT / "data-global" / "scripts",
 ]
 
 OUTPUT_JSON = SCRIPT_DIR / "event_callback_coverage.json"

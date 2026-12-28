@@ -18,13 +18,10 @@ function Player:sendNormalIcons(icons)
 	msg:sendToPlayer(self)
 end
 
-function Player:sendIconBakragore(specialIcon)
-	local msg = NetworkMessage()
-	msg:addByte(0xA2)
-	msg:addU64(0)
-	msg:addByte(specialIcon)
-	msg:sendToPlayer(self)
-end
+-- Player:sendIconBakragore now delegates to the engine's sendIcons()
+-- which reads current normal icons + Bakragore condition and sends
+-- the combined 0xA2 packet without wiping normal icons.
+-- Use /bakragoreicon <N> to set a persistent Bakragore taint icon.
 
 --[[
 
@@ -103,112 +100,3 @@ end
 bakragoreIcon:separator(" ")
 bakragoreIcon:groupType("god")
 bakragoreIcon:register()
-
-local creatureIconQuests = {
-	[0] = "None",
-	[1] = "WhiteCross",
-	[2] = "RedCross",
-	[3] = "RedBall",
-	[4] = "GreenBall",
-	[5] = "RedGreenBall",
-	[6] = "GreenShield",
-	[7] = "YellowShield",
-	[8] = "BlueShield",
-	[9] = "PurpleShield",
-	[10] = "RedShield",
-	[11] = "Dove",
-	[12] = "Energy",
-	[13] = "Earth",
-	[14] = "Water",
-	[15] = "Fire",
-	[16] = "Ice",
-	[17] = "ArrowUp",
-	[18] = "ArrowDown",
-	[19] = "ExclamationMark",
-	[20] = "QuestionMark",
-	[21] = "CancelMark",
-	[22] = "Hazard",
-	[23] = "BrownSkull",
-	[24] = "BloodDrop",
-}
-
-local creatureIconAction = TalkAction("/playericon")
-
-function creatureIconAction.onSay(player, words, param)
-	if param == "" then
-		player:sendCancelMessage("Usage: /playericon {icon_id}, {quantity}, {direction (optional: up/down)}")
-		return true
-	end
-
-	local split = param:split(",")
-	local iconId = tonumber(split[1] and split[1]:trim())
-	local count = tonumber(split[2] and split[2]:trim()) or 0
-	local direction = (split[3] and split[3]:trim():lower()) or "down"
-
-	local maxIconId = 0
-	for id in pairs(creatureIconQuests) do
-		if id > maxIconId then
-			maxIconId = id
-		end
-	end
-
-	if not iconId or not creatureIconQuests[iconId] then
-		iconId = maxIconId
-		player:sendTextMessage(MESSAGE_EVENT_ADVANCE, "Invalid icon ID. Using maximum valid ID: " .. iconId .. " (" .. creatureIconQuests[iconId] .. ")")
-	end
-
-	if count <= 0 then
-		player:sendCancelMessage("Invalid quantity. It must be greater than 0.")
-		return true
-	end
-
-	if direction ~= "up" and direction ~= "down" then
-		player:sendCancelMessage("Invalid direction. Use 'up' or 'down'.")
-		return true
-	end
-
-	local iconName = creatureIconQuests[iconId]
-	local key = "player-test-icon"
-	local category = CreatureIconCategory_Quests
-
-	player:sendTextMessage(MESSAGE_EVENT_ADVANCE, string.format("Applied icon '%s' in %s mode with quantity: %d", iconName, direction, count))
-
-	-- Snapshot primitive (Player userdata can be GC'd between recursive addEvent calls)
-	local playerId = player:getId()
-	local function updateIcon(current, target, step)
-		local p = Player(playerId)
-		if not p or not p:isPlayer() then
-			return
-		end
-
-		p:setIcon(key, category, iconId, current)
-
-		if (step > 0 and current < target) or (step < 0 and current > target) then
-			addEvent(function()
-				updateIcon(current + step, target, step)
-			end, 1000)
-		else
-			p:sendTextMessage(MESSAGE_EVENT_ADVANCE, "Icon countdown ended. Removing in 10 seconds...")
-			addEvent(function()
-				local p2 = Player(playerId)
-				if p2 and p2:isPlayer() then
-					p2:setIcon(key, category, 0, 0)
-					p2:sendTextMessage(MESSAGE_EVENT_ADVANCE, "Icon removed.")
-				end
-			end, 10000)
-		end
-	end
-
-	if direction == "down" then
-		updateIcon(count, 0, -1)
-	else
-		updateIcon(0, count, 1)
-	end
-
-	return true
-end
-
-creatureIconAction:separator(" ")
-creatureIconAction:setDescription("[Usage]: /playericon {icon_id}, {quantity}, {direction (up/down)}")
-creatureIconAction:groupType("god")
-creatureIconAction:register()

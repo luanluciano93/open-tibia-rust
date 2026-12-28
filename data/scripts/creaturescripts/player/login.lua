@@ -2,9 +2,29 @@ local function sendBoostMessage(player, category, isIncreased)
 	return player:sendTextMessage(MESSAGE_BOOSTED_CREATURE, string.format("Event! %s is %screased. Happy Hunting!", category, isIncreased and "in" or "de"))
 end
 
+local function onMovementRemoveProtection(playerId, oldPos, time)
+	local player = Player(playerId)
+	if not player then
+		return true
+	end
+
+	local playerPos = player:getPosition()
+	if (playerPos.x ~= oldPos.x or playerPos.y ~= oldPos.y or playerPos.z ~= oldPos.z) or player:getTarget() then
+		player:kv():remove("combat-protection")
+		return true
+	end
+
+	addEvent(onMovementRemoveProtection, 1000, playerId, oldPos, time - 1)
+end
+
 local playerLoginGlobal = CreatureEvent("PlayerLoginGlobal")
 
 function playerLoginGlobal.onLogin(player)
+	-- Disables the chain system by default unless enabled in `config.lua`.
+	if not configManager.getBoolean(configKeys.TOGGLE_CHAIN_SYSTEM) then
+		player:setFeature(Features.ChainSystem, 0)
+	end
+
 	-- Welcome
 	local loginStr
 	if player:getLastLoginSaved() == 0 then
@@ -52,14 +72,6 @@ function playerLoginGlobal.onLogin(player)
 		sendBoostMessage(player, "Spawn Rate", SCHEDULE_SPAWN_RATE > 100)
 	end
 
-	if SCHEDULE_FIENDISH_RATE ~= 100 then
-		sendBoostMessage(player, "Fiendish Monsters", SCHEDULE_FIENDISH_RATE > 100)
-	end
-
-	if SCHEDULE_INFLUENCED_RATE ~= 100 then
-		sendBoostMessage(player, "Influenced Monsters", SCHEDULE_INFLUENCED_RATE > 100)
-	end
-
 	if SCHEDULE_LOOT_RATE ~= 100 then
 		sendBoostMessage(player, "Loot Rate", SCHEDULE_LOOT_RATE > 100)
 	end
@@ -72,10 +84,19 @@ function playerLoginGlobal.onLogin(player)
 		sendBoostMessage(player, "Skill Rate", SCHEDULE_SKILL_RATE > 100)
 	end
 
+	if SCHEDULE_FIENDISH_RATE ~= 100 then
+		sendBoostMessage(player, "Fiendish Monsters", SCHEDULE_FIENDISH_RATE > 100)
+	end
+
+	if SCHEDULE_INFLUENCED_RATE ~= 100 then
+		sendBoostMessage(player, "Influenced Monsters", SCHEDULE_INFLUENCED_RATE > 100)
+	end
+
 	-- Send Recruiter Outfit
 	local resultId = db.storeQuery("SELECT `recruiter` FROM `accounts` WHERE `id`= " .. Game.getPlayerAccountId(getPlayerName(player)))
 	if resultId then
 		local recruiterStatus = Result.getNumber(resultId, "recruiter")
+		Result.free(resultId)
 		local sex = player:getSex()
 		local outfitId = (sex == 1) and 746 or 745
 		for outfitAddOn = 0, 2 do
@@ -103,6 +124,11 @@ function playerLoginGlobal.onLogin(player)
 			end
 		end
 
+		-- A Piece of Cake Quest - bonus xp
+		if player:isPremium() and os.time() < CakeQuest.get(CakeQuest.Keys.WorldBonusUntil, 0) then
+			baseRate = baseRate + (baseRate * (CakeQuest.Config.EXP_BONUS_PERCENT / 100))
+		end
+
 		player:setBaseXpGain(baseRate)
 	end
 
@@ -128,7 +154,7 @@ function playerLoginGlobal.onLogin(player)
 	end
 
 	-- Set Ghost Mode
-	if player:getGroup():getId() >= GROUP_TYPE_GAMEMASTER then
+	if player:getGroup():getId() >= GROUP_TYPE_GAMEMASTER and player:getGroup():getId() < GROUP_TYPE_TESTER then
 		player:setGhostMode(true)
 	end
 
@@ -140,34 +166,37 @@ function playerLoginGlobal.onLogin(player)
 	end
 
 	local playerId = player:getId()
-	_G.NextUseStaminaTime[playerId] = 1
-	_G.NextUseXpStamina[playerId] = 1
-	_G.NextUseConcoctionTime[playerId] = 1
+	_G.NextUseStaminaTime[playerId] = os.time()
+	_G.NextUseXpStamina[playerId] = os.time()
+	_G.NextUseConcoctionTime[playerId] = os.time()
 
 	local stats = player:inBossFight()
 	if stats then
 		stats.playerId = player:getId()
 	end
 
-	-- Change support outfit to a normal outfit to open customize character without crashes
-	local playerOutfit = player:getOutfit()
-	if table.contains({ 75, 266, 302 }, playerOutfit.lookType) then
-		playerOutfit.lookType = 136
-		playerOutfit.lookAddons = 0
-		player:setOutfit(playerOutfit)
+	-- Remove combat protection
+	local isProtected = player:kv():get("combat-protection") or 0
+	if isProtected < 1 then
+		player:kv():set("combat-protection", 1)
+		onMovementRemoveProtection(playerId, player:getPosition(), 10)
 	end
 
-	-- Bounty Talisman: sync equipped state on login
-	local ammoItem = player:getSlotItem(CONST_SLOT_AMMO)
-	if ammoItem and ammoItem:getId() == 51978 then
-		player:setBountyTalismanEquipped(true)
-	end
+	-- fix stash
+	player:setSpecialContainersAvailable(true, true, true)
+
+	-- login log
+	player:saveLoginLog()
 
 	player:initializeLoyaltySystem()
+	player:registerEvent("Castlemania")
+	player:registerEvent("PartyProtection")
 	player:registerEvent("PlayerDeath")
 	player:registerEvent("DropLoot")
 	player:registerEvent("BossParticipation")
 	player:registerEvent("UpdatePlayerOnAdvancedLevel")
+	player:registerEvent("RottenTaintGain")
+	player:registerEvent("BakragorePlayerDeath")
 
 	-- Vocation Adjustment: re-frame the monk's active virtue. It was restored early in IOLoginData
 	-- (before the client's action bar existed), so the highlight did not stick; re-apply it here,

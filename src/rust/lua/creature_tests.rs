@@ -313,10 +313,11 @@ fn the_loot_of_the_datapack_reaches_the_type() {
     let scene = Scene::new("Loot Rat");
     let source = include_str!("../../../data/scripts/lib/register_monster_type.lua");
     let start = source.find("function SortLootByChance").expect("SortLootByChance");
-    let end = source.find("registerMonsterType.loot = ").expect("loot");
-    scene.run("function isInteger(n) return n % 1 == 0 end");
+    let loot = source.find("registerMonsterType.loot = ").expect("loot");
+    let end = loot + source[loot..].find("\nend\n").expect("end") + 5;
+    scene.run("registerMonsterType = {} function isInteger(n) return n % 1 == 0 end");
     scene.run(&source[start..end]);
-    scene.run("mtype:createLoot({ { id = 3031, chance = 1000, maxCount = 7 } })");
+    scene.run("registerMonsterType.loot(mtype, { loot = { { id = 3031, chance = 1000, maxCount = 7 } } })");
     let loot = &get_monster_type("Loot Rat").expect("type").loot;
     assert_eq!(loot.len(), 1);
     assert_eq!((loot[0].item_id, loot[0].chance, loot[0].count_max), (3031, 1000, 7));

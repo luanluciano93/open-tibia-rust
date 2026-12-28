@@ -2,7 +2,7 @@
 """
 scan_bindings.py - Scanner de uso de bindings Lua no datapack.
 
-Varre recursivamente data/scripts/ e data-otservbr-global/ procurando chamadas
+Varre recursivamente data/scripts/ e data-global/ procurando chamadas
 de metodos Lua (player:getLevel(), Game.createMonster(), etc.) e gera:
   - binding_usage.txt      : relatorio legivel ordenado por frequencia
   - binding_coverage.json  : dados estruturados para automacao
@@ -1132,7 +1132,7 @@ def main():
     # Diretorios do datapack
     data_dirs = [
         root / "data" / "scripts",
-        root / "data-otservbr-global",
+        root / "data-global",
         root / "data" / "libs",
     ]
 

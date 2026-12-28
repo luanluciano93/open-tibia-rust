@@ -52,7 +52,7 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 
 DATAPACK_ROOTS = [
     "data/scripts",
-    "data-otservbr-global/scripts",
+    "data-global/scripts",
     "data/npclib",
     "data/modules",
 ]

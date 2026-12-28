@@ -1,5 +1,3 @@
--- harmony loses (spender)
-
 local function targetFunction(creature, target)
 	local player = creature:getPlayer()
 	if not player then

@@ -1,20 +1,8 @@
 local removeEmptyParcelsEvent = CreatureEvent("RemoveEmptyParcelsOnLogin")
 
 function removeEmptyParcelsEvent.onLogin(player)
-	-- getStoreInbox may return nil OR a userdata whose getItems is not yet
-	-- bound (fresh accounts / stress test bots). Wrap in pcall to avoid
-	-- spamming errors at every login.
-	local inbox = player:getStoreInbox()
-	if not inbox or type(inbox.getItems) ~= "function" then
-		return true
-	end
-	local ok, items = pcall(inbox.getItems, inbox, true)
-	if not ok or not items then
-		return true
-	end
-
 	local emptyParcelsToRemove = {}
-	for _, parcel in ipairs(items) do
+	for _, parcel in ipairs(player:getStoreInbox():getItems(true)) do
 		if parcel:getId() == ITEM_PARCEL_STAMPED and parcel:getEmptySlots() == 10 then
 			table.insert(emptyParcelsToRemove, parcel)
 		end

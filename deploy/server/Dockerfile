@@ -75,7 +75,7 @@ COPY deploy/server/entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh /app/open-tibia-rust
 
 # Datapack NAO copiado: monta-se via volume em runtime.
-# Volume esperado: /app/data e /app/data-otservbr-global
+# Volume esperado: /app/data e /app/data-global
 
 # Portas internas (sempre fixas; mapeamento host:container e via compose)
 EXPOSE 7173 7171

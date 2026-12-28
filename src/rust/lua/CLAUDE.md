@@ -2,15 +2,15 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-VM Lua (mlua), proxies UserData, eventos e bindings das classes do datapack. **41.776 LOC, 76 arquivos**. Tem os 1.390 metodos
+VM Lua (mlua), proxies UserData, eventos e bindings das classes do datapack. **41.756 LOC, 76 arquivos**. Tem os 1.390 metodos
 do Crystal, menos `Condition:__gc`, que o Rust nao precisa; os que ainda nao fazem nada estao em `docs/CRYSTAL_PORT.md`.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
-| `refs.rs` | 4.083 | Refs de Player, Creature, Monster, Npc e Tile: a maior parte dos metodos `:foo()` |
-| `player_bindings.rs` | 1.370 | Metodos de Player registrados depois dos de `refs.rs` (valem sobre eles) |
+| `refs.rs` | 4.053 | Refs de Player, Creature, Monster, Npc e Tile: a maior parte dos metodos `:foo()` |
+| `player_bindings.rs` | 1.372 | Metodos de Player registrados depois dos de `refs.rs` (valem sobre eles) |
 | `carry_bindings.rs`, `bank_bindings.rs`, `task_board_bindings.rs` | 805 | Itens, dinheiro e peso; `Bank`; quadro de tarefas |
 | `creature_bindings.rs` | 629 | Metodos de Creature, comuns a Player, Monster e Npc (`add_creature_base_methods`) |
 | `monster_bindings.rs`, `monster_type_bindings.rs`, `npc_bindings.rs` | 1.155 | Metodos de Monster, MonsterType e Npc |
@@ -25,7 +25,7 @@ do Crystal, menos `Condition:__gc`, que o Rust nao precisa; os que ainda nao faz
 | `runtime_bindings.rs`, `world_bridge.rs` | 580 | Ligacao com o `GameWorld` (`with_world`, `with_world_mut`) |
 | `logger.rs`, `webhook.rs` | 356 | `logger` e `Spdlog`; mensagens para o Discord |
 | `macros.rs` | 65 | `lua_nil_index_fallback!` e `lua_getters!` |
-| `char_bazaar_tests.rs`, `creature_tests.rs` | 777 | Testes com os modulos do datapack e com criaturas em um mapa pequeno |
+| `char_bazaar_tests.rs`, `creature_tests.rs` | 778 | Testes com os modulos do datapack e com criaturas em um mapa pequeno |
 
 ### `functions/` (45 arquivos)
 
@@ -34,10 +34,10 @@ Uma classe do datapack por arquivo.
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
 | `functions/item_ref.rs` | 1.055 | O que um `Item` do Lua representa (chao, container, mochila, slot, solto): ler, mudar, mover, remover |
-| `functions/item_methods.rs`, `functions/item_functions.rs`, `functions/item_container.rs` | 1.782 | Classes Item, Teleport e Container |
+| `functions/item_methods.rs`, `functions/item_functions.rs`, `functions/item_container.rs` | 1.801 | Classes Item, Teleport e Container |
 | `functions/itemtype_functions.rs` | 243 | ItemType |
 | `functions/global_functions.rs` | 2.541 | Funcoes globais |
-| `functions/game_functions.rs` | 1.472 | Game |
+| `functions/game_functions.rs` | 1.460 | Game |
 | `functions/player_functions.rs`, `functions/achievement_functions.rs`, `functions/progress_functions.rs`, `functions/title_functions.rs`, `functions/discovery_functions.rs`, `functions/bestiary_functions.rs` | 1.112 | Tabela da classe Player; conquistas; Roda; titulos e lealdade; metodos do 15.30; Bestiario |
 | `functions/combat_functions.rs`, `functions/condition_lua_functions.rs` | 1.008 | Combat e Condition |
 | `functions/spell_functions.rs`, `functions/weapon_functions.rs`, `functions/monsterspell_functions.rs` | 899 | Spell, Weapon e MonsterSpell |
@@ -148,6 +148,6 @@ Nomes errados causam silently no-op em TODOS scripts (boosted loot, hazard, prey
 
 ## Regras
 
-1. **Todos os scripts carregam sem erro de sintaxe** (data/ + data-otservbr-global/) — load errors sempre logados com path completo.
+1. **Todos os scripts carregam sem erro de sintaxe** (data/ + data-global/) — load errors sempre logados com path completo.
 2. **Adicionar binding novo**: preferir `refs.rs` se for metodo em UserData; `functions/<X>_functions.rs` se for class-level.
 3. **Nao chamar tick thread sincrono do Lua** — usar `world_bridge.rs` helpers ou `addEvent`.

@@ -1,8 +1,8 @@
 -- Core settings
 -- NOTE: the keys are the ones of Crystal Server. The last section of this file lists
 -- those that are read but have no effect yet (see docs/CRYSTAL_PORT.md)
--- If you want to use the global datapack folder, put "data-otservbr-global"
-dataPackDirectory = "data-otservbr-global"
+-- If you want to use the global datapack folder, put "data-global"
+dataPackDirectory = "data-global"
 -- Don't change this unless you know what you're doing
 coreDirectory = "data"
 
@@ -22,7 +22,7 @@ toggleMaintainMode = false
 maintainModeMessage = ""
 
 -- Combat settings
--- NOTE: valid values for worldType are: "pvp", "no-pvp" and "pvp-enforced"
+-- NOTE: valid values for worldType are: "pvp", "no-pvp", "pvp-enforced", "retro-pvp" and "retro-hardcore"
 -- NOTE: removeBeginningWeaponAmmunition: spears, arrows, bolt have endless ammo (allows training for paladins)
 -- NOTE: refundManaOnBeginningWeapons: wand of vortex and snakebite refund mana used (allows training for mages)
 -- NOTE: loginProtectionPeriod in MS, monsters ignore the player for this time after login
@@ -287,7 +287,6 @@ onlyPremiumAccount = false
 -- NOTE: autoBank = true, the dropped coins from monsters will be automatically deposited to your bank account.
 -- NOTE: toggleGoldPouchAllowAnything will allow players to move items or gold to gold pouch
 -- NOTE: toggleGoldPouchQuickLootOnly will ONLY allow quickloot to move items to gold pouch
--- NOTE: toggleServerIsRetroPVP will make this server as retro, setting PARTY_PROTECTION and ADVANCED_SECURE_MODE to 0
 -- NOTE: toggleTravelsFree will make all travels from boat free
 -- NOTE: buyAolCommandFee will add fee when player buy aol by command (!aol), active changing value more than 0 (fee value. ex: 1 = 1gp  aol will be 50001)
 -- NOTE: buyBlessCommandFee will add fee when player buy bless by command (!bless), active changing value between 1 and 100 (fee percent. ex: 3 = 3%, 30 = 30%)
@@ -305,7 +304,6 @@ autoBank = false
 dropSurpriseBagsFromMonsters = false
 toggleGoldPouchAllowAnything = false
 toggleGoldPouchQuickLootOnly = false
-toggleServerIsRetroPVP = false
 toggleTravelsFree = false
 buyAolCommandFee = 0
 buyBlessCommandFee = 0
@@ -439,7 +437,7 @@ pushWhenAttacking = false
 -- Note: Set mapName without .otbm at the end.
 -- Note: The server does not download the map, README.md has the command to do it.
 -- Note: toggleCompressedMap must be true to load a gzip .otbm (RME "Optimized map save")
-mapName = "otservbr"
+mapName = "world"
 mapAuthor = "OpenTibiaBR"
 toggleCompressedMap = true
 
@@ -450,7 +448,7 @@ partyListMaxDistance = 30
 
 -- Custom Map
 -- NOTE: toggleMapCustom set to true will load all maps in custom map folder
-toggleMapCustom = true
+toggleMapCustom = false
 
 -- Market
 -- NOTE: marketRefreshPricesInterval (in minutes, minimum is 1 minute)
@@ -605,9 +603,6 @@ rateManaRegenSpeed = 1.0
 rateSoulRegen = 1.0
 rateSoulRegenSpeed = 1.0
 
--- Base mana regeneration interval in MS, used by offline training
-baseManaRegenInterval = 6000
-
 rateSpellCooldown = 1.0
 rateAttackSpeed = 1.0
 rateOfflineTrainingSpeed = rateAttackSpeed
@@ -651,7 +646,6 @@ startupDatabaseOptimization = true
 ownerName = "OpenTibiaBR"
 ownerEmail = "opentibiabr@outlook.com"
 url = "http://docs.opentibiabr.com/"
-location = "South America"
 
 -- Sends Discord webhook notifications on startup, raids and shutdown.
 -- The URL layout is https://discord.com/api/webhooks/:id/:token
@@ -671,8 +665,8 @@ discordWebhookDelayMs = 1000
 -- 		examples: The default config 'familiarTime' is 30, this value is divided by 2 (15 minutes familiar and 15 minutes to cooldown)
 -- 		If you use 'vipFamiliarTimeCooldownReduction = 10' the vip players will have only, in this case, 5 minutes of cooldown.
 -- 		If you use 'vipFamiliarTimeCooldownReduction' greater than half of 'familiarTime', it will get the highest possible value, in this case 15
--- NOTE: GainCoin function, please configure script: data-otservbr-global/scripts/globalevents/vip/online_coins.lua
--- NOTE: GainToken function, please configure script: data-otservbr-global/scripts/globalevents/vip/online_tokens.lua
+-- NOTE: GainCoin function, please configure script: data-global/scripts/globalevents/vip/online_coins.lua
+-- NOTE: GainToken function, please configure script: data-global/scripts/globalevents/vip/online_tokens.lua
 vipSystemEnabled = false
 vipBonusExp = 0
 vipBonusLoot = 0

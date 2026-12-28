@@ -21,7 +21,7 @@ use crate::world::tile::ZoneType;
 
 const ITEM_MALE_CORPSE: u16 = 4240;
 const ITEM_FEMALE_CORPSE: u16 = 4247;
-const ITEM_AMULET_OF_LOSS: u16 = 3057;
+pub const ITEM_AMULET_OF_LOSS: u16 = 3057;
 const MESSAGE_EVENT_ADVANCE: u8 = 19;
 
 const BLESSINGS: [&str; 8] = [

@@ -450,7 +450,7 @@ mod tests {
 
     #[test]
     fn the_raids_of_the_datapack_are_complete() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("data-otservbr-global/raids");
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("data-global/raids");
         let raids = parse_list(&std::fs::read_to_string(folder.join("raids.xml")).unwrap()).unwrap();
         assert!(!raids.is_empty());
         for (raid, file) in raids {

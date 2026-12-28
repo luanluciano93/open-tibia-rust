@@ -6,6 +6,7 @@
 //! `config.lua`; uma linha editada por alguem nunca e alterada.
 
 use crate::config::ServerConfig;
+use crate::server::protocol::protocolgame::view_context::WorldType;
 use anyhow::{bail, Result};
 use sqlx::{MySqlPool, Row};
 use tracing::{info, warn};
@@ -35,7 +36,7 @@ impl WorldRow {
         };
         Self {
             name: config.server_name.chars().take(80).collect(),
-            world_type: world_type_key(&config.world_type),
+            world_type: WorldType::from_name(&config.world_type).key(),
             motd: config.motd.chars().take(255).collect(),
             location: LOCATIONS
                 .into_iter()
@@ -45,17 +46,6 @@ impl WorldRow {
             port: config.game_port,
             port_status: config.status_port,
         }
-    }
-}
-
-/// Mesmos nomes aceitos por `Worlds::getWorldTypeIdByKey`, no valor que a coluna `type` guarda.
-fn world_type_key(world_type: &str) -> &'static str {
-    match world_type.to_lowercase().as_str() {
-        "no-pvp" | "non-pvp" | "nopvp" | "optional" | "1" => "no-pvp",
-        "pvp-enforced" | "pvpenforced" | "hardcore" | "2" => "pvp-enforced",
-        "retro-pvp" | "retropvp" => "retro-pvp",
-        "retro-pvp-enforced" | "retrohardcore" | "retro-hardcore" => "retro-hardcore",
-        _ => "pvp",
     }
 }
 
@@ -142,7 +132,7 @@ mod tests {
             ("retro-hardcore", "retro-hardcore"),
             ("???", "pvp"),
         ] {
-            assert_eq!(world_type_key(key), expected, "{key}");
+            assert_eq!(WorldType::from_name(key).key(), expected, "{key}");
         }
     }
 

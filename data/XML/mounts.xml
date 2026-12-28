@@ -241,8 +241,8 @@
 	<mount id="231" clientid="1778" name="Bumblebee" speed="10" premium="no" type="store" />
 	<mount id="232" clientid="1810" name="Primal Demonosaur" speed="10" premium="no" type="quest" />
 	<mount id="233" clientid="1813" name="Pallbearer" speed="10" premium="no" type="store" />
-	<mount id="234" clientid="1826" name="Hell Demonosaur" speed="10" premium="no" type="quest" />
-	<mount id="235" clientid="1827" name="Alpha Demonosaur" speed="10" premium="no" type="quest" />
+	<mount id="234" clientid="1826" name="Hellish Demonosaur" speed="10" premium="no" type="quest" />
+	<mount id="235" clientid="1827" name="Ancient Demonosaur" speed="10" premium="no" type="quest" />
 	<mount id="236" clientid="1833" name="Night Locust" speed="10" premium="no" type="store" />
 	<mount id="237" clientid="1834" name="Leaf Locust" speed="10" premium="no" type="store" />
 	<mount id="238" clientid="1835" name="Pearl Locust" speed="10" premium="no" type="store" />
@@ -265,8 +265,8 @@
 	<!-- Targuna Update (15.24) -->
 	<mount id="250" clientid="1934" name="Reliable Ram" speed="10" premium="no" type="quest" />
 
-	<!-- Summer Update 2026 (15.30). O Crystal usa 250 para o Jaracal; aqui o 250 continua do Reliable Ram,
-	     porque os jogadores ja tem a montaria gravada por esse id. -->
+	<!-- Summer Update 2026 (15.30). Os ids 233 a 239, 250 e 252 sao outros no Crystal. Aqui eles nao mudam,
+	     porque os jogadores tem a montaria gravada pelo id. A loja usa os numeros daqui. -->
 	<mount id="251" clientid="1975" name="Radiant Nimbus" speed="10" premium="yes" type="quest" />
 	<mount id="252" clientid="1962" name="Jaracal" speed="10" premium="yes" type="quest" />
 </mounts>

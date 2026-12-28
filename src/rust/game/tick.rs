@@ -216,10 +216,8 @@ pub fn run_tick_loop(
         // GlobalEvent onThink / onTime / onPeriodChange dispatch — every
         // 1 second (20 ticks). Each handler is filtered individually:
         //
-        // * onThink: honors per-handler `_interval` (ms). Default 0 = fire
-        //   every tick window. Tracks `_last_run_ms` in registry to avoid
-        //   over-firing. Mirrors C++ `GlobalEvents::execute(GLOBALEVENT_THINK)`
-        //   which compares each event's `interval` against `now - lastExecution`.
+        // * onThink: every `_interval` ms, the first time one interval after
+        //   the start. Mirrors C++ `GlobalEvents::think`.
         //
         // * onTime: fires when the Tibia clock crosses a `_time_str` (HH:MM)
         //   boundary, exactly once per match. Mirrors C++
@@ -231,7 +229,7 @@ pub fn run_tick_loop(
         let think_fired = tick_count % 20 == 0;
         if think_fired {
             if let Some(ref lua) = world.lua {
-                dispatch_global_think_with_interval(lua);
+                dispatch_global_think(lua, now_ms());
                 dispatch_global_time(lua);
                 dispatch_global_period_change(lua);
             }
@@ -362,12 +360,7 @@ pub fn run_tick_loop(
         // ── Phase 4: Execucao de scripts Lua (single-threaded) ─────
         let t_lua = Instant::now();
         if let Some(ref lua) = world.lua {
-            // 4a) Global events onThink — a cada 20 ticks (1s)
-            if tick_count % 20 == 0 {
-                execute_global_think_events(lua, tick_count);
-            }
-
-            // 4b) Scheduled events (addEvent) — verificar expirados
+            // Scheduled events (addEvent) — verificar expirados
             execute_scheduled_events(lua, tick_count);
         }
         let lua_elapsed = t_lua.elapsed();
@@ -622,48 +615,6 @@ fn process_chase_mode(world: &mut crate::game::game::GameWorld, tick_count: u64)
     }
 }
 
-/// Executa global events do tipo onThink.
-fn execute_global_think_events(lua: &mlua::Lua, tick_count: u64) {
-    let events: mlua::Result<mlua::Table> = lua.named_registry_value("__global_events");
-    let events = match events {
-        Ok(t) => t,
-        Err(_) => return,
-    };
-
-    let interval_ms = tick_count * 50; // tempo total em ms
-
-    // Snapshot the entries BEFORE invoking any handler.
-    //
-    // Iterating `events.pairs()` while a handler mutates the table (e.g.
-    // unregisters itself, calls stopEvent, or registers a sibling event)
-    // causes `lua_next` to see an invalid key, which calls `luaG_runerror`
-    // → `luaD_throw` → `abort()` because pairs() runs outside any pcall.
-    // The panic hook is bypassed (SIGABRT with no Rust panic logged). See
-    // coredump backtrace in soak v14 (SIGABRT in game-tick, 14/05/2026).
-    let entries: Vec<(mlua::Integer, mlua::Table)> = events
-        .pairs::<mlua::Integer, mlua::Table>()
-        .filter_map(Result::ok)
-        .collect();
-
-    for (_idx, event) in entries {
-        let event_type: String = event.get("_event_type").unwrap_or_default();
-        if event_type != "think" {
-            continue;
-        }
-        // Verificar intervalo customizado
-        let interval: u32 = event.get("_interval").unwrap_or(1000);
-        let interval_ticks = (interval / 50).max(1) as u64;
-        if tick_count % interval_ticks != 0 {
-            continue;
-        }
-        if let Ok(handler) = event.get::<mlua::Function>("_handler") {
-            if let Err(e) = handler.call::<()>(interval_ms) {
-                tracing::trace!("GlobalEvent onThink error: {}", e);
-            }
-        }
-    }
-}
-
 /// Executa scheduled events (addEvent).
 /// Usa timestamps absolutos em ms (não depende de tick_count).
 fn execute_scheduled_events(lua: &mlua::Lua, _tick_count: u64) {
@@ -686,7 +637,7 @@ fn execute_scheduled_events(lua: &mlua::Lua, _tick_count: u64) {
     // Snapshot first — callbacks may register new addEvents or cancel siblings
     // mid-loop, and `lua_next` aborts the process on unprotected error if the
     // current key disappears from the iterated table. See coredump rationale
-    // in `execute_global_think_events` above.
+    // in `dispatch_global_think`.
     let entries: Vec<(mlua::Integer, mlua::Table)> = events
         .pairs::<mlua::Integer, mlua::Table>()
         .filter_map(Result::ok)
@@ -920,59 +871,37 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Dispatch GlobalEvent onThink handlers, honoring per-handler `_interval` (ms)
-/// and stamping `_last_run_ms` so handlers don't over-fire. Mirrors C++
-/// `GlobalEvent::executeEvent` skipping when `now - last_execution < interval`.
-fn dispatch_global_think_with_interval(lua: &mlua::Lua) {
+/// C++ `GlobalEvents::think`: runs the events whose time has come, passing the
+/// interval. The first run is one interval after the server starts.
+fn dispatch_global_think(lua: &mlua::Lua, now: u64) {
     use mlua::prelude::*;
 
-    let by_type: LuaTable = match lua.named_registry_value("__global_events_by_type") {
-        Ok(t) => t,
-        Err(_) => return,
-    };
-    let bucket: LuaTable = match by_type.get::<LuaValue>("think") {
-        Ok(LuaValue::Table(t)) => t,
-        _ => return,
-    };
+    let Ok(by_type) = lua.named_registry_value::<LuaTable>("__global_events_by_type") else { return };
+    let Ok(bucket) = by_type.get::<LuaTable>("think") else { return };
 
-    let now = now_ms();
-
-    // Snapshot — see `execute_global_think_events` for SIGABRT rationale.
-    let entries: Vec<(LuaInteger, LuaTable)> = bucket
-        .pairs::<LuaInteger, LuaTable>()
+    // Snapshot BEFORE invoking any handler: one that registers or removes an
+    // event during `pairs()` makes `lua_next` abort the process, outside any
+    // pcall (SIGABRT in the soak of 14/05/2026).
+    let entries: Vec<LuaTable> = bucket
+        .pairs::<LuaValue, LuaTable>()
         .filter_map(Result::ok)
+        .map(|(_, event)| event)
         .collect();
 
-    for (_idx, event) in entries {
-        let interval_ms: u64 = event.get::<LuaValue>("_interval")
-            .ok()
-            .and_then(|v| match v {
-                LuaValue::Integer(n) if n > 0 => Some(n as u64),
-                LuaValue::Number(n) if n > 0.0 => Some(n as u64),
-                _ => None,
-            })
-            .unwrap_or(0);
-
-        let last_run: u64 = event
-            .get::<LuaValue>("_last_run_ms")
-            .ok()
-            .and_then(|v| match v {
-                LuaValue::Integer(n) => Some(n as u64),
-                LuaValue::Number(n) => Some(n as u64),
-                _ => None,
-            })
-            .unwrap_or(0);
-
-        // interval == 0 → fire every think tick (default behavior); otherwise
-        // skip until enough wall-clock has elapsed since the last fire.
-        if interval_ms > 0 && now.saturating_sub(last_run) < interval_ms {
+    for event in entries {
+        let interval = event.get::<u64>("_interval").unwrap_or(0);
+        let next = event.get::<u64>("_next_run_ms").unwrap_or(0);
+        if next == 0 || now < next {
+            if next == 0 {
+                let _ = event.set("_next_run_ms", now + interval);
+            }
             continue;
         }
-
-        let _ = event.set("_last_run_ms", now as i64);
+        // Late by more than one interval: no burst of runs to catch up.
+        let _ = event.set("_next_run_ms", (next + interval).max(now));
 
         if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            if let Err(e) = handler.call::<()>(()) {
+            if let Err(e) = handler.call::<()>(interval) {
                 tracing::error!("GlobalEvent think Lua error: {e:?}");
             }
         }
@@ -1003,7 +932,7 @@ fn dispatch_global_time(lua: &mlua::Lua) {
     };
     let fire_key = day * 10000 + i64::from(cur_h) * 100 + i64::from(cur_m);
 
-    // Snapshot — see `execute_global_think_events` for SIGABRT rationale.
+    // Snapshot — see `dispatch_global_think` for SIGABRT rationale.
     let entries: Vec<(LuaInteger, LuaTable)> = bucket
         .pairs::<LuaInteger, LuaTable>()
         .filter_map(Result::ok)
@@ -1046,7 +975,7 @@ fn dispatch_global_time(lua: &mlua::Lua) {
         let _ = event.set("_last_fire_minute_key", fire_key);
 
         if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            if let Err(e) = handler.call::<()>(()) {
+            if let Err(e) = handler.call::<()>(i64::from(target_h) << 16) {
                 tracing::error!("GlobalEvent time Lua error: {e:?}");
             }
         }
@@ -1080,7 +1009,8 @@ fn dispatch_global_period_change(lua: &mlua::Lua) {
         _ => return,
     };
 
-    let cur = crate::game::world_clock::now().state() as i64;
+    let clock = crate::game::world_clock::now();
+    let cur = clock.state() as i64;
     let prev: i64 = lua
         .named_registry_value::<LuaValue>("__global_events_last_period")
         .ok()
@@ -1097,7 +1027,7 @@ fn dispatch_global_period_change(lua: &mlua::Lua) {
 
     let _ = lua.set_named_registry_value("__global_events_last_period", cur);
 
-    // Snapshot — see `execute_global_think_events` for SIGABRT rationale.
+    // Snapshot — see `dispatch_global_think` for SIGABRT rationale.
     let entries: Vec<(LuaInteger, LuaTable)> = bucket
         .pairs::<LuaInteger, LuaTable>()
         .filter_map(Result::ok)
@@ -1105,9 +1035,8 @@ fn dispatch_global_period_change(lua: &mlua::Lua) {
 
     for (_idx, event) in entries {
         if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            // Pass current period as the only argument (matches C++
-            // `globalevent.onPeriodChange(lightInfo)` shape — a single int).
-            if let Err(e) = handler.call::<()>(cur as i64) {
+            // C++ `onPeriodChange(lightState, lightTime)`
+            if let Err(e) = handler.call::<()>((cur, clock.level())) {
                 tracing::error!("GlobalEvent periodchange Lua error: {e:?}");
             }
         }
@@ -1178,6 +1107,28 @@ mod tests {
         assert_eq!(ms_to_ticks(100), 2);
         assert_eq!(ms_to_ticks(1_000), 20);
         assert_eq!(ms_to_ticks(60_000), 1200);
+    }
+
+    #[test]
+    fn think_events_wait_one_interval_and_receive_it() {
+        let lua = crate::lua::create_lua_state().unwrap();
+        lua.load(
+            "ran = {} \
+             local event = GlobalEvent('tick') \
+             event:onThink(function(interval) ran[#ran + 1] = interval end) \
+             event:interval(2000) \
+             event:register()",
+        )
+        .exec()
+        .unwrap();
+        let ran = |now| {
+            dispatch_global_think(&lua, now);
+            lua.load("return #ran").eval::<u32>().unwrap()
+        };
+        assert_eq!([ran(10_000), ran(11_000), ran(12_000), ran(13_000), ran(14_000)], [0, 0, 1, 1, 2]);
+        // An hour without ticks is one run, not 1800.
+        assert_eq!([ran(3_614_000), ran(3_614_500), ran(3_616_000)], [3, 4, 5]);
+        assert_eq!(lua.load("return ran[1]").eval::<u32>().unwrap(), 2000);
     }
 
     #[test]

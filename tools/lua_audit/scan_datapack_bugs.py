@@ -40,10 +40,10 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 
 DATAPACK_ROOTS = [
     "data/scripts",
-    "data-otservbr-global/scripts",
+    "data-global/scripts",
     "data/npclib",
     "data/modules",
-    "data-otservbr-global/npc",
+    "data-global/npc",
 ]
 
 # ---------------------------------------------------------------------------
@@ -332,7 +332,7 @@ KNOWN_GLOBALS_ALLOWED = {
 }
 
 # Regex: linha comecando com Identifier = ... (nao local, nao indented-class)
-# Aplicar somente em arquivos fora de data/libs e data-otservbr-global/lib.
+# Aplicar somente em arquivos fora de data/libs e data-global/lib.
 RE_GLOBAL_ASSIGN = re.compile(
     r'^([A-Z][A-Za-z0-9_]*)\s*=\s*(?!function)(?!{)', re.MULTILINE
 )
@@ -344,7 +344,7 @@ def check_global_writes(text: str, lua_file: Path, root: Path):
     KNOWN_GLOBALS_ALLOWED e nao for declarada como local na mesma linha,
     reportar.
 
-    Pula arquivos em data/libs/** e data/lib/** e data-otservbr-global/lib/**.
+    Pula arquivos em data/libs/** e data/lib/** e data-global/lib/**.
     """
     rel = str(lua_file.relative_to(root)).replace("\\", "/")
     if "/libs/" in rel or "/lib/" in rel:
