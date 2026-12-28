@@ -30,6 +30,16 @@ volumes:
 > **Atencao:** scripts so rodam quando o volume e novo. Para forcar re-execucao,
 > pare a stack e rode `docker compose down -v` (apaga o volume).
 
+## Atualizar uma instalacao existente
+
+O volume guarda o banco antigo, e o servidor o migra ao iniciar. Faca backup antes:
+
+```bash
+docker compose -p canary-dev exec mysql mariadb-dump -uroot -p --single-transaction canary > backup.sql
+```
+
+Ver `data/migrations/README.md`.
+
 ## Volume de dados
 
 Dados persistentes ficam em volume Docker named (`canary-${INSTANCE}_mysql_data`),

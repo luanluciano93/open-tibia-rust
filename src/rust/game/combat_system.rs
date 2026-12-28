@@ -3660,31 +3660,7 @@ pub(crate) fn handle_death(
         }
         world.combat_active.remove(&target_id);
 
-        // Log death to database (player_deaths table)
-        if let Some(player) = world.players.get(&target_id) {
-            let player_guid = player.id;
-            let player_level = player.level;
-            let killer_name_for_db = world.creatures.get(&killer_id)
-                .map(|c| c.name.clone())
-                .unwrap_or_else(|| "unknown".into());
-            if let Some((pool, handle)) = GameWorld::db_context() {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs();
-                let _ = handle.block_on(sqlx::query(
-                    "INSERT INTO player_deaths (player_id, time, level, killed_by, is_player, mostdamage_by, mostdamage_is_player, unjustified, mostdamage_unjustified) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)"
-                )
-                .bind(player_guid as i32)
-                .bind(now as i64)
-                .bind(player_level as i32)
-                .bind(&killer_name_for_db)
-                .bind(if world.players.contains_key(&killer_id) { 1i32 } else { 0 })
-                .bind(&killer_name_for_db)
-                .bind(if world.players.contains_key(&killer_id) { 1i32 } else { 0 })
-                .execute(pool));
-            }
-        }
+        // A linha em `player_deaths` e gravada pelo evento `PlayerDeath` (death.lua), como no C++.
 
         if let Some(player) = world.players.get(&target_id).cloned() {
             world.send_to_player(target_id, WorldToPlayerMessage::SkillsUpdate { player });

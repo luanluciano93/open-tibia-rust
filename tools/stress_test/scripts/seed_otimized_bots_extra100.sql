@@ -69,7 +69,7 @@ BEGIN
             30, 110, 10,
             10, 50, 100, 5, 100, 3,
             posx, posy, @SPAWN_Z, 25270, 100, 1, 1,
-            '', UNIX_TIMESTAMP(), 0
+            '', UNIX_TIMESTAMP(), 1
         );
 
         IF i MOD 25 = 0 THEN

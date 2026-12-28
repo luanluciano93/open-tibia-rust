@@ -74,7 +74,7 @@ def reseed(conn):
             "  %s, 32241, 7, 1, "
             "  '', 1000, 1, UNIX_TIMESTAMP(), "
             "  10, 10, 10, 10, 10, 10, 10, "
-            "  0)",
+            "  1)",
             (name, acc_ids[acc_name], posx),
         )
         char_ids[name] = cur.lastrowid
@@ -100,8 +100,8 @@ def reseed(conn):
         cur.execute("DELETE FROM guilds WHERE id IN (100, 101)")
         cur.execute(
             "INSERT INTO guilds (id, level, name, ownerid, creationdata, motd, world_id) VALUES "
-            "(100, 1, 'TH Test Alpha', %s, UNIX_TIMESTAMP(), 'test guild alpha', 0), "
-            "(101, 1, 'TH Test Beta',  %s, UNIX_TIMESTAMP(), 'test guild beta',  0)",
+            "(100, 1, 'TH Test Alpha', %s, UNIX_TIMESTAMP(), 'test guild alpha', 1), "
+            "(101, 1, 'TH Test Beta',  %s, UNIX_TIMESTAMP(), 'test guild beta',  1)",
             (walker_id, combat_id),
         )
         cur.execute("SELECT id FROM guild_ranks WHERE guild_id = 100 AND level = 3 LIMIT 1")

@@ -1,6 +1,6 @@
 -- Function to perform database cleanup tasks
 local function cleanupDatabase()
-	db.query("TRUNCATE TABLE `players_online`")
+	db.query("DELETE FROM `players_online` WHERE `world_id` = " .. math.max(1, configManager.getNumber(configKeys.WORLD_ID)))
 
 	local currentTime = os.time()
 	db.asyncQuery("DELETE FROM `guild_wars` WHERE `status` IN (0, 2, 3) OR (`status` = 0 AND (`started` + 72 * 60 * 60) <= " .. currentTime .. ")")

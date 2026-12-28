@@ -28,10 +28,9 @@ jobs:
     name: Server boots without Lua errors (informativo)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Informativo — datapack tem 5 erros conhecidos (DAILY_REWARD_NOTCOLLECTED,
-    # Monster:createLoot, setAttribute, Feroxa, weekly_progress_finished schema
-    # dup). Erros viram aviso no Step Summary mas o job termina 0 pra nao
-    # mostrar X vermelho na lista de commits. Quando esses 5 forem fixados,
+    # Informativo — datapack tem 4 erros conhecidos (DAILY_REWARD_NOTCOLLECTED,
+    # Monster:createLoot, setAttribute, Feroxa). Erros viram aviso no Step Summary mas o job termina 0 pra nao
+    # mostrar X vermelho na lista de commits. Quando esses 4 forem fixados,
     # trocar o wrapping `if [...]; then` por `exit 1` direto e job bloqueia.
     steps:
       - uses: actions/checkout@v4
@@ -93,7 +92,7 @@ jobs:
             {
               echo "## ⚠️ ${ERR_COUNT} erros nos logs do server (informativo)"
               echo ""
-              echo "Datapack tem 5 erros conhecidos. Novos erros precisam triagem."
+              echo "Datapack tem 4 erros conhecidos. Novos erros precisam triagem."
               echo ""
               echo "<details><summary>Primeiras 40 linhas com error/panic/Lua error</summary>"
               echo ""
@@ -103,7 +102,7 @@ jobs:
               echo ""
               echo "</details>"
             } >> "$GITHUB_STEP_SUMMARY"
-            # Step termina 0 pra job marcar success. Quando os 5 erros conhecidos
+            # Step termina 0 pra job marcar success. Quando os 4 erros conhecidos
             # forem fixados, trocar para `exit 1` e o job vira bloqueante.
           else
             echo "## ✅ Server startou sem erros" >> "$GITHUB_STEP_SUMMARY"

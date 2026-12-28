@@ -1,5 +1,5 @@
 function onUpdateDatabase()
-logger.info("Updating database to version 57 (feat: winter update 2025 - task board)")
+	logger.info("Updating database to version 62 (feat: soul seals points column)")
 
 	db.query([[
 		CREATE TABLE IF NOT EXISTS `player_bounty_tasks` (
@@ -44,6 +44,7 @@ logger.info("Updating database to version 57 (feat: winter update 2025 - task bo
 			`reward_soulseals` int NOT NULL DEFAULT 0,
 			`soulseals_points` int NOT NULL DEFAULT 0,
 			`needs_reward` tinyint NOT NULL DEFAULT 0,
+			`weekly_progress_finished` tinyint NOT NULL DEFAULT 0,
 			`kill_tasks` BLOB NULL,
 			`delivery_tasks` BLOB NULL,
 			CONSTRAINT `player_weekly_tasks_pk` PRIMARY KEY (`player_id`),
@@ -53,5 +54,6 @@ logger.info("Updating database to version 57 (feat: winter update 2025 - task bo
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 	]])
 
-	return true
+	-- In Crystal's schema.sql, but missing from its migrations.
+	addColumn("players", "soulseals_points", "int unsigned NOT NULL DEFAULT '0' AFTER `animus_mastery`")
 end

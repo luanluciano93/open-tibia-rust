@@ -424,8 +424,9 @@ em servidor publico:
    mantem, decay queue nao cresce monotonicamente.
 2. **Stress 300 bots concorrentes** — confirmar que pool de conexoes MySQL aguenta,
    TIME_WAIT estabiliza, sem timeouts de login.
-3. **DB migration test** — fazer dump de um Canary C++ existente, restaurar contra Rust,
-   logar players e verificar round-trip de items, houses, wheel, imbuements, bestiary.
+3. **DB migration test** — restaurar o dump de um servidor existente, deixar o servidor migrar,
+   logar players e verificar items, houses, wheel, imbuements, bestiary. A migracao foi testada com
+   dados criados para isso, nao com o banco de um servidor real.
 
 Procedimentos detalhados em `AUDIT_FINAL.md` §3. Roadmap completo das proximas etapas
 (Docker, CI/CD, Prometheus, runbook) em `plan.md`.
@@ -483,7 +484,7 @@ Client → TCP (porta 7173) → [Header 2B tamanho][Checksum 4B][XTEA decrypt]
 R: Sim. A API Lua e identica, com 2.659 bindings (100% cobertura). 5.489 scripts do datapack OTServBR carregam sem modificacao.
 
 **P: Preciso migrar meu banco de dados?**
-R: O schema MySQL e o mesmo do Canary C++, mas a migracao de um banco existente ainda nao foi testada. Use uma copia.
+R: O servidor migra ao iniciar, a partir de bancos do Canary (ate a versao 57) ou do Crystal. Faca backup e teste antes em uma copia: a migracao nao tem volta. Detalhes em `data/migrations/README.md`.
 
 **P: Qual client e compativel?**
 R: O client oficial da CipSoft, versao 15.24. O suporte ao 15.30 faz parte do porte para o Crystal Server.

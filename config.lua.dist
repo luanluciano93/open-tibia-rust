@@ -667,22 +667,33 @@ OTCRFeatures = {
     }
 }
 
+-- World
+-- NOTE: worldId is the world this server runs. Characters, houses, guilds, market and VIP lists
+-- belong to one world, and the server only sees those of its own
+-- NOTE: the row of this world in the "worlds" table is created with the name, type, ip and ports
+-- of this file. After that the server does not change it, and this file still rules in the game
+worldId = 1
+-- "Europe", "North America", "South America" or "Oceania"
+worldLocation = "South America"
+
+-- Character lock
+-- NOTE: with togglePlayerLock = true, a character that the website locked (players.is_locked)
+-- cannot log in until the lock is removed or playerLockTimeout seconds pass
+togglePlayerLock = true
+playerLockTimeout = 60
+
+-- Save what players say in the "player_statements" table
+logPlayersStatements = false
+
 -- Keys of Crystal Server without effect yet
 -- The server reads them, and Lua scripts can too, but the system behind each one is not ported.
 -- The stage in parentheses is the one of docs/CRYSTAL_PORT.md that brings it.
 
--- Worlds (stage 3)
-worldId = 1
-worldLocation = "South America"
-
--- Locks and web orders, need the new tables (stage 3)
-togglePlayerLock = true
-playerLockTimeout = 60
+-- Market orders placed on the website (stage 7)
 toggleWebMarketOrders = true
 webMarketOrdersInterval = 2000
-logPlayersStatements = false
 
--- Character bazaar (stages 3 and 8)
+-- Character bazaar (stage 8)
 charBazaarEnabled = true
 charBazaarFee = 50
 charBazaarTaxPercent = 12

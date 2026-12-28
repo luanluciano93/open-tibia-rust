@@ -1,19 +1,42 @@
--- Canary - Database (Schema)
+-- Open Tibia Rust - Database (Schema)
+-- Same structure as Crystal Server, version 70. Existing databases: see data/migrations/README.md
+
+-- Table structure `worlds`
+CREATE TABLE IF NOT EXISTS `worlds` (
+    `id` int(3) UNSIGNED NOT NULL AUTO_INCREMENT,
+    `name` varchar(80) NOT NULL,
+    `type` enum('no-pvp','pvp','retro-pvp','pvp-enforced','retro-hardcore') NOT NULL,
+    `motd` varchar(255) NOT NULL DEFAULT '',
+    `location` enum('Europe','North America','South America','Oceania') NOT NULL,
+    `ip` varchar(15) NOT NULL,
+    `port` int(5) UNSIGNED NOT NULL,
+    `port_status` int(6) UNSIGNED NOT NULL,
+    `creation` int(11) NOT NULL DEFAULT 0,
+    CONSTRAINT `worlds_pk` PRIMARY KEY (`id`),
+    CONSTRAINT `worlds_unique` UNIQUE (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+INSERT INTO `worlds` (`name`, `type`, `motd`, `location`, `ip`, `port`, `port_status`, `creation`)
+VALUES ('Crystal', 'pvp', 'Welcome to the Crystal Server!', 'South America', '127.0.0.1', 7172, 7173, UNIX_TIMESTAMP());
 
 -- Table structure `server_config`
 CREATE TABLE IF NOT EXISTS `server_config` (
+    `world_id` int(3) UNSIGNED NOT NULL DEFAULT 1,
     `config` varchar(50) NOT NULL,
     `value` varchar(256) NOT NULL DEFAULT '',
-    CONSTRAINT `server_config_pk` PRIMARY KEY (`config`)
+    CONSTRAINT `server_config_pk` PRIMARY KEY (`world_id`, `config`),
+    CONSTRAINT `server_config_worlds_fk`
+        FOREIGN KEY (`world_id`) REFERENCES `worlds` (`id`)
+        ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
-INSERT INTO `server_config` (`config`, `value`) VALUES ('db_version', '56'), ('motd_hash', ''), ('motd_num', '0'), ('players_record', '0');
+INSERT INTO `server_config` (`config`, `value`, `world_id`) VALUES ('db_version', '70', 1), ('motd_hash', '', 1), ('motd_num', '0', 1), ('players_record', '0', 1);
 
 -- Table structure `accounts`
 CREATE TABLE IF NOT EXISTS `accounts` (
     `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
     `name` varchar(32) NOT NULL,
-    `password` TEXT NOT NULL,
+    `password` VARCHAR(255) NOT NULL,
     `email` varchar(255) NOT NULL DEFAULT '',
     `premdays` int(11) NOT NULL DEFAULT '0',
     `premdays_purchased` int(11) NOT NULL DEFAULT '0',
@@ -26,8 +49,29 @@ CREATE TABLE IF NOT EXISTS `accounts` (
     `recruiter` INT(6) DEFAULT 0,
     `house_bid_id` int(11) NOT NULL DEFAULT '0',
     CONSTRAINT `accounts_pk` PRIMARY KEY (`id`),
-    CONSTRAINT `accounts_unique` UNIQUE (`name`)
+    CONSTRAINT `accounts_unique` UNIQUE (`name`),
+    INDEX `accounts_email` (`email`),
+    INDEX `accounts_password` (`password`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+-- Table structure `account_socials`
+CREATE TABLE IF NOT EXISTS `account_socials` (
+    `low_account` int(11) UNSIGNED NOT NULL,
+    `high_account` int(11) UNSIGNED NOT NULL,
+    `inviter` int(11) UNSIGNED NOT NULL DEFAULT 0,
+    `inviter_character` int(11) UNSIGNED NOT NULL DEFAULT 0,
+    `invite_date` int(11) UNSIGNED NOT NULL DEFAULT 0,
+    `low_block_date` int(11) UNSIGNED NOT NULL DEFAULT 0,
+    `high_block_date` int(11) UNSIGNED NOT NULL DEFAULT 0,
+    `low_group` tinyint(3) UNSIGNED NOT NULL DEFAULT 0,
+    `high_group` tinyint(3) UNSIGNED NOT NULL DEFAULT 0,
+    `low_blocked` tinyint(1) UNSIGNED NOT NULL DEFAULT 0,
+    `high_blocked` tinyint(1) UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (`low_account`, `high_account`),
+    KEY `account_socials_high` (`high_account`),
+    FOREIGN KEY (`low_account`) REFERENCES `accounts` (`id`) ON DELETE CASCADE,
+    FOREIGN KEY (`high_account`) REFERENCES `accounts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Table structure `coins_transactions`
 CREATE TABLE IF NOT EXISTS `coins_transactions` (
@@ -137,11 +181,13 @@ CREATE TABLE IF NOT EXISTS `players` (
     `bonus_rerolls` bigint(21) NOT NULL DEFAULT '0',
     `prey_wildcard` bigint(21) NOT NULL DEFAULT '0',
     `task_points` bigint(21) NOT NULL DEFAULT '0',
+    `soulseals_points` int unsigned NOT NULL DEFAULT '0',
     `quickloot_fallback` tinyint(1) DEFAULT '0',
     `lookmountbody` tinyint(3) unsigned NOT NULL DEFAULT '0',
     `lookmountfeet` tinyint(3) unsigned NOT NULL DEFAULT '0',
     `lookmounthead` tinyint(3) unsigned NOT NULL DEFAULT '0',
     `lookmountlegs` tinyint(3) unsigned NOT NULL DEFAULT '0',
+    `currentmount` smallint(5) unsigned NOT NULL DEFAULT '0',
     `lookfamiliarstype` int(11) unsigned NOT NULL DEFAULT '0',
     `isreward` tinyint(1) NOT NULL DEFAULT '1',
     `istutorial` tinyint(1) NOT NULL DEFAULT '0',
@@ -149,17 +195,27 @@ CREATE TABLE IF NOT EXISTS `players` (
     `forge_dust_level` bigint(21) NOT NULL DEFAULT '100',
     `randomize_mount` tinyint(1) NOT NULL DEFAULT '0',
     `boss_points` int NOT NULL DEFAULT '0',
+    `loyalty_points` int(10) UNSIGNED NOT NULL DEFAULT '0',
     `animus_mastery` mediumblob DEFAULT NULL,
+    `world_id` int(3) UNSIGNED NOT NULL DEFAULT 1,
     `virtue` int(10) UNSIGNED NOT NULL DEFAULT '0',
     `harmony` int(10) UNSIGNED NOT NULL DEFAULT '0',
     `weapon_proficiencies` mediumblob DEFAULT NULL,
+    `charbazaar` tinyint(1) NOT NULL DEFAULT '0',
+    `is_locked` tinyint(1) NOT NULL DEFAULT '0',
+    `locked_at` bigint(20) NOT NULL DEFAULT '0',
+    `lock_reason` varchar(64) NOT NULL DEFAULT '',
     INDEX `account_id` (`account_id`),
     INDEX `vocation` (`vocation`),
+    INDEX `idx_players_concurrency_lock` (`is_locked`, `locked_at`),
     CONSTRAINT `players_pk` PRIMARY KEY (`id`),
     CONSTRAINT `players_unique` UNIQUE (`name`),
     CONSTRAINT `players_account_fk`
-    FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`)
-    ON DELETE CASCADE
+        FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`)
+        ON DELETE CASCADE,
+    CONSTRAINT `players_worlds_fk`
+        FOREIGN KEY (`world_id`) REFERENCES `worlds` (`id`)
+        ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
 -- Table structure `account_bans`
@@ -209,6 +265,7 @@ CREATE TABLE IF NOT EXISTS `account_viplist` (
     `description` varchar(128) NOT NULL DEFAULT '',
     `icon` tinyint(2) UNSIGNED NOT NULL DEFAULT '0',
     `notify` tinyint(1) NOT NULL DEFAULT '0',
+    `world_id` int(3) UNSIGNED NOT NULL DEFAULT 1,
     INDEX `account_id` (`account_id`),
     INDEX `player_id` (`player_id`),
     CONSTRAINT `account_viplist_unique` UNIQUE (`account_id`, `player_id`),
@@ -216,8 +273,11 @@ CREATE TABLE IF NOT EXISTS `account_viplist` (
     FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`)
     ON DELETE CASCADE,
     CONSTRAINT `account_viplist_player_fk`
-    FOREIGN KEY (`player_id`) REFERENCES `players` (`id`)
-    ON DELETE CASCADE
+        FOREIGN KEY (`player_id`) REFERENCES `players` (`id`)
+        ON DELETE CASCADE,
+    CONSTRAINT `account_viplist_worlds_fk`
+        FOREIGN KEY (`world_id`) REFERENCES `worlds` (`id`)
+        ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
 -- Table structure `account_vipgroup`
@@ -226,7 +286,7 @@ CREATE TABLE IF NOT EXISTS `account_vipgroups` (
     `account_id` int(11) UNSIGNED NOT NULL COMMENT 'id of account whose vip group entry it is',
     `name` varchar(128) NOT NULL,
     `customizable` BOOLEAN NOT NULL DEFAULT '1',
-    CONSTRAINT `account_vipgroups_pk` PRIMARY KEY (`id`, `account_id`),
+    CONSTRAINT `account_vipgroups_pk` PRIMARY KEY (`id`),
     CONSTRAINT `account_vipgroups_accounts_fk`
         FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`)
         ON DELETE CASCADE
@@ -257,7 +317,7 @@ CREATE TABLE IF NOT EXISTS `account_vipgrouplist` (
     FOREIGN KEY (`player_id`) REFERENCES `players` (`id`)
     ON DELETE CASCADE,
     CONSTRAINT `account_vipgrouplist_vipgroup_fk`
-    FOREIGN KEY (`vipgroup_id`, `account_id`) REFERENCES `account_vipgroups` (`id`, `account_id`)
+    FOREIGN KEY (`vipgroup_id`) REFERENCES `account_vipgroups` (`id`)
     ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
@@ -296,6 +356,18 @@ CREATE TABLE IF NOT EXISTS `boosted_creature` (
 
 INSERT INTO `boosted_creature` (`boostname`, `date`, `raceid`) VALUES ('default', 0, 0);
 
+-- Table structure `player_oldnames`
+CREATE TABLE IF NOT EXISTS `player_oldnames` (
+	`id` int(11) NOT NULL AUTO_INCREMENT,
+	`player_id` int(11) NOT NULL,
+	`former_name` varchar(255) NOT NULL DEFAULT '',
+	`name` varchar(255) NOT NULL,
+	`old_name` varchar(255) NOT NULL,
+	`date` int(11) NOT NULL,
+	PRIMARY KEY (`id`),
+	INDEX `player_id_index` (`player_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
 -- Tabble Structure `daily_reward_history`
 CREATE TABLE IF NOT EXISTS `daily_reward_history` (
     `id` int(11) NOT NULL AUTO_INCREMENT,
@@ -323,8 +395,7 @@ CREATE TABLE IF NOT EXISTS `forge_history` (
     `cost` bigint UNSIGNED NOT NULL DEFAULT '0',
     `gained` bigint UNSIGNED NOT NULL DEFAULT '0',
     CONSTRAINT `forge_history_pk` PRIMARY KEY (`id`),
-    FOREIGN KEY (`player_id`) REFERENCES `players` (`id`) ON DELETE CASCADE,
-    UNIQUE KEY `unique_player_done_at` (`player_id`, `done_at`)
+    FOREIGN KEY (`player_id`) REFERENCES `players` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
 -- Table structure `global_storage`
@@ -345,11 +416,15 @@ CREATE TABLE IF NOT EXISTS `guilds` (
     `residence` int(11) NOT NULL DEFAULT '0',
     `balance` bigint(20) UNSIGNED NOT NULL DEFAULT '0',
     `points` int(11) NOT NULL DEFAULT '0',
+    `world_id` int(3) UNSIGNED NOT NULL DEFAULT 1,
     CONSTRAINT `guilds_pk` PRIMARY KEY (`id`),
     CONSTRAINT `guilds_name_unique` UNIQUE (`name`),
     CONSTRAINT `guilds_owner_unique` UNIQUE (`ownerid`),
     CONSTRAINT `guilds_ownerid_fk`
         FOREIGN KEY (`ownerid`) REFERENCES `players` (`id`)
+        ON DELETE CASCADE,
+    CONSTRAINT `guilds_worlds_fk`
+        FOREIGN KEY (`world_id`) REFERENCES `worlds` (`id`)
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
@@ -465,14 +540,18 @@ CREATE TABLE IF NOT EXISTS `houses` (
     `beds` int(11) NOT NULL DEFAULT '0',
     `bidder` int(11) NOT NULL DEFAULT '0',
     `bidder_name` varchar(255) NOT NULL DEFAULT '',
-    `highest_bid` int(11) NOT NULL DEFAULT '0',
-    `internal_bid` int(11) NOT NULL DEFAULT '0',
+    `highest_bid` bigint(20) UNSIGNED NOT NULL DEFAULT '0',
+    `internal_bid` bigint(20) UNSIGNED NOT NULL DEFAULT '0',
     `bid_end_date` int(11) NOT NULL DEFAULT '0',
     `state` smallint(5) UNSIGNED NOT NULL DEFAULT '0',
     `transfer_status` tinyint(1) DEFAULT '0',
+    `world_id` int(3) UNSIGNED NOT NULL DEFAULT 1,
     INDEX `owner` (`owner`),
     INDEX `town_id` (`town_id`),
-    CONSTRAINT `houses_pk` PRIMARY KEY (`id`)
+    CONSTRAINT `houses_pk` PRIMARY KEY (`id`, `world_id`),
+    CONSTRAINT `houses_worlds_fk`
+        FOREIGN KEY (`world_id`) REFERENCES `worlds` (`id`)
+        ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
 --
@@ -480,21 +559,27 @@ CREATE TABLE IF NOT EXISTS `houses` (
 --
 DELIMITER //
 CREATE TRIGGER `ondelete_players` BEFORE DELETE ON `players` FOR EACH ROW BEGIN
-    UPDATE `houses` SET `owner` = 0 WHERE `owner` = OLD.`id`;
+    UPDATE `houses` SET `owner` = 0 WHERE `owner` = OLD.`id` AND `world_id` = OLD.`world_id`;
 END
 //
 DELIMITER ;
 
 -- Table structure `house_lists`
 CREATE TABLE IF NOT EXISTS `house_lists` (
-  `house_id` int NOT NULL,
-  `listid` int NOT NULL,
-  `version` bigint NOT NULL DEFAULT '0',
-  `list` text NOT NULL,
-  PRIMARY KEY (`house_id`, `listid`),
-  KEY `house_id_index` (`house_id`),
-  KEY `version` (`version`),
-  CONSTRAINT `houses_list_house_fk` FOREIGN KEY (`house_id`) REFERENCES `houses` (`id`) ON DELETE CASCADE
+    `house_id` int NOT NULL,
+    `listid` int NOT NULL,
+    `version` bigint NOT NULL DEFAULT '0',
+    `list` text NOT NULL,
+    `world_id` int(3) UNSIGNED NOT NULL DEFAULT 1,
+    PRIMARY KEY (`house_id`, `listid`),
+    KEY `house_id_index` (`house_id`),
+    KEY `version` (`version`),
+    CONSTRAINT `houses_list_house_fk`
+        FOREIGN KEY (`house_id`) REFERENCES `houses` (`id`)
+        ON DELETE CASCADE,
+    CONSTRAINT `house_lists_worlds_fk`
+        FOREIGN KEY (`world_id`) REFERENCES `worlds` (`id`)
+        ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
 
 -- Table structure `ip_bans`
@@ -524,10 +609,14 @@ CREATE TABLE IF NOT EXISTS `market_history` (
     `inserted` bigint(20) UNSIGNED NOT NULL,
     `state` tinyint(1) UNSIGNED NOT NULL,
     `tier` tinyint UNSIGNED NOT NULL DEFAULT '0',
+    `world_id` int(3) UNSIGNED NOT NULL DEFAULT 1,
     INDEX `player_id` (`player_id`,`sale`),
     CONSTRAINT `market_history_pk` PRIMARY KEY (`id`),
     CONSTRAINT `market_history_players_fk`
         FOREIGN KEY (`player_id`) REFERENCES `players` (`id`)
+        ON DELETE CASCADE,
+    CONSTRAINT `market_history_worlds_fk`
+        FOREIGN KEY (`world_id`) REFERENCES `worlds` (`id`)
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
@@ -542,40 +631,56 @@ CREATE TABLE IF NOT EXISTS `market_offers` (
     `anonymous` tinyint(1) NOT NULL DEFAULT '0',
     `price` bigint(20) UNSIGNED NOT NULL DEFAULT '0',
     `tier` tinyint UNSIGNED NOT NULL DEFAULT '0',
+    `world_id` int(3) UNSIGNED NOT NULL DEFAULT 1,
     INDEX `sale` (`sale`,`itemtype`),
     INDEX `created` (`created`),
     INDEX `player_id` (`player_id`),
     CONSTRAINT `market_offers_pk` PRIMARY KEY (`id`),
     CONSTRAINT `market_offers_players_fk`
         FOREIGN KEY (`player_id`) REFERENCES `players` (`id`)
+        ON DELETE CASCADE,
+    CONSTRAINT `market_offers_worlds_fk`
+        FOREIGN KEY (`world_id`) REFERENCES `worlds` (`id`)
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
 -- Table structure `players_online`
 CREATE TABLE IF NOT EXISTS `players_online` (
     `player_id` int(11) NOT NULL,
+    `world_id` int(3) UNSIGNED NOT NULL DEFAULT 1,
     CONSTRAINT `players_online_pk` PRIMARY KEY (`player_id`),
-    CONSTRAINT `players_online_players_fk`
-        FOREIGN KEY (`player_id`) REFERENCES `players` (`id`)
+    CONSTRAINT `players_online_worlds_fk`
+        FOREIGN KEY (`world_id`) REFERENCES `worlds` (`id`)
         ON DELETE CASCADE
 ) ENGINE=MEMORY DEFAULT CHARSET=utf8;
 
 -- Table structure `player_charm`
 CREATE TABLE IF NOT EXISTS `player_charms` (
     `player_id` int(11) NOT NULL,
-    `charm_points` SMALLINT NOT NULL DEFAULT '0',
-    `minor_charm_echoes` SMALLINT NOT NULL DEFAULT '0',
-    `max_charm_points` SMALLINT NOT NULL DEFAULT '0',
-    `max_minor_charm_echoes` SMALLINT NOT NULL DEFAULT '0',
+    `charm_points` int(10) UNSIGNED NOT NULL DEFAULT 0,
+    `minor_charm_echoes` int(10) UNSIGNED NOT NULL DEFAULT 0,
+    `max_charm_points` int(10) UNSIGNED NOT NULL DEFAULT 0,
+    `max_minor_charm_echoes` int(10) UNSIGNED NOT NULL DEFAULT 0,
     `charm_expansion` BOOLEAN NOT NULL DEFAULT FALSE,
     `UsedRunesBit` INT NOT NULL DEFAULT '0',
     `UnlockedRunesBit` INT NOT NULL DEFAULT '0',
     `charms` BLOB NULL,
-    `tracker list` BLOB NULL,
+    `tracker_list` BLOB NULL,
     CONSTRAINT `player_charms_players_fk`
-        FOREIGN KEY (`player_id`) REFERENCES `players` (`id`)
-        ON DELETE CASCADE
+        FOREIGN KEY (`player_id`) REFERENCES `players` (`id`) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET=utf8;
+
+-- Table structure `player_statements`
+CREATE TABLE IF NOT EXISTS `player_statements` (
+	`id` INT NOT NULL AUTO_INCREMENT,
+	`player_id` INT NOT NULL,
+	`receiver` TEXT NOT NULL,
+	`channel_id` INT NOT NULL DEFAULT 0,
+	`text` VARCHAR (255) NOT NULL,
+	`date` BIGINT NOT NULL DEFAULT 0,
+	PRIMARY KEY (`id`), KEY (`player_id`), KEY (`channel_id`),
+	FOREIGN KEY (`player_id`) REFERENCES `players`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
 -- Table structure `player_deaths`
 CREATE TABLE IF NOT EXISTS `player_deaths` (
@@ -588,7 +693,6 @@ CREATE TABLE IF NOT EXISTS `player_deaths` (
     `mostdamage_is_player` tinyint(1) NOT NULL DEFAULT '0',
     `unjustified` tinyint(1) NOT NULL DEFAULT '0',
     `mostdamage_unjustified` tinyint(1) NOT NULL DEFAULT '0',
-    `participants` TEXT NOT NULL,
     INDEX `player_id` (`player_id`),
     INDEX `killed_by` (`killed_by`),
     INDEX `mostdamage_by` (`mostdamage_by`),
@@ -739,6 +843,7 @@ CREATE TABLE IF NOT EXISTS `player_taskhunt` (
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
+
 -- Table structure `player_bounty_tasks` (Winter Update 2025)
 CREATE TABLE IF NOT EXISTS `player_bounty_tasks` (
     `player_id` int NOT NULL,
@@ -849,6 +954,27 @@ CREATE TABLE IF NOT EXISTS `player_storage` (
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
+-- Table structure `player_outfits`
+CREATE TABLE IF NOT EXISTS `player_outfits` (
+    `player_id` int(11) NOT NULL DEFAULT '0',
+    `outfit_id` smallint(4) UNSIGNED NOT NULL DEFAULT '0',
+    `addons` tinyint(1) UNSIGNED NOT NULL DEFAULT '0',
+	CONSTRAINT `player_outfits_pk` PRIMARY KEY (`player_id`, `outfit_id`),
+	CONSTRAINT `player_outfits_players_fk`
+        FOREIGN KEY (`player_id`) REFERENCES `players`(`id`)
+		ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET=utf8;
+
+-- Table structure `player_mounts`
+CREATE TABLE IF NOT EXISTS `player_mounts` (
+    `player_id` int(11) NOT NULL DEFAULT '0',
+    `mount_id` smallint(4) UNSIGNED NOT NULL DEFAULT '0',
+	CONSTRAINT `player_mounts_pk` PRIMARY KEY (`player_id`, `mount_id`),
+	CONSTRAINT `player_mounts_players_fk`
+        FOREIGN KEY (`player_id`) REFERENCES `players`(`id`)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET=utf8;
+
 -- Table structure `store_history`
 CREATE TABLE IF NOT EXISTS `store_history` (
     `id` int(11) NOT NULL AUTO_INCREMENT,
@@ -871,9 +997,13 @@ CREATE TABLE IF NOT EXISTS `store_history` (
 CREATE TABLE IF NOT EXISTS `tile_store` (
     `house_id` int(11) NOT NULL,
     `data` longblob NOT NULL,
+    `world_id` int(3) UNSIGNED NOT NULL DEFAULT 1,
     INDEX `house_id` (`house_id`),
     CONSTRAINT `tile_store_account_fk`
         FOREIGN KEY (`house_id`) REFERENCES `houses` (`id`)
+        ON DELETE CASCADE,
+    CONSTRAINT `tile_store_worlds_fk`
+        FOREIGN KEY (`world_id`) REFERENCES `worlds` (`id`)
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
@@ -905,6 +1035,31 @@ CREATE TABLE IF NOT EXISTS `kv_store` (
   PRIMARY KEY (`key_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
+-- Table structure `market_web_orders`
+CREATE TABLE IF NOT EXISTS `market_web_orders` (
+  `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `offer_id` INT(11) NOT NULL,
+  `buyer_id` INT(11) NOT NULL,
+  `buyer_account_id` INT(11) NOT NULL,
+  `seller_id` INT(11) NOT NULL,
+  `seller_account_id` INT(11) NOT NULL,
+  `itemtype` INT(11) NOT NULL,
+  `amount` INT(11) NOT NULL,
+  `price` BIGINT(20) UNSIGNED NOT NULL,
+  `tier` TINYINT(3) UNSIGNED NOT NULL DEFAULT 0,
+  `currency_type` VARCHAR(16) NOT NULL DEFAULT 'gold',
+  `world_id` INT(11) NOT NULL DEFAULT 0,
+  `status` ENUM('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
+  `fail_reason` VARCHAR(255) NOT NULL DEFAULT '',
+  `created_at` BIGINT(20) NOT NULL,
+  `processed_at` BIGINT(20) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  INDEX `idx_mwo_world_status_created` (`world_id`, `status`, `created_at`),
+  INDEX `idx_mwo_buyer` (`buyer_id`),
+  INDEX `idx_mwo_seller` (`seller_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
 -- Create Account god/god
 INSERT INTO `accounts`
 (`id`, `name`, `email`, `password`, `type`) VALUES
@@ -913,11 +1068,11 @@ INSERT INTO `accounts`
 -- Create player on GOD account
 -- Create sample characters
 INSERT INTO `players`
-(`id`, `name`, `group_id`, `account_id`, `level`, `vocation`, `health`, `healthmax`, `experience`, `lookbody`, `lookfeet`, `lookhead`, `looklegs`, `looktype`, `maglevel`, `mana`, `manamax`, `manaspent`, `town_id`, `conditions`, `cap`, `sex`, `skill_club`, `skill_club_tries`, `skill_sword`, `skill_sword_tries`, `skill_axe`, `skill_axe_tries`, `skill_dist`, `skill_dist_tries`) VALUES
-(1, 'Rook Sample', 1, 1, 2, 0, 155, 155, 100, 113, 115, 95, 39, 129, 2, 60, 60, 5936, 1, '', 610, 1, 12, 155, 12, 155, 12, 155, 12, 93),
-(2, 'Sorcerer Sample', 1, 1, 8, 1, 185, 185, 4200, 113, 115, 95, 39, 129, 0, 90, 90, 0, 8, '', 670, 1, 10, 0, 10, 0, 10, 0, 10, 0),
-(3, 'Druid Sample', 1, 1, 8, 2, 185, 185, 4200, 113, 115, 95, 39, 129, 0, 90, 90, 0, 8, '', 670, 1, 10, 0, 10, 0, 10, 0, 10, 0),
-(4, 'Paladin Sample', 1, 1, 8, 3, 185, 185, 4200, 113, 115, 95, 39, 129, 0, 90, 90, 0, 8, '', 670, 1, 10, 0, 10, 0, 10, 0, 10, 0),
-(5, 'Knight Sample', 1, 1, 8, 4, 185, 185, 4200, 113, 115, 95, 39, 129, 0, 90, 90, 0, 8, '', 670, 1, 10, 0, 10, 0, 10, 0, 10, 0),
-(6, 'Monk Sample', 1, 1, 8, 9, 185, 185, 4200, 113, 115, 95, 39, 1824, 0, 90, 90, 0, 8, '', 670, 1, 10, 0, 10, 0, 10, 0, 10, 0),
-(7, 'GOD', 6, 1, 2, 0, 155, 155, 100, 113, 115, 95, 39, 75, 0, 60, 60, 0, 8, '', 610, 1, 10, 0, 10, 0, 10, 0, 10, 0);
+(`id`, `name`, `group_id`, `account_id`, `level`, `vocation`, `health`, `healthmax`, `experience`, `lookbody`, `lookfeet`, `lookhead`, `looklegs`, `looktype`, `maglevel`, `mana`, `manamax`, `manaspent`, `town_id`, `conditions`, `cap`, `sex`, `skill_club`, `skill_club_tries`, `skill_sword`, `skill_sword_tries`, `skill_axe`, `skill_axe_tries`, `skill_dist`, `skill_dist_tries`, `world_id`) VALUES
+(1, 'Rook Sample', 1, 1, 2, 0, 155, 155, 100, 113, 115, 95, 39, 128, 2, 60, 60, 5936, 1, '', 410, 1, 12, 155, 12, 155, 12, 155, 12, 93, 1),
+(2, 'Sorcerer Sample', 1, 1, 8, 1, 185, 185, 4200, 113, 115, 95, 39, 130, 0, 90, 90, 0, 8, '', 470, 1, 10, 0, 10, 0, 10, 0, 10, 0, 1),
+(3, 'Druid Sample', 1, 1, 8, 2, 185, 185, 4200, 113, 115, 95, 39, 144, 0, 90, 90, 0, 8, '', 470, 1, 10, 0, 10, 0, 10, 0, 10, 0, 1),
+(4, 'Paladin Sample', 1, 1, 8, 3, 185, 185, 4200, 113, 115, 95, 39, 129, 0, 90, 90, 0, 8, '', 470, 1, 10, 0, 10, 0, 10, 0, 10, 0, 1),
+(5, 'Knight Sample', 1, 1, 8, 4, 185, 185, 4200, 113, 115, 95, 39, 131, 0, 90, 90, 0, 8, '', 470, 1, 10, 0, 10, 0, 10, 0, 10, 0, 1),
+(6, 'Monk Sample', 1, 1, 8, 9, 185, 185, 4200, 113, 115, 95, 39, 1824, 0, 90, 90, 0, 8, '', 470, 1, 10, 0, 10, 0, 10, 0, 10, 0, 1),
+(7, 'GOD', 6, 1, 2, 0, 155, 155, 100, 113, 115, 95, 39, 75, 0, 60, 60, 0, 8, '', 410, 1, 10, 0, 10, 0, 10, 0, 10, 0, 1);

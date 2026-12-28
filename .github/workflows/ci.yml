@@ -49,7 +49,7 @@ jobs:
         run: cargo build --release --locked --bin open-tibia-rust
 
   # ============================================================================
-  # test: cargo test --release (5675 tests).
+  # test: cargo test --release (5693 tests).
   # Em paralelo com build e clippy.
   # ============================================================================
   test:
@@ -78,6 +78,54 @@ jobs:
         # --release pra match com profile do binario; tests com debug podem ter
         # comportamento diferente em alguns places (overflow checks).
         run: cargo test --release --locked --workspace --no-fail-fast
+
+  # ============================================================================
+  # database: migracoes e consultas contra bancos de verdade.
+  # O job `test` tambem compila estes testes, mas sem OTR_TEST_DATABASES eles sao pulados.
+  # ============================================================================
+  database:
+    name: migracoes do banco (MariaDB e MySQL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: teste
+        ports: ["3399:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: teste
+        ports: ["3398:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pteste"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: database
+          cache-on-failure: true
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libssl-dev pkg-config build-essential
+
+      - name: Testes com banco
+        env:
+          OTR_TEST_DATABASES: mysql://root:teste@127.0.0.1:3399 mysql://root:teste@127.0.0.1:3398
+        run: cargo test --locked --lib -- database::schema_tests
 
   # ============================================================================
   # clippy: lints. INFORMATIVO — codebase de 191k LOC nunca foi clippy-ado
