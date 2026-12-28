@@ -5,6 +5,7 @@
 
 pub mod bestiary;
 pub mod carried;
+mod hotkey_equip;
 pub mod forge;
 pub mod guild;
 pub mod party;

@@ -782,6 +782,7 @@ pub enum PlayerToWorldMessage {
     HotkeyEquip {
         player_id: CreatureId,
         sprite_id: u16,
+        tier: u8,
     },
 
     // Forge
@@ -5445,135 +5446,8 @@ impl GameWorld {
                 }
             }
 
-            // HotkeyEquip — find item in inventory/containers and equip to correct slot
-            PlayerToWorldMessage::HotkeyEquip {
-                player_id,
-                sprite_id,
-            } => {
-                let equip_snap = self.snapshot_equipment(player_id);
-                // Find item in inventory
-                let found_slot = if let Some(player) = self.players.get(&player_id) {
-                    (1..=10usize).find(|&s| {
-                        player.inventory[s]
-                            .as_ref()
-                            .map(|i| i.type_id == sprite_id)
-                            .unwrap_or(false)
-                    })
-                } else {
-                    None
-                };
-
-                if let Some(slot) = found_slot {
-                    // Item already equipped — unequip (move to first free slot or backpack)
-                    let target = if let Some(player) = self.players.get(&player_id) {
-                        (1..=10usize).find(|&s| s != slot && player.inventory[s].is_none())
-                    } else {
-                        None
-                    };
-                    if let Some(target_slot) = target {
-                        if let Some(player) = self.players.get_mut(&player_id) {
-                            player.inventory.swap(slot, target_slot);
-                        }
-                        // Send updates for both slots
-                        for &s in &[slot, target_slot] {
-                            let item = self
-                                .players
-                                .get(&player_id)
-                                .and_then(|p| p.inventory.get(s))
-                                .and_then(|i| i.clone());
-                            self.send_to_player(
-                                player_id,
-                                WorldToPlayerMessage::InventoryUpdate {
-                                    slot: s as u8,
-                                    item,
-                                },
-                            );
-                        }
-                    }
-                } else {
-                    // Item not equipped — find in containers and equip
-                    // Get correct target slot from item type
-                    let target_slot = crate::items::item_type::get_item_type(sprite_id)
-                        .map(|it| {
-                            if it.slot_position & 0x01 != 0 {
-                                1u8
-                            }
-                            // Head
-                            else if it.slot_position & 0x02 != 0 {
-                                2
-                            }
-                            // Necklace
-                            else if it.slot_position & 0x08 != 0 {
-                                4
-                            }
-                            // Armor
-                            else if it.slot_position & 0x20 != 0 {
-                                6
-                            }
-                            // Left hand
-                            else if it.slot_position & 0x10 != 0 {
-                                5
-                            }
-                            // Right hand
-                            else if it.slot_position & 0x40 != 0 {
-                                7
-                            }
-                            // Legs
-                            else if it.slot_position & 0x80 != 0 {
-                                8
-                            }
-                            // Feet
-                            else if it.slot_position & 0x100 != 0 {
-                                9
-                            }
-                            // Ring
-                            else if it.slot_position & 0x200 != 0 {
-                                10
-                            }
-                            // Ammo
-                            else {
-                                0
-                            }
-                        })
-                        .unwrap_or(0);
-
-                    if target_slot > 0 {
-                        // Search containers for the item
-                        let mut found_in_container = false;
-                        if let Some(player) = self.players.get_mut(&player_id) {
-                            for container in player.open_containers.values_mut() {
-                                if let Some(idx) =
-                                    container.items.iter().position(|i| i.type_id == sprite_id)
-                                {
-                                    let item = container.items.remove(idx);
-                                    let old_equip = player.inventory[target_slot as usize].take();
-                                    player.inventory[target_slot as usize] = Some(item);
-                                    // Put old equipped item back in container
-                                    if let Some(old) = old_equip {
-                                        let _ = container.add_item(old);
-                                    }
-                                    found_in_container = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if found_in_container {
-                            let item = self
-                                .players
-                                .get(&player_id)
-                                .and_then(|p| p.inventory.get(target_slot as usize))
-                                .and_then(|i| i.clone());
-                            self.send_to_player(
-                                player_id,
-                                WorldToPlayerMessage::InventoryUpdate {
-                                    slot: target_slot,
-                                    item,
-                                },
-                            );
-                        }
-                    }
-                }
-                self.recalc_equipment_stats_inner(player_id, Some(equip_snap));
+            PlayerToWorldMessage::HotkeyEquip { player_id, sprite_id, tier } => {
+                self.handle_hotkey_equip(player_id, sprite_id, tier);
             }
 
             // Forge — C++ parseForgeEnter: action 0=fusion, 1=transfer, 2=dust→sliver, 3=sliver→core, 4=increase limit
@@ -8742,6 +8616,27 @@ impl GameWorld {
         crate::game::item_system::handle_use_item(
             self, player_id, pos, sprite_id, stack_pos, index,
         );
+    }
+
+    fn handle_hotkey_equip(&mut self, player_id: CreatureId, item_id: u16, tier: u8) {
+        let Some(it) = crate::items::item_type::get_item_type(item_id) else { return };
+        let worn = self.snapshot_equipment(player_id);
+        let Some(player) = self.players.get_mut(&player_id) else { return };
+        let tier = (it.upgrade_classification > 0).then_some(tier);
+        match player.equip_by_hotkey(it, tier) {
+            Ok(closed) => {
+                for cid in closed {
+                    self.send_to_player(player_id, WorldToPlayerMessage::CloseContainer { cid });
+                }
+                self.refresh_held_windows(player_id);
+                self.recalc_equipment_stats_inner(player_id, Some(worn));
+            }
+            Err(_) => self.send_text_message(
+                player_id,
+                crate::game::movement::MESSAGE_FAILURE,
+                "There is not enough room.",
+            ),
+        }
     }
 
     /// Recalculate player defense/armor stats from equipped items, fire onEquip/onDeEquip

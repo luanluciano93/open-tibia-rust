@@ -80,7 +80,7 @@ impl Player {
     }
 
     /// Open windows of the inventory, the ones closest to it first.
-    fn held_windows(&self) -> Vec<u8> {
+    pub(super) fn held_windows(&self) -> Vec<u8> {
         let mut windows: Vec<(usize, u8)> = Vec::new();
         for &cid in self.open_containers.keys() {
             let (mut depth, mut current) = (0, cid);
@@ -102,7 +102,7 @@ impl Player {
 
     /// An open window is a copy of its container. Write what changed in the
     /// windows back to the inventory.
-    fn store_open_windows(&mut self) {
+    pub(super) fn store_open_windows(&mut self) {
         for cid in self.held_windows().into_iter().rev() {
             let window = &self.open_containers[&cid];
             let items = window.items.clone();
@@ -122,7 +122,7 @@ impl Player {
 
     /// The other way round, after the inventory changed. Only loose items may
     /// have come or gone: the containers inside a container keep their order.
-    fn reload_open_windows(&mut self) {
+    pub(super) fn reload_open_windows(&mut self) {
         let before = self.open_containers.clone();
         for cid in self.held_windows() {
             let window = &before[&cid];

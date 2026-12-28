@@ -11,7 +11,7 @@
   <img alt="Linguagem" src="https://img.shields.io/badge/Rust-1.85+-orange?logo=rust">
   <img alt="Licenca" src="https://img.shields.io/badge/license-GPL--3.0-blue">
   <img alt="Status" src="https://img.shields.io/badge/status-beta-yellow">
-  <img alt="LOC" src="https://img.shields.io/badge/lines-192.2k%20Rust-informational">
+  <img alt="LOC" src="https://img.shields.io/badge/lines-200.8k%20Rust-informational">
   <img alt="Tests" src="https://img.shields.io/badge/tests-5675%20PASS-brightgreen">
   <img alt="Cross-val" src="https://img.shields.io/badge/cross--val-404%2F404%20byte--match-brightgreen">
   <img alt="Lua" src="https://img.shields.io/badge/lua--bindings-100%25-brightgreen">
@@ -207,14 +207,14 @@ open-tibia-rust/
     ├── main.rs                #   Ponto de entrada do servidor
     ├── lib.rs                 #   Modulo raiz
     │
-    ├── lua/                   #   [59.528 LOC] Motor de scripting
+    ├── lua/                   #   [60.611 LOC] Motor de scripting
     │   ├── environment.rs     #     Inicializa a VM Lua, carrega scripts
     │   ├── refs.rs            #     Gerencia referencias Lua↔Rust
     │   ├── functions/         #     2659 bindings (Player, Creature, Item, etc.)
     │   ├── event_dispatch.rs  #     Dispatch de eventos para scripts Lua
     │   └── macros.rs          #     Macros utilitarios (lua_nil_index_fallback!, lua_getters!)
     │
-    ├── game/                  #   [50.748 LOC] Nucleo do jogo
+    ├── game/                  #   [53.220 LOC] Nucleo do jogo
     │   ├── game.rs            #     GameWorld — estado global do mundo
     │   ├── tick.rs            #     Loop principal (50ms tick)
     │   ├── combat_system.rs   #     Sistema de combate PvE/PvP
@@ -224,29 +224,29 @@ open-tibia-rust/
     │   ├── house_system.rs    #     Casas — aluguel, portas, camas
     │   └── ...                #     +17 arquivos (party, guild, quest, etc.)
     │
-    ├── server/                #   [25.939 LOC] Camada de rede
+    ├── server/                #   [26.741 LOC] Camada de rede
     │   ├── connection.rs      #     Gerencia conexoes TCP individuais
     │   ├── protocol/protocolgame/parse.rs  # Parser de 106 pacotes C2S (client→server)
     │   ├── protocol/protocolgame/send.rs   # Construtor de 70 pacotes S2C (server→client)
     │   └── ...                #     +10 arquivos (login, protocol, scheduler, etc.)
     │
-    ├── creatures/             #   [20.127 LOC] Entidades vivas
+    ├── creatures/             #   [22.168 LOC] Entidades vivas
     │   ├── player/player.rs   #     Struct Player (stats, inventario, skills)
     │   ├── monster/monster.rs #     Struct Monster (AI, loot, spells)
     │   ├── npc/npc.rs         #     Struct NPC (dialogo, shop)
     │   └── ...                #     +21 arquivos (wheel, bestiary, forge, prey, bounty)
     │
-    ├── io/                    #   [8.173 LOC] Parsers de arquivo
+    ├── io/                    #   [8.275 LOC] Parsers de arquivo
     │   ├── otbm.rs            #     Parser do mapa OTBM
     │   ├── xml.rs             #     Parser de items.xml, monsters/*.xml, etc.
     │   └── appearances.rs     #     Parser de appearances.dat (protobuf)
     │
-    ├── items/                 #   [6.977 LOC] Sistema de items
+    ├── items/                 #   [7.044 LOC] Sistema de items
     │   ├── item.rs            #     Struct Item (id, count, attributes)
     │   ├── container.rs       #     Containers (mochilas, baus)
     │   └── item_type.rs       #     ItemType (definicoes de items.xml)
     │
-    ├── database/              #   [4.291 LOC] Persistencia
+    ├── database/              #   [6.147 LOC] Persistencia
     │   ├── queries.rs         #     114 queries MySQL async
     │   ├── connection.rs      #     Pool de conexoes, helpers
     │   └── retry.rs           #     Deadlock retry helper (MySQL 1213/1205/40001)
@@ -257,13 +257,13 @@ open-tibia-rust/
     │   └── pathfinding.rs     #     A* pathfinding (autowalk, AI)
     │
     ├── network/               #   [2.131 LOC] Buffers de mensagem
-    ├── enums/                 #   [1.506 LOC] 881 enumeracoes
+    ├── enums/                 #   [1.557 LOC] 881 enumeracoes
     ├── utils/                 #   [1.431 LOC] Tipos auxiliares (Position, Direction)
     ├── crypto/                #   [1.370 LOC] XTEA, RSA, SHA1, Argon2id PHC
     ├── protobuf/              #   [1.205 LOC] Structs geradas (appearances.dat)
-    ├── config/                #   [1.129 LOC] Parser de config.lua
+    ├── config/                #   [1.278 LOC] Parser de config.lua
     ├── metrics/               #   [1.104 LOC] Metricas + histogramas + Prometheus exporter
-    └── combat/                #   [985 LOC] Formulas de combate
+    └── combat/                #   [1.010 LOC] Formulas de combate
 ```
 
 ---

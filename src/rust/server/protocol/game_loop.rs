@@ -1797,9 +1797,10 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         }
 
         // HotkeyEquip
-        GamePacket::HotkeyEquip { sprite_id, .. } => Some(PlayerToWorldMessage::HotkeyEquip {
+        GamePacket::HotkeyEquip { sprite_id, tier } => Some(PlayerToWorldMessage::HotkeyEquip {
             player_id,
             sprite_id,
+            tier,
         }),
 
         // Forge
