@@ -1826,8 +1826,25 @@ impl LuaUserData for LuaPlayerRef {
 
         methods.add_method("removeExperience", |_, this, xp: u64| {
             with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.experience = p.experience.saturating_sub(xp);
+                if let (Some(player), Some(creature)) =
+                    (w.players.get_mut(&this.0), w.creatures.get_mut(&this.0))
+                {
+                    let old_level = player.level;
+                    player.add_experience(creature, -(xp.min(i64::MAX as u64) as i64));
+                    if player.level < old_level {
+                        creature.health = creature.health_max;
+                        creature.mana = creature.mana_max;
+                        player.health = creature.health;
+                        player.health_max = creature.health_max;
+                        player.mana = creature.mana;
+                        player.mana_max = creature.mana_max;
+                        let text = format!(
+                            "You were downgraded from Level {old_level} to Level {}.",
+                            player.level
+                        );
+                        w.send_text_message(this.0, 19, &text);
+                    }
+                    crate::game::game::send_stats_update(w, this.0);
                 }
             });
             Ok(true)
@@ -5362,10 +5379,17 @@ impl LuaUserData for LuaPlayerRef {
             Ok(if args.len() > 1 { LuaValue::Boolean(true) } else { LuaValue::Integer(0) })
         });
         methods.add_method("instantSkillWOD", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(true));
+        methods.add_method("wheelUnlockScroll", |_, this, name: String| {
+            Ok(with_world_mut(|w| {
+                w.players
+                    .get_mut(&this.0)
+                    .is_some_and(|player| player.unlock_wheel_scroll(&name))
+            })
+            .unwrap_or(false))
+        });
         methods.add_method("getWheelSpellAdditionalArea", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(false));
         methods.add_method("getWheelSpellAdditionalTarget", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(0u32));
         methods.add_method("getWheelSpellAdditionalDuration", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(0u32));
-        methods.add_method("wheelUnlockScroll", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(true));
 
         // ── setEditHouse ───────────────────────────────────────────────
         methods.add_method("setEditHouse", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(true));

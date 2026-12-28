@@ -13,5 +13,6 @@ pub mod prey;
 pub mod stance;
 pub mod systems;
 pub mod wheel;
+pub mod wheel_points;
 
 pub use player::Player;

@@ -629,8 +629,10 @@ pub struct PlayerWheel {
     // ── Slot points (loaded from DB) ──
     /// Points per slot (index 1-36). Index 0 unused.
     pub slot_points: [u16; WHEEL_SLOT_COUNT],
-    /// Extra points from promotion scrolls.
-    pub extra_points: u16,
+    /// Item ids of the promotion scrolls already used.
+    pub scrolls: Vec<u16>,
+    /// The Way of the Monk quest, worth 10 points.
+    pub monk_quest: bool,
     /// Extra points from hunting task shop.
     pub extra_points_hunting: u16,
     /// Points per level (default 1).
@@ -703,7 +705,8 @@ impl Default for PlayerWheel {
     fn default() -> Self {
         Self {
             slot_points: [0; WHEEL_SLOT_COUNT],
-            extra_points: 0,
+            scrolls: Vec::new(),
+            monk_quest: false,
             extra_points_hunting: 0,
             points_per_level: 1,
             stats: [0; WHEEL_STAT_COUNT],
@@ -730,98 +733,6 @@ impl Default for PlayerWheel {
 }
 
 impl PlayerWheel {
-    /// Get total wheel points for a player level.
-    /// C++: max(0, (level - 50)) * pointsPerLevel + extraPoints
-    pub fn get_wheel_points(&self, level: u32) -> u16 {
-        if level <= WHEEL_MIN_LEVEL {
-            return 0;
-        }
-        let base = ((level - WHEEL_MIN_LEVEL) as u16) * self.points_per_level;
-        base + self.extra_points + self.extra_points_hunting
-    }
-
-    /// Get total spent points across all slots.
-    pub fn total_spent_points(&self) -> u16 {
-        self.slot_points.iter().sum()
-    }
-
-    /// Get unused (available to spend) points.
-    pub fn get_unused_points(&self, level: u32) -> u16 {
-        let total = self.get_wheel_points(level);
-        total.saturating_sub(self.total_spent_points())
-    }
-
-    /// Check if player can spend this many points.
-    pub fn can_spend(&self, level: u32, amount: u16) -> bool {
-        self.get_unused_points(level) >= amount
-    }
-
-    /// Set points for a specific slot.
-    pub fn set_slot_points(&mut self, slot: u8, points: u16) {
-        if (1..WHEEL_SLOT_COUNT).contains(&(slot as usize)) {
-            self.slot_points[slot as usize] = points;
-        }
-    }
-
-    /// Get points for a specific slot.
-    pub fn get_slot_points(&self, slot: u8) -> u16 {
-        self.slot_points.get(slot as usize).copied().unwrap_or(0)
-    }
-
-    /// Validate if points can be allocated to a slot.
-    /// Maps to C++ PlayerWheel::canPlayerSelectPointOnSlot().
-    /// Rules:
-    /// 1. Slot must be valid (1-36)
-    /// 2. Player must have unspent points
-    /// 3. Slot max capacity check (inner slots=50, mid=75-150, outer=100-200)
-    /// 4. Dependency slots must have minimum points
-    pub fn validate_slot_allocation(
-        &self,
-        slot: u8,
-        points_to_add: u16,
-        level: u32,
-    ) -> Result<(), &'static str> {
-        if !(1..WHEEL_SLOT_COUNT as u8).contains(&slot) {
-            return Err("Invalid slot");
-        }
-        if !self.can_spend(level, points_to_add) {
-            return Err("Not enough points");
-        }
-
-        let current = self.get_slot_points(slot);
-        let max = slot_max_points(slot);
-        if current + points_to_add > max {
-            return Err("Slot is full");
-        }
-
-        // Check dependency: inner slots require outer slots to have minimum points
-        let deps = slot_dependencies(slot);
-        for (dep_slot, min_required) in deps {
-            if self.get_slot_points(dep_slot) < min_required {
-                return Err("Dependency slot needs more points");
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Allocate points to a slot (after validation).
-    pub fn allocate_points(&mut self, slot: u8, amount: u16, level: u32) -> bool {
-        if self.validate_slot_allocation(slot, amount, level).is_err() {
-            return false;
-        }
-        self.slot_points[slot as usize] += amount;
-        true
-    }
-
-    /// Reset all slot points (for respec).
-    pub fn reset_all_points(&mut self) {
-        for i in 0..WHEEL_SLOT_COUNT {
-            self.slot_points[i] = 0;
-        }
-        self.reset_bonus_data();
-    }
-
     /// Recalculate all stat bonuses from slot_points, revelation perks, and gems.
     /// C++ PlayerWheel::prepareStageSystem.
     pub fn recalculate(&mut self, vocation_id: u8) {
@@ -2618,67 +2529,6 @@ pub enum AmmoType {
     None,
     Arrow,
     Bolt,
-}
-
-// ═══════════════════════════════════════════════════════════════
-// Slot configuration — max points and dependencies
-// Maps to C++ canPlayerSelectPointOnSlot() validation logic
-// ═══════════════════════════════════════════════════════════════
-
-/// Max points that can be allocated to a slot.
-/// C++: outer ring (200), second ring (150), third ring (100), inner ring (75), center (50).
-fn slot_max_points(slot: u8) -> u16 {
-    match slot {
-        // Outer ring: 200 points max
-        1 | 6 | 31 | 36 => 200,
-        // Second ring: 150 points max
-        2 | 5 | 7 | 12 | 25 | 30 | 32 | 35 => 150,
-        // Third ring: 100 points max
-        3 | 4 | 8 | 11 | 13 | 18 | 19 | 24 | 26 | 29 | 33 | 34 => 100,
-        // Inner ring: 75 points max
-        9 | 10 | 14 | 17 | 20 | 23 | 27 | 28 => 75,
-        // Center: 50 points max
-        15 | 16 | 21 | 22 => 50,
-        _ => 0,
-    }
-}
-
-/// Dependencies: list of (required_slot, min_points) that must be met before allocating.
-/// Simplified model: inner slots depend on adjacent outer slots.
-/// C++ has a full dependency graph; this is the essential structure.
-fn slot_dependencies(slot: u8) -> Vec<(u8, u16)> {
-    match slot {
-        // Center slots depend on adjacent inner slots having some points
-        15 => vec![(14, 1), (9, 1)],
-        16 => vec![(10, 1), (17, 1)],
-        21 => vec![(20, 1), (27, 1)],
-        22 => vec![(23, 1), (28, 1)],
-        // Inner slots depend on mid ring
-        9 => vec![(8, 1)],
-        10 => vec![(11, 1)],
-        14 => vec![(13, 1)],
-        17 => vec![(18, 1)],
-        20 => vec![(19, 1)],
-        23 => vec![(24, 1)],
-        27 => vec![(26, 1)],
-        28 => vec![(29, 1)],
-        // Mid ring depends on outer ring
-        8 => vec![(7, 1)],
-        11 => vec![(12, 1)],
-        13 => vec![(7, 1)],
-        18 => vec![(12, 1)],
-        19 => vec![(25, 1)],
-        24 => vec![(30, 1)],
-        26 => vec![(25, 1)],
-        29 => vec![(30, 1)],
-        // Second ring depends on outer
-        7 => vec![(1, 1)],
-        12 => vec![(6, 1)],
-        25 => vec![(31, 1)],
-        30 => vec![(36, 1)],
-        // Outer ring (200 slots) and third ring: no dependencies
-        _ => vec![],
-    }
 }
 
 #[cfg(test)]

@@ -117,7 +117,7 @@ pub fn get(key: &str) -> Option<KvValue> {
 
 pub fn set(key: &str, value: KvValue) {
     debug_assert_lowercase_recommended(key);
-    let timestamp = current_timestamp();
+    let timestamp = now_seconds();
     {
         let mut store = GLOBAL_KV.write().unwrap();
         let map = store.get_or_insert_with(HashMap::new);
@@ -283,7 +283,7 @@ fn scoped_key(prefix: &str, key: &str) -> String {
     }
 }
 
-fn current_timestamp() -> u64 {
+pub fn now_seconds() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

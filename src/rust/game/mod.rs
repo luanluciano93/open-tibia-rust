@@ -21,6 +21,7 @@ pub mod house_system;
 pub mod imbuement_system;
 pub mod item_system;
 pub mod kv_store;
+pub mod market;
 pub mod monster_ai;
 pub mod movement;
 pub mod npc_system;

@@ -2338,7 +2338,7 @@ impl GameWorld {
     }
 
     /// Whether the delay of `delay` is over; tells the player when it is not.
-    fn can_do_action(&self, player_id: CreatureId, delay: ActionDelay) -> bool {
+    pub(crate) fn can_do_action(&self, player_id: CreatureId, delay: ActionDelay) -> bool {
         let ready = self
             .players
             .get(&player_id)
@@ -2349,7 +2349,7 @@ impl GameWorld {
         ready
     }
 
-    fn start_action_delay(&mut self, player_id: CreatureId, delay: ActionDelay) {
+    pub(crate) fn start_action_delay(&mut self, player_id: CreatureId, delay: ActionDelay) {
         let interval = crate::config::get_unsigned(delay.config_key());
         if let Some(player) = self.players.get_mut(&player_id) {
             player.start_action_delay(delay, unix_now_ms(), interval);
@@ -6615,6 +6615,9 @@ impl GameWorld {
             // Sending wrong enum values crashes the client UI.
             PlayerToWorldMessage::OpenWheel { player_id } => {
                 use crate::enums::creature::VocationType;
+                if let Some(player) = self.players.get_mut(&player_id) {
+                    player.refresh_monk_quest();
+                }
                 let Some(player) = self.players.get(&player_id) else { return };
                 let Some(creature) = self.creatures.get(&player_id) else { return };
 
@@ -6691,36 +6694,34 @@ impl GameWorld {
                 msg.write_u8(0x5F); // SERVER_OPEN_WHEEL
                 msg.write_u32(creature.id); // ownerId
 
-                // canUse: promoted vocation + level > 50 (C++ canOpenWheel)
-                let can_use = player.level > 50 && vocation_base_id > 0;
-                msg.write_u8(if can_use { 1 } else { 0 });
+                let can_use = player.can_open_wheel();
+                msg.write_u8(u8::from(can_use));
                 if !can_use {
-                    self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                        data: msg.as_bytes().to_vec(),
-                    });
+                    self.send_raw(player_id, &msg);
                     return;
                 }
 
-                msg.write_u8(0); // options (0 = default)
+                msg.write_u8(self.wheel_options(creature.position));
                 msg.write_u8(vocation_base_id); // vocation id (base id, not enum)
 
-                let available = player.wheel.get_wheel_points(player.level);
-                msg.write_u16(available);
-                msg.write_u16(player.wheel.extra_points);
+                let wheel = &player.wheel;
+                msg.write_u16(wheel.level_points(player.level));
+                msg.write_u16(wheel.extra_points(player.level));
 
                 // 36 slot points (WheelSlots_t enum values 1..=36)
                 for slot in 1..37u8 {
-                    msg.write_u16(player.wheel.get_slot_points(slot));
+                    msg.write_u16(wheel.get_slot_points(slot));
                 }
 
-                // Promotion scrolls: u16 count + entries (empty)
-                msg.write_u16(0);
+                let scrolls: Vec<_> = wheel.unlocked_scrolls().collect();
+                msg.write_u16(scrolls.len() as u16);
+                for (item_id, points) in scrolls {
+                    msg.write_u16(item_id);
+                    msg.write_u8(points);
+                }
 
-                // Monk quest indicator (0 or 10)
-                msg.write_u8(0);
-
-                // Extra points from hunting task shop
-                msg.write_u16(player.wheel.extra_points_hunting);
+                msg.write_u8(u8::from(wheel.monk_quest));
+                msg.write_u16(wheel.extra_points_hunting);
 
                 // Active gems: u8 count + u16 indexes (empty)
                 msg.write_u8(0);
@@ -6746,17 +6747,8 @@ impl GameWorld {
                 });
             }
 
-            // ── SaveWheel: persist raw wheel data ──
             PlayerToWorldMessage::SaveWheel { player_id, data } => {
-                let Some(player) = self.players.get_mut(&player_id) else { return };
-                player.wheel.raw_data = data.clone();
-                // Parse slot points from the raw data if possible
-                // C++ playerSaveWheel reads slot/points pairs from the message
-                player.wheel.load_slot_points(&data);
-                let voc = player.vocation as u8;
-                player.wheel.recalculate(voc);
-                tracing::debug!("[Wheel] Saved wheel data for player {} ({} bytes, {} total points)",
-                    player_id, data.len(), player.wheel.total_spent_points());
+                self.handle_save_wheel(player_id, &data);
             }
 
             // ── WheelGemAction: gem reveal/lock/toggle/destroy ──
@@ -9269,6 +9261,73 @@ impl GameWorld {
         (player.guild_rank == Some(crate::game::guild_system::RANK_LEADER)).then_some(guild)
     }
 
+    /// 1 = points can be moved (near a temple, in a protection zone),
+    /// 2 = points can only be added. C++ `PlayerWheel::getOptions`.
+    fn wheel_options(&self, position: Position) -> u8 {
+        const TEMPLE_RANGE: u16 = 10;
+        let protected = self
+            .map
+            .read()
+            .get_tile(&position)
+            .is_some_and(|tile| tile.flags.protection_zone);
+        let near_temple = self.house_system.towns.values().any(|town| {
+            let temple = town.temple_position;
+            temple.z == position.z
+                && temple.x.abs_diff(position.x) <= TEMPLE_RANGE
+                && temple.y.abs_diff(position.y) <= TEMPLE_RANGE
+        });
+        if protected && near_temple { 1 } else { 2 }
+    }
+
+    /// 0x62: 36 slot values and, for each gem domain, the index of its gem.
+    /// C++ `PlayerWheel::saveSlotPointsOnPressSaveButton`.
+    fn handle_save_wheel(&mut self, player_id: CreatureId, data: &[u8]) {
+        const SLOTS: usize = crate::creatures::player::wheel::WHEEL_SLOT_COUNT - 1;
+        let Some(position) = self.creatures.get(&player_id).map(|c| c.position) else { return };
+        let can_move_points = self.wheel_options(position) == 1;
+        let Some(player) = self.players.get_mut(&player_id) else { return };
+        if !player.can_open_wheel() || data.len() < SLOTS * 2 {
+            return;
+        }
+        player.refresh_monk_quest();
+        let mut wanted = [0u16; SLOTS];
+        for (points, bytes) in wanted.iter_mut().zip(data.chunks_exact(2)) {
+            *points = u16::from_le_bytes([bytes[0], bytes[1]]);
+        }
+        // The client only offers to take points away near a temple.
+        let removes = (1u8..).zip(&wanted).any(|(slot, &points)| {
+            points < player.wheel.get_slot_points(slot)
+        });
+        let placed = (can_move_points || !removes)
+            && player.wheel.place_points(&wanted, player.level);
+
+        let mut gems = data[SLOTS * 2..].iter().copied();
+        for affinity in 0..player.wheel.active_gems.len() {
+            let gem = match gems.next() {
+                Some(0) | None => None,
+                Some(_) => {
+                    let index = u16::from_le_bytes([
+                        gems.next().unwrap_or(0xFF),
+                        gems.next().unwrap_or(0xFF),
+                    ]);
+                    player.wheel.revealed_gems.get(usize::from(index))
+                        .filter(|gem| usize::from(gem.affinity) == affinity)
+                        .cloned()
+                }
+            };
+            player.wheel.active_gems[affinity] = gem;
+        }
+        player.wheel.recalculate(player.vocation as u8);
+        if !placed {
+            self.send_text_message(
+                player_id,
+                20,
+                "Something went wrong, try relogging and try again",
+            );
+        }
+        self.handle_message(PlayerToWorldMessage::OpenWheel { player_id });
+    }
+
     fn handle_edit_guild_message(&mut self, player_id: CreatureId, message: String) {
         if message.len() > 255 {
             return;
@@ -11688,632 +11747,6 @@ impl GameWorld {
         Some((pool, handle))
     }
 
-    /// Browse market offers (item browse, own offers, own history).
-    fn handle_market_browse(&mut self, player_id: CreatureId, browse_id: u8, item_id: u16, tier: u8) {
-        // C++ checks isInMarket() and returns if player is not in market.
-        // Market is entered via the depot NPC interaction, not via browse.
-        {
-            let Some(player) = self.players.get(&player_id) else { return };
-            if !player.in_market { return; }
-        }
-        let Some(player) = self.players.get(&player_id) else { return };
-        let player_guid = player.id;
-
-        let Some((pool, handle)) = Self::db_context() else { return };
-
-        // browse_id: 0xFFFE = own offers (old), 2 = own offers, 0xFFFF = own history (old), 1 = own history, 3+ = item browse
-        match browse_id {
-            // Own offers
-            0x02 | 0xFE => {
-                let offers = match handle.block_on(
-                    crate::database::queries::load_market_offers_by_player(pool, player_guid)
-                ) {
-                    Ok(v) => v,
-                    Err(e) => { warn!("Market own offers query failed: {}", e); return }
-                };
-
-                let duration = crate::database::queries::MARKET_OFFER_DURATION;
-                let has_tier_fn = |it_id: u16| -> bool {
-                    crate::items::item_type::get_item_type(it_id)
-                        .map(|it| it.upgrade_classification > 0)
-                        .unwrap_or(false)
-                };
-
-                // Audit P2 #14 (sessao audit game.rs 7000-end): obfuscation,
-                // not encryption. The previous `(o.id ^ 0xABCDEF) & 0xFFFF`
-                // was trivially reversible and prone to hot-spotting (low
-                // bits of id dominate the output). Knuth multiplicative
-                // hash gives a much better distribution over the 16-bit
-                // counter space (rotate_left(13) decorrelates adjacent
-                // ids). NOTE: this is purely a wire-format counter for
-                // matching offers in the client; never used as a security
-                // primitive — see send_market_browse_own_offers.
-                fn obfuscate_offer_id(id: u32) -> u16 {
-                    let h = id.wrapping_mul(2654435769u32).rotate_left(13);
-                    (h & 0xFFFF) as u16
-                }
-                let buy_offers: Vec<(u32, u16, u16, bool, u8, u16, u64)> = offers.iter()
-                    .filter(|o| !o.sale)
-                    .map(|o| (
-                        (o.created + duration) as u32,
-                        obfuscate_offer_id(o.id),
-                        o.item_type,
-                        has_tier_fn(o.item_type),
-                        o.tier,
-                        o.amount,
-                        o.price,
-                    ))
-                    .collect();
-                let sell_offers: Vec<(u32, u16, u16, bool, u8, u16, u64)> = offers.iter()
-                    .filter(|o| o.sale)
-                    .map(|o| (
-                        (o.created + duration) as u32,
-                        obfuscate_offer_id(o.id),
-                        o.item_type,
-                        has_tier_fn(o.item_type),
-                        o.tier,
-                        o.amount,
-                        o.price,
-                    ))
-                    .collect();
-
-                let mut msg = crate::network::output::OutputMessage::new();
-                crate::server::protocol::protocolgame::send::send_market_browse_own_offers(
-                    &mut msg, &buy_offers, &sell_offers,
-                );
-                self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                    data: msg.as_bytes().to_vec(),
-                });
-            }
-            // Own history
-            // C++ fetches buy and sell separately via IOMarket::getOwnHistory(action, playerId)
-            // which filters by `sale` column. Counter uses counterMap[timestamp]++ pattern.
-            0x01 | 0xFF => {
-                let history = match handle.block_on(
-                    crate::database::queries::load_market_history(pool, player_guid)
-                ) {
-                    Ok(v) => v,
-                    Err(e) => { warn!("Market history query failed: {}", e); return }
-                };
-
-                let has_tier_fn = |it_id: u16| -> bool {
-                    crate::items::item_type::get_item_type(it_id)
-                        .map(|it| it.upgrade_classification > 0)
-                        .unwrap_or(false)
-                };
-
-                // C++ caps: buyOffersToSend = min(buyOffers.size(), 810 + max(0, 810 - sellOffers.size()))
-                let buy_entries: Vec<_> = history.iter().filter(|h| !h.sale).collect();
-                let sell_entries: Vec<_> = history.iter().filter(|h| h.sale).collect();
-                let buy_cap = (810u32 + (810u32.saturating_sub(sell_entries.len() as u32))).min(buy_entries.len() as u32) as usize;
-                let sell_cap = (810u32 + (810u32.saturating_sub(buy_entries.len() as u32))).min(sell_entries.len() as u32) as usize;
-
-                // C++ uses counterMap[timestamp]++ for the counter field
-                let mut buy_counter_map: std::collections::HashMap<u32, u16> = std::collections::HashMap::new();
-                let buy_history: Vec<(u32, u16, u16, bool, u8, u16, u64, u8)> = buy_entries.iter()
-                    .take(buy_cap)
-                    .map(|h| {
-                        let ts = h.expires_at as u32;
-                        let counter = buy_counter_map.entry(ts).or_insert(0);
-                        let c = *counter;
-                        *counter += 1;
-                        (ts, c, h.item_type, has_tier_fn(h.item_type), h.tier, h.amount, h.price, h.state)
-                    })
-                    .collect();
-
-                let mut sell_counter_map: std::collections::HashMap<u32, u16> = std::collections::HashMap::new();
-                let sell_history: Vec<(u32, u16, u16, bool, u8, u16, u64, u8)> = sell_entries.iter()
-                    .take(sell_cap)
-                    .map(|h| {
-                        let ts = h.expires_at as u32;
-                        let counter = sell_counter_map.entry(ts).or_insert(0);
-                        let c = *counter;
-                        *counter += 1;
-                        (ts, c, h.item_type, has_tier_fn(h.item_type), h.tier, h.amount, h.price, h.state)
-                    })
-                    .collect();
-
-                let mut msg = crate::network::output::OutputMessage::new();
-                crate::server::protocol::protocolgame::send::send_market_browse_own_history(
-                    &mut msg, &buy_history, &sell_history,
-                );
-                self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                    data: msg.as_bytes().to_vec(),
-                });
-            }
-            // Item browse (browse_id >= 3 in new protocol)
-            // C++ parseMarketBrowse calls player->sendMarketEnter() before
-            // dispatching to playerBrowseMarket.
-            _ => {
-                if item_id == 0 { return }
-
-                // C++ sends sendMarketEnter (0xF6) before the browse data
-                self.send_market_enter(player_id);
-
-                let has_tier = crate::items::item_type::get_item_type(item_id)
-                    .map(|it| it.upgrade_classification > 0)
-                    .unwrap_or(false);
-
-                let offers = match handle.block_on(
-                    crate::database::queries::load_market_offers(pool, item_id, tier)
-                ) {
-                    Ok(v) => v,
-                    Err(e) => { warn!("Market browse query failed: {}", e); return }
-                };
-
-                let duration = crate::database::queries::MARKET_OFFER_DURATION;
-
-                let buy_offers: Vec<(u32, u16, u16, u64, &str)> = offers.iter()
-                    .filter(|o| !o.sale)
-                    .map(|o| (
-                        (o.created + duration) as u32,
-                        ((o.id ^ 0xABCDEF) & 0xFFFF) as u16,
-                        o.amount,
-                        o.price,
-                        if o.anonymous { "Anonymous" } else { o.player_name.as_str() },
-                    ))
-                    .collect();
-                let sell_offers: Vec<(u32, u16, u16, u64, &str)> = offers.iter()
-                    .filter(|o| o.sale)
-                    .map(|o| (
-                        (o.created + duration) as u32,
-                        ((o.id ^ 0xABCDEF) & 0xFFFF) as u16,
-                        o.amount,
-                        o.price,
-                        if o.anonymous { "Anonymous" } else { o.player_name.as_str() },
-                    ))
-                    .collect();
-
-                let mut msg = crate::network::output::OutputMessage::new();
-                crate::server::protocol::protocolgame::send::send_market_browse_item(
-                    &mut msg, item_id, has_tier, tier, &buy_offers, &sell_offers,
-                );
-                // Also send market detail (C++ sendMarketDetail is sent right after)
-                crate::server::protocol::protocolgame::send::send_market_detail(
-                    &mut msg, item_id, has_tier, tier,
-                );
-                self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                    data: msg.as_bytes().to_vec(),
-                });
-            }
-        }
-    }
-
-    /// Create a market offer (buy or sell).
-    fn handle_market_create_offer(
-        &mut self, player_id: CreatureId, offer_type: u8, item_id: u16,
-        amount: u16, price: u64, tier: u8, anonymous: bool,
-    ) {
-        let Some(player) = self.players.get_mut(&player_id) else { return };
-        if !player.in_market { return }
-
-        // C++ checkCanInitCreateMarketOffer: silently returns false (no message to player)
-        // for invalid price/amount — only logs server-side
-        if price == 0 || price > 999_999_999_999 || amount == 0 {
-            return;
-        }
-        let is_sell = offer_type == 1; // MARKETACTION_SELL
-
-        let ware_id = crate::items::item_type::get_item_type(item_id)
-            .map(|it| it.ware_id)
-            .unwrap_or(0);
-        if ware_id == 0 {
-            self.send_text_message(player_id, 20, "This item cannot be traded on the market.");
-            return;
-        }
-
-        let player_guid = player.id;
-        let player_balance = player.balance;
-
-        // Fee: 2% with min 20gp, max 1kk.
-        // Audit P0 #1 (sessao audit game.rs 7000-end): `price * amount as u64`
-        // wraps for extreme inputs (e.g. price = 999_999_999_999, amount =
-        // 65535 => 6.55e16, near u64::MAX 1.84e19 — safe in practice but a
-        // future bound increase or composed math would silently overflow).
-        // Compute via u128 and reject if it exceeds u64::MAX before any
-        // mutation. C++ Game::playerCreateMarketOffer rejects via
-        // checkCanInitCreateMarketOffer when amounts are absurd.
-        let total_price = match (price as u128).checked_mul(amount as u128) {
-            Some(v) if v <= u64::MAX as u128 => v as u64,
-            _ => {
-                self.send_text_message(
-                    player_id,
-                    20,
-                    "Offer amount too large.",
-                );
-                return;
-            }
-        };
-        let fee = {
-            let raw_fee = total_price / 50; // 2%
-            raw_fee.max(20).min(1_000_000)
-        };
-
-        let Some((pool, handle)) = Self::db_context() else { return };
-
-        if !self.can_do_action(player_id, ActionDelay::Market) {
-            return;
-        }
-
-        // Check offer count limit (100)
-        let offer_count = handle.block_on(
-            crate::database::queries::get_player_offer_count(pool, player_guid)
-        ).unwrap_or(0);
-        if offer_count >= 100 {
-            self.send_text_message(player_id, 20, "You cannot create more than 100 offers.");
-            return;
-        }
-
-        if is_sell {
-            // Seller pays fee from bank
-            let Some(player) = self.players.get_mut(&player_id) else { return };
-            if fee > player.balance {
-                self.send_text_message(player_id, 20, "You don't have enough gold to pay the market fee.");
-                return;
-            }
-
-            // Audit P1 #7 (sessao audit game.rs 7000-end): pre-flight count
-            // of available items across stash + depot + inventory BEFORE
-            // touching any state. Previously the code debited the fee, then
-            // sequentially removed from each store, silently no-op-ing when
-            // there were not enough items — leaving the player short of the
-            // claimed offered quantity but still charged the fee.
-            let required = amount as u32;
-            let stash_count = if tier == 0 {
-                player.get_stash_item_count(item_id)
-            } else {
-                0
-            };
-            let mut depot_count: u32 = 0;
-            for di in &player.depot_items {
-                if di.type_id == item_id {
-                    depot_count = depot_count.saturating_add(di.count.max(1) as u32);
-                }
-            }
-            // Count items in open containers (ignore_equipped=true:
-            // equipped items in body slots are NOT eligible for market
-            // sale; this mirrors the remove path below which also skips
-            // body slots).
-            let mut inv_count: u32 = 0;
-            for container in player.open_containers.values() {
-                for it in &container.items {
-                    if it.type_id == item_id {
-                        inv_count = inv_count.saturating_add(it.count.max(1) as u32);
-                    }
-                }
-            }
-            let total_available = stash_count.saturating_add(depot_count).saturating_add(inv_count);
-            if total_available < required {
-                self.send_text_message(
-                    player_id,
-                    20,
-                    "You do not have enough of this item to create the offer.",
-                );
-                return;
-            }
-
-            // Debit fee — only after pre-flight passes.
-            player.balance -= fee;
-
-            // Remove items from depot (try stash first for tier 0, then depot_items)
-            let mut remaining = required;
-            if tier == 0 {
-                let from_stash = remaining.min(stash_count);
-                if from_stash > 0 {
-                    player.withdraw_item(item_id, from_stash);
-                    remaining -= from_stash;
-                }
-            }
-            if remaining > 0 {
-                // Remove from depot_items
-                let mut i = 0;
-                while i < player.depot_items.len() && remaining > 0 {
-                    if player.depot_items[i].type_id == item_id {
-                        let item_count = player.depot_items[i].count.max(1) as u32;
-                        if item_count <= remaining {
-                            remaining -= item_count;
-                            player.depot_items.remove(i);
-                        } else {
-                            player.depot_items[i].count -= remaining as u16;
-                            remaining = 0;
-                        }
-                    } else {
-                        i += 1;
-                    }
-                }
-            }
-            if remaining > 0 {
-                // Also try inventory/containers
-                if let Some(player) = self.players.get_mut(&player_id) {
-                    player.remove_item_of_type(item_id, remaining, true);
-                }
-            }
-        } else {
-            // Buyer pays total_price + fee
-            let cost = total_price + fee;
-            if cost > player_balance {
-                self.send_text_message(player_id, 20, "You don't have enough gold to create this buy offer.");
-                return;
-            }
-            let Some(player) = self.players.get_mut(&player_id) else { return };
-            player.balance -= cost;
-        }
-
-        // Create offer in DB
-        if let Err(e) = handle.block_on(
-            crate::database::queries::create_market_offer_full(
-                pool, player_guid, is_sell, item_id, amount, price, tier, anonymous,
-            )
-        ) {
-            warn!("Failed to create market offer: {}", e);
-            self.send_text_message(player_id, 20, "Failed to create market offer.");
-            return;
-        }
-
-        info!("Market offer created: player={} type={} item={} amount={} price={}",
-            player_guid, if is_sell { "SELL" } else { "BUY" }, item_id, amount, price);
-
-        // Send updated market enter (refresh)
-        self.start_action_delay(player_id, ActionDelay::Market);
-        self.send_market_enter(player_id);
-    }
-
-    /// Cancel a market offer.
-    fn handle_market_cancel_offer(&mut self, player_id: CreatureId, timestamp: u32, counter: u16) {
-        let Some(player) = self.players.get(&player_id) else { return };
-        if !player.in_market { return }
-        let player_guid = player.id;
-
-        let Some((pool, handle)) = Self::db_context() else { return };
-
-        if !self.can_do_action(player_id, ActionDelay::Market) {
-            return;
-        }
-
-        // Find the offer
-        let offer = match handle.block_on(
-            crate::database::queries::get_market_offer_by_counter(pool, timestamp, counter)
-        ) {
-            Ok(Some(o)) => o,
-            Ok(None) => {
-                self.send_text_message(player_id, 20, "Offer not found.");
-                return;
-            }
-            Err(e) => { warn!("Market cancel query: {}", e); return }
-        };
-
-        // Verify ownership
-        if offer.player_id != player_guid {
-            self.send_text_message(player_id, 20, "You can only cancel your own offers.");
-            return;
-        }
-
-        let is_buy = !offer.sale;
-        let duration = crate::database::queries::MARKET_OFFER_DURATION;
-
-        // Return gold/items
-        if is_buy {
-            // Return gold to bank
-            let refund = offer.price * offer.amount as u64;
-            if let Some(player) = self.players.get_mut(&player_id) {
-                player.balance += refund;
-            }
-        }
-        // For SELL cancels, items would need to be returned to inbox
-        // (simplified: gold refund for buy, items stay in depot for sell since they weren't removed)
-
-        // Move to history
-        let _ = handle.block_on(crate::database::queries::append_market_history(
-            pool, player_guid, offer.sale, offer.item_type, offer.amount, offer.price,
-            offer.created + duration, offer.tier, 1, // OFFERSTATE_CANCELLED
-        ));
-
-        // Delete from offers
-        let _ = handle.block_on(crate::database::queries::delete_market_offer(pool, offer.id));
-
-        // Send cancel confirmation
-        let has_tier = crate::items::item_type::get_item_type(offer.item_type)
-            .map(|it| it.upgrade_classification > 0)
-            .unwrap_or(false);
-
-        let mut msg = crate::network::output::OutputMessage::new();
-        crate::server::protocol::protocolgame::send::send_market_cancel_offer(
-            &mut msg, is_buy, (offer.created + duration) as u32, counter,
-            offer.item_type, has_tier, offer.tier, 0, offer.price,
-        );
-        self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
-        });
-
-        // Refresh market enter
-        self.start_action_delay(player_id, ActionDelay::Market);
-        self.send_market_enter(player_id);
-    }
-
-    /// Accept a market offer (buy from sell offer or sell to buy offer).
-    fn handle_market_accept_offer(
-        &mut self, player_id: CreatureId, timestamp: u32, counter: u16, mut amount: u16,
-    ) {
-        let Some(player) = self.players.get(&player_id) else { return };
-        if !player.in_market { return }
-        let player_guid = player.id;
-        let _player_account = player.account_id;
-
-        let Some((pool, handle)) = Self::db_context() else { return };
-
-        if !self.can_do_action(player_id, ActionDelay::Market) {
-            return;
-        }
-
-        // Find the offer
-        let offer = match handle.block_on(
-            crate::database::queries::get_market_offer_by_counter(pool, timestamp, counter)
-        ) {
-            Ok(Some(o)) => o,
-            Ok(None) => {
-                self.send_text_message(player_id, 20, "Offer no longer exists.");
-                return;
-            }
-            Err(e) => { warn!("Market accept query: {}", e); return }
-        };
-
-        // Clamp amount
-        if amount > offer.amount { amount = offer.amount; }
-        if amount == 0 { return }
-
-        // Can't accept own offer
-        if offer.player_id == player_guid {
-            self.send_text_message(player_id, 20, "You cannot accept your own offer.");
-            return;
-        }
-
-        let duration = crate::database::queries::MARKET_OFFER_DURATION;
-        // Audit P0 #1: defensive overflow check on total_price as well.
-        let total_price = match (offer.price as u128).checked_mul(amount as u128) {
-            Some(v) if v <= u64::MAX as u128 => v as u64,
-            _ => {
-                self.send_text_message(player_id, 20, "Offer amount too large.");
-                return;
-            }
-        };
-        let is_buy_offer = !offer.sale; // offer.sale==false means BUY offer
-
-        if is_buy_offer {
-            // Someone wants to BUY -> acceptor is SELLING
-            // Remove items from acceptor (seller)
-            if let Some(p) = self.players.get_mut(&player_id) {
-                let mut remaining = amount as u32;
-                // Try stash first (tier 0 only)
-                if offer.tier == 0 {
-                    let stash_count = p.get_stash_item_count(offer.item_type);
-                    if stash_count > 0 {
-                        let from_stash = remaining.min(stash_count);
-                        p.withdraw_item(offer.item_type, from_stash);
-                        remaining -= from_stash;
-                    }
-                }
-                // Then depot
-                if remaining > 0 {
-                    let mut i = 0;
-                    while i < p.depot_items.len() && remaining > 0 {
-                        if p.depot_items[i].type_id == offer.item_type {
-                            let item_count = p.depot_items[i].count.max(1) as u32;
-                            if item_count <= remaining {
-                                remaining -= item_count;
-                                p.depot_items.remove(i);
-                            } else {
-                                p.depot_items[i].count -= remaining as u16;
-                                remaining = 0;
-                            }
-                        } else {
-                            i += 1;
-                        }
-                    }
-                }
-                // Then inventory
-                if remaining > 0 {
-                    p.remove_item_of_type(offer.item_type, remaining, true);
-                }
-                // Acceptor (seller) gets gold
-                p.balance += total_price;
-            }
-
-            // Deliver items to buyer (offer creator) inbox
-            self.deliver_market_items(offer.player_id, offer.item_type, amount, offer.tier);
-        } else {
-            // Someone wants to SELL -> acceptor is BUYING
-            // Acceptor (buyer) pays gold.
-            // Audit P0 #3 (sessao audit game.rs 7000-end): re-read balance
-            // synchronously immediately before debit. Previously a stale
-            // snapshot taken near offer fetch could be invalidated by
-            // concurrent bank ops between the two points; now we check and
-            // debit atomically against the current player.balance, and
-            // return WITHOUT mutating state on shortfall.
-            let current_balance = match self.players.get(&player_id) {
-                Some(p) => p.balance,
-                None => return,
-            };
-            if total_price > current_balance {
-                self.send_text_message(player_id, 20, "You don't have enough gold.");
-                return;
-            }
-            if let Some(p) = self.players.get_mut(&player_id) {
-                // Re-check defensively under the &mut borrow (handles the
-                // theoretical case where p.balance changed between the get()
-                // and get_mut() calls — same tick, but cheap insurance).
-                if p.balance < total_price {
-                    self.send_text_message(player_id, 20, "You don't have enough gold.");
-                    return;
-                }
-                p.balance -= total_price;
-            } else {
-                return;
-            }
-
-            // Deliver items to acceptor (buyer) inbox
-            self.deliver_market_items(player_guid, offer.item_type, amount, offer.tier);
-
-            // Seller (offer creator) gets gold
-            let seller_online = self.players.values().any(|p| p.id == offer.player_id);
-            if seller_online {
-                if let Some(seller) = self.players.values_mut().find(|p| p.id == offer.player_id) {
-                    seller.balance += total_price;
-                }
-            } else {
-                let _ = handle.block_on(
-                    crate::database::queries::increase_bank_balance(pool, offer.player_id, total_price)
-                );
-            }
-        }
-
-        // Update offer in DB
-        let remaining = offer.amount - amount;
-        if remaining == 0 {
-            let _ = handle.block_on(crate::database::queries::delete_market_offer(pool, offer.id));
-        } else {
-            let _ = handle.block_on(crate::database::queries::accept_market_offer(pool, offer.id, amount));
-        }
-
-        // Append history for acceptor (OFFERSTATE_ACCEPTEDEX = 255, shown as ACCEPTED)
-        let acceptor_type = if is_buy_offer { true } else { false }; // acceptor sold / bought
-        let _ = handle.block_on(crate::database::queries::append_market_history(
-            pool, player_guid, acceptor_type, offer.item_type, amount, offer.price,
-            offer.created + duration, offer.tier, 255, // OFFERSTATE_ACCEPTEDEX
-        ));
-
-        // Append history for offer creator (OFFERSTATE_ACCEPTED = 3)
-        let _ = handle.block_on(crate::database::queries::append_market_history(
-            pool, offer.player_id, offer.sale, offer.item_type, amount, offer.price,
-            offer.created + duration, offer.tier, 3, // OFFERSTATE_ACCEPTED
-        ));
-
-        // Send accept confirmation
-        let has_tier = crate::items::item_type::get_item_type(offer.item_type)
-            .map(|it| it.upgrade_classification > 0)
-            .unwrap_or(false);
-        let player_name = self.players.get(&player_id)
-            .map(|p| p.name.clone())
-            .unwrap_or_default();
-
-        let mut msg = crate::network::output::OutputMessage::new();
-        crate::server::protocol::protocolgame::send::send_market_accept_offer(
-            &mut msg, offer.item_type, offer.tier, has_tier, is_buy_offer,
-            (offer.created + duration) as u32, counter,
-            remaining, offer.price, &player_name,
-        );
-        self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
-        });
-
-        info!("Market accept: player={} {} item={} x{} @ {} gold",
-            player_guid, if is_buy_offer { "sold" } else { "bought" },
-            offer.item_type, amount, total_price);
-
-        // Refresh market
-        self.start_action_delay(player_id, ActionDelay::Market);
-        self.send_market_enter(player_id);
-    }
-
     /// C++ updateCoinBalance() equivalent — sends 0xF2 (CoinBalanceUpdating) +
     /// 0xDF (CoinBalance) packets to the player. Called unconditionally after
     /// market cancel/accept/create in the protocol layer, matching Canary behavior.
@@ -12345,97 +11778,6 @@ impl GameWorld {
         self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
             data: msg3.as_bytes().to_vec(),
         });
-    }
-
-    /// Helper: send market enter packet with depot item listing.
-    pub fn send_market_enter(&self, player_id: CreatureId) {
-        let Some(player) = self.players.get(&player_id) else { return };
-        let player_guid = player.id;
-
-        let Some((pool, handle)) = Self::db_context() else { return };
-
-        let offer_count = handle.block_on(
-            crate::database::queries::get_player_offer_count(pool, player_guid)
-        ).unwrap_or(0);
-
-        // Build depot items list from player's depot
-        let depot_items: Vec<(u16, bool, u8, u16)> = player.depot_items.iter()
-            .filter_map(|item| {
-                let it = crate::items::item_type::get_item_type(item.type_id)?;
-                if it.ware_id == 0 { return None }
-                let has_tier = it.upgrade_classification > 0;
-                Some((item.type_id, has_tier, 0u8, item.count.max(1)))
-            })
-            .collect();
-
-        let mut msg = crate::network::output::OutputMessage::new();
-        crate::server::protocol::protocolgame::send::send_market_enter(
-            &mut msg, offer_count.min(255) as u8, &depot_items,
-        );
-        self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
-        });
-    }
-
-    /// Deliver market items to a player's depot inbox (online or offline).
-    fn deliver_market_items(&mut self, recipient_guid: u32, item_type: u16, amount: u16, tier: u8) {
-        let is_stackable = crate::items::item_type::get_item_type(item_type)
-            .map(|it| it.is_stackable())
-            .unwrap_or(false);
-        let stack_size = crate::items::item_type::get_item_type(item_type)
-            .map(|it| it.max_stack_size().max(1))
-            .unwrap_or(100);
-
-        // Check if recipient is online
-        if let Some(player) = self.players.values_mut().find(|p| p.id == recipient_guid) {
-            // Deliver to depot_inbox
-            let mut remaining = amount;
-            if is_stackable {
-                while remaining > 0 {
-                    let batch = remaining.min(stack_size);
-                    let mut item = crate::items::item::Item::from_type(item_type, batch);
-                    if tier > 0 { item.tier = tier; }
-                    let _ = player.depot_inbox.add_item(item);
-                    remaining -= batch;
-                }
-            } else {
-                for _ in 0..remaining {
-                    let mut item = crate::items::item::Item::from_type(item_type, 1);
-                    if tier > 0 { item.tier = tier; }
-                    let _ = player.depot_inbox.add_item(item);
-                }
-            }
-            info!("Market: delivered {}x item {} to online player {}", amount, item_type, recipient_guid);
-        } else {
-            // Player offline — save items directly to inbox table via DB
-            // Items will be loaded on next login
-            if let Some((pool, handle)) = Self::db_context() {
-                if is_stackable {
-                    let mut remaining = amount;
-                    while remaining > 0 {
-                        let batch = remaining.min(stack_size);
-                        let _ = handle.block_on(sqlx::query(
-                            "INSERT INTO player_inboxitems (player_id, pid, sid, itemtype, count, attributes) VALUES (?, 0, 0, ?, ?, '')"
-                        )
-                        .bind(recipient_guid as i32)
-                        .bind(item_type as i32)
-                        .bind(batch as i32)
-                        .execute(pool));
-                        remaining -= batch;
-                    }
-                } else {
-                    for _ in 0..amount {
-                        let _ = handle.block_on(sqlx::query(
-                            "INSERT INTO player_inboxitems (player_id, pid, sid, itemtype, count, attributes) VALUES (?, 0, 0, ?, 1, '')"
-                        )
-                        .bind(recipient_guid as i32)
-                        .bind(item_type as i32)
-                        .execute(pool));
-                    }
-                }
-                info!("Market: delivered {}x item {} to offline player {} (DB)", amount, item_type, recipient_guid);
-            }
-        }
     }
 
     /// Helper: send text message to player.
@@ -13074,78 +12416,6 @@ impl GameWorld {
         if channel_id == 0x00 {
             self.send_guild_motd(player_id);
         }
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // Expired market offers cleanup
-    // ════════════════════════════════════════════════════════════════════════
-
-    /// Call this periodically (every ~60 min) from the tick loop.
-    pub fn cleanup_expired_market_offers(&mut self) {
-        let Some((pool, handle)) = Self::db_context() else { return };
-
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        let duration = crate::database::queries::MARKET_OFFER_DURATION;
-        let expire_before = now.saturating_sub(duration);
-
-        // Query expired offers
-        let expired = match handle.block_on(
-            crate::database::queries::load_expired_market_offers(pool, expire_before)
-        ) {
-            Ok(rows) => rows,
-            Err(e) => { warn!("Failed to query expired offers: {}", e); return }
-        };
-
-        if expired.is_empty() { return }
-
-        let mut buy_refunded = 0u32;
-        let mut sell_returned = 0u32;
-
-        for offer in &expired {
-            let offer_id = offer.id;
-            let offer_player_id = offer.player_id;
-            let is_sell = offer.sale;
-            let item_type = offer.item_type;
-            let amount = offer.amount;
-            let price = offer.price;
-            let created = offer.created;
-            let tier = offer.tier;
-
-            if is_sell {
-                // Return items to seller's inbox
-                self.deliver_market_items(offer_player_id, item_type, amount, tier);
-                sell_returned += 1;
-            } else {
-                // Return gold to buyer
-                let refund = price * amount as u64;
-                let buyer_online = self.players.values().any(|p| p.id == offer_player_id);
-                if buyer_online {
-                    if let Some(buyer) = self.players.values_mut().find(|p| p.id == offer_player_id) {
-                        buyer.balance += refund;
-                    }
-                } else {
-                    let _ = handle.block_on(
-                        crate::database::queries::increase_bank_balance(pool, offer_player_id, refund)
-                    );
-                }
-                buy_refunded += 1;
-            }
-
-            // Move to history as EXPIRED
-            let _ = handle.block_on(crate::database::queries::append_market_history(
-                pool, offer_player_id, is_sell, item_type, amount, price,
-                created + duration, tier, 2, // OFFERSTATE_EXPIRED
-            ));
-
-            // Delete from active offers
-            let _ = handle.block_on(crate::database::queries::delete_market_offer(pool, offer_id));
-        }
-
-        info!("Market cleanup: {} expired offers processed ({} buy refunds, {} sell returns)",
-            expired.len(), buy_refunded, sell_returned);
     }
 
     /// Grava a fala em `player_statements` com `logPlayersStatements = true`, sem esperar o banco.
@@ -16322,43 +15592,6 @@ mod tests {
         assert_eq!(with_bonus, 0);
         let effective = with_bonus.max(raw_cd / 2);
         assert_eq!(effective, 500);
-    }
-
-    /// Audit P2 #14 — Knuth multiplicative obfuscation differs from the
-    /// trivial XOR scheme and decorrelates adjacent ids.
-    #[test]
-    fn audit_p2_14_market_offer_id_hash_decorrelates() {
-        fn obfuscate(id: u32) -> u16 {
-            let h = id.wrapping_mul(2654435769u32).rotate_left(13);
-            (h & 0xFFFF) as u16
-        }
-        // Adjacent ids must produce visibly different output (low correlation).
-        let a = obfuscate(1);
-        let b = obfuscate(2);
-        let c = obfuscate(3);
-        assert_ne!(a, b);
-        assert_ne!(b, c);
-        // The diff of consecutive outputs is not constant — XOR-with-constant
-        // would have produced delta = 1 for adjacent ids; Knuth doesn't.
-        let d_ab = b.wrapping_sub(a);
-        let d_bc = c.wrapping_sub(b);
-        assert_ne!(d_ab, 0, "consecutive ids must not collide trivially");
-        // (We don't assert d_ab != d_bc strictly because random instances
-        // could match by coincidence; the XOR-vs-constant case ALWAYS has
-        // d_ab == d_bc == constant, so any non-constant case passes.)
-        let _ = (d_ab, d_bc);
-    }
-
-    /// Audit P2 #14 — Hash is deterministic (round-trip stable across calls).
-    #[test]
-    fn audit_p2_14_market_offer_id_hash_deterministic() {
-        fn obfuscate(id: u32) -> u16 {
-            let h = id.wrapping_mul(2654435769u32).rotate_left(13);
-            (h & 0xFFFF) as u16
-        }
-        for id in [0u32, 1, 42, 100, 999_999, u32::MAX] {
-            assert_eq!(obfuscate(id), obfuscate(id), "must be deterministic");
-        }
     }
 
     /// Audit P2 #15 — Slot validation accepts CONST_SLOT_FIRST..=CONST_SLOT_LAST

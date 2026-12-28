@@ -493,7 +493,8 @@ impl Player {
     pub const STORE_INBOX_SLOT: u8 = 11;
     pub const STORE_INBOX_ITEM_ID: u16 = 23396;
     pub const DEPOT_INBOX_ITEM_ID: u16 = 12902;
-    pub const DEPOT_INBOX_CAPACITY: u16 = 30;
+    /// C++ `Inbox::maxInboxItems`; the 30 slots of the client are one page.
+    pub const DEPOT_INBOX_CAPACITY: u16 = u16::MAX;
 
     pub fn new(creature_id: CreatureId, account_id: AccountId) -> Self {
         Self {
@@ -1023,9 +1024,9 @@ impl Player {
         leveled_up
     }
 
-    /// Experience needed for a given level (Tibia formula).
+    /// Experience at which `level` starts: 0 for level 1, 4200 for level 8.
     pub fn exp_for_level(level: u32) -> u64 {
-        let l = i128::from(level);
+        let l = i128::from(level) - 1;
         let exp = (50 * l * l * l - 150 * l * l + 400 * l) / 3;
         exp.max(0) as u64
     }
@@ -1085,6 +1086,9 @@ impl Player {
             creature.health = creature.health.min(creature.health_max);
             creature.mana = creature.mana.min(creature.mana_max);
             self.capacity = self.capacity.min(self.max_capacity);
+            if self.level < old_level {
+                self.reclaim_wheel_points();
+            }
         }
 
         let levels_gained = self.level.saturating_sub(old_level);
@@ -1204,6 +1208,9 @@ impl Player {
     }
 
     pub fn is_premium(&self) -> bool {
+        if crate::config::get_boolean("freePremium") {
+            return true;
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -1708,6 +1715,9 @@ impl Player {
         }
 
         let levels_lost = old_level.saturating_sub(self.level);
+        if levels_lost > 0 {
+            self.reclaim_wheel_points();
+        }
 
         // ── Blessing removal ──
         let has_skull = self.skull >= 4; // red or black skull
@@ -2552,11 +2562,11 @@ mod tests {
 
     #[test]
     fn test_exp_for_level_formula() {
-        // Tibia formula: (50*l^3 - 150*l^2 + 400*l)/3
-        assert_eq!(Player::exp_for_level(1), 100);
-        assert_eq!(Player::exp_for_level(2), 200);
-        // exp_for_level(8) = (50*512 - 150*64 + 3200)/3 = (25600-9600+3200)/3 = 6400
-        assert_eq!(Player::exp_for_level(8), 6400);
+        assert_eq!(Player::exp_for_level(0), 0);
+        assert_eq!(Player::exp_for_level(1), 0);
+        assert_eq!(Player::exp_for_level(2), 100);
+        assert_eq!(Player::exp_for_level(8), 4200);
+        assert_eq!(Player::exp_for_level(100), 15_694_800);
     }
 
     #[test]

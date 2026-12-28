@@ -45,9 +45,7 @@ pub fn bank_deposit(player: &mut Player, amount: u64) -> Result<(), BankError> {
         return Err(BankError::InvalidAmount);
     }
 
-    // Count gold in inventory (simplified — counts gold items)
-    let gold_available = count_inventory_gold(player);
-    if gold_available < amount {
+    if player.carried_money() < amount {
         return Err(BankError::InsufficientFunds);
     }
 
@@ -57,8 +55,8 @@ pub fn bank_deposit(player: &mut Player, amount: u64) -> Result<(), BankError> {
         .checked_add(amount)
         .ok_or(BankError::BalanceOverflow)?;
 
-    // Remove gold items from inventory
-    remove_inventory_gold(player, amount);
+    // The carried coins cover it all, so the bank pays nothing.
+    player.pay_with_bank(amount);
 
     // Add to bank balance
     player.balance = new_balance;
@@ -197,46 +195,6 @@ pub fn gold_to_inventory(player: &mut Player, mut amount: u64) {
     }
 }
 
-/// Count gold coins in player inventory (Gold Coin=3031, Platinum=3035, Crystal=3043).
-fn count_inventory_gold(player: &Player) -> u64 {
-    let mut total: u64 = 0;
-    for slot in 1..=10u8 {
-        if let Some(item) = player.get_inventory_item(slot) {
-            match item.type_id {
-                3031 => total += item.count as u64,       // Gold Coin (1gp each)
-                3035 => total += item.count as u64 * 100, // Platinum Coin (100gp each)
-                3043 => total += item.count as u64 * 10000, // Crystal Coin (10000gp each)
-                _ => {
-                    // Check containers for gold
-                    if let Some(ref container) = item.container {
-                        total += count_container_gold(container);
-                    }
-                }
-            }
-        }
-    }
-    total
-}
-
-/// Count gold in a container recursively.
-fn count_container_gold(container: &crate::items::container::Container) -> u64 {
-    let mut total: u64 = 0;
-    for item in &container.items {
-        match item.type_id {
-            3031 => total += item.count as u64,
-            3035 => total += item.count as u64 * 100,
-            3043 => total += item.count as u64 * 10000,
-            _ => {
-                if let Some(ref sub_container) = item.container {
-                    total += count_container_gold(sub_container);
-                }
-            }
-        }
-    }
-    total
-}
-
-// ── Sessao 35c: testes unitarios ────────────────────────────────────────
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -369,6 +327,19 @@ mod tests {
         let r = bank_deposit(&mut p, 100);
         assert_eq!(r, Err(BankError::InsufficientFunds));
         assert_eq!(p.balance, 0);
+    }
+
+    #[test]
+    fn deposit_takes_the_coins_out_of_the_backpack() {
+        let mut p = make_player(1);
+        p.balance = 0;
+        let mut backpack = crate::items::item::Item::new(2854, 1);
+        let mut container = crate::items::container::Container::new(2854, 20);
+        container.items.push(crate::items::item::Item::new(3035, 3));
+        backpack.container = Some(Box::new(container));
+        p.inventory[3] = Some(backpack);
+        bank_deposit(&mut p, 250).unwrap();
+        assert_eq!((p.balance, p.carried_money()), (250, 50));
     }
 
     #[test]
@@ -543,34 +514,5 @@ mod tests {
         // No inventory gold needed — InsufficientFunds short-circuits first.
         assert_eq!(bank_deposit(&mut p, 10), Err(BankError::InsufficientFunds));
         assert_eq!(p.balance, u64::MAX - 5);
-    }
-}
-
-/// Remove gold coins from inventory (simplified — removes from first found gold stacks).
-fn remove_inventory_gold(player: &mut Player, mut amount: u64) {
-    // Remove from highest denomination first
-    for slot in 1..=10u8 {
-        if amount == 0 {
-            break;
-        }
-        if let Some(item) = player.get_inventory_item_mut(slot) {
-            let (coin_value, type_id) = match item.type_id {
-                3043 => (10000u64, 3043u16),
-                3035 => (100u64, 3035u16),
-                3031 => (1u64, 3031u16),
-                _ => continue,
-            };
-            let _ = type_id;
-            let coin_total = item.count as u64 * coin_value;
-            if coin_total <= amount {
-                amount -= coin_total;
-                item.count = 0;
-            } else {
-                let coins_needed = (amount + coin_value - 1) / coin_value;
-                let coins_to_remove = coins_needed.min(item.count as u64);
-                item.count -= coins_to_remove as u16;
-                amount = amount.saturating_sub(coins_to_remove * coin_value);
-            }
-        }
     }
 }

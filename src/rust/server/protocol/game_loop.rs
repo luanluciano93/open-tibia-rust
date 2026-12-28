@@ -476,6 +476,12 @@ pub async fn run_game_loop(
             Err(e) => tracing::warn!("Failed to load inbox for {}: {}", player_name, e),
         }
 
+        match crate::database::queries::load_account_premium_end(pool, row.account_id).await {
+            Ok(end) => player.premium_ends = end,
+            Err(e) => tracing::warn!("Failed to load premium of {}: {}", player_name, e),
+        }
+
+        player.load_wheel_extra_points();
         match crate::database::queries::load_player_wheeldata(pool, row.id).await {
             Ok(wheel_blob) => {
                 if !wheel_blob.is_empty() {
@@ -1460,6 +1466,11 @@ fn build_player_item_rows(player_id: i32, player: &Player) -> Vec<PlayerItemRow>
     }
 
     rows
+}
+
+/// Rows of loose items, for a delivery to somebody who is offline.
+pub fn build_item_rows(player_id: u32, items: &[Item]) -> Vec<PlayerItemRow> {
+    build_player_item_list_rows(player_id as i32, 0, items)
 }
 
 fn build_player_container_rows(player_id: i32, container: &Container) -> Vec<PlayerItemRow> {
