@@ -992,6 +992,66 @@ fn is_hireling_lamp_id(item_id: u16) -> bool {
 // LuaPlayerRef
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Database id of an online player. The `LuaPlayerRef` id is only good for the
+/// session, so what is stored under the player has to use this one.
+fn player_guid(player_id: u32) -> u32 {
+    with_world(|w| w.players.get(&player_id).map(|p| p.id as u32))
+        .flatten()
+        .unwrap_or(player_id)
+}
+
+/// Instant spell by name, or by its words as older scripts do.
+fn find_instant_spell(name: &str) -> Option<&'static crate::game::spell_registry::SpellData> {
+    crate::game::spell_registry::find_spell_by_name(name)
+        .or_else(|| crate::game::spell_registry::find_spell(name))
+}
+
+fn stance_from(value: Option<u8>) -> crate::creatures::player::stance::Stance {
+    use crate::creatures::player::stance::Stance;
+    value.and_then(Stance::from_u8).unwrap_or(Stance::None)
+}
+
+/// `setVocation(id, name or Vocation)`: false, changing nothing, when it is
+/// not a vocation.
+fn set_player_vocation(player_id: u32, value: &LuaValue) -> bool {
+    let Some(id) = crate::lua::functions::vocation_functions::vocation_id_from_lua(value) else {
+        return false;
+    };
+    with_world_mut(|w| {
+        let Some(player) = w.players.get_mut(&player_id) else {
+            return false;
+        };
+        player.set_vocation(crate::enums::creature::VocationType::from_u16(id));
+        crate::game::game::send_stats_update(w, player_id);
+        true
+    })
+    .unwrap_or(false)
+}
+
+/// Change a stance, keep it for the next login (kv `stance.primary` and
+/// `stance.elemental`, restored by `login.lua`) and tell the client.
+fn change_stance(
+    player_id: u32,
+    change: impl FnOnce(&mut crate::creatures::player::player::Player) -> bool,
+) -> bool {
+    use crate::game::kv_store::KvValue;
+    with_world_mut(|w| {
+        let Some(player) = w.players.get_mut(&player_id) else {
+            return false;
+        };
+        let changed = change(player);
+        for (key, stance) in [("primary", player.stance), ("elemental", player.elemental_stance)] {
+            crate::game::kv_store::set(
+                &format!("player.{}.stance.{key}", player.id),
+                KvValue::Int(stance as i64),
+            );
+        }
+        crate::game::stance_system::send_stances(w, player_id);
+        changed
+    })
+    .unwrap_or(false)
+}
+
 impl LuaUserData for LuaPlayerRef {
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
         // ── getters from creatures map ───────────────────────────────────
@@ -1482,29 +1542,41 @@ impl LuaUserData for LuaPlayerRef {
                 Some(LuaValue::String(s)) => s.to_string_lossy().to_string(),
                 _ => return Ok(false),
             };
-            let normalized = spell_name.to_lowercase();
             let known = with_world(|w| {
                 w.players
                     .get(&this.0)
-                    .map(|p| p.has_learned_spell(&normalized))
+                    .map(|p| p.has_learned_spell(&spell_name))
             })
             .flatten()
             .unwrap_or(false);
-            Ok(crate::game::spell_registry::find_spell(&normalized).is_some() && !known)
+            Ok(find_instant_spell(&spell_name).is_some() && !known)
         });
 
-        methods.add_method("learnSpell", |_, this, spell_name: String| {
-            let normalized = spell_name.to_lowercase();
-            if crate::game::spell_registry::find_spell(&normalized).is_none() {
-                return Ok(false);
-            }
-            with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.learn_spell(&normalized);
-                }
-            });
-            Ok(true)
-        });
+        // player:learnSpell(name[, showBanner = true])
+        methods.add_method(
+            "learnSpell",
+            |_, this, (spell_name, show_banner): (String, Option<bool>)| {
+                let Some(spell) = find_instant_spell(&spell_name) else {
+                    return Ok(false);
+                };
+                with_world_mut(|w| {
+                    let Some(p) = w.players.get_mut(&this.0) else {
+                        return;
+                    };
+                    let known = p.has_learned_spell(&spell_name);
+                    p.learn_spell(&spell_name.to_lowercase());
+                    if show_banner.unwrap_or(true) && !known && spell.extra.has_id {
+                        crate::game::stance_system::send_packet(w, this.0, |msg| {
+                            crate::server::protocol::protocolgame::send::send_banner_spell(
+                                msg,
+                                spell.spell_id,
+                            )
+                        });
+                    }
+                });
+                Ok(true)
+            },
+        );
 
         methods.add_method("hasLearnedSpell", |_, this, spell_name: String| {
             Ok(with_world(|w| {
@@ -2233,20 +2305,8 @@ impl LuaUserData for LuaPlayerRef {
             Ok(true)
         });
 
-        methods.add_method("setVocation", |_, this, val: LuaValue| {
-            let voc_id: u16 = match val {
-                LuaValue::Integer(n) => n as u16,
-                LuaValue::Number(n) => n as u16,
-                LuaValue::UserData(ud) => ud.get::<u16>("_id").or_else(|_| ud.get::<u16>("id")).unwrap_or(0),
-                LuaValue::Table(t) => t.get::<u16>("_id").or_else(|_| t.get::<u16>("id")).unwrap_or(0),
-                _ => 0,
-            };
-            with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.set_vocation(crate::enums::creature::VocationType::from_u16(voc_id));
-                }
-            });
-            Ok(true)
+        methods.add_method("setVocation", |_, this, value: LuaValue| {
+            Ok(set_player_vocation(this.0, &value))
         });
 
         methods.add_method("setSex", |_, this, args: mlua::Variadic<LuaValue>| {
@@ -2651,7 +2711,7 @@ impl LuaUserData for LuaPlayerRef {
         // ── kv (key-value storage, maps to player_storage) ─────────────
         #[allow(unreachable_code)]
         methods.add_method("kv", |lua, _this, ()| {
-            return create_kv_ref(lua, format!("player.{}.", _this.0));
+            return create_kv_ref(lua, format!("player.{}.", player_guid(_this.0)));
             // Return a table with get/set/scoped that wraps storage
             let kv = lua.create_table()?;
             let player_id = _this.0;
@@ -4718,7 +4778,17 @@ impl LuaUserData for LuaPlayerRef {
             Ok(true)
         });
 
-        methods.add_method("sendBannerType", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(true));
+        methods.add_method("sendBannerType", |_, this, banner_type: Option<u8>| {
+            with_world(|w| {
+                crate::game::stance_system::send_packet(w, this.0, |msg| {
+                    crate::server::protocol::protocolgame::send::send_banner_type(
+                        msg,
+                        banner_type.unwrap_or(0),
+                    )
+                })
+            });
+            Ok(true)
+        });
         methods.add_method("sendCreatureAppear", |_, _this, ()| Ok(true));
         methods.add_method("sendBlessStatus", |_, _this, ()| Ok(true));
         methods.add_method("sendNormalIcons", |_, _this, ()| Ok(true));
@@ -5285,7 +5355,11 @@ impl LuaUserData for LuaPlayerRef {
         // fall through to _G.Player via __index metamethod (no override here).
 
         // ── Wheel of Destiny methods ───────────────────────────────────
-        methods.add_method("upgradeSpellsWOD", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(true));
+        // upgradeSpellsWOD(name) reads the grade, a number the scripts compare;
+        // with a second argument it changes the grade.
+        methods.add_method("upgradeSpellsWOD", |_, _this, args: mlua::Variadic<LuaValue>| {
+            Ok(if args.len() > 1 { LuaValue::Boolean(true) } else { LuaValue::Integer(0) })
+        });
         methods.add_method("instantSkillWOD", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(true));
         methods.add_method("getWheelSpellAdditionalArea", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(false));
         methods.add_method("getWheelSpellAdditionalTarget", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(0u32));
@@ -5344,6 +5418,46 @@ impl LuaUserData for LuaPlayerRef {
         // ── setSummon / getMonster / getHarmony ────────────────────────
         methods.add_method("setSummon", |_, _this, _args: mlua::Variadic<LuaValue>| Ok(true));
         methods.add_method("getMonster", |_, _this, ()| Ok(LuaNil));
+        // ── Stances and virtues (15.25) ────────────────────────────────
+        methods.add_method("getStance", |_, this, ()| {
+            Ok(with_world(|w| w.players.get(&this.0).map(|p| p.stance as u8)).flatten())
+        });
+        methods.add_method("getElementalStance", |_, this, ()| {
+            Ok(
+                with_world(|w| w.players.get(&this.0).map(|p| p.elemental_stance as u8))
+                    .flatten(),
+            )
+        });
+        methods.add_method("getVirtue", |_, this, ()| {
+            Ok(with_world(|w| w.players.get(&this.0).map(|p| p.virtue)).flatten())
+        });
+        methods.add_method("setStance", |_, this, stance: Option<u8>| {
+            Ok(change_stance(this.0, |p| p.set_stance(stance_from(stance))))
+        });
+        methods.add_method("setElementalStance", |_, this, stance: Option<u8>| {
+            Ok(change_stance(this.0, |p| p.set_elemental_stance(stance_from(stance))))
+        });
+        methods.add_method("setVirtue", |_, this, virtue: u8| {
+            Ok(change_stance(this.0, |p| {
+                p.set_virtue(virtue);
+                true
+            }))
+        });
+        // Tile aimed by the client in the last spell, nil without one.
+        methods.add_method("getSpellAimPosition", |lua, this, ()| {
+            with_world(|w| w.players.get(&this.0).and_then(|p| p.spell_aim_position))
+                .flatten()
+                .map(|position| {
+                    crate::lua::functions::position_functions::make_position_table(lua, position)
+                })
+                .transpose()
+        });
+        // The monk's harmony itself is not simulated yet: always 0.
+        methods.add_method("addHarmony", |_, _this, _amount: LuaValue| Ok(true));
+        methods.add_method("setHarmony", |_, _this, _amount: LuaValue| Ok(true));
+        methods.add_method("removeHarmony", |_, _this, _amount: LuaValue| Ok(true));
+        methods.add_method("setSereneCooldown", |_, _this, _ms: LuaValue| Ok(true));
+
         methods.add_method("getHarmony", |_, _this, ()| Ok(0u32));
 
         // ── setLight ───────────────────────────────────────────────────
@@ -5742,7 +5856,7 @@ impl LuaUserData for LuaPlayerRef {
             }).flatten().unwrap_or_default())
         });
         methods.add_method("questKV", |lua, this, _args: mlua::Variadic<LuaValue>| {
-            create_kv_ref(lua, format!("player.{}.quest.", this.0))
+            create_kv_ref(lua, format!("player.{}.quest.", player_guid(this.0)))
         });
 
         // ── MetaMethod::Index catch-all ─────────────────────────────────
@@ -6217,22 +6331,8 @@ impl LuaUserData for LuaCreatureRef {
             },
         );
 
-        // ── addHarmony (Wheel of Destiny harmony points) ────────────────
-        methods.add_method("addHarmony", |_, this, args: mlua::Variadic<LuaValue>| {
-            let amount = match args.first() {
-                Some(LuaValue::Integer(n)) => *n as u32,
-                Some(LuaValue::Number(n)) => *n as u32,
-                _ => 0,
-            };
-            if amount > 0 {
-                with_world_mut(|w| {
-                    if let Some(p) = w.players.get_mut(&this.0) {
-                        p.wheel.extra_points = p.wheel.extra_points.saturating_add(amount as u16);
-                    }
-                });
-            }
-            Ok(true)
-        });
+        // The monk's harmony is not simulated yet.
+        methods.add_method("addHarmony", |_, _this, _amount: LuaValue| Ok(true));
 
         // ── setName ──────────────────────────────────────────────────────
         methods.add_method("setName", |_, this, name: String| {
@@ -6886,13 +6986,8 @@ impl LuaUserData for LuaCreatureRef {
                 w.players.get(&this.0).and_then(|p| p.skills.get(skill_id as usize).map(|s| s.tries))
             }).flatten().unwrap_or(0))
         });
-        methods.add_method("setVocation", |_, this, val: u16| {
-            with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.set_vocation(crate::enums::creature::VocationType::from_u16(val));
-                }
-            });
-            Ok(true)
+        methods.add_method("setVocation", |_, this, value: LuaValue| {
+            Ok(set_player_vocation(this.0, &value))
         });
         methods.add_method("setMagicLevel", |_, this, args: mlua::Variadic<LuaValue>| {
             let val: u32 = match args.first() {
@@ -9947,18 +10042,8 @@ impl LuaUserData for LuaNpcRef {
             }
         });
 
-        methods.add_method("setVocation", |_, this, args: mlua::Variadic<LuaValue>| {
-            let val = match args.first() {
-                Some(LuaValue::Integer(n)) => *n as u16,
-                Some(LuaValue::Number(n)) => *n as u16,
-                _ => return Ok(true),
-            };
-            with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.set_vocation(crate::enums::creature::VocationType::from_u16(val));
-                }
-            });
-            Ok(true)
+        methods.add_method("setVocation", |_, this, value: LuaValue| {
+            Ok(set_player_vocation(this.0, &value))
         });
 
         methods.add_method("hasVocation", |_, this, _voc_id: LuaValue| {

@@ -9,7 +9,7 @@ Medido em 27/12/2026 contra o Crystal `bd77467a` (protocolo 15.30).
 
 | Frente | Projeto | Crystal | Diferenca |
 | --- | --- | --- | --- |
-| Protocolo | 15.24 | 15.30 | 2 atualizacoes (15.25 e 15.30) |
+| Protocolo | 15.24 | 15.30 | 2 atualizacoes, 15.25 e 15.30 (antes da etapa 4) |
 | `src/` desde o 15.24 (`3b334ac5`) | - | 162 commits | +11.875 / -1.900 linhas em 167 arquivos |
 | Chaves de configuracao | 340 | 413 | 325 em comum, 88 novas, 15 so nossas (antes da etapa 2) |
 | Versao do schema | 56 | 70 | 7 tabelas novas |
@@ -28,7 +28,8 @@ tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo porta
   lidas e 24 delas ganharam efeito (ver "Configuracao"). Primeiro codigo GPL-3.0 a entrar.
 - [x] **3. Schema.** Banco na versao 70 do Crystal. O servidor migra bancos antigos ao iniciar, inclusive
   os do Canary (ver "Banco de dados").
-- [ ] **4. Protocolo 15.25.** Commit `b3026cc4` (+1.220 / -230 linhas) e correcoes seguintes.
+- [x] **4. Protocolo 15.25.** Commit `b3026cc4` e correcoes seguintes: posturas, Roda do Destino, magias
+  e itens (ver "Protocolo 15.25"). Exige o client 15.25.
 - [ ] **5. Protocolo 15.30.** Commit `9d4f337a` (+2.238 / -133) e correcoes seguintes, junto com
   `appearances.dat` e `items.xml`.
 - [ ] **6. Correcoes de comportamento.** Triar os demais commits de `src/` desde o 15.24.
@@ -38,7 +39,7 @@ tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo porta
   o destino dos 558 arquivos que so existem aqui.
 - [ ] **9. Validacao.** Regravar os goldens de `tools/test_harness/` contra o Crystal.
 
-Cada etapa entra em PR proprio, com a suite completa passando. As etapas 4 e 5 mudam o client exigido.
+Cada etapa entra em PR proprio, com a suite completa passando. A etapa 5 muda de novo o client exigido.
 
 ## Configuracao
 
@@ -112,6 +113,49 @@ etapas 8 e 7.
 - `db.storeQuery` devolve um resultado mesmo sem linhas, e no C++ devolve `false`. Scripts que testam
   `if resultId then` processam linhas que nao existem. Ja era assim; entra na etapa 7. As migracoes ja
   usam o comportamento do C++.
+
+## Protocolo 15.25
+
+O client exigido passou a ser o **15.25**. O 15.24 nao entra mais.
+
+**O que entrou**
+
+- Pacotes: modos de luta removidos, posturas, alvo da mira no pacote de fala, banners novos e recursos
+  de moedas.
+- Posturas de cada vocacao e virtudes do monge, gravadas no KV e restauradas ao entrar.
+- Roda do Destino com os valores do 15.25, poder base das magias e grupos de recarga novos.
+- 16 magias, 5 flechas de tempestade e os scripts de magias, runas, pocoes, lojas e party alterados.
+- `appearances.dat`, `proficiencies.json` e os itens do 15.25 em `items.xml`.
+
+**Defeitos antigos corrigidos**, porque as magias novas dependem deles:
+
+- O dano de `combat:execute`, `doTargetCombat*` e `doAreaCombat*` era calculado e descartado.
+- Todas as magias usavam a formula da ultima carregada, porque o callback era guardado pelo nome.
+- Callbacks de alvo, de tile e de cadeia nunca rodavam, e `setFormula` nao tinha efeito.
+- Magias ignoravam vocacao, nivel magico, alcance e zona de protecao. As com parametro nao funcionavam.
+- `player:setVocation(Vocation)` gravava vocacao 0. O `login.lua` faz isso com todo personagem
+  promovido sem premium, que perdia a vocacao ao entrar.
+- O KV do jogador usava o id da sessao no lugar do `guid`, entao os dados se perdiam ao sair.
+- As tarefas de caca comparavam o nome da criatura, nao o `raceId`, e nao contavam mortes.
+
+**Diferencas em relacao ao Crystal**
+
+- Os saltos de uma magia em cadeia acontecem no mesmo tick. No Crystal ha um intervalo entre eles.
+- A mana e gasta mesmo quando o script da magia devolve `false`.
+
+**Falta no motor, entra na etapa 7**
+
+- Runas nao sao executadas: so os scripts foram atualizados.
+- Critico de magia, encantos (charms), mitigacao dos monstros e pacote de estatisticas de defesa.
+- Condicoes de atributo so ligam um indicador, sem alterar valores, e cada combate aceita uma so.
+  Bonus e penalidades temporarios das magias, como o do Shield Bash, ainda nao valem.
+- Harmonia, serenidade e aura do monge; Sanctuary, Healing Link e a recarga do Focus Mastery.
+- Aumentos de magia por grau na Roda do Destino.
+- Areas diagonais proprias, dano dividido entre arma e elemento e `COMBAT_PARAM_TARGETCASTERORTOPMOST`.
+- `needLearn` so vale com `toggleLearnSpells`.
+
+**Falta no datapack, entra na etapa 8:** as magias `candy_horror_wave`, `lesser_ethereal_spear`,
+`lesser_front_sweep` e `nibblemaw_wave`, e o comando `promotion.lua`.
 
 ## Regras do porte
 

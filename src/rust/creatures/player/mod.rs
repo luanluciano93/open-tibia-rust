@@ -9,6 +9,7 @@ pub mod guild;
 pub mod party;
 pub mod player;
 pub mod prey;
+pub mod stance;
 pub mod systems;
 pub mod wheel;
 

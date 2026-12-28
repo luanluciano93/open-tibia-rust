@@ -25,6 +25,31 @@ pub struct PendingDamage {
     pub tick: u64,
 }
 
+/// Hit decided by a Lua combat, waiting for `process_script_damage`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptDamage {
+    pub attacker_id: CreatureId,
+    pub target_id: CreatureId,
+    pub amount: i32,
+    pub damage_type: CombatType,
+    pub origin: crate::enums::combat::CombatOrigin,
+    pub blocked_by_armor: bool,
+}
+
+thread_local! {
+    /// Lua only runs on the game thread, so the queue belongs to it.
+    static SCRIPT_DAMAGE: std::cell::RefCell<Vec<ScriptDamage>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn queue_script_damage(hit: ScriptDamage) {
+    SCRIPT_DAMAGE.with(|queue| queue.borrow_mut().push(hit));
+}
+
+pub fn take_script_damage() -> Vec<ScriptDamage> {
+    SCRIPT_DAMAGE.with(|queue| std::mem::take(&mut *queue.borrow_mut()))
+}
+
 /// Death event produced when a creature reaches zero HP.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingDeath {

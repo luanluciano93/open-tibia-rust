@@ -24,7 +24,9 @@ pub mod movement;
 pub mod npc_system;
 pub mod scheduler;
 pub mod spatial_index;
+pub mod spell_cast;
 pub mod spell_registry;
+pub mod stance_system;
 pub mod team_finder;
 pub mod tick;
 

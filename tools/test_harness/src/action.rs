@@ -168,10 +168,11 @@ pub enum Action {
     /// Follow a creature (0xA2 + u32 creature_id). creature_id 0 cancels.
     Follow { creature_id: u32 },
 
-    /// Change fight/chase/secure modes (0xA0 + 3 u8).
-    /// fight_mode: 1 offensive, 2 balanced, 3 defensive.
+    /// Change chase/secure modes (0xA0 + 2 u8).
+    /// fight_mode: accepted for the old cases, ignored since 15.25.
     /// chase_mode: 0 stand, 1 follow. secure_mode: 0 off, 1 on.
     FightMode {
+        #[serde(default)]
         fight_mode: u8,
         chase_mode: u8,
         secure_mode: u8,
@@ -1515,9 +1516,9 @@ impl Action {
                 msg.add_u8(0xA2);
                 msg.add_u32(*creature_id);
             }
-            Action::FightMode { fight_mode, chase_mode, secure_mode } => {
+            // The fight mode left the packet in 15.25.
+            Action::FightMode { fight_mode: _, chase_mode, secure_mode } => {
                 msg.add_u8(0xA0);
-                msg.add_u8(*fight_mode);
                 msg.add_u8(*chase_mode);
                 msg.add_u8(*secure_mode);
             }

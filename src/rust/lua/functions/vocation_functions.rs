@@ -240,6 +240,15 @@ fn get_vocation_by_name(name: &str) -> Option<LuaVocation> {
         .copied()
 }
 
+/// Vocation id out of what scripts hand over: id, name or `Vocation`.
+/// None when there is no such vocation.
+pub fn vocation_id_from_lua(value: &LuaValue) -> Option<u16> {
+    match value {
+        LuaValue::UserData(data) => data.borrow::<LuaVocation>().ok().map(|v| v.id),
+        _ => lookup_vocation(value).map(|v| v.id),
+    }
+}
+
 fn lookup_vocation(arg: &LuaValue) -> Option<LuaVocation> {
     match arg {
         LuaValue::Integer(id) => get_vocation(*id as u16),
@@ -810,5 +819,23 @@ mod tests {
             .eval()
             .unwrap();
         assert!(!eq);
+    }
+
+    #[test]
+    fn vocation_id_accepts_id_name_and_object() {
+        let lua = create_lua_state().unwrap();
+        for (code, expected) in [
+            ("8", Some(8)),
+            ("'Knight'", Some(4)),
+            ("Vocation(8)", Some(8)),
+            ("Vocation(8):getDemotion()", Some(4)),
+            ("Vocation(4):getPromotion()", Some(8)),
+            ("nil", None),
+            ("{}", None),
+            ("999", None),
+        ] {
+            let value: mlua::Value = lua.load(format!("return {code}")).eval().unwrap();
+            assert_eq!(super::vocation_id_from_lua(&value), expected, "{code}");
+        }
     }
 }

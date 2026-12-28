@@ -94,6 +94,10 @@ pub struct Creature {
     pub mana_shield: u32,     // current shield capacity
     pub max_mana_shield: u32, // maximum shield capacity
 
+    // Sorcerer crippling stances (15.25): tick until which they last
+    pub sap_strength_until: u64,    // deals 10% less damage
+    pub expose_weakness_until: u64, // takes 8% more elemental damage
+
     // Damage tracking — maps attacker_id → total damage dealt (for loot rights & exp sharing)
     pub damage_map: std::collections::HashMap<CreatureId, (i64, u64)>, // (total_damage, last_tick)
 
@@ -196,6 +200,8 @@ impl Creature {
             armor: 0,
             mana_shield: 0,
             max_mana_shield: 0,
+            sap_strength_until: 0,
+            expose_weakness_until: 0,
             damage_map: std::collections::HashMap::new(),
             default_outfit: Outfit::default(),
             icons: Vec::new(),

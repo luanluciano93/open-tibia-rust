@@ -178,6 +178,18 @@ pub struct Player {
     pub chase_mode: bool,
     pub secure_mode: bool,
 
+    // Stances (15.25), see `stance.rs`
+    pub stance: super::stance::Stance,
+    pub elemental_stance: super::stance::Stance,
+    /// Monk virtue: 0 none, 1 harmony, 2 justice, 3 sustain.
+    pub virtue: u8,
+    /// Element the next off-element spell is converted to.
+    pub pending_element_conversion: Option<crate::enums::combat::CombatType>,
+    /// Tile aimed by the client in the last say packet.
+    pub spell_aim_position: Option<crate::utils::definitions::Position>,
+    /// Tick from which Mana Buffer charges its 25% fee again.
+    pub mana_buffer_tax_tick: u64,
+
     // Creature fields (herança C++ Player : Creature)
     pub health: i32,
     pub health_max: i32,
@@ -526,9 +538,15 @@ impl Player {
             guild_rank: None,
             guild_nick: String::new(),
             party_id: None,
-            fight_mode: FightMode::Balanced,
+            fight_mode: FightMode::Attack,
             chase_mode: false,
             secure_mode: false,
+            stance: super::stance::Stance::None,
+            elemental_stance: super::stance::Stance::None,
+            virtue: 0,
+            pending_element_conversion: None,
+            spell_aim_position: None,
+            mana_buffer_tax_tick: 0,
             health: 150,
             health_max: 150,
             mana: 0,
@@ -1183,14 +1201,10 @@ impl Player {
         self.premium_ends > now
     }
 
-    /// Attack damage factor based on fight mode.
-    /// Maps to C++ Player::getAttackFactor().
+    /// Attack damage factor of melee, distance and fist attacks.
+    /// Fight modes ended in 15.25; C++ `Player::getAttackFactor` is a flat 1.2.
     pub fn attack_factor(&self) -> f32 {
-        match self.fight_mode {
-            FightMode::Attack => 1.0,
-            FightMode::Balanced => 0.75,
-            FightMode::Defense => 0.5,
-        }
+        1.2
     }
 
     /// Defense factor based on fight mode AND attack timing.
@@ -1371,7 +1385,7 @@ impl Player {
     }
 
     /// Get total mitigation percentage from equipment, vocation factors,
-    /// shield/weapon defense, fight mode and wheel bonuses.
+    /// shield/weapon defense and wheel bonuses.
     ///
     /// C++ paridade `PlayerWheel::calculateMitigation()`
     /// (`creatures/players/components/wheel/player_wheel.cpp:3992`). Soma:
@@ -1380,19 +1394,14 @@ impl Player {
     ///     equipado e do tipo: spellbook/quiver/two-hand → secondary,
     ///     escudo/arma 1H → primary)
     ///   - distance_factor (apenas spellbook/quiver/ammo, secondary)
-    ///   - fight_factor: Attack=0.8, Balanced=1.0, Defense=1.2
+    ///   - desde o 15.25 o fight mode nao entra mais (fator fixo 1.0)
     ///   - wheel `Combat Mastery` defense bonus (apenas se shield tem
     ///     defense > 0); wheel `MITIGATION` stat (multiplicador final)
     ///
     /// Resultado em ponto percentual (0..100), nao fracao.
     pub fn get_mitigation(&self) -> f64 {
-        // ── 1) skill shield + fight mode factor ──────────────────────
+        // ── 1) skill shield ──────────────────────────────────────────
         let skill_shield = self.skills[Skill::Shield as usize].level as f64;
-        let fight_factor: f64 = match self.fight_mode {
-            FightMode::Attack => 0.8,
-            FightMode::Balanced => 1.0,
-            FightMode::Defense => 1.2,
-        };
 
         // ── 2) Vocation mitigation factors ──────────────────────────
         let voc = crate::io::xml::get_vocation(self.vocation as u16);
@@ -1439,18 +1448,17 @@ impl Player {
                     defense_value = weapon_defense + extra_defense;
                     shield_factor = voc_secondary;
                 } else {
-                    // 1H weapon: soma extra_defense, mantem primary shield factor.
-                    defense_value += extra_defense;
+                    // 1H weapon: defense + extra_defense (15.25), primary shield factor.
+                    defense_value += weapon_defense + extra_defense;
                     shield_factor = voc_primary;
                 }
             }
         }
 
-        // ── 4) Formula final (matches C++ ceil((((skill*factor) + (sf*def))/100)*ff*df) * 100/100) ──
+        // ── 4) Formula final (matches C++ ceil((((skill*factor) + (sf*def))/100)*df) * 100/100) ──
         let mut mitigation = ((skill_shield * mitigation_factor
             + shield_factor * defense_value as f64)
             / 100.0)
-            * fight_factor
             * distance_factor;
         mitigation = (mitigation * 100.0).ceil() / 100.0;
 
@@ -2608,14 +2616,12 @@ mod tests {
     }
 
     #[test]
-    fn test_attack_factor() {
+    fn test_attack_factor_ignores_fight_mode() {
         let mut p = new_player();
-        p.fight_mode = FightMode::Attack;
-        assert_eq!(p.attack_factor(), 1.0);
-        p.fight_mode = FightMode::Balanced;
-        assert_eq!(p.attack_factor(), 0.75);
-        p.fight_mode = FightMode::Defense;
-        assert_eq!(p.attack_factor(), 0.5);
+        for mode in [FightMode::Attack, FightMode::Balanced, FightMode::Defense] {
+            p.fight_mode = mode;
+            assert_eq!(p.attack_factor(), 1.2);
+        }
     }
 
     #[test]
@@ -2987,7 +2993,7 @@ mod tests {
     fn test_get_mitigation_uses_shield_skill_with_voc_factor() {
         // Verifica que skill_shield e' parte da formula. Vocacao default
         // mitigation_factor=1.0 nao se aplica porque vocation=None nao
-        // existe no XML registry — fallback 1.0. fight_factor=1.0 (Balanced).
+        // existe no XML registry — fallback 1.0.
         // Resultado: skill_shield * 1.0 / 100.0 * 1.0 * 1.0 = 0.x.
         let mut p = new_player();
         p.skills[Skill::Shield as usize].level = 50;
@@ -3000,18 +3006,14 @@ mod tests {
     }
 
     #[test]
-    fn test_get_mitigation_fight_mode_increases_with_defense() {
-        // Defense fight mode da factor 1.2x vs Attack 0.8x.
+    fn test_get_mitigation_ignores_fight_mode() {
         let mut p = new_player();
         p.skills[Skill::Shield as usize].level = 100;
 
         p.fight_mode = FightMode::Attack;
         let m_attack = p.get_mitigation();
-
         p.fight_mode = FightMode::Defense;
-        let m_defense = p.get_mitigation();
-
-        assert!(m_defense > m_attack, "Defense mode deve dar mais mitigation: defense={m_defense} attack={m_attack}");
+        assert_eq!(p.get_mitigation(), m_attack);
     }
 
     #[test]
