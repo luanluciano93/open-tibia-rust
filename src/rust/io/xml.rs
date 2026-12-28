@@ -583,6 +583,9 @@ fn parse_item_attribute(
             // items like sighting chest/cabinet (51765-51771) and parcel (3503) in the datapack
             // would be sent WITHOUT the container byte, causing a 1-byte tile-decode desync
             // that crashes the Cipsoft client.
+            if let Some(kind) = crate::items::item_type::kind_by_xml_name(&val_str) {
+                item.xml_kind = kind;
+            }
             match val_str.as_str() {
                 "ladder" => {
                     crate::items::item_type::register_ladder_id(item.id);

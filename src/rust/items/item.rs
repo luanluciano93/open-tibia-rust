@@ -23,7 +23,9 @@ pub const MAX_IMBUEMENT_SLOTS: usize = 3;
 pub const MAX_DECAY_DURATION_MS: i32 = 86_400_000;
 
 /// Maximum legal value for `fluid_type` / liquid subtype (C++ LIQUID_*).
-pub const MAX_FLUID_TYPE: u8 = 12;
+pub const MAX_FLUID_TYPE: u8 = 20;
+/// Highest subtype an item is created with (C++ `FLUID_INK`).
+const FLUID_INK: u16 = 18;
 
 /// Process-global registry of item `unique_id` values. C++ `Items::loadFromOtb`
 /// populates `uniqueItemMap` and rejects duplicates with a warning. We do the
@@ -294,7 +296,9 @@ impl Item {
             if item_type.is_stackable() {
                 item.count = count.clamp(1, item_type.max_stack_size());
             } else if item_type.is_fluid() {
-                item.fluid_type = count.min(u8::MAX as u16) as u8;
+                // An empty vial is fine, an empty pool is not.
+                let lowest = u16::from(!item_type.is_fluid_container());
+                item.fluid_type = count.clamp(lowest, FLUID_INK) as u8;
             } else if item_type.uses_charges() {
                 item.charges = if count > 0 { count } else { item_type.charges };
             } else {

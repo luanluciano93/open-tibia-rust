@@ -147,6 +147,8 @@ pub struct ItemType {
 
     // Classification
     pub category: ObjectCategory,
+    /// `ItemTypes_t` given by `items.xml`, 0 when it does not say. See [`Self::kind`].
+    pub xml_kind: u8,
 
     // Flags
     pub flags: ItemFlags,
@@ -238,6 +240,7 @@ impl Default for ItemType {
             decay_time: 0,
             show_duration: false,
             category: ObjectCategory::None,
+            xml_kind: 0,
             flags: ItemFlags::default(),
             charges: 0,
             transform_to: 0,
@@ -430,6 +433,14 @@ impl ItemType {
     }
 
     /// Check if this is a rune (has rune_spell_name set).
+    /// C++ `ItemType::type`, one of the `ITEM_TYPE_*` of the scripts.
+    pub fn kind(&self) -> u8 {
+        match self.xml_kind {
+            0 => self.appearance_flags().kind,
+            kind => kind,
+        }
+    }
+
     pub fn is_rune(&self) -> bool {
         !self.rune_spell_name.is_empty()
     }
@@ -1235,5 +1246,47 @@ mod tests {
         for offset in 0..20u16 {
             assert!(ids.contains(&(0xFD00 + offset)));
         }
+    }
+}
+
+/// C++ `ItemTypes_t`: the names `items.xml` uses (`type="..."`, without `_`) and
+/// the scripts read as `ITEM_TYPE_*`.
+pub const ITEM_KINDS: [&str; 44] = [
+    "NONE", "ARMOR", "AMULET", "BOOTS", "CONTAINER", "DECORATION", "FOOD", "HELMET", "LEGS",
+    "OTHER", "POTION", "RING", "RUNE", "SHIELD", "TOOLS", "VALUABLE", "AMMO", "AXE", "CLUB",
+    "DISTANCE", "SWORD", "WAND", "PREMIUMSCROLL", "TIBIACOIN", "CREATUREPRODUCT", "QUIVER",
+    "SOULCORES", "FIST", "DEPOT", "MAILBOX", "TRASHHOLDER", "DOOR", "MAGICFIELD", "TELEPORT",
+    "BED", "KEY", "SUPPLY", "REWARDCHEST", "CARPET", "RETRIEVE", "GOLD", "UNASSIGNED", "LADDER",
+    "DUMMY",
+];
+
+/// Kind named by the `type` attribute of `items.xml`.
+pub fn kind_by_xml_name(name: &str) -> Option<u8> {
+    let name = if name == "soulcore" { "soulcores" } else { name };
+    let index = ITEM_KINDS.iter().position(|kind| kind.eq_ignore_ascii_case(name))?;
+    Some(index as u8)
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::*;
+
+    #[test]
+    fn kinds_follow_the_crystal_numbers() {
+        for (name, kind) in [
+            ("container", 4), ("rune", 12), ("creatureproduct", 24), ("soulcore", 26),
+            ("depot", 28), ("magicfield", 32), ("teleport", 33), ("bed", 34), ("dummy", 43),
+        ] {
+            assert_eq!(kind_by_xml_name(name), Some(kind), "{name}");
+        }
+        assert_eq!(kind_by_xml_name("podium"), None);
+    }
+
+    #[test]
+    fn the_xml_kind_wins() {
+        let mut item = ItemType::default();
+        assert_eq!(item.kind(), 0);
+        item.xml_kind = 28;
+        assert_eq!(item.kind(), 28);
     }
 }

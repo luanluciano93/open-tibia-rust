@@ -138,7 +138,7 @@ impl mlua::UserData for LuaItemType {
             Ok(it_or_default(this).map(|it| it.group).unwrap_or(0))
         });
         methods.add_method("getType", |_, this, ()| {
-            Ok(it_or_default(this).map(|it| it.group).unwrap_or(0))
+            Ok(it_or_default(this).map(|it| it.kind()).unwrap_or(0))
         });
         methods.add_method("getTransformEquipId", |_, this, ()| {
             Ok(it_or_default(this)

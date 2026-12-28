@@ -5,6 +5,7 @@
 //! (`otr_test_*`), e nao toca em nenhum outro.
 
 use super::appearance::PlayerAppearance;
+use super::socials::{self, Change};
 use super::{migrations, queries, worlds};
 use crate::config::ServerConfig;
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
@@ -294,6 +295,51 @@ fn older_crystal_databases_reach_the_schema() {
             db.drop().await;
         }
         fresh.drop().await;
+    });
+}
+
+#[test]
+fn socials_follow_two_accounts() {
+    on_each_server(|server| async move {
+        let db = TestDatabase::create(&server, "socials", SCHEMA).await;
+        db.run(
+            "INSERT INTO accounts (id, name, email, password, type) VALUES (10, 'ana', 'ana@exemplo', 'x', 1), (11, 'bia', 'bia@exemplo', 'y', 1);
+             INSERT INTO players (id, name, account_id, level, vocation, conditions) VALUES
+               (100, 'Ana', 10, 8, 5, ''), (101, 'Bia', 11, 20, 1, ''), (102, 'Bia Maior', 11, 300, 9, '');",
+        )
+        .await;
+        let change = |change, account, other| socials::change(&db.pool, change, account, other, 500);
+        let entries = |account| socials::entries(&db.pool, account);
+
+        assert!(!change(Change::Invite { character: 100 }, 10, 77).await.unwrap(), "no such account");
+        assert!(!change(Change::Invite { character: 100 }, 10, 10).await.unwrap(), "itself");
+        assert!(change(Change::Invite { character: 101 }, 11, 10).await.unwrap());
+        assert!(!change(Change::Invite { character: 100 }, 10, 11).await.unwrap(), "already invited");
+        for (account, main) in [(10, "Bia Maior"), (11, "Ana")] {
+            let [entry] = entries(account).await.unwrap().try_into().unwrap();
+            assert_eq!(entry.character.name, main);
+            assert_eq!(entry.inviter_name, "Bia");
+            assert_eq!((entry.relation.inviter, entry.relation.invite_date), (11, 500));
+        }
+
+        assert!(change(Change::Accept { group: 3 }, 10, 11).await.unwrap());
+        let relation = socials::relation(&db.pool, 11, 10).await.unwrap();
+        assert!(relation.friends());
+        assert_eq!((relation.side(10).group, relation.side(11).group), (3, 2));
+
+        // The block is seen only by who made it.
+        assert!(change(Change::Block, 10, 11).await.unwrap());
+        assert_eq!(entries(10).await.unwrap().len(), 1);
+        assert!(entries(11).await.unwrap().is_empty());
+        assert!(change(Change::Unblock, 10, 11).await.unwrap());
+        assert_eq!(db.rows("COUNT(*)", "account_socials").await, ["0"]);
+
+        let found = socials::find_character(&db.pool, "bia").await.unwrap().unwrap();
+        assert_eq!((found.id, found.account, found.level), (101, 11, 20));
+        assert!(!found.world.is_empty());
+        let characters = socials::account_characters(&db.pool, 11, 32).await.unwrap();
+        assert_eq!(characters.iter().map(|c| c.id).collect::<Vec<_>>(), [102, 101]);
+        db.drop().await;
     });
 }
 

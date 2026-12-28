@@ -30,9 +30,11 @@ pub mod spatial_index;
 pub mod spell_cast;
 pub mod spell_registry;
 pub mod stance_system;
+pub mod socials;
 pub mod stash;
 pub mod team_finder;
 pub mod tick;
+pub mod world_clock;
 
 pub use game::{GameWorld, PlayerToWorldMessage, SendLua, WorldToPlayerMessage};
 pub use house_system::{House, HouseSystem, Town, GUEST_LIST, SUBOWNER_LIST};

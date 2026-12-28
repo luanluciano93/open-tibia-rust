@@ -578,6 +578,12 @@ pub fn create_kv_ref(lua: &Lua, prefix: String) -> LuaResult<LuaValue> {
         })?,
     )?;
 
+    // Every write already goes to the database at once.
+    kv.set(
+        "persist",
+        lua.create_function(|_, _key: mlua::Variadic<LuaValue>| Ok(true))?,
+    )?;
+
     let keys_prefix = prefix.clone();
     kv.set(
         "keys",
@@ -3596,6 +3602,31 @@ impl LuaUserData for LuaPlayerRef {
             with_world_mut(|w| {
                 if let Some(p) = w.players.get_mut(&this.0) {
                     p.transferable_coins = p.transferable_coins.saturating_sub(amount);
+                }
+            });
+            Ok(true)
+        });
+
+        // Transferable coins first, then the others; nothing when both are short.
+        methods.add_method("removeTransferableAndTibiaCoins", |_, this, amount: f64| {
+            let amount = amount.max(0.0) as u64;
+            Ok(with_world_mut(|w| {
+                let player = w.players.get_mut(&this.0)?;
+                let transferable = amount.min(player.transferable_coins);
+                player.tibia_coins = player.tibia_coins.checked_sub(amount - transferable)?;
+                player.transferable_coins -= transferable;
+                Some(())
+            })
+            .flatten()
+            .is_some())
+        });
+
+        methods.add_method("addInFightTicks", |_, this, pz_lock: Option<bool>| {
+            with_world_mut(|w| {
+                if let (Some(player), Some(creature)) =
+                    (w.players.get_mut(&this.0), w.creatures.get_mut(&this.0))
+                {
+                    player.add_in_fight_ticks(creature, pz_lock.unwrap_or(false));
                 }
             });
             Ok(true)
@@ -11244,6 +11275,27 @@ impl LuaUserData for LuaTileRef {
                 }
             },
         );
+
+        // Tile:getItemByType(ITEM_TYPE_*): the ground and then the items.
+        methods.add_method("getItemByType", |lua, this, kind: u8| {
+            let pos = Position::new(this.x, this.y, this.z);
+            let found = with_world(|w| {
+                let map = w.map.read();
+                let items = &map.get_tile(&pos)?.items;
+                let stack = items.iter().position(|item| {
+                    crate::items::item_type::get_item_type(item.type_id)
+                        .is_some_and(|it| it.kind() == kind)
+                })?;
+                Some((stack, items[stack].type_id, items[stack].subtype.max(1) as u16))
+            })
+            .flatten();
+            match found {
+                Some((stack, type_id, count)) => {
+                    push_item_ref(lua, None, type_id, Some(pos), Some(stack), count)
+                }
+                None => Ok(LuaNil),
+            }
+        });
 
         // Tile:getByName(name) — lookup item on tile by ItemType name.
         // Returns Item userdata if found, nil otherwise. Returning 0 here

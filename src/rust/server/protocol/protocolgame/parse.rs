@@ -246,7 +246,7 @@ pub enum GamePacket {
     // ── Friend System ──────────────────────────────────────────────
     FriendSystemAction {
         state: u8,
-        title_id: Option<u8>,
+        data: Vec<u8>,
     }, // 0x81
 
     // ── Combat ─────────────────────────────────────────────────────
@@ -1053,12 +1053,11 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
         // ── Friend System ──────────────────────────────────────────
         0x81 => {
             let state = msg.read_u8()?;
-            let title_id = if state == 0x0E && msg.remaining() >= 1 {
-                Some(msg.read_u8()?)
-            } else {
-                None
-            };
-            GamePacket::FriendSystemAction { state, title_id }
+            let mut data = Vec::with_capacity(msg.remaining());
+            while msg.remaining() > 0 {
+                data.push(msg.read_u8()?);
+            }
+            GamePacket::FriendSystemAction { state, data }
         }
 
         // ── Use Item ───────────────────────────────────────────────
@@ -4222,9 +4221,9 @@ mod tests {
         let bytes = vec![0x81, 0x0E, 0x07];
         let mut msg = NetworkMessage::from_bytes(bytes);
         match parse_packet(&mut msg).unwrap().unwrap() {
-            GamePacket::FriendSystemAction { state, title_id } => {
+            GamePacket::FriendSystemAction { state, data } => {
                 assert_eq!(state, 0x0E);
-                assert_eq!(title_id, Some(7));
+                assert_eq!(data, [7]);
             }
             _ => panic!("Expected FriendSystemAction"),
         }
@@ -4232,13 +4231,13 @@ mod tests {
 
     #[test]
     fn test_parse_friend_system_state_other_no_title() {
-        // state=0x01 (qualquer != 0x0E): title_id = None
+        // state=0x01: list of invitations
         let bytes = vec![0x81, 0x01];
         let mut msg = NetworkMessage::from_bytes(bytes);
         match parse_packet(&mut msg).unwrap().unwrap() {
-            GamePacket::FriendSystemAction { state, title_id } => {
+            GamePacket::FriendSystemAction { state, data } => {
                 assert_eq!(state, 0x01);
-                assert!(title_id.is_none());
+                assert!(data.is_empty());
             }
             _ => panic!("Expected FriendSystemAction"),
         }

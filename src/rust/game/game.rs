@@ -956,11 +956,11 @@ pub enum PlayerToWorldMessage {
         buffer: String,
     },
     // Friend system action (0x81) — Winter Update 2025
-    // state 0x0E = setCurrentTitle(title_id)
+    // `state` is the action, `data` what follows it: see `game/socials.rs`
     FriendSystemAction {
         player_id: CreatureId,
         state: u8,
-        title_id: Option<u8>,
+        data: Vec<u8>,
     },
     // Player typing indicator (0x38, OTCR) — broadcast to nearby players
     PlayerTyping {
@@ -6491,13 +6491,8 @@ impl GameWorld {
             }
 
             // ── Friend system action (0x81) — Winter Update 2025 ──
-            // state 0x0E = setCurrentTitle(titleId) + resend cyclopedia base info
-            PlayerToWorldMessage::FriendSystemAction {
-                player_id,
-                state,
-                title_id,
-            } => {
-                self.handle_friend_system_action(player_id, state, title_id);
+            PlayerToWorldMessage::FriendSystemAction { player_id, state, data } => {
+                self.handle_friend_system_action(player_id, state, data);
             }
 
             // ── Player typing indicator (0x38, OTCR) ──
@@ -12316,6 +12311,29 @@ impl GameWorld {
     // Cyclopedia Character Info
     // ════════════════════════════════════════════════════════════════════════
 
+    /// Equipment, outfit, level and vocation of `subject`.
+    pub(crate) fn send_character_inspection(&self, player_id: CreatureId, subject: &Player) {
+        use crate::items::item_type::get_item_type;
+        let Some(creature) = self.creatures.get(&subject.creature_id) else { return };
+        let equipped: Vec<(u8, u16, &str)> = (1..=10u8)
+            .filter_map(|slot| {
+                let item = subject.inventory[usize::from(slot)].as_ref()?;
+                let it = get_item_type(item.type_id)?;
+                Some((slot, it.client_id, it.name.as_str()))
+            })
+            .collect();
+        let mut msg = crate::network::output::OutputMessage::new();
+        crate::server::protocol::protocolgame::send::send_cyclopedia_character_inspection_real(
+            &mut msg,
+            &subject.name,
+            &creature.outfit,
+            subject.level as u16,
+            subject.vocation_name(),
+            &equipped,
+        );
+        self.send_raw(player_id, &msg);
+    }
+
     fn handle_cyclopedia_character_info(
         &self,
         player_id: CreatureId,
@@ -12353,20 +12371,15 @@ impl GameWorld {
         // their real death rows, producing a diverging payload.
         let target_is_self = character_id == 0 || character_id == player.id as u32;
 
+        const INSPECTION: u8 = 9;
+        if info_type == INSPECTION && !target_is_self {
+            return self.inspect_social_character(player_id, character_id);
+        }
+
         use crate::server::protocol::protocolgame::send as s;
         let mut msg = crate::network::output::OutputMessage::new();
 
-        let voc_name = match player.vocation {
-            crate::enums::creature::VocationType::Sorcerer => "Sorcerer",
-            crate::enums::creature::VocationType::Druid => "Druid",
-            crate::enums::creature::VocationType::Paladin => "Paladin",
-            crate::enums::creature::VocationType::Knight => "Knight",
-            crate::enums::creature::VocationType::MasterSorcerer => "Master Sorcerer",
-            crate::enums::creature::VocationType::ElderDruid => "Elder Druid",
-            crate::enums::creature::VocationType::RoyalPaladin => "Royal Paladin",
-            crate::enums::creature::VocationType::EliteKnight => "Elite Knight",
-            _ => "None",
-        };
+        let voc_name = player.vocation_name();
 
         match info_type {
             0 => s::send_cyclopedia_character_base_info(&mut msg, &player.name, voc_name, player.level as u16, creature_outfit, ""),
@@ -12439,25 +12452,7 @@ impl GameWorld {
                 s::send_cyclopedia_character_store_summary_real(&mut msg, blessing_count, prey_slots);
             }
             9 => {
-                // Inspection: equipped items with real data
-                let mut equipped: Vec<(u8, u16, String)> = Vec::new();
-                for slot in 1..=10u8 {
-                    if let Some(ref item) = player.inventory[slot as usize] {
-                        if item.type_id > 0 {
-                            let name = crate::items::item_type::get_item_type(item.type_id)
-                                .map(|it| it.name.clone())
-                                .unwrap_or_else(|| "item".into());
-                            let client_id = crate::items::item_type::get_item_type(item.type_id)
-                                .map(|it| it.client_id)
-                                .unwrap_or(item.type_id);
-                            equipped.push((slot, client_id, name));
-                        }
-                    }
-                }
-                let eq_refs: Vec<(u8, u16, &str)> = equipped.iter()
-                    .map(|(s, c, n)| (*s, *c, n.as_str()))
-                    .collect();
-                s::send_cyclopedia_character_inspection_real(&mut msg, &player.name, creature_outfit, player.level as u16, voc_name, &eq_refs);
+                return self.send_character_inspection(player_id, player);
             }
             10 => {
                 // Badges: online + premium status
@@ -12741,9 +12736,9 @@ impl GameWorld {
             // Search by race IDs — parse u16(count) + u16[] raceIds
             if data.len() < 3 { return; }
             let monster_amount = u16::from_le_bytes([data[1], data[2]]) as usize;
+            if data.len() < 3 + 2 * monster_amount || monster_amount > types.len() { return; }
             let mut pos = 3;
             for _ in 0..monster_amount {
-                if pos + 2 > data.len() { break; }
                 let race_id = u16::from_le_bytes([data[pos], data[pos + 1]]);
                 pos += 2;
                 let kill_count = player.bestiary.entries.get(&race_id).map(|e| e.kill_count).unwrap_or(0);
@@ -13159,20 +13154,10 @@ impl GameWorld {
 
     /// Send 0xDA cyclopedia character base info for `player_id`.
     /// Used after friend-system title updates so the UI reflects the change.
-    fn send_cyclopedia_character_base_information(&mut self, player_id: CreatureId) {
+    pub(crate) fn send_cyclopedia_character_base_information(&mut self, player_id: CreatureId) {
         let Some(player) = self.players.get(&player_id) else { return };
         let Some(creature) = self.creatures.get(&player_id) else { return };
-        let voc_name = match player.vocation {
-            crate::enums::creature::VocationType::Sorcerer => "Sorcerer",
-            crate::enums::creature::VocationType::Druid => "Druid",
-            crate::enums::creature::VocationType::Paladin => "Paladin",
-            crate::enums::creature::VocationType::Knight => "Knight",
-            crate::enums::creature::VocationType::MasterSorcerer => "Master Sorcerer",
-            crate::enums::creature::VocationType::ElderDruid => "Elder Druid",
-            crate::enums::creature::VocationType::RoyalPaladin => "Royal Paladin",
-            crate::enums::creature::VocationType::EliteKnight => "Elite Knight",
-            _ => "None",
-        };
+        let voc_name = player.vocation_name();
         let mut msg = crate::network::output::OutputMessage::new();
         crate::server::protocol::protocolgame::send::send_cyclopedia_character_base_info(
             &mut msg,
@@ -13389,31 +13374,6 @@ impl GameWorld {
             &mut msg, item_id, entry.experience, &entry.active_perks, &entry.shaped,
         );
         self.send_raw(player_id, &msg);
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // Friend System (0x81) — Winter Update 2025
-    // ════════════════════════════════════════════════════════════════════════
-
-    /// C++ `Game::playerFriendSystemAction(player, type, titleId)`:
-    ///   if (type == 0x0E) { player->title().setCurrentTitle(titleId);
-    ///                        player->sendCyclopediaCharacterBaseInformation(); }
-    fn handle_friend_system_action(
-        &mut self,
-        player_id: CreatureId,
-        state: u8,
-        title_id: Option<u8>,
-    ) {
-        if state != 0x0E {
-            return;
-        }
-        let Some(title_id) = title_id else { return };
-        if let Some(player) = self.players.get_mut(&player_id) {
-            player.current_title_id = title_id;
-        }
-        // Re-send 0xDA CYCLOPEDIA_CHARACTER_BASE_INFORMATION so the title
-        // change is reflected in the UI.
-        self.send_cyclopedia_character_base_information(player_id);
     }
 }
 

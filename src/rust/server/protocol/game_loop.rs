@@ -2277,11 +2277,11 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         }
 
         // Friend system action (0x81) — title update
-        GamePacket::FriendSystemAction { state, title_id } => {
+        GamePacket::FriendSystemAction { state, data } => {
             Some(PlayerToWorldMessage::FriendSystemAction {
                 player_id,
                 state,
-                title_id,
+                data,
             })
         }
 

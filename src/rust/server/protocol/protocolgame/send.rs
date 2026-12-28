@@ -81,7 +81,8 @@ pub fn send_game_world(
     send_allow_bug_report(msg);
 
     // 0xEF — Tibia time
-    send_tibia_time(msg, 8, 0);
+    let clock = crate::game::world_clock::now();
+    send_tibia_time(msg, (clock.minutes() / 60) as u8, (clock.minutes() % 60) as u8);
 
     // 0x0A — Pending state entered
     send_pending_state_entered(msg);
@@ -145,7 +146,7 @@ pub fn send_game_world(
     send_forging_data(msg, player.forge.dust_limit);
 
     // 0x82 — World light
-    send_world_light(msg, 215, 215);
+    send_world_light(msg, clock.level(), crate::game::world_clock::LIGHT_COLOR);
 
     // 0x8D — Creature light. Usa PlayerViewContext para GM light-override.
     let login_ctx = super::view_context::PlayerViewContext::new(player_id, player.group_id)

@@ -173,29 +173,7 @@ pub fn run_tick_loop(
 
         // World light + Tibia time broadcast (every 200 ticks = 10 seconds)
         if tick_count % 200 == 0 {
-            // Tibia time: 1 real second = 1 tibia minute
-            let now_secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            let tibia_minutes = (now_secs % 1440) as u16;
-            let tibia_hour = tibia_minutes / 60;
-
-            // Light level: day (06:00-18:00) = 215, night = 40
-            let light_level = if tibia_hour >= 6 && tibia_hour < 18 {
-                215u8
-            } else {
-                40u8
-            };
-
-            world.broadcast_to_all(crate::game::game::WorldToPlayerMessage::WorldLight {
-                level: light_level,
-                color: 215,
-            });
-            world.broadcast_to_all(crate::game::game::WorldToPlayerMessage::TibiaTime {
-                hours: tibia_hour as u8,
-                minutes: (tibia_minutes % 60) as u8,
-            });
+            crate::game::world_clock::advance(&world);
         }
 
         // Imbuement duration decay — every second (20 ticks) for equipped items.
@@ -1276,32 +1254,6 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Tibia clock derived from wall-clock seconds (1 real second = 1 tibia minute,
-/// matching the broadcast loop above). Returns `(hour, minute)` in 24h form.
-fn current_tibia_clock() -> (u8, u8) {
-    let now_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let tibia_minutes = (now_secs % 1440) as u16;
-    let h = (tibia_minutes / 60) as u8;
-    let m = (tibia_minutes % 60) as u8;
-    (h, m)
-}
-
-/// Map a Tibia hour to a coarse period identifier matching the C++ `LightInfo`
-/// transitions: 0=night, 1=morning, 2=day, 3=evening. Used so onPeriodChange
-/// fires once per crossing rather than every tick.
-fn current_world_period() -> u8 {
-    let (h, _) = current_tibia_clock();
-    match h {
-        0..=4 => 0,   // night
-        5..=7 => 1,   // morning (sunrise)
-        8..=17 => 2,  // day
-        _ => 3,       // evening (sunset / dusk)
-    }
-}
-
 /// Dispatch GlobalEvent onThink handlers, honoring per-handler `_interval` (ms)
 /// and stamping `_last_run_ms` so handlers don't over-fire. Mirrors C++
 /// `GlobalEvent::executeEvent` skipping when `now - last_execution < interval`.
@@ -1376,15 +1328,14 @@ fn dispatch_global_time(lua: &mlua::Lua) {
         _ => return,
     };
 
-    let (cur_h, cur_m) = current_tibia_clock();
-    // Use day-boundary minute as the "fired" sentinel so we re-fire next Tibia
-    // day automatically. minute_key = day_index * 10000 + hh*100 + mm.
-    let now_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let day_index = (now_secs / 86400) as i64;
-    let fire_key = day_index * 10000 + (cur_h as i64) * 100 + cur_m as i64;
+    // The time of the machine, like a server save at 06:00.
+    let Ok((day, cur_h, cur_m)) = lua
+        .load("local now = os.date('*t') return now.yday, now.hour, now.min")
+        .eval::<(i64, u8, u8)>()
+    else {
+        return;
+    };
+    let fire_key = day * 10000 + i64::from(cur_h) * 100 + i64::from(cur_m);
 
     // Snapshot — see `execute_global_think_events` for SIGABRT rationale.
     let entries: Vec<(LuaInteger, LuaTable)> = bucket
@@ -1424,7 +1375,7 @@ fn dispatch_global_time(lua: &mlua::Lua) {
             .unwrap_or(-1);
 
         if last_key == fire_key {
-            continue; // already fired this Tibia minute
+            continue; // already fired this minute
         }
         let _ = event.set("_last_fire_minute_key", fire_key);
 
@@ -1463,7 +1414,7 @@ fn dispatch_global_period_change(lua: &mlua::Lua) {
         _ => return,
     };
 
-    let cur = current_world_period() as i64;
+    let cur = crate::game::world_clock::now().state() as i64;
     let prev: i64 = lua
         .named_registry_value::<LuaValue>("__global_events_last_period")
         .ok()

@@ -9,6 +9,7 @@ pub mod migrations;
 pub mod models;
 pub mod queries;
 pub mod retry;
+pub mod socials;
 #[cfg(test)]
 mod schema_tests;
 pub mod worlds;

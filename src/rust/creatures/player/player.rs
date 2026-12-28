@@ -1800,19 +1800,7 @@ impl Player {
     }
 
     pub fn vocation_name(&self) -> &'static str {
-        match self.vocation {
-            VocationType::Sorcerer => "Sorcerer",
-            VocationType::Druid => "Druid",
-            VocationType::Paladin => "Paladin",
-            VocationType::Knight => "Knight",
-            VocationType::MasterSorcerer => "Master Sorcerer",
-            VocationType::ElderDruid => "Elder Druid",
-            VocationType::RoyalPaladin => "Royal Paladin",
-            VocationType::EliteKnight => "Elite Knight",
-            VocationType::Monk => "Monk",
-            VocationType::ExaltedMonk => "Exalted Monk",
-            VocationType::None => "None",
-        }
+        self.vocation.name()
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -2367,8 +2355,9 @@ impl Player {
         pz_lock: bool,
     ) {
         use crate::game::condition_system::{Condition, ConditionType};
-        // Set/refresh InFight condition (60 seconds = 60000ms)
-        creature.upsert_condition(Condition::new(ConditionType::InFight, 60_000, 0, 0));
+        const MS_PER_TICK: i64 = 50;
+        let ticks = crate::config::get_integer("pzLocked") / MS_PER_TICK;
+        creature.upsert_condition(Condition::new(ConditionType::InFight, ticks.max(1) as u32, 0, 0));
         if pz_lock {
             self.pz_locked = true;
         }

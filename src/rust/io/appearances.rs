@@ -47,6 +47,8 @@ pub struct AppearanceItemFlags {
     pub clip: bool,   // topOrder 1 (borders, edges)
     pub bottom: bool, // topOrder 2 (below creatures but on top layer)
     pub top: bool,    // topOrder 3 (above all)
+    /// `ItemTypes_t` of the market category, or container (4).
+    pub kind: u8,
 }
 
 impl AppearanceItemFlags {
@@ -135,6 +137,10 @@ pub fn load_appearances(path: &Path) -> Result<usize> {
             clip: flags.clip.unwrap_or(false),
             bottom: flags.bottom.unwrap_or(false),
             top: flags.top.unwrap_or(false),
+            kind: flags
+                .market
+                .as_ref()
+                .map_or(4 * u8::from(is_container), |market| market.category.unwrap_or(0) as u8),
         };
 
         if item_flags.stackable {

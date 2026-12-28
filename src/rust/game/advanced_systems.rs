@@ -1375,6 +1375,26 @@ pub struct BadgeDef {
     pub amount: u16,
 }
 
+impl BadgeDef {
+    pub fn description(&self) -> String {
+        let amount = self.amount;
+        match self.category {
+            BadgeCategory::AccountAge => format!("Reach {amount} year(s) of account loyalty."),
+            BadgeCategory::Loyalty => format!("Earn {amount} loyalty points."),
+            BadgeCategory::AccountAllLevel => {
+                format!("Reach a combined level of {amount} with the characters on your account.")
+            }
+            BadgeCategory::AccountAllVocations => {
+                format!("Reach level {amount} with a character of each vocation on your account.")
+            }
+            BadgeCategory::TournamentParticipation => {
+                format!("Participate in {amount} tournament(s).")
+            }
+            BadgeCategory::TournamentPoints => format!("Earn {amount} tournament points."),
+        }
+    }
+}
+
 /// All 21 badges defined in C++ Game::Game() constructor.
 pub const BADGE_DEFS: &[BadgeDef] = &[
     BadgeDef { id: 1, category: BadgeCategory::AccountAge, name: "Fledegeling Hero", amount: 1 },

@@ -165,6 +165,22 @@ pub enum VocationType {
 }
 
 impl VocationType {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sorcerer => "Sorcerer",
+            Self::Druid => "Druid",
+            Self::Paladin => "Paladin",
+            Self::Knight => "Knight",
+            Self::MasterSorcerer => "Master Sorcerer",
+            Self::ElderDruid => "Elder Druid",
+            Self::RoyalPaladin => "Royal Paladin",
+            Self::EliteKnight => "Elite Knight",
+            Self::Monk => "Monk",
+            Self::ExaltedMonk => "Exalted Monk",
+            Self::None => "None",
+        }
+    }
+
     pub fn from_u16(v: u16) -> Self {
         match v {
             1 => Self::Sorcerer,
