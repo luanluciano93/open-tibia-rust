@@ -1,7 +1,7 @@
 //! Combat-related enums.
 
 /// Combat damage types. Values match C++ CombatType_t.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u8)]
 pub enum CombatType {
     PhysicalDamage = 0,
@@ -18,6 +18,7 @@ pub enum CombatType {
     DeathDamage = 11,
     AgonyDamage = 12,
     NeutralDamage = 13,
+    #[default]
     None = 255,
 }
 
@@ -77,14 +78,22 @@ pub enum CombatParam {
 }
 
 /// Combat origin. Values match C++ CombatOrigin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum CombatOrigin {
+    #[default]
     None = 0,
     Condition = 1,
     Spell = 2,
     Melee = 3,
     Ranged = 4,
+}
+
+impl CombatOrigin {
+    pub fn from_u8(value: u8) -> Option<Self> {
+        let all = [Self::None, Self::Condition, Self::Spell, Self::Melee, Self::Ranged];
+        all.get(usize::from(value)).copied()
+    }
 }
 
 /// Block type. Values match C++ BlockType_t.
@@ -139,6 +148,7 @@ pub enum ConditionType {
     Bakragore = 34,
     GoshnarTaint = 35,
     Powerless = 36,
+    Agony = 37,
 }
 
 impl ConditionType {
@@ -181,6 +191,7 @@ impl ConditionType {
             34 => Some(Self::Bakragore),
             35 => Some(Self::GoshnarTaint),
             36 => Some(Self::Powerless),
+            37 => Some(Self::Agony),
             _ => None,
         }
     }
@@ -238,7 +249,7 @@ mod tests {
 
     #[test]
     fn condition_type_from_u8_round_trip_all_variants() {
-        // Roundtrip exhaustivo: 0..=36 sao validos
+        // Roundtrip exhaustivo: 0..=37 sao validos
         let variants = [
             ConditionType::None,
             ConditionType::Poison,
@@ -277,6 +288,7 @@ mod tests {
             ConditionType::Bakragore,
             ConditionType::GoshnarTaint,
             ConditionType::Powerless,
+            ConditionType::Agony,
         ];
         for v in variants.iter().copied() {
             let byte = v as u8;
@@ -286,8 +298,8 @@ mod tests {
 
     #[test]
     fn condition_type_from_u8_invalid_returns_none() {
-        // 37..=255 sao invalidos
-        assert_eq!(ConditionType::from_u8(37), None);
+        // 38..=255 sao invalidos
+        assert_eq!(ConditionType::from_u8(38), None);
         assert_eq!(ConditionType::from_u8(100), None);
         assert_eq!(ConditionType::from_u8(255), None);
     }

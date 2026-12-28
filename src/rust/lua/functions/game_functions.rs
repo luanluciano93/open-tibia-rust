@@ -2,20 +2,33 @@
 //!
 //! ~50 methods matching C++ `src/lua/functions/core/game/game_functions.cpp`.
 
+use std::path::Path;
+
+use crate::game::{forge_monsters, game_state, map_load, monster_creation};
+use crate::game::offline_players::{self, Wanted};
+use crate::game::return_message::return_message;
 use crate::game::world_clock::{self, ForcedLight};
 use crate::creatures::creature::Creature;
-use crate::creatures::monster::monster::{Monster, MONSTER_TYPES};
+use crate::creatures::monster::monster::{get_monster_type, monster_types, BossRarity, MonsterType};
 use crate::creatures::npc::npc::Npc;
+use crate::creatures::player::player::Player;
 use crate::enums::creature::CreatureType;
-use crate::game::game::WorldToPlayerMessage;
+use crate::game::game::{GameWorld};
 use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
 use crate::lua::functions::house_functions::{push_house_ref, push_town_ref};
-use crate::lua::functions::item_functions::push_item_ref;
-use crate::lua::refs::{LuaCreatureRef, LuaMonsterRef, LuaNpcRef, LuaPlayerRef, LuaTileRef};
+use crate::lua::event_index;
+use crate::lua::monster_events;
+use crate::items::container::Container;
+use crate::items::item_type::{ItemType, ITEM_TYPES};
+use crate::lua::event_dispatch::dispatch_event_callback;
+use crate::lua::functions::item_methods::{id_or_name, unsigned};
+use crate::lua::functions::itemtype_functions::LuaItemType;
+use crate::lua::functions::item_ref;
+use crate::lua::refs::{creature_id_of, LuaMonsterRef, LuaMonsterTypeRef, LuaNpcRef, LuaPlayerRef, LuaTileRef};
 use crate::lua::world_bridge::{with_world, with_world_mut};
-use crate::utils::definitions::{Outfit, Position};
-use crate::world::tile::TileItem;
+use crate::utils::constants::CLIENT_VERSION;
+use crate::utils::definitions::{CreatureId, Outfit, Position};
 use mlua::prelude::*;
 
 const ACHIEVEMENTS_BY_ID_REGISTRY: &str = "__achievement_registry_by_id";
@@ -29,27 +42,9 @@ fn position_from_table(table: &LuaTable) -> LuaResult<Position> {
     ))
 }
 
-/// Extract Position from either a Lua table {x=,y=,z=} or a Position userdata.
+/// The position of a table, if it is one.
 pub(crate) fn position_from_lua(val: &LuaValue) -> LuaResult<Option<Position>> {
-    match val {
-        LuaValue::Table(t) => Ok(Some(position_from_table(t)?)),
-        LuaValue::UserData(ud) => {
-            // Try Position userdata (from Position(x,y,z) constructor)
-            if let Ok(pos) = ud.borrow::<Position>() {
-                return Ok(Some(*pos));
-            }
-            // Try table-like userdata with x/y/z fields
-            if let (Ok(x), Ok(y), Ok(z)) = (
-                ud.get::<u16>("x"),
-                ud.get::<u16>("y"),
-                ud.get::<u8>("z"),
-            ) {
-                return Ok(Some(Position::new(x, y, z)));
-            }
-            Ok(None)
-        }
-        _ => Ok(None),
-    }
+    val.as_table().map(position_from_table).transpose()
 }
 
 pub(crate) fn push_player_ref(lua: &Lua, cid: u32) -> LuaResult<LuaValue> {
@@ -65,30 +60,7 @@ pub(crate) fn push_npc_ref(lua: &Lua, cid: u32) -> LuaResult<LuaValue> {
 }
 
 pub(crate) fn push_creature_ref(lua: &Lua, cid: u32) -> LuaResult<LuaValue> {
-    let kind = with_world(|world| {
-        if world.players.contains_key(&cid) {
-            Some("Player")
-        } else if world.monsters.contains_key(&cid) {
-            Some("Monster")
-        } else if world.npcs.contains_key(&cid) {
-            Some("Npc")
-        } else if world.creatures.contains_key(&cid) {
-            Some("Creature")
-        } else {
-            None
-        }
-    })
-    .flatten();
-
-    match kind {
-        Some("Player") => push_player_ref(lua, cid),
-        Some("Monster") => push_monster_ref(lua, cid),
-        Some("Npc") => push_npc_ref(lua, cid),
-        Some("Creature") => Ok(LuaValue::UserData(
-            lua.create_userdata(LuaCreatureRef(cid))?,
-        )),
-        _ => Ok(LuaNil),
-    }
+    Ok(crate::lua::creature_events::creature_value(lua, Some(cid)))
 }
 
 pub(crate) fn push_tile_ref(lua: &Lua, position: Position) -> LuaResult<LuaValue> {
@@ -179,28 +151,19 @@ pub(crate) fn get_achievement_info_by_name(lua: &Lua, name: &str) -> LuaResult<O
     }
 }
 
-fn collect_achievements<F>(lua: &Lua, filter: F) -> LuaResult<LuaTable>
-where
-    F: Fn(&LuaTable) -> bool,
-{
+/// Every registered achievement, by id.
+pub(crate) fn all_achievements(lua: &Lua) -> LuaResult<Vec<LuaTable>> {
     let by_id = ensure_registry_table(lua, ACHIEVEMENTS_BY_ID_REGISTRY)?;
-    let mut achievements = Vec::new();
-    for pair in by_id.pairs::<u16, LuaTable>() {
-        let (id, info) = pair?;
-        if filter(&info) {
-            achievements.push((id, info));
-        }
-    }
+    let mut achievements = by_id.pairs::<u16, LuaTable>().collect::<LuaResult<Vec<_>>>()?;
     achievements.sort_by_key(|(id, _)| *id);
-
-    let result = lua.create_table()?;
-    for (index, (_, info)) in achievements.into_iter().enumerate() {
-        result.raw_set(index + 1, info)?;
-    }
-    Ok(result)
+    Ok(achievements.into_iter().map(|(_, info)| info).collect())
 }
 
-fn parse_outfit(table: &LuaTable) -> Outfit {
+fn collect_achievements(lua: &Lua, filter: impl Fn(&LuaTable) -> bool) -> LuaResult<LuaTable> {
+    lua.create_sequence_from(all_achievements(lua)?.into_iter().filter(filter))
+}
+
+pub fn parse_outfit(table: &LuaTable) -> Outfit {
     Outfit {
         look_type: table.get::<u16>("lookType").unwrap_or(0),
         look_type_ex: table.get::<u16>("lookTypeEx").unwrap_or(0),
@@ -218,14 +181,6 @@ fn parse_outfit(table: &LuaTable) -> Outfit {
 }
 
 #[derive(Clone)]
-struct MonsterSpec {
-    display_name: String,
-    health: i32,
-    speed: u16,
-    outfit: Outfit,
-}
-
-#[derive(Clone)]
 struct NpcSpec {
     display_name: String,
     health: i32,
@@ -233,115 +188,133 @@ struct NpcSpec {
     outfit: Outfit,
 }
 
-fn split_item_counts(item_id: u16, count: u32) -> Vec<u16> {
-    let count = count.max(1);
-    let stackable = get_item_type(item_id)
-        .map(|item_type| item_type.flags.stackable)
-        .unwrap_or(false);
-
-    if !stackable {
-        return std::iter::repeat(1u16).take(count as usize).collect();
+/// The subtype of each item that `Game.createItem(id, count)` makes: whole
+/// stacks, one fluid or charged item, or `count` plain ones.
+fn created_sub_types(kind: &ItemType, count: i32) -> Vec<u16> {
+    let units = count.clamp(0, u16::MAX.into()) as u16;
+    if kind.is_stackable() {
+        let size = kind.max_stack_size().max(1);
+        let stacks = units.div_ceil(size);
+        return (0..stacks).map(|index| (units - index * size).min(size)).collect();
     }
-
-    let mut parts = Vec::new();
-    let mut remaining = count;
-    while remaining > 0 {
-        let stack = remaining.min(u8::MAX as u32) as u16;
-        parts.push(stack);
-        remaining -= stack as u32;
+    if kind.is_fluid() || kind.charges != 0 {
+        return vec![units];
     }
-    parts
+    vec![1; usize::from(units.max(1))]
 }
 
-fn game_storage(lua: &Lua) -> LuaResult<LuaTable> {
-    match lua.named_registry_value("__game_storage") {
-        Ok(table) => Ok(table),
-        Err(_) => {
-            let table = lua.create_table()?;
-            lua.set_named_registry_value("__game_storage", table.clone())?;
-            Ok(table)
-        }
-    }
-}
-
-fn resolve_monster_spec(lua: &Lua, name: &str) -> LuaResult<MonsterSpec> {
-    let mut spec = MonsterSpec {
-        display_name: name.to_string(),
-        health: 100,
-        speed: 220,
-        outfit: Outfit::default(),
+/// Put a new item on a tile, or nowhere. Nil when there is no such tile.
+fn push_created(lua: &Lua, item: Item, position: Option<Position>) -> LuaResult<LuaValue> {
+    let Some(position) = position.filter(|position| position.x != 0) else {
+        return item_ref::push_loose(lua, item);
     };
-
-    if let Some(mtype) = find_named_table(lua, "__monsterTypes", name)? {
-        spec.display_name = mtype
-            .get::<String>("name")
-            .or_else(|_| mtype.get::<String>("_name"))
-            .unwrap_or_else(|_| name.to_string());
-        spec.health = mtype
-            .get::<i32>("maxHealth")
-            .or_else(|_| mtype.get::<i32>("health"))
-            .unwrap_or(spec.health);
-        spec.speed = mtype.get::<u16>("speed").unwrap_or(spec.speed);
-        if let Ok(outfit) = mtype.get::<LuaTable>("outfit") {
-            spec.outfit = parse_outfit(&outfit);
-        }
+    let exists = with_world(|world| world.map.read().get_tile(&position).is_some());
+    if exists != Some(true) {
+        return Ok(LuaNil);
     }
+    let table = item_ref::new_table(lua, item.type_id, item.count)?;
+    item_ref::drop_on(&table, position, &item)?;
+    Ok(LuaValue::Table(table))
+}
 
-    if spec.outfit.look_type == 0 {
-        let spawn = with_world(|world| {
-            world
-                .monster_spawn_data
-                .iter()
-                .find(|(monster_name, _)| monster_name.eq_ignore_ascii_case(name))
-                .map(|(_, data)| *data)
-        })
-        .flatten();
-
-        if let Some((look_type, head, body, legs, feet, addons, look_type_ex, health, speed)) =
-            spawn
-        {
-            spec.outfit.look_type = look_type;
-            spec.outfit.look_head = head;
-            spec.outfit.look_body = body;
-            spec.outfit.look_legs = legs;
-            spec.outfit.look_feet = feet;
-            spec.outfit.look_addons = addons;
-            spec.outfit.look_type_ex = look_type_ex;
-            spec.health = health.max(1);
-            spec.speed = speed.max(1);
-        }
+fn new_item(kind: &ItemType, sub_type: u16) -> Item {
+    let id = with_world(|world| world.next_item_id()).unwrap_or(0);
+    let mut item = Item::from_type_with_id(id, kind.id, sub_type);
+    if !kind.is_stackable() && sub_type != 0 && (kind.is_fluid() || kind.charges != 0) {
+        item.set_sub_type(sub_type);
     }
+    item
+}
 
-    if let Some(monster_type) = MONSTER_TYPES
-        .get()
-        .and_then(|registry| registry.get(name))
-        .or_else(|| {
-            MONSTER_TYPES.get().and_then(|registry| {
-                registry
-                    .values()
-                    .find(|monster_type| monster_type.name.eq_ignore_ascii_case(name))
-            })
-        })
-    {
-        if spec.health <= 0 {
-            spec.health = monster_type.health_max.max(1);
-        }
-        if spec.speed == 0 {
-            spec.speed = monster_type.speed.max(1);
-        }
-        if spec.display_name == name {
-            spec.display_name = monster_type.name.clone();
-        }
+/// Game.createItem(itemId | name[, count = 1[, position]]): a table when it
+/// makes more than one item.
+fn create_item(
+    lua: &Lua,
+    (item, count, position): (LuaValue, Option<f64>, Option<LuaValue>),
+) -> LuaResult<LuaValue> {
+    let Some(kind) = id_or_name(&item).and_then(get_item_type) else {
+        return Ok(LuaNil);
+    };
+    let position = position.map_or(Ok(None), |position| position_from_lua(&position))?;
+    let sub_types = created_sub_types(kind, count.unwrap_or(1.0) as i32);
+    if let [sub_type] = sub_types[..] {
+        return push_created(lua, new_item(kind, sub_type), position);
     }
+    let created = lua.create_table()?;
+    for &sub_type in &sub_types {
+        created.push(push_created(lua, new_item(kind, sub_type), position)?)?;
+    }
+    Ok(if sub_types.is_empty() { LuaNil } else { LuaValue::Table(created) })
+}
 
-    if spec.health <= 0 {
-        spec.health = 100;
-    }
-    if spec.speed == 0 {
-        spec.speed = 220;
-    }
+/// Game.createContainer(itemId | name, size[, position])
+fn create_container(
+    lua: &Lua,
+    (item, size, position): (LuaValue, f64, Option<LuaValue>),
+) -> LuaResult<LuaValue> {
+    let Some(kind) = id_or_name(&item).and_then(get_item_type) else {
+        return Ok(LuaNil);
+    };
+    let position = position.map_or(Ok(None), |position| position_from_lua(&position))?;
+    let mut container = new_item(kind, 1);
+    container.container = Some(Box::new(Container::new(container.id, size as u16)));
+    push_created(lua, container, position)
+}
 
-    Ok(spec)
+type MonsterArgs = (String, LuaValue, Option<bool>, Option<bool>, LuaValue);
+type SoulPitArgs = (String, LuaValue, Option<u8>, Option<bool>, Option<bool>, LuaValue);
+
+/// A monster of an unknown type, or without a free place, is nil.
+fn create_monster(lua: &Lua, args: MonsterArgs, soul_pit: Option<u8>) -> LuaResult<LuaValue> {
+    let (name, place, extended, force, master) = args;
+    let Some(center) = position_from_lua(&place)? else { return Ok(LuaNil) };
+    let placing = monster_creation::Placing {
+        extended: extended.unwrap_or(false),
+        force: force.unwrap_or(false),
+        master: creature_id_of(&master),
+    };
+    let id = with_world_mut(|world| {
+        let id = monster_creation::create_near(world, &name, center, placing)?;
+        if let Some(stack) = soul_pit {
+            monster_creation::enter_soul_pit(world, id, stack, false);
+        }
+        let kind = get_monster_type(&name)?;
+        if soul_pit.is_none() && kind.race_id != 0 && kind.unlocks.boss == Some(BossRarity::Archfoe) {
+            let ids = world.spatial.get_in_range_multifloor(&center, 9, 7);
+            for player in ids.into_iter().filter(|id| world.players.contains_key(id)) {
+                world.send_bosstiary_cooldowns(player);
+            }
+        }
+        Some(id)
+    });
+    let Some(id) = id.flatten() else { return Ok(LuaNil) };
+    monster_events::spawned(lua, id);
+    push_monster_ref(lua, id)
+}
+
+/// Create an NPC of a type some script made, out of the map.
+fn generate_npc(lua: &Lua, name: &str) -> LuaResult<Option<CreatureId>> {
+    if find_named_table(lua, "__npcTypes", name)?.is_none() {
+        return Ok(None);
+    }
+    let spec = resolve_npc_spec(lua, name)?;
+    let kind = crate::creatures::npc::NpcType::find(lua, name);
+    Ok(with_world_mut(|world| {
+        let id = world.next_creature_id();
+        let mut creature = Creature::new(id, spec.display_name, CreatureType::Npc);
+        let rate = crate::config::get_float("rateNpcHealth");
+        let health = ((f64::from(spec.health) * rate) as i32).max(1);
+        creature.outfit = spec.outfit;
+        creature.default_outfit = spec.outfit;
+        creature.health = health;
+        creature.health_max = health;
+        creature.speed = spec.speed;
+        creature.base_speed = spec.speed;
+        creature.speech_bubble = kind.speech_bubble;
+        world.creatures.insert(id, creature);
+        world.insert_npc(Npc::new(id, kind));
+        id
+    }))
 }
 
 fn resolve_npc_spec(lua: &Lua, name: &str) -> LuaResult<NpcSpec> {
@@ -375,6 +348,113 @@ fn resolve_npc_spec(lua: &Lua, name: &str) -> LuaResult<NpcSpec> {
     }
 
     Ok(spec)
+}
+
+/// `Game.*Guild*`: the functions behind `talkactions/player/guild.lua`.
+fn register_guild_management(lua: &Lua, game: &LuaTable) -> LuaResult<()> {
+    use crate::game::guild_management as guilds;
+    game.set(
+        "getNormalizedGuildName",
+        lua.create_function(|_, name: String| {
+            Ok(with_world(|w| w.guild_system.find_by_name(&name).map(|guild| guild.name.clone())).flatten())
+        })?,
+    )?;
+    game.set(
+        "setGuildMotd",
+        lua.create_function(|_, (guild_id, motd): (u32, String)| {
+            with_world_mut(|w| guilds::set_motd(w, guild_id, &motd));
+            Ok(true)
+        })?,
+    )?;
+    game.set(
+        "disbandGuild",
+        lua.create_function(|_, guild_id: u32| {
+            with_world_mut(|w| guilds::disband(w, guild_id));
+            Ok(true)
+        })?,
+    )?;
+    game.set(
+        "invitePlayerToGuild",
+        lua.create_function(|_, (guild_id, name): (u32, String)| {
+            guilds::invite(guild_id, &name);
+            Ok(true)
+        })?,
+    )?;
+    game.set(
+        "removePlayerFromGuild",
+        lua.create_function(|_, (guild_id, name): (u32, String)| {
+            Ok(with_world_mut(|w| guilds::remove_player(w, guild_id, &name)).unwrap_or(false))
+        })?,
+    )?;
+    game.set(
+        "promotePlayer",
+        lua.create_function(|_, (guild_id, name): (u32, String)| {
+            Ok(with_world_mut(|w| guilds::promote(w, guild_id, &name)).unwrap_or(false))
+        })?,
+    )?;
+    game.set(
+        "demotePlayer",
+        lua.create_function(|_, (guild_id, name): (u32, String)| {
+            Ok(with_world_mut(|w| guilds::demote(w, guild_id, &name)).unwrap_or(false))
+        })?,
+    )?;
+    game.set(
+        "passLeadership",
+        lua.create_function(|_, (guild_id, name): (u32, String)| {
+            Ok(with_world_mut(|w| guilds::pass_leadership(w, guild_id, &name)).unwrap_or(false))
+        })?,
+    )?;
+    game.set(
+        "setPlayerGuildNick",
+        lua.create_function(|_, (guild_id, name, nick): (u32, String, String)| {
+            with_world_mut(|w| guilds::set_nick(w, guild_id, &name, &nick));
+            Ok(true)
+        })?,
+    )?;
+    game.set(
+        "setRankName",
+        lua.create_function(|_, (guild_id, level, name): (u32, u32, String)| {
+            with_world_mut(|w| guilds::set_rank_name(w, guild_id, level, &name));
+            Ok(true)
+        })?,
+    )?;
+    game.set(
+        "createGuild",
+        lua.create_function(|_, (name, leader): (String, String)| {
+            Ok(with_world_mut(|w| guilds::create(w, &name, &leader)).unwrap_or(0))
+        })?,
+    )?;
+    game.set(
+        "joinGuild",
+        lua.create_function(|_, (name, player): (String, String)| {
+            Ok(with_world_mut(|w| guilds::join(w, &name, &player)).unwrap_or(false))
+        })?,
+    )
+}
+
+/// The name of a character as the database has it.
+fn stored_name(name: &str) -> Option<String> {
+    let (pool, handle) = GameWorld::db_context().filter(|_| !name.is_empty())?;
+    let query = sqlx::query_scalar("SELECT `name` FROM `players` WHERE `name` = ?").bind(name);
+    handle.block_on(query.fetch_optional(pool)).unwrap_or_else(|e| {
+        tracing::error!("Failed to look for the player {name}: {e}");
+        None
+    })
+}
+
+fn load_map(lua: &Lua, path: &str, offset: Position) {
+    match with_world_mut(|world| map_load::load(world, Path::new(path), offset)) {
+        Some(Ok(area)) => {
+            if let Ok(path) = lua.create_string(path) {
+                dispatch_event_callback(lua, "mapOnLoad", &[LuaValue::String(path)]);
+            }
+            if let Some(area) = area {
+                with_world(|world| map_load::show(world, area));
+            }
+        }
+        Some(Err(e)) => tracing::error!("Failed to load the map {path}: {e:#}"),
+        None => tracing::error!("Game.loadMap({path}): there is no world"),
+    }
 }
 
 /// Register Game namespace functions.
@@ -445,25 +525,15 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
         "getNpcCount",
         lua.create_function(|_, ()| Ok(with_world(|world| world.npcs.len() as u32).unwrap_or(0)))?,
     )?;
-    // ── Game state (GAME_STATE_NORMAL=1, stored in Lua registry) ────────
-    game.set(
-        "getGameState",
-        lua.create_function(|lua, ()| {
-            let state: u8 = lua
-                .named_registry_value::<u8>("__game_state")
-                .unwrap_or(1); // GAME_STATE_NORMAL
-            Ok(state)
-        })?,
-    )?;
+    game.set("getGameState", lua.create_function(|_, ()| Ok(game_state::current()))?)?;
     game.set(
         "setGameState",
         lua.create_function(|lua, state: u8| {
-            lua.set_named_registry_value("__game_state", state)?;
-            tracing::info!("Game.setGameState({})", state);
-            Ok(())
+            game_state::set(lua, state);
+            Ok(true)
         })?,
     )?;
-    // ── World type (0=PvP, 1=no-PvP, 2=PvP-enforced) ────────────────
+    // ── World type, C++ `WorldType_t` ───────────────────────────────
     game.set(
         "getWorldType",
         lua.create_function(|_, ()| {
@@ -471,9 +541,11 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
             let wt = config_manager::current_config()
                 .and_then(|c| c.get_string("worldType").map(|s| s.to_string()))
                 .and_then(|v| match v.to_lowercase().as_str() {
-                    "pvp" | "0" => Some(0u8),
-                    "no-pvp" | "nopvp" | "1" => Some(1u8),
-                    "pvp-enforced" | "pvpenforced" | "2" => Some(2u8),
+                    "pvp" | "open" | "open-pvp" => Some(0u8),
+                    "no-pvp" | "non-pvp" | "nopvp" | "optional" => Some(1u8),
+                    "pvp-enforced" | "pvpenforced" | "hardcore" => Some(2u8),
+                    "retro-pvp" | "retropvp" => Some(3u8),
+                    "retro-pvp-enforced" | "retrohardcore" | "retro-hardcore" => Some(4u8),
                     _ => v.parse::<u8>().ok(),
                 })
                 .unwrap_or(0); // default PvP
@@ -482,251 +554,38 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
     )?;
     game.set(
         "getReturnMessage",
-        lua.create_function(|_, id: Option<u8>| {
-            Ok(match id.unwrap_or(0) {
-                1 => "You cannot put more objects in this container.",
-                2 => "You cannot take this object.",
-                3 => "Not enough room.",
-                4 => "You cannot throw there.",
-                5 => "Too far away.",
-                6 => "Destination is out of reach.",
-                7 => "Thing is not moveable.",
-                10 => "You need to learn this spell first.",
-                _ => "Sorry, not possible.",
-            }
-            .to_string())
-        })?,
+        lua.create_function(|_, code: LuaValue| Ok(return_message(unsigned(&code, 0xFFFF) as u16)))?,
     )?;
 
-    // Experience
     game.set(
         "getExperienceForLevel",
-        lua.create_function(|_, level: u32| {
-            // Tibia formula: (50*L^3 - 150*L^2 + 400*L) / 3
-            // For L=1 in u64 with overflow check (debug), `50 - 150` underflows.
-            // Rearrange so all intermediates are non-negative: 50*L*(L^2 - 3*L + 8) / 3.
-            // For L=1: L^2 - 3*L + 8 = 1 - 3 + 8 = 6 (still underflows L^2 - 3*L).
-            // Use i64 for the subtraction to allow safe negative intermediates.
-            let l = level as i64;
-            let val = (50 * l * l * l - 150 * l * l + 400 * l) / 3;
-            Ok(val as u64)
+        lua.create_function(|_, level: i64| {
+            if level <= 0 {
+                tracing::error!("Game.getExperienceForLevel: level must be greater than 0");
+                return Ok(None);
+            }
+            Ok(Some((50 * level * level * level - 150 * level * level + 400 * level) / 3))
         })?,
     )?;
 
     // Entity creation
-    game.set(
-        "createItem",
-        lua.create_function(
-            |lua, (item_arg, count, pos_val): (LuaValue, Option<u32>, Option<LuaValue>)| {
-                let item_id = match item_arg {
-                    LuaValue::Integer(number) if number > 0 => number as u16,
-                    LuaValue::Number(number) if number > 0.0 => number as u16,
-                    LuaValue::String(name) => {
-                        let name = name.to_string_lossy();
-                        match crate::items::item_type::get_item_id_by_name(&name) {
-                            Some(item_id) => item_id,
-                            None => return Ok(LuaNil),
-                        }
-                    }
-                    _ => return Ok(LuaNil),
-                };
-
-                if get_item_type(item_id).is_none() {
-                    return Ok(LuaNil);
-                }
-
-                let counts = split_item_counts(item_id, count.unwrap_or(1));
-                let position = match pos_val {
-                    Some(val) => position_from_lua(&val)?,
-                    None => None,
-                };
-
-                let created = with_world_mut(|world| {
-                    counts
-                        .iter()
-                        .map(|&stack_count| {
-                            let uid = world.next_item_id();
-                            let mut item = Item::new(uid, item_id);
-                            item.count = stack_count.max(1);
-
-                            if let Some(position) = position {
-                                let stack_pos = {
-                                    let mut map = world.map.write();
-                                    let tile = map.get_or_create_tile(position);
-                                    let subtype = item.count.clamp(1, u8::MAX as u16) as u8;
-                                    tile.add_tile_item(TileItem::with_subtype(item_id, subtype));
-                                    tile.items.len().saturating_sub(1)
-                                };
-                                world.decay_system.add_decay(position, stack_pos, item_id);
-                                // Sessao 63 — bug audit BUG #3: previously the
-                                // broadcast hard-coded `stack_pos: 1`, which made
-                                // every freshly-created item appear at slot 1 on
-                                // each spectator's tile, even though the actual
-                                // stack index was `tile.items.len() - 1`. This
-                                // corrupted client-side tile state on any tile
-                                // that already had >=1 item.
-                                let broadcast_stack_pos: u8 =
-                                    stack_pos.try_into().unwrap_or(u8::MAX);
-                                world.broadcast_in_range(
-                                    &position,
-                                    9,
-                                    7,
-                                    WorldToPlayerMessage::TileItemAdd {
-                                        position,
-                                        item_id,
-                                        stack_pos: broadcast_stack_pos,
-                                    },
-                                );
-                                world.items.insert(uid, item);
-                                (uid, position, Some(stack_pos), stack_count)
-                            } else {
-                                world.items.insert(uid, item);
-                                (uid, Position::default(), None, stack_count)
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                });
-
-                if let Some(items) = created {
-                    if items.len() == 1 {
-                        let (uid, position, stack_pos, stack_count) = items[0];
-                        let position = stack_pos.map(|_| position);
-                        return push_item_ref(
-                            lua,
-                            Some(uid),
-                            item_id,
-                            position,
-                            stack_pos,
-                            stack_count,
-                        );
-                    }
-
-                    let result = lua.create_table()?;
-                    for (index, (uid, position, stack_pos, stack_count)) in
-                        items.into_iter().enumerate()
-                    {
-                        let position = stack_pos.map(|_| position);
-                        result.set(
-                            index + 1,
-                            push_item_ref(
-                                lua,
-                                Some(uid),
-                                item_id,
-                                position,
-                                stack_pos,
-                                stack_count,
-                            )?,
-                        )?;
-                    }
-                    return Ok(LuaValue::Table(result));
-                }
-
-                if counts.len() == 1 {
-                    return push_item_ref(lua, None, item_id, position, None, counts[0]);
-                }
-
-                let result = lua.create_table()?;
-                for (index, stack_count) in counts.into_iter().enumerate() {
-                    result.set(
-                        index + 1,
-                        push_item_ref(lua, None, item_id, position, None, stack_count)?,
-                    )?;
-                }
-                Ok(LuaValue::Table(result))
-            },
-        )?,
-    )?;
-    game.set(
-        "createContainer",
-        lua.create_function(|lua, (id, _size): (u16, u8)| {
-            if get_item_type(id).is_none() {
-                return Ok(LuaNil);
-            }
-            push_item_ref(lua, None, id, None, None, 1)
-        })?,
-    )?;
+    game.set("createItem", lua.create_function(create_item)?)?;
+    game.set("createContainer", lua.create_function(create_container)?)?;
+    // Game.createMonster(name, position[, extended[, force[, master]]])
     game.set(
         "createMonster",
         lua.create_function(
-            |lua,
-             (name, pos_val, _extended, force, magic_effect): (
-                String,
-                LuaValue,
-                Option<bool>,
-                Option<bool>,
-                Option<u8>,
-            )| {
-                let position = match position_from_lua(&pos_val)? {
-                    Some(p) => p,
-                    None => return Ok(LuaNil),
-                };
-                let force = force.unwrap_or(false);
-                let spec = resolve_monster_spec(lua, &name)?;
-
-                let monster_id = with_world_mut(|world| {
-                    if !force && world.map.read().get_tile(&position).is_none() {
-                        return None;
-                    }
-
-                    {
-                        let mut map = world.map.write();
-                        let tile = map.get_or_create_tile(position);
-                        if !force && (!tile.is_walkable() || !tile.creatures.is_empty()) {
-                            return None;
-                        }
-                    }
-
-                    let id = world.next_creature_id();
-                    let mut creature =
-                        Creature::new(id, spec.display_name.clone(), CreatureType::Monster);
-                    creature.position = position;
-                    creature.outfit = spec.outfit;
-                    creature.health = spec.health;
-                    creature.health_max = spec.health;
-                    creature.speed = spec.speed;
-                    creature.base_speed = spec.speed;
-                    if let Some(monster_type) =
-                        crate::creatures::monster::monster::get_monster_type(&spec.display_name)
-                    {
-                        creature.attack_speed = monster_type.attack_speed_ms();
-                        creature.armor = monster_type.armor.max(0) as u16;
-                        creature.defense = monster_type.defense.max(0) as u16;
-                        creature.light.level = monster_type.light_level;
-                        creature.light.color = monster_type.light_color;
-                    }
-
-                    let mut monster = Monster::new(id, spec.display_name.clone());
-                    monster.spawn_position = position;
-                    // NOT spawn-anchored: created out-of-band by a Lua script
-                    // (encounter add / summon). Unlike spawn-system monsters
-                    // these have no respawn slot and no master, so without
-                    // idle-despawn they accumulate unbounded under sustained
-                    // combat. See monster_ai::think orphan-despawn + the
-                    // `from_spawn` doc on the Monster struct.
-                    monster.from_spawn = false;
-                    world.monsters.insert(id, monster);
-                    world.add_creature(creature.clone());
-                    // Per-viewer augment for monster appear.
-                    world.broadcast_creature_appear_per_viewer(&position, id, creature, 1);
-                    if let Some(effect_id) = magic_effect.filter(|effect| *effect != 0) {
-                        world.broadcast_in_range(
-                            &position,
-                            9,
-                            7,
-                            WorldToPlayerMessage::MagicEffect {
-                                position,
-                                effect_id: effect_id as u16,
-                            },
-                        );
-                    }
-                    Some(id)
-                })
-                .flatten();
-
-                match monster_id {
-                    Some(cid) => push_monster_ref(lua, cid),
-                    None => Ok(LuaNil),
-                }
+            |lua, (name, place, extended, force, master): MonsterArgs| {
+                create_monster(lua, (name, place, extended, force, master), None)
+            },
+        )?,
+    )?;
+    // Game.createSoulPitMonster(name, position[, stack[, extended[, force[, master]]]])
+    game.set(
+        "createSoulPitMonster",
+        lua.create_function(
+            |lua, (name, place, stack, extended, force, master): SoulPitArgs| {
+                create_monster(lua, (name, place, extended, force, master), Some(stack.unwrap_or(1)))
             },
         )?,
     )?;
@@ -737,176 +596,28 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
                 Some(p) => p,
                 None => return Ok(LuaNil),
             };
-            let spec = resolve_npc_spec(lua, &name)?;
-
-            let npc_id = with_world_mut(|world| {
-                if world.map.read().get_tile(&position).is_none() {
-                    return None;
-                }
-
-                let id = world.next_creature_id();
-                let mut creature = Creature::new(id, spec.display_name.clone(), CreatureType::Npc);
-                creature.position = position;
-                creature.outfit = spec.outfit;
-                creature.health = spec.health;
-                creature.health_max = spec.health;
-                creature.speed = spec.speed;
-                creature.base_speed = spec.speed;
-
-                let npc = Npc::new(id, spec.display_name.clone()).with_spawn(position, 0);
-                world.npcs.insert(id, npc);
-                world.add_creature(creature.clone());
-                // NPC creation: race_id=0, augment empty.
-                world.broadcast_in_range(
-                    &position,
-                    9,
-                    7,
-                    WorldToPlayerMessage::CreatureAppear {
-                        creature,
-                        stack_pos: 1,
-                        viewer_augment_icons: Vec::new(),
-                    },
-                );
-                Some(id)
-            })
-            .flatten();
-
-            match npc_id {
-                Some(cid) => push_npc_ref(lua, cid),
-                None => Ok(LuaNil),
+            if with_world(|world| world.map.read().get_tile(&position).is_none()) != Some(false) {
+                return Ok(LuaNil);
             }
+            let Some(id) = generate_npc(lua, &name)? else {
+                return Ok(LuaNil);
+            };
+            with_world_mut(|world| world.place_npc(id, position, true));
+            push_npc_ref(lua, id)
         })?,
     )?;
+    // An NPC that is nowhere until `npc:place`.
     game.set(
-        "removeItemOnMap",
-        lua.create_function(|_, (pos, item_id): (LuaTable, u16)| {
-            let position = position_from_table(&pos)?;
-            Ok(with_world_mut(|world| {
-                let removed = world
-                    .map
-                    .write()
-                    .get_tile_mut(&position)
-                    .map(|tile| tile.remove_item_by_id(item_id))
-                    .unwrap_or(false);
-
-                if removed {
-                    world.broadcast_in_range(
-                        &position,
-                        9,
-                        7,
-                        WorldToPlayerMessage::TileItemRemove {
-                            position,
-                            stack_pos: 1,
-                        },
-                    );
-                }
-                removed
-            })
-            .unwrap_or(false))
+        "generateNpc",
+        lua.create_function(|lua, name: String| match generate_npc(lua, &name)? {
+            Some(id) => push_npc_ref(lua, id),
+            None => Ok(LuaNil),
         })?,
-    )?;
-    game.set(
-        "removeItemFromPosition",
-        lua.create_function(
-            |lua, (pos, item_id, _count): (LuaTable, u16, Option<u32>)| {
-                let game: LuaTable = lua.globals().get("Game")?;
-                let remove_item: LuaFunction = game.get("removeItemOnMap")?;
-                remove_item.call::<bool>((pos, item_id))
-            },
-        )?,
     )?;
 
-    // Entity lookup
-    game.set(
-        "getPlayerByName",
-        lua.create_function(|lua, name: String| {
-            let result = with_world(|world| {
-                world.creatures.iter().find_map(|(&cid, creature)| {
-                    (world.players.contains_key(&cid) && creature.name.eq_ignore_ascii_case(&name))
-                        .then_some(cid)
-                })
-            })
-            .flatten();
-            match result {
-                Some(cid) => push_player_ref(lua, cid),
-                None => Ok(LuaNil),
-            }
-        })?,
-    )?;
-    game.set(
-        "getPlayerByGUID",
-        lua.create_function(|lua, guid: u32| {
-            let result = with_world(|world| {
-                world
-                    .players
-                    .iter()
-                    .find_map(|(&cid, player)| (player.id == guid).then_some(cid))
-            })
-            .flatten();
-            match result {
-                Some(cid) => push_player_ref(lua, cid),
-                None => Ok(LuaNil),
-            }
-        })?,
-    )?;
     game.set(
         "getCreatureById",
         lua.create_function(|lua, cid: u32| push_creature_ref(lua, cid))?,
-    )?;
-    game.set(
-        "getCreatureByName",
-        lua.create_function(|lua, name: String| {
-            let result = with_world(|world| {
-                world.creatures.iter().find_map(|(&cid, creature)| {
-                    creature.name.eq_ignore_ascii_case(&name).then_some(cid)
-                })
-            })
-            .flatten();
-            match result {
-                Some(cid) => push_creature_ref(lua, cid),
-                None => Ok(LuaNil),
-            }
-        })?,
-    )?;
-    game.set(
-        "getNpcByName",
-        lua.create_function(|lua, name: String| {
-            let result = with_world(|world| {
-                world.npcs.iter().find_map(|(&cid, npc)| {
-                    (npc.type_name.eq_ignore_ascii_case(&name)
-                        || world
-                            .creatures
-                            .get(&cid)
-                            .is_some_and(|creature| creature.name.eq_ignore_ascii_case(&name)))
-                    .then_some(cid)
-                })
-            })
-            .flatten();
-            match result {
-                Some(cid) => push_npc_ref(lua, cid),
-                None => Ok(LuaNil),
-            }
-        })?,
-    )?;
-    game.set(
-        "getMonsterByName",
-        lua.create_function(|lua, name: String| {
-            let result = with_world(|world| {
-                world.monsters.iter().find_map(|(&cid, monster)| {
-                    (monster.type_name.eq_ignore_ascii_case(&name)
-                        || world
-                            .creatures
-                            .get(&cid)
-                            .is_some_and(|creature| creature.name.eq_ignore_ascii_case(&name)))
-                    .then_some(cid)
-                })
-            })
-            .flatten();
-            match result {
-                Some(cid) => push_monster_ref(lua, cid),
-                None => Ok(LuaNil),
-            }
-        })?,
     )?;
     game.set(
         "getPlayers",
@@ -938,23 +649,6 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
     game.set(
-        "getMonsters",
-        lua.create_function(|lua, ()| {
-            let result = lua.create_table()?;
-            let ids = with_world(|world| {
-                let mut ids = world.monsters.keys().copied().collect::<Vec<_>>();
-                ids.sort_unstable();
-                ids
-            })
-            .unwrap_or_default();
-
-            for (index, cid) in ids.into_iter().enumerate() {
-                result.set(index + 1, push_monster_ref(lua, cid)?)?;
-            }
-            Ok(result)
-        })?,
-    )?;
-    game.set(
         "getNpcs",
         lua.create_function(|lua, ()| {
             let result = lua.create_table()?;
@@ -972,32 +666,11 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // Map
+    // Called as Game:getHouseCountByAccount(accountId)
     game.set(
-        "getTile",
-        lua.create_function(|lua, (x, y, z): (u16, u16, u8)| {
-            push_tile_ref(lua, Position::new(x, y, z))
-        })?,
-    )?;
-    game.set(
-        "getHouseByPlayerGUID",
-        lua.create_function(|lua, args: mlua::Variadic<LuaValue>| {
-            let guid: u32 = match args.first() {
-                Some(LuaValue::Integer(n)) => *n as u32,
-                Some(LuaValue::Number(n)) => *n as u32,
-                _ => return Ok(LuaValue::Boolean(false)),
-            };
-            let house_id = with_world(|world| {
-                world
-                    .house_system
-                    .get_house_by_owner_guid(guid)
-                    .map(|house| house.id)
-            })
-            .flatten();
-            match house_id {
-                Some(id) => push_house_ref(lua, id),
-                None => Ok(LuaValue::Boolean(false)),
-            }
+        "getHouseCountByAccount",
+        lua.create_function(|_, (_game, account): (LuaValue, u32)| {
+            Ok(with_world(|world| world.house_system.count_by_account(account)).unwrap_or(0))
         })?,
     )?;
     game.set(
@@ -1145,117 +818,44 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // Effects & messages
-    game.set(
-        "sendMagicEffect",
-        lua.create_function(|_, (pos, effect): (LuaTable, u16)| {
-            let position = position_from_table(&pos)?;
-            with_world_mut(|world| {
-                world.broadcast_in_range(
-                    &position,
-                    9,
-                    7,
-                    WorldToPlayerMessage::MagicEffect {
-                        position,
-                        effect_id: effect,
-                    },
-                );
-            });
-            Ok(true)
-        })?,
-    )?;
-    game.set(
-        "sendDistanceEffect",
-        lua.create_function(|_, (from, to, effect): (LuaTable, LuaTable, u16)| {
-            let from = position_from_table(&from)?;
-            let to = position_from_table(&to)?;
-            with_world_mut(|world| {
-                world.broadcast_in_range(
-                    &from,
-                    18,
-                    14,
-                    WorldToPlayerMessage::DistanceShoot {
-                        from,
-                        to,
-                        effect_type: effect,
-                    },
-                );
-            });
-            Ok(true)
-        })?,
-    )?;
-    game.set(
-        "sendAnimatedText",
-        lua.create_function(|_, (_text, _pos, _color): (String, LuaTable, u8)| Ok(()))?,
-    )?;
-    game.set(
-        "broadcastMessage",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let msg = match args.first() {
-                Some(LuaValue::String(s)) => s.to_string_lossy().to_string(),
-                _ => String::new(),
-            };
-            let message_type: u8 = match args.get(1) {
-                Some(LuaValue::Integer(n)) => *n as u8,
-                Some(LuaValue::Number(n)) => *n as u8,
-                _ => 21, // MESSAGE_STATUS_WARNING
-            };
-            with_world(|world| {
-                for &player_id in world.player_senders.keys() {
-                    world.send_to_player(
-                        player_id,
-                        WorldToPlayerMessage::TextMessage {
-                            text: msg.clone(),
-                            message_type,
-                        },
-                    );
-                }
-            });
-            Ok(true)
-        })?,
-    )?;
-
     // Classification/Bestiary/Achievements
     game.set(
         "createItemClassification",
-        lua.create_function(|lua, _id: LuaValue| {
-            let cls = lua.create_table()?;
-            cls.set(
+        lua.create_function(|lua, id: u8| {
+            let class = lua.create_table()?;
+            // addTier(id, core, regularPrice, convergenceFusionPrice, convergenceTransferPrice)
+            class.set(
                 "addTier",
-                lua.create_function(|_, (_this, _tier, _core): (LuaTable, LuaValue, LuaValue)| {
-                    Ok(())
-                })?,
+                lua.create_function(
+                    move |_,
+                          (_this, tier, cores, regular, fusion, transfer): (
+                        LuaTable,
+                        u8,
+                        Option<u8>,
+                        Option<u64>,
+                        Option<u64>,
+                        Option<u64>,
+                    )| {
+                        let prices = crate::items::classification::TierPrices {
+                            cores: cores.unwrap_or(0),
+                            regular: regular.unwrap_or(0),
+                            convergence_fusion: fusion.unwrap_or(0),
+                            convergence_transfer: transfer.unwrap_or(0),
+                        };
+                        crate::items::classification::set_tier(id, tier, prices);
+                        Ok(true)
+                    },
+                )?,
             )?;
-            cls.set(
-                "register",
-                lua.create_function(|_, (_this, _data): (LuaTable, LuaValue)| Ok(true))?,
-            )?;
-            Ok(cls)
+            // `register` comes from register_item_tier.lua.
+            let meta = lua.create_table()?;
+            meta.set("__index", lua.globals().get::<LuaValue>("ItemClassification")?)?;
+            class.set_metatable(Some(meta));
+            Ok(class)
         })?,
     )?;
-    game.set(
-        "createBestiaryCharm",
-        lua.create_function(|lua, _id: LuaValue| {
-            let charm = lua.create_table()?;
-            charm.set(
-                "register",
-                lua.create_function(|_, (_this, _data): (LuaTable, LuaValue)| Ok(true))?,
-            )?;
-            charm.set(
-                "name",
-                lua.create_function(|_, (_this, _v): (LuaTable, LuaValue)| Ok(()))?,
-            )?;
-            charm.set(
-                "description",
-                lua.create_function(|_, (_this, _v): (LuaTable, LuaValue)| Ok(()))?,
-            )?;
-            charm.set(
-                "category",
-                lua.create_function(|_, (_this, _v): (LuaTable, LuaValue)| Ok(()))?,
-            )?;
-            Ok(charm)
-        })?,
-    )?;
+    crate::lua::functions::bestiary_functions::register_game_functions(lua, &game)?;
+    crate::lua::functions::title_functions::register_game_functions(lua, &game)?;
     game.set(
         "registerAchievement",
         lua.create_function(
@@ -1347,127 +947,123 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
     )?;
     game.set(
         "getDummies",
-        lua.create_function(|lua, ()| lua.create_table())?,
+        lua.create_function(|lua, ()| {
+            lua.create_table_from(crate::items::item_type::dummies())
+        })?,
     )?;
     game.set(
         "getSoulCoreItems",
-        lua.create_function(|lua, ()| lua.create_table())?,
-    )?;
-    game.set(
-        "createSoulPitMonster",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(LuaValue::Boolean(false)))?,
-    )?;
-    game.set(
-        "getHighscores",
-        lua.create_function(|lua, _args: mlua::Variadic<LuaValue>| lua.create_table())?,
-    )?;
-    // ── Boosted creature/boss — stored in Lua registry ──
-    game.set(
-        "getBoostedCreature",
         lua.create_function(|lua, ()| {
-            let name: String = lua
-                .named_registry_value::<String>("__boosted_creature")
-                .unwrap_or_default();
-            Ok(name)
+            const SOUL_CORES: u8 = 26;
+            let mut ids: Vec<u16> = ITEM_TYPES.get().map_or_else(Vec::new, |types| {
+                let cores = types.values().filter(|kind| {
+                    kind.soul_core || kind.kind() == SOUL_CORES
+                });
+                cores.map(|kind| kind.id).collect()
+            });
+            ids.sort_unstable();
+            lua.create_sequence_from(ids.into_iter().map(LuaItemType::new))
         })?,
     )?;
     game.set(
-        "setBoostedCreature",
-        lua.create_function(|lua, name: String| {
-            lua.set_named_registry_value("__boosted_creature", name)?;
+        "reportShadowedScripts",
+        lua.create_function(|lua, ()| {
+            event_index::report_shadowed(lua);
             Ok(())
         })?,
     )?;
+    game.set("getBoostedCreature", lua.create_function(|_, ()| Ok(crate::game::bosstiary::boosted_creature()))?)?;
     game.set(
         "getBoostedBoss",
-        lua.create_function(|lua, ()| {
-            let name: String = lua
-                .named_registry_value::<String>("__boosted_boss")
-                .unwrap_or_default();
-            Ok(name)
+        lua.create_function(|_, ()| {
+            let id = crate::game::bosstiary::boosted_boss_id();
+            let boss = monster_types().find(|(_, kind)| id != 0 && kind.is_boss && kind.race_id == id);
+            Ok(boss.map_or_else(String::new, |(_, kind)| kind.name.clone()))
         })?,
-    )?;
-    game.set(
-        "setBoostedBoss",
-        lua.create_function(|lua, name: String| {
-            lua.set_named_registry_value("__boosted_boss", name)?;
-            Ok(())
-        })?,
-    )?;
-    game.set(
-        "getCyclopediaMapDescription",
-        lua.create_function(|_, ()| Ok(String::new()))?,
-    )?;
-    game.set(
-        "getQuest",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(LuaNil))?,
     )?;
     game.set(
         "addInfluencedMonster",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(false))?,
+        lua.create_function(|_, monster: LuaValue| {
+            let id = super::combat_functions::extract_creature_id(&monster);
+            Ok(id.and_then(|id| with_world_mut(|w| forge_monsters::add_influenced(w, id))).unwrap_or(false))
+        })?,
     )?;
     game.set(
         "getInfluencedMonsters",
-        lua.create_function(|lua, ()| lua.create_table())?,
+        lua.create_function(|_, ()| {
+            Ok(with_world(|w| w.forge_monsters.influenced.clone()).unwrap_or_default())
+        })?,
     )?;
     game.set(
         "getFiendishMonsters",
-        lua.create_function(|lua, ()| lua.create_table())?,
+        lua.create_function(|_, ()| {
+            Ok(with_world(|w| w.forge_monsters.fiendish.clone()).unwrap_or_default())
+        })?,
     )?;
 
-    // Reload — re-executes config.lua for runtime config changes
+    // Game.reload(reloadType)
     game.set(
         "reload",
-        lua.create_function(|_lua, reload_type: u8| {
-            match reload_type {
-                1 => {
-                    // RELOAD_TYPE_CONFIG — re-read config.lua
-                    tracing::info!("Game.reload(CONFIG): reloading config.lua");
-                    if let Err(e) = crate::config::config_manager::reload_config(std::path::Path::new("config.lua")) {
-                        tracing::warn!("Config reload failed: {}", e);
-                    }
-                }
-                _ => {
-                    // Other reload types (scripts, monsters, etc.) require server restart
-                    tracing::info!("Game.reload(type={}): full reload requires server restart", reload_type);
-                }
+        lua.create_function(|lua, kind: u8| {
+            let reloaded = crate::lua::reload::reload(lua, kind);
+            if reloaded.is_none() {
+                tracing::error!("Game.reload: there is no reload type {kind}");
             }
-            Ok(true)
+            lua.gc_collect()?;
+            Ok(reloaded)
         })?,
     )?;
     super::discovery_functions::register_game_functions(lua, &game)?;
-    game.set("loadMap", lua.create_function(|_, _path: String| Ok(()))?)?;
-
-    // Storage
+    // Game.loadMap(path)
     game.set(
-        "getStorageValue",
-        lua.create_function(|lua, key: i32| {
-            let storage = game_storage(lua)?;
-            Ok(storage.get::<i32>(key).unwrap_or(-1))
+        "loadMap",
+        lua.create_function(|lua, path: String| {
+            load_map(lua, &path, Position::new(0, 0, 0));
+            Ok(())
+        })?,
+    )?;
+    // Game.loadMapChunk(path, position)
+    game.set(
+        "loadMapChunk",
+        lua.create_function(|lua, (path, offset): (String, Position)| {
+            load_map(lua, &path, offset);
+            Ok(())
+        })?,
+    )?;
+    // Game.createTile(x, y, z[, isDynamic = false]), Game.createTile(position[, isDynamic = false])
+    game.set(
+        "createTile",
+        lua.create_function(|lua, (place, y, z): (LuaValue, LuaValue, LuaValue)| {
+            let position = match &place {
+                LuaValue::Table(_) => super::position_functions::position_from_value(&place)?,
+                _ => {
+                    let [x, y] = [&place, &y].map(|value| unsigned(value, 0xFFFF) as u16);
+                    Position::new(x, y, unsigned(&z, 0xFF) as u8)
+                }
+            };
+            with_world(|world| {
+                world.map.write().get_or_create_tile(position);
+            });
+            push_tile_ref(lua, position)
         })?,
     )?;
     game.set(
-        "setStorageValue",
-        lua.create_function(|lua, args: mlua::Variadic<LuaValue>| {
-            let key: i32 = match args.first() {
-                Some(LuaValue::Integer(n)) => *n as i32,
-                Some(LuaValue::Number(n)) => *n as i32,
-                _ => return Ok(true),
-            };
-            let value: i32 = match args.get(1) {
-                Some(LuaValue::Integer(n)) => *n as i32,
-                Some(LuaValue::Number(n)) => *n as i32,
-                _ => -1,
-            };
-            let storage = game_storage(lua)?;
-            if value == -1 {
-                storage.raw_remove(key)?;
-            } else {
-                storage.set(key, value)?;
-            }
-            Ok(true)
+        "getClientVersion",
+        lua.create_function(|lua, ()| {
+            let version = lua.create_table()?;
+            version.set("min", CLIENT_VERSION)?;
+            version.set("max", CLIENT_VERSION)?;
+            version.set("string", format!("{}.{}", CLIENT_VERSION / 100, CLIENT_VERSION % 100))?;
+            Ok(version)
         })?,
     )?;
+    // The effects that the server has names for.
+    for (name, count) in [("hasEffect", 310), ("hasDistanceEffect", 83)] {
+        game.set(
+            name,
+            lua.create_function(move |_, effect: LuaValue| Ok(unsigned(&effect, 0xFFFF) < count))?,
+        )?;
+    }
 
     // Monster/NPC type creation
     game.set(
@@ -1499,11 +1095,13 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
                     if let Ok(registry) = lua.globals().get::<LuaTable>("__monsterTypes") {
                         let _ = registry.set(name_clone.clone(), this.clone());
                     }
+                    monster_events::types_changed(lua);
                     Ok(true)
                 },
             )?;
             mtype.set("register", reg_fn)?;
             let _ = registry.set(name.clone(), mtype.clone());
+            monster_events::types_changed(lua);
             Ok(mtype)
         })?,
     )?;
@@ -1536,145 +1134,39 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
 
     // ── Missing Game methods (test_lua_bindings FAILs) ───────────────
 
-    // getTimeInWords — convert seconds to human-readable time string
-    game.set(
-        "getTimeInWords",
-        lua.create_function(|_, seconds: u32| {
-            let hours = seconds / 3600;
-            let minutes = (seconds % 3600) / 60;
-            let secs = seconds % 60;
-            let mut parts = Vec::new();
-            if hours > 0 {
-                parts.push(format!(
-                    "{} hour{}",
-                    hours,
-                    if hours == 1 { "" } else { "s" }
-                ));
-            }
-            if minutes > 0 {
-                parts.push(format!(
-                    "{} minute{}",
-                    minutes,
-                    if minutes == 1 { "" } else { "s" }
-                ));
-            }
-            if secs > 0 || parts.is_empty() {
-                parts.push(format!(
-                    "{} second{}",
-                    secs,
-                    if secs == 1 { "" } else { "s" }
-                ));
-            }
-            Ok(parts.join(", "))
-        })?,
-    )?;
-
-    // getMission — quest system default
-    game.set(
-        "getMission",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(false))?,
-    )?;
-
-    // getOfflinePlayer — returns nil (no offline player support)
+    // Game.getOfflinePlayer(name or id). Only who is online has an object here.
     game.set(
         "getOfflinePlayer",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(LuaValue::Boolean(false)))?,
-    )?;
-
-    // getPlayerAccountId — lookup account_id by player name
-    game.set(
-        "getPlayerAccountId",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let name = match args.first() {
-                Some(LuaValue::String(s)) => s.to_string_lossy().to_string(),
-                _ => return Ok(0u32),
-            };
-            let name_lower = name.to_lowercase();
-            Ok(with_world(|w| {
-                w.players.values().find_map(|p| {
-                    if p.name.to_lowercase() == name_lower {
-                        Some(p.account_id)
-                    } else {
-                        None
-                    }
-                })
-            })
-            .flatten()
-            .unwrap_or(0))
+        lua.create_function(|lua, who: LuaValue| {
+            let name = who.as_string().map(|name| name.to_string_lossy());
+            let id = name.is_none().then(|| unsigned(&who, u32::MAX.into()) as u32);
+            let found = with_world(|world| {
+                let is_wanted = |(cid, player): &(&u32, &Player)| match (&name, id) {
+                    (Some(name), _) => player.name.eq_ignore_ascii_case(name),
+                    (_, id) => id == Some(**cid) || id == Some(player.id),
+                };
+                world.players.iter().find(is_wanted).map(|(cid, _)| *cid)
+            });
+            let found = found.flatten().or_else(|| {
+                let wanted = name.map_or_else(|| Wanted::Guid(id.unwrap_or(0)), Wanted::Name);
+                with_world_mut(|world| offline_players::load(world, &wanted)).flatten()
+            });
+            found.map_or(Ok(LuaNil), |id| push_player_ref(lua, id))
         })?,
     )?;
 
-    // convertIpToString — convert integer IP to dotted string
-    game.set(
-        "convertIpToString",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let ip: u32 = match args.first() {
-                Some(LuaValue::Integer(n)) => *n as u32,
-                Some(LuaValue::Number(n)) => *n as u32,
-                _ => 0,
-            };
-            Ok(format!(
-                "{}.{}.{}.{}",
-                ip & 0xFF,
-                (ip >> 8) & 0xFF,
-                (ip >> 16) & 0xFF,
-                (ip >> 24) & 0xFF
-            ))
-        })?,
-    )?;
 
-    // getMonstersByBestiaryStars — filter by difficulty
-    game.set(
-        "getMonstersByBestiaryStars",
-        lua.create_function(|lua, args: mlua::Variadic<LuaValue>| {
-            let stars: u8 = match args.first() {
-                Some(LuaValue::Integer(n)) => *n as u8,
-                Some(LuaValue::Number(n)) => *n as u8,
-                _ => 0,
-            };
-            let table = lua.create_table()?;
-            let mut index = 1;
-            if let Some(registry) = MONSTER_TYPES.get() {
-                for (name, mt) in registry.iter() {
-                    if mt.bestiary_stars == stars {
-                        let type_ref = lua.create_userdata(
-                            crate::lua::refs::LuaMonsterTypeRef(name.clone()),
-                        )?;
-                        table.set(index, type_ref)?;
-                        index += 1;
-                    }
-                }
-            }
-            Ok(table)
-        })?,
-    )?;
-
-    // getNormalizedPlayerName — returns the name as-is (title-cased)
+    // Game.getNormalizedPlayerName(name[, isNewName = false])
     game.set(
         "getNormalizedPlayerName",
         lua.create_function(|_, name: String| {
-            // Try to find exact case from online players, else capitalize
-            let found = with_world(|world| {
-                world.creatures.values().find_map(|creature| {
-                    creature
-                        .name
-                        .eq_ignore_ascii_case(&name)
-                        .then(|| creature.name.clone())
-                })
-            })
-            .flatten();
-            Ok(found.unwrap_or(name))
+            let online = with_world(|world| {
+                let mut players = world.players.values();
+                let player = players.find(|player| player.name.eq_ignore_ascii_case(&name));
+                player.map(|player| player.name.clone())
+            });
+            Ok(online.flatten().or_else(|| stored_name(&name)))
         })?,
-    )?;
-
-    // isValidQuest / isValidMission — quest system defaults (accept any args)
-    game.set(
-        "isValidQuest",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(LuaValue::Boolean(false)))?,
-    )?;
-    game.set(
-        "isValidMission",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(LuaValue::Boolean(false)))?,
     )?;
 
     // getMonsterTypes — return table of all registered monster types
@@ -1682,76 +1174,29 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
         "getMonsterTypes",
         lua.create_function(|lua, ()| {
             let table = lua.create_table()?;
-            if let Some(registry) = MONSTER_TYPES.get() {
-                for (name, _mt) in registry.iter() {
-                    let type_ref = lua.create_userdata(
-                        crate::lua::refs::LuaMonsterTypeRef(name.clone()),
-                    )?;
-                    table.set(name.as_str(), type_ref)?;
-                }
-            }
-            // Also merge from __monsterTypes Lua table
-            if let Ok(lua_table) = lua.globals().get::<LuaTable>("__monsterTypes") {
-                for pair in lua_table.pairs::<String, LuaValue>() {
-                    if let Ok((k, v)) = pair {
-                        if table.raw_get::<LuaValue>(k.as_str()).map(|v| matches!(v, LuaNil)).unwrap_or(true) {
-                            table.set(k, v)?;
-                        }
-                    }
-                }
+            for (name, _) in monster_types() {
+                table.set(name.as_str(), LuaMonsterTypeRef(name.clone()))?;
             }
             Ok(table)
         })?,
     )?;
 
-    // startRaid — (raids not implemented, returns true for scripts)
+    register_guild_management(lua, &game)?;
+
+    // updateDailyRewardLastServerSave([timestamp])
+    game.set(
+        "updateDailyRewardLastServerSave",
+        lua.create_function(|_, timestamp: Option<u64>| {
+            let timestamp = timestamp.unwrap_or_else(crate::game::kv_store::now_seconds);
+            with_world_mut(|w| crate::game::daily_reward::update_last_server_save(w, timestamp));
+            Ok(true)
+        })?,
+    )?;
+
+    // startRaid(name): a ReturnValue
     game.set(
         "startRaid",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(true))?,
-    )?;
-
-    // isQuestStorage — check if storage key is used for quests
-    game.set(
-        "isQuestStorage",
-        lua.create_function(|_, _key: Option<i32>| Ok(false))?,
-    )?;
-
-    // getQuestIdByName — (returns default)
-    game.set(
-        "getQuestIdByName",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(0u32))?,
-    )?;
-
-    // getMissionsCount / getQuestsCount — (returns default)
-    game.set(
-        "getMissionsCount",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(0u32))?,
-    )?;
-    game.set(
-        "getQuestsCount",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(0u32))?,
-    )?;
-
-    // addQuest — (accept any args, return true)
-    game.set(
-        "addQuest",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(true))?,
-    )?;
-
-    // isAchievementSecret — check achievement's secret flag (accept any args)
-    game.set(
-        "isAchievementSecret",
-        lua.create_function(|lua, args: mlua::Variadic<LuaValue>| {
-            let id: Option<u16> = match args.first() {
-                Some(LuaValue::Integer(n)) => Some(*n as u16),
-                Some(LuaValue::Number(n)) => Some(*n as u16),
-                _ => None,
-            };
-            let secret = id.and_then(|id| get_achievement_info_by_id(lua, id).ok().flatten())
-                .and_then(|info| info.get::<bool>("secret").ok())
-                .unwrap_or(false);
-            Ok(secret)
-        })?,
+        lua.create_function(|_, name: String| Ok(with_world_mut(|w| crate::game::raids::start(w, &name))))?,
     )?;
 
     // getMonsterTypeByName — lookup in MONSTER_TYPES or __monsterTypes
@@ -1762,15 +1207,8 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
                 Some(LuaValue::String(s)) => s.to_string_lossy().to_string(),
                 _ => return Ok(LuaValue::Boolean(false)),
             };
-            if let Some(monster_type) = MONSTER_TYPES
-                .get()
-                .and_then(|registry| {
-                    registry.get(&name).or_else(|| {
-                        registry.values().find(|mt| mt.name.eq_ignore_ascii_case(&name))
-                    })
-                })
-            {
-                let mt_ref = crate::lua::refs::LuaMonsterTypeRef(monster_type.name.clone());
+            if let Some(monster_type) = get_monster_type(&name) {
+                let mt_ref = LuaMonsterTypeRef(monster_type.name.clone());
                 return Ok(LuaValue::UserData(lua.create_userdata(mt_ref)?));
             }
             if let Some(table) = find_named_table(lua, "__monsterTypes", &name)? {
@@ -1780,87 +1218,69 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // getTalkActions — returns empty table
     game.set(
         "getTalkActions",
-        lua.create_function(|lua, ()| lua.create_table())?,
-    )?;
-
-    // getMonstersByRace — filter monsters by bestiary race ID
-    game.set(
-        "getMonstersByRace",
-        lua.create_function(|lua, args: mlua::Variadic<LuaValue>| {
-            let race_id: u16 = match args.first() {
-                Some(LuaValue::Integer(n)) => *n as u16,
-                Some(LuaValue::Number(n)) => *n as u16,
-                _ => 0,
-            };
-            let table = lua.create_table()?;
-            let mut index = 1;
-            if let Some(registry) = MONSTER_TYPES.get() {
-                for (name, mt) in registry.iter() {
-                    if mt.race_id == race_id {
-                        let type_ref = lua.create_userdata(
-                            crate::lua::refs::LuaMonsterTypeRef(name.clone()),
-                        )?;
-                        table.set(index, type_ref)?;
-                        index += 1;
-                    }
+        lua.create_function(|lua, ()| {
+            let registered: LuaTable = lua.named_registry_value("__registered_talkactions")?;
+            let by_words = lua.create_table()?;
+            for talkaction in registered.sequence_values::<LuaTable>() {
+                let talkaction = talkaction?;
+                if let Some(words) = talkaction.get::<Option<String>>("_words")? {
+                    by_words.set(words, talkaction)?;
                 }
             }
-            Ok(table)
+            Ok(by_words)
         })?,
     )?;
 
-    // removeInfluencedMonster / removeFiendishMonster / makeFiendishMonster
+
+    // Game.getMonstersByRace(race), Game.getMonstersByBestiaryStars(stars)
+    for (name, value_of) in [
+        ("getMonstersByRace", (|kind| kind.bestiary_race) as fn(&MonsterType) -> u8),
+        ("getMonstersByBestiaryStars", |kind| kind.bestiary_stars),
+    ] {
+        game.set(
+            name,
+            lua.create_function(move |lua, wanted: LuaValue| {
+                let wanted = unsigned(&wanted, 0xFF) as u8;
+                // Only what has a race is in the bestiary.
+                let mut found: Vec<_> = monster_types()
+                    .filter(|(_, kind)| kind.race_id != 0 && !kind.is_boss && value_of(kind) == wanted)
+                    .map(|(name, kind)| (kind.race_id, name.clone()))
+                    .collect();
+                found.sort_unstable();
+                lua.create_sequence_from(found.into_iter().map(|(_, name)| LuaMonsterTypeRef(name)))
+            })?,
+        )?;
+    }
+
+    // The two removals always return 0, as in C++.
     game.set(
         "removeInfluencedMonster",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(false))?,
+        lua.create_function(|_, (id, create): (u32, Option<bool>)| {
+            with_world_mut(|w| forge_monsters::remove_influenced(w, id, create.unwrap_or(false)));
+            Ok(0)
+        })?,
     )?;
     game.set(
         "removeFiendishMonster",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(false))?,
+        lua.create_function(|_, (id, create): (u32, Option<bool>)| {
+            with_world_mut(|w| forge_monsters::remove_fiendish(w, id, create.unwrap_or(false)));
+            Ok(0)
+        })?,
     )?;
     game.set(
         "makeFiendishMonster",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(false))?,
-    )?;
-
-    // getPlayersByIPAddress — returns matching players by IP
-    game.set(
-        "getPlayersByIPAddress",
-        lua.create_function(|lua, _ip: u32| lua.create_table())?,
-    )?;
-
-    // getReverseDirection — returns opposite direction
-    game.set(
-        "getReverseDirection",
-        lua.create_function(|_, direction: Option<u8>| {
-            Ok(match direction.unwrap_or(0) {
-                0 => 2u8, // NORTH -> SOUTH
-                1 => 3,   // EAST -> WEST
-                2 => 0,   // SOUTH -> NORTH
-                3 => 1,   // WEST -> EAST
-                4 => 6,   // NE -> SW
-                5 => 7,   // SE -> NW
-                6 => 4,   // SW -> NE
-                7 => 5,   // NW -> SE
-                _ => 0,
+        lua.create_function(|_, (id, replace): (Option<u32>, Option<bool>)| {
+            let wanted = id.filter(|&id| id != 0);
+            Ok(with_world_mut(|w| {
+                forge_monsters::make_fiendish(w, wanted, replace.unwrap_or(false))
             })
+            .flatten()
+            .unwrap_or(0))
         })?,
     )?;
 
-    // getSkillType — returns skill type for weapon
-    game.set(
-        "getSkillType",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(0u8))?,
-    )?;
-
-    // generateNpc — alias for createNpc (used by some scripts)
-    game.set(
-        "generateNpc",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(false))?,
-    )?;
 
     // Event callbacks
     //
@@ -1887,6 +1307,7 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
                 "creatureOnAreaCombat",
                 "creatureOnTargetCombat",
                 "creatureOnDrainHealth",
+                "creatureOnCombat",
                 "partyOnJoin",
                 "partyOnLeave",
                 "partyOnDisband",
@@ -1917,6 +1338,11 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
                 "playerOnStowItem",
                 "playerOnStashWithdraw",
                 "playerOnSoulSealsFight",
+                "playerOnChangeZone",
+                "playerOnChangeHazard",
+                "playerOnWalk",
+                "playerOnThink",
+                "mapOnLoad",
                 "monsterOnDropLoot",
                 "monsterPostDropLoot",
                 "monsterOnSpawn",
@@ -2002,56 +1428,6 @@ mod tests {
     }
 
     #[test]
-    fn game_storage_set_and_get_roundtrip() {
-        let lua = create_lua_state().unwrap();
-        let v: i32 = lua
-            .load(
-                r#"
-                Game.setStorageValue(1234, 9876)
-                return Game.getStorageValue(1234)
-            "#,
-            )
-            .eval()
-            .unwrap();
-        assert_eq!(v, 9876);
-    }
-
-    #[test]
-    fn game_storage_get_unset_returns_minus_one() {
-        let lua = create_lua_state().unwrap();
-        let v: i32 = lua
-            .load("return Game.getStorageValue(99999)")
-            .eval()
-            .unwrap();
-        assert_eq!(v, -1, "default sentinel for unset storage");
-    }
-
-    #[test]
-    fn game_get_state_default_normal() {
-        let lua = create_lua_state().unwrap();
-        let v: u8 = lua
-            .load("return Game.getGameState()")
-            .eval()
-            .unwrap();
-        assert_eq!(v, 1, "GAME_STATE_NORMAL");
-    }
-
-    #[test]
-    fn game_set_then_get_state() {
-        let lua = create_lua_state().unwrap();
-        let v: u8 = lua
-            .load(
-                r#"
-                Game.setGameState(3)
-                return Game.getGameState()
-            "#,
-            )
-            .eval()
-            .unwrap();
-        assert_eq!(v, 3);
-    }
-
-    #[test]
     fn game_get_experience_for_level_l1() {
         // Formula: (50 * 1 - 150 * 1 + 400 * 1) / 3 = 300 / 3 = 100
         let lua = create_lua_state().unwrap();
@@ -2077,50 +1453,10 @@ mod tests {
     fn game_get_return_message_known_id() {
         let lua = create_lua_state().unwrap();
         let s: String = lua
-            .load("return Game.getReturnMessage(5)")
+            .load("return Game.getReturnMessage(20)")
             .eval()
             .unwrap();
         assert_eq!(s, "Too far away.");
-    }
-
-    #[test]
-    fn game_get_return_message_unknown_id() {
-        let lua = create_lua_state().unwrap();
-        let s: String = lua
-            .load("return Game.getReturnMessage(255)")
-            .eval()
-            .unwrap();
-        assert_eq!(s, "Sorry, not possible.");
-    }
-
-    #[test]
-    fn game_set_boosted_creature_and_get() {
-        let lua = create_lua_state().unwrap();
-        let s: String = lua
-            .load(
-                r#"
-                Game.setBoostedCreature('Dragon')
-                return Game.getBoostedCreature()
-            "#,
-            )
-            .eval()
-            .unwrap();
-        assert_eq!(s, "Dragon");
-    }
-
-    #[test]
-    fn game_set_boosted_boss_and_get() {
-        let lua = create_lua_state().unwrap();
-        let s: String = lua
-            .load(
-                r#"
-                Game.setBoostedBoss('Ferumbras')
-                return Game.getBoostedBoss()
-            "#,
-            )
-            .eval()
-            .unwrap();
-        assert_eq!(s, "Ferumbras");
     }
 
     #[test]

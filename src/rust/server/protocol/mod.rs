@@ -14,6 +14,7 @@
 //! - login.rs         → HTTP login protocol
 //! - status.rs        → Status protocol
 
+pub mod character_load;
 pub mod game;
 pub mod game_loop;
 pub mod login;

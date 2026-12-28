@@ -12,6 +12,8 @@
 pub mod opcodes;
 pub mod parse;
 pub mod send;
+pub mod skills;
+pub mod task_board;
 pub mod view_context;
 
 pub use opcodes::{ClientOpcodes, ServerOpcodes};

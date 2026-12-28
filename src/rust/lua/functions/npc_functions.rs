@@ -7,7 +7,10 @@
 //!
 //! Npc: userdata de instancia com metodos chamados pelo npclib (say, turnToCreature, etc.)
 
-use crate::creatures::npc::npc::Npc;
+use crate::creatures::monster::monster::RespawnType;
+use crate::game::npc_events::dialog_option_id;
+use crate::game::world_clock;
+use crate::lua::refs::{creature_id_of, lua_value_to_pos};
 use mlua::prelude::*;
 
 pub fn register_npc(lua: &Lua) -> LuaResult<()> {
@@ -23,6 +26,37 @@ pub fn register_npc(lua: &Lua) -> LuaResult<()> {
 // Todos os setters aceitam LuaValue e funcionam como getter/setter.
 // revscriptsys.lua cria wrappers getName()/setName() que chamam name(self)
 // sem segundo argumento — por isso val precisa ser Option/LuaValue.
+/// Script fields of an NPC type, at the index of their `NPCS_EVENT_*`.
+const EVENTS: [&str; 10] = [
+    "",
+    "onThink",
+    "onAppear",
+    "onDisappear",
+    "onMove",
+    "onSay",
+    "onBuyItem",
+    "onSellItem",
+    "onCheckItem",
+    "onCloseChannel",
+];
+
+/// A list of the type, created when it is the first time.
+fn list(lua: &Lua, kind: &LuaTable, name: &str) -> LuaResult<LuaTable> {
+    if let Some(list) = kind.raw_get::<Option<LuaTable>>(name)? {
+        return Ok(list);
+    }
+    let list = lua.create_table()?;
+    kind.raw_set(name, list.clone())?;
+    Ok(list)
+}
+
+fn dialog_option(lua: &Lua, id: u8, text: &str) -> LuaResult<LuaTable> {
+    let option = lua.create_table()?;
+    option.set("id", id)?;
+    option.set("text", text)?;
+    Ok(option)
+}
+
 fn register_npc_type_class(lua: &Lua) -> LuaResult<()> {
     let nt = lua.create_table()?;
 
@@ -94,6 +128,8 @@ fn register_npc_type_class(lua: &Lua) -> LuaResult<()> {
         ("respawnTypeIsUnderground", "_respawnTypeIsUnderground"),
         ("soundSpeedTicks", "_soundSpeedTicks"),
         ("soundChance", "_soundChance"),
+        ("yellSpeedTicks", "_yellSpeedTicks"),
+        ("yellChance", "_yellChance"),
         ("currency", "_currency"),
     ];
     for (method_name, field_name) in simple_setters {
@@ -105,7 +141,7 @@ fn register_npc_type_class(lua: &Lua) -> LuaResult<()> {
                     Ok(this.raw_get::<LuaValue>(field.as_str()).unwrap_or(LuaNil))
                 } else {
                     this.raw_set(field.as_str(), val)?;
-                    Ok(LuaNil)
+                    Ok(LuaValue::Boolean(true))
                 }
             })?,
         )?;
@@ -173,6 +209,8 @@ fn register_npc_type_class(lua: &Lua) -> LuaResult<()> {
                     .raw_get::<LuaTable>("_voices")
                     .unwrap_or_else(|_| lua.create_table().unwrap());
                 let v = lua.create_table()?;
+                this.raw_set("_yellSpeedTicks", interval.clone())?;
+                this.raw_set("_yellChance", chance.clone())?;
                 v.set("text", text)?;
                 v.set("interval", interval)?;
                 v.set("chance", chance)?;
@@ -212,63 +250,66 @@ fn register_npc_type_class(lua: &Lua) -> LuaResult<()> {
     )?;
 
     // ── NpcType getter/setter methods (less common but used by some scripts) ──
-    // addDialogOptions — stores dialog data on NpcType table
+    // addDialogOption(id, text) — a button of the conversation
+    nt.set(
+        "addDialogOption",
+        lua.create_function(|lua, (this, id, text): (LuaTable, u8, String)| {
+            if id == 0 || text.is_empty() {
+                return Ok(None);
+            }
+            list(lua, &this, "_dialogOptions")?.raw_push(dialog_option(lua, id, &text)?)?;
+            Ok(Some(true))
+        })?,
+    )?;
+    // addDialogOptions("trade", "passage", ...) — the known ones by their text
     nt.set(
         "addDialogOptions",
-        lua.create_function(|lua, (this, options): (LuaTable, LuaValue)| {
-            let dialogs: LuaTable = this
-                .raw_get::<LuaTable>("_dialogOptions")
-                .unwrap_or_else(|_| lua.create_table().unwrap());
-            dialogs.raw_set(dialogs.raw_len() + 1, options)?;
-            this.raw_set("_dialogOptions", dialogs)?;
-            Ok(LuaNil)
-        })?,
-    )?;
-    // attack — getter/setter for attack config
-    nt.set(
-        "attack",
-        lua.create_function(|_, (this, val): (LuaTable, LuaValue)| {
-            if val == LuaNil {
-                Ok(this.raw_get::<LuaValue>("_attack").unwrap_or(LuaNil))
-            } else {
-                this.raw_set("_attack", val)?;
-                Ok(LuaNil)
+        lua.create_function(|lua, (this, options): (LuaTable, mlua::Variadic<String>)| {
+            let dialogs = list(lua, &this, "_dialogOptions")?;
+            for (index, text) in options.iter().enumerate().filter(|(_, text)| !text.is_empty()) {
+                let id = dialog_option_id(text).unwrap_or(20 + index as u8);
+                dialogs.raw_push(dialog_option(lua, id, text)?)?;
             }
+            Ok(true)
         })?,
     )?;
-    // setDescription — stores description on NpcType table
+    for (method, field) in
+        [("getSounds", "_sounds"), ("getVoices", "_voices"), ("getCreatureEvents", "_events")]
+    {
+        nt.set(method, lua.create_function(move |lua, this: LuaTable| list(lua, &this, field))?)?;
+    }
     nt.set(
-        "setDescription",
-        lua.create_function(|_, (this, desc): (LuaTable, LuaValue)| {
-            this.raw_set("_description", desc)?;
-            Ok(LuaNil)
+        "canSpawn",
+        lua.create_function(|_, (this, position): (LuaTable, LuaValue)| {
+            let respawn = RespawnType {
+                period: this.raw_get("_respawnTypePeriod").unwrap_or(0),
+                underground: this.raw_get("_respawnTypeIsUnderground").unwrap_or(false),
+            };
+            let position = lua_value_to_pos(&position).unwrap_or_default();
+            Ok(respawn.allows(position, world_clock::is_day()))
         })?,
     )?;
-    // range — getter/setter for interaction range
+    // The script goes to the event of `eventType`, whatever the method.
     nt.set(
-        "range",
-        lua.create_function(|_, (this, val): (LuaTable, LuaValue)| {
-            if val == LuaNil {
-                Ok(this.raw_get::<LuaValue>("_range").unwrap_or(LuaNil))
-            } else {
-                this.raw_set("_range", val)?;
-                Ok(LuaNil)
-            }
+        "eventType",
+        lua.create_function(|_, (this, event): (LuaTable, usize)| {
+            this.raw_set("_eventType", event)?;
+            Ok(true)
         })?,
     )?;
-    // time — getter/setter for time-based availability
-    nt.set(
-        "time",
-        lua.create_function(|_, (this, val): (LuaTable, LuaValue)| {
-            if val == LuaNil {
-                Ok(this.raw_get::<LuaValue>("_time").unwrap_or(LuaNil))
-            } else {
-                this.raw_set("_time", val)?;
-                Ok(LuaNil)
-            }
-        })?,
-    )?;
-
+    for name in &EVENTS[1..] {
+        nt.set(
+            *name,
+            lua.create_function(|_, (this, script): (LuaTable, LuaFunction)| {
+                let event = this.raw_get::<Option<usize>>("_eventType")?.unwrap_or(0);
+                let Some(event) = EVENTS.get(event).filter(|event| !event.is_empty()) else {
+                    return Ok(false);
+                };
+                this.raw_set(*event, script)?;
+                Ok(true)
+            })?,
+        )?;
+    }
     // Registrar como global
     lua.globals().set("NpcType", nt)?;
 
@@ -367,292 +408,12 @@ fn register_shop_class(lua: &Lua) -> LuaResult<()> {
     Ok(())
 }
 
-// ── Npc userdata (metodos de instancia) ────────────────────────────────────
+/// Metatable for `rawgetmetatable("Npc")`. The instances are `LuaNpcRef`.
 fn register_npc_instance(lua: &Lua) -> LuaResult<()> {
-    lua.register_userdata_type::<Npc>(|reg| {
-        reg.add_method("getId", |_, npc, ()| Ok(npc.creature_id));
-        reg.add_method("getName", |_, npc, ()| Ok(npc.type_name.clone()));
-        reg.add_method("getType", |_, npc, ()| Ok(npc.type_name.clone()));
-        reg.add_method("getSpawnPosition", |lua, npc, ()| {
-            let pos = lua.create_table()?;
-            pos.set("x", npc.spawn_position.x)?;
-            pos.set("y", npc.spawn_position.y)?;
-            pos.set("z", npc.spawn_position.z)?;
-            Ok(pos)
-        });
-        reg.add_method("getPosition", |lua, npc, ()| {
-            let pos = lua.create_table()?;
-            pos.set("x", npc.spawn_position.x)?;
-            pos.set("y", npc.spawn_position.y)?;
-            pos.set("z", npc.spawn_position.z)?;
-            Ok(pos)
-        });
-        reg.add_method("getFocus", |_, npc, ()| Ok(npc.focus_creature));
-        reg.add_method("getShopItemCount", |_, npc, ()| Ok(npc.shop_items.len()));
-
-        // Metodos de interacao NPC-Player (usados pelo npclib)
-        // C++: Npc::say(text, talkType, target?) -> Spectators::find with
-        // Map::maxClientViewportX/Y (default 8x6 → 9x7 visible) for normal
-        // talk, but YELL uses a 18-tile radius (Map::maxViewportX*2).
-        reg.add_method("say", |_, npc, args: mlua::Variadic<LuaValue>| {
-            use crate::lua::world_bridge::with_world_mut;
-
-            let text = args
-                .first()
-                .and_then(|v| match v {
-                    LuaValue::String(s) => s.to_str().ok().map(|s| s.to_string()),
-                    _ => None,
-                })
-                .unwrap_or_default();
-
-            // Bug fix: previously hardcoded TALKTYPE_NPC (0x0E) and ignored the
-            // optional messageType / target args — Lua scripts using TALKTYPE_
-            // _MONSTER_YELL or private NPC channels were silently downgraded.
-            let speak_type = args
-                .get(1)
-                .and_then(|v| match v {
-                    LuaValue::Integer(n) => Some(*n as u8),
-                    LuaValue::Number(n) => Some(*n as u8),
-                    _ => None,
-                })
-                .unwrap_or(0x0E); // TALKTYPE_NPC default
-
-            let _target_id = args.get(2).and_then(|v| match v {
-                LuaValue::Integer(n) => Some(*n as u32),
-                LuaValue::Number(n) => Some(*n as u32),
-                _ => None,
-            });
-
-            // YELL range: 18 tiles (C++ Map::maxViewportX = 8 * 2 = 16+; clamps
-            // around 18). Normal NPC talk = 9x7 viewport.
-            const TALKTYPE_MONSTER_YELL: u8 = 0x18;
-            let (range_x, range_y) = if speak_type == TALKTYPE_MONSTER_YELL {
-                (18, 18)
-            } else {
-                (9, 7)
-            };
-
-            let cid = npc.creature_id;
-            let name = npc.type_name.clone();
-            with_world_mut(|w| {
-                if let Some(cr) = w.creatures.get(&cid) {
-                    let pos = cr.position;
-                    w.broadcast_in_range(
-                        &pos,
-                        range_x,
-                        range_y,
-                        crate::game::game::WorldToPlayerMessage::CreatureSay {
-                            creature_id: cid,
-                            name: name.clone(),
-                            level: 0,
-                            speak_type,
-                            position: pos,
-                            text: text.clone(),
-                        },
-                    );
-                }
-            });
-            Ok(())
-        });
-        reg.add_method("isInteractingWithPlayer", |_, npc, player: LuaValue| {
-            let player_id = match &player {
-                LuaValue::Integer(n) => Some(*n as u32),
-                LuaValue::Number(n) => Some(*n as u32),
-                _ => None,
-            };
-            Ok(player_id
-                .map(|pid| npc.player_interactions.contains_key(&pid))
-                .unwrap_or(false))
-        });
-        reg.add_method_mut(
-            "setPlayerInteraction",
-            |_, npc, (player, event): (LuaValue, LuaValue)| {
-                let player_id = match &player {
-                    LuaValue::Integer(n) => Some(*n as u32),
-                    LuaValue::Number(n) => Some(*n as u32),
-                    _ => None,
-                };
-                let topic = match &event {
-                    LuaValue::Integer(n) => *n as u16,
-                    LuaValue::Number(n) => *n as u16,
-                    _ => 0,
-                };
-                if let Some(pid) = player_id {
-                    npc.set_player_interaction(pid, topic);
-                }
-                Ok(())
-            },
-        );
-        reg.add_method_mut("removePlayerInteraction", |_, npc, player: LuaValue| {
-            let player_id = match &player {
-                LuaValue::Integer(n) => Some(*n as u32),
-                LuaValue::Number(n) => Some(*n as u32),
-                _ => None,
-            };
-            if let Some(pid) = player_id {
-                npc.remove_player_interaction(pid);
-            }
-            Ok(())
-        });
-        // turnToCreature — calculate direction toward creature and broadcast turn.
-        // Mirrors C++ Creature::turnToCreature (creature.cpp:1755).
-        // Bug fix: previously the calculated `_dir` was discarded (dead code)
-        // and no broadcast was issued, so NPC never visibly turned to face the
-        // player.
-        reg.add_method_mut(
-            "turnToCreature",
-            |_, npc, (creature_arg, _complete): (LuaValue, Option<bool>)| {
-                use crate::lua::world_bridge::{with_world, with_world_mut};
-                use crate::utils::definitions::Direction;
-
-                // Extract target position from creature userdata, table, or id.
-                let target_pos = match &creature_arg {
-                    LuaValue::Table(t) => Some(crate::utils::definitions::Position::new(
-                        t.get::<u16>("x").unwrap_or(0),
-                        t.get::<u16>("y").unwrap_or(0),
-                        t.get::<u8>("z").unwrap_or(7),
-                    )),
-                    _ => {
-                        let cid = match &creature_arg {
-                            LuaValue::Integer(n) => Some(*n as u32),
-                            LuaValue::Number(n) => Some(*n as u32),
-                            _ => None,
-                        };
-                        cid.and_then(|id| {
-                            with_world(|w| w.creatures.get(&id).map(|c| c.position)).flatten()
-                        })
-                    }
-                };
-
-                let Some(target) = target_pos else {
-                    return Ok(true);
-                };
-
-                let npc_pos = npc.current_position;
-                // C++: dx = Position::getOffsetX(position, creaturePos) = pos.x - creaturePos.x.
-                let dx = npc_pos.x as i32 - target.x as i32;
-                let dy = npc_pos.y as i32 - target.y as i32;
-                if dx == 0 && dy == 0 {
-                    return Ok(true);
-                }
-
-                // C++ Creature::turnToCreature: tan = dy / dx (with dx==0 → 10).
-                let tan = if dx != 0 {
-                    dy as f32 / dx as f32
-                } else {
-                    10.0
-                };
-                let dir = if tan.abs() < 1.0 {
-                    if dx > 0 {
-                        Direction::West
-                    } else {
-                        Direction::East
-                    }
-                } else if dy > 0 {
-                    Direction::North
-                } else {
-                    Direction::South
-                };
-
-                let cid = npc.creature_id;
-                // Apply direction to underlying Creature (Npc struct itself does
-                // not own direction — the shared Creature in world.creatures does).
-                with_world_mut(|w| {
-                    if let Some(creature) = w.creatures.get_mut(&cid) {
-                        creature.direction = dir;
-                    }
-                    // Broadcast 0x6D CreatureTurn to spectators in 9x7 range.
-                    w.broadcast_in_range(
-                        &npc_pos,
-                        9,
-                        7,
-                        crate::game::game::WorldToPlayerMessage::CreatureTurn {
-                            creature_id: cid,
-                            position: npc_pos,
-                            direction: dir,
-                            stack_pos: 1,
-                        },
-                    );
-                });
-                Ok(true)
-            },
-        );
-        reg.add_method("isMerchant", |_, npc, ()| Ok(!npc.shop_items.is_empty()));
-        reg.add_method(
-            "isInTalkRange",
-            |_, npc, (pos_arg, range): (LuaValue, Option<u32>)| {
-                let range = range.unwrap_or(4);
-                let target_pos = match pos_arg {
-                    LuaValue::Table(t) => crate::utils::definitions::Position::new(
-                        t.get::<u16>("x").unwrap_or(0),
-                        t.get::<u16>("y").unwrap_or(0),
-                        t.get::<u8>("z").unwrap_or(7),
-                    ),
-                    _ => return Ok(true),
-                };
-                let npc_pos = npc.current_position;
-                if npc_pos.z != target_pos.z {
-                    return Ok(false);
-                }
-                let dx = (npc_pos.x as i32 - target_pos.x as i32).unsigned_abs();
-                let dy = (npc_pos.y as i32 - target_pos.y as i32).unsigned_abs();
-                Ok(dx <= range && dy <= range)
-            },
-        );
-        // openShopWindow — delegates to world via LuaNpcRef (this path rarely used)
-        reg.add_method("openShopWindow", |_, npc, _player: LuaValue| {
-            tracing::debug!("[Npc:openShopWindow] npc={} (direct Npc userdata path)", npc.creature_id);
-            Ok(())
-        });
-        // closeShopWindow — delegates to world via LuaNpcRef
-        reg.add_method("closeShopWindow", |_, npc, _player: LuaValue| {
-            tracing::debug!("[Npc:closeShopWindow] npc={}", npc.creature_id);
-            Ok(())
-        });
-        // sellItem — handled by NPC shop system via LuaNpcRef
-        reg.add_method("sellItem", |_, _npc, _args: mlua::Variadic<LuaValue>| {
-            Ok(true)
-        });
-        // openShopWindowTable — Lua table-based shop (delegates to LuaNpcRef)
-        reg.add_method(
-            "openShopWindowTable",
-            |_, npc, (_player, _items): (LuaValue, LuaValue)| {
-                tracing::debug!("[Npc:openShopWindowTable] npc={}", npc.creature_id);
-                Ok(())
-            },
-        );
-        reg.add_method("getCurrency", |_, npc, ()| {
-            Ok(npc
-                .get_shop()
-                .map(|s| s.currency_id as u32)
-                .unwrap_or(0))
-        });
-        reg.add_method_mut("setSpeechBubble", |_, npc, bubble: u8| {
-            npc.speech_bubble = bubble;
-            Ok(())
-        });
-        reg.add_method("getSpeechBubble", |_, npc, ()| Ok(npc.speech_bubble));
-        reg.add_method_mut("setMasterPos", |_, npc, pos_arg: LuaValue| {
-            let pos = match pos_arg {
-                LuaValue::Table(t) => crate::utils::definitions::Position::new(
-                    t.get::<u16>("x").unwrap_or(0),
-                    t.get::<u16>("y").unwrap_or(0),
-                    t.get::<u8>("z").unwrap_or(7),
-                ),
-                _ => return Ok(()),
-            };
-            npc.master_pos = pos;
-            npc.spawn_position = pos;
-            Ok(())
-        });
-    })?;
-
-    // Metatable em __class_metatables para rawgetmetatable("Npc")
     let class_reg: LuaTable = lua.named_registry_value("__class_metatables")?;
     let npc_mt = lua.create_table()?;
     npc_mt.set("__index", npc_mt.clone())?;
     class_reg.set("Npc", npc_mt)?;
-
     Ok(())
 }
 
@@ -663,10 +424,19 @@ fn register_npc_constructor(lua: &Lua) -> LuaResult<()> {
         "__call",
         lua.create_function(|lua, (_self, id): (LuaValue, LuaValue)| {
             use crate::lua::world_bridge::with_world;
-            let cid = match id {
-                LuaValue::Integer(i) => Some(i as u32),
-                LuaValue::Number(n) => Some(n as u32),
-                _ => None,
+            let cid = match &id {
+                LuaValue::String(name) => {
+                    let name = name.to_string_lossy();
+                    with_world(|world| {
+                        let mut ids = world.npcs.keys().copied();
+                        ids.find(|id| {
+                            let npc = world.creatures.get(id);
+                            npc.is_some_and(|npc| npc.name.eq_ignore_ascii_case(&name))
+                        })
+                    })
+                    .flatten()
+                }
+                other => creature_id_of(other),
             };
             if let Some(cid) = cid {
                 let is_npc = with_world(|w| w.npcs.contains_key(&cid)).unwrap_or(false);
@@ -1213,15 +983,13 @@ mod tests {
     }
 
     #[test]
-    fn npctype_simple_setter_returns_nil_after_set() {
-        // Setter call returns nil per impl — distinguishes from getter.
+    fn npctype_setter_returns_true() {
         let lua = create_lua_state().unwrap();
         let v: bool = lua
             .load(
                 r#"
                 local nt = {}
-                local ret = NpcType.health(nt, 100)
-                return ret == nil
+                return NpcType.health(nt, 100)
             "#,
             )
             .eval()
@@ -1406,6 +1174,23 @@ mod tests {
     }
 
     #[test]
+    fn npctype_yell_rate_is_the_one_of_the_last_voice_until_changed() {
+        let lua = create_lua_state().unwrap();
+        lua.load(
+            r#"
+                local kind = Game.createNpcType("Yeller")
+                kind:addVoice("Hi", 5000, 50, false)
+                assert(kind:yellSpeedTicks() == 5000 and kind:yellChance() == 50)
+                assert(kind:yellSpeedTicks(2000) and kind:yellChance(10))
+            "#,
+        )
+        .exec()
+        .unwrap();
+        let kind = crate::creatures::npc::npc::NpcType::find(&lua, "Yeller");
+        assert_eq!((kind.yell_interval_ms, kind.yell_chance), (2000, 10));
+    }
+
+    #[test]
     fn npctype_add_voice_appends_to_voices() {
         let lua = create_lua_state().unwrap();
         let n: i32 = lua
@@ -1495,81 +1280,17 @@ mod tests {
             .load(
                 r#"
                 local nt = {}
-                NpcType.addDialogOptions(nt, {topic = "trade"})
-                NpcType.addDialogOptions(nt, {topic = "rumor"})
+                NpcType.addDialogOptions(nt, "trade", "passage")
+                NpcType.addDialogOptions(nt, "balance")
                 return #nt._dialogOptions
             "#,
             )
             .eval()
             .unwrap();
-        assert_eq!(n, 2);
+        assert_eq!(n, 3);
     }
 
     // ── NpcType.attack/setDescription/range/time getters/setters ────────────
-
-    #[test]
-    fn npctype_attack_round_trip() {
-        let lua = create_lua_state().unwrap();
-        let v: i32 = lua
-            .load(
-                r#"
-                local nt = {}
-                NpcType.attack(nt, 50)
-                return NpcType.attack(nt)
-            "#,
-            )
-            .eval()
-            .unwrap();
-        assert_eq!(v, 50);
-    }
-
-    #[test]
-    fn npctype_set_description_stores_field() {
-        let lua = create_lua_state().unwrap();
-        let v: String = lua
-            .load(
-                r#"
-                local nt = {}
-                NpcType.setDescription(nt, "test desc")
-                return nt._description
-            "#,
-            )
-            .eval()
-            .unwrap();
-        assert_eq!(v, "test desc");
-    }
-
-    #[test]
-    fn npctype_range_round_trip() {
-        let lua = create_lua_state().unwrap();
-        let v: i32 = lua
-            .load(
-                r#"
-                local nt = {}
-                NpcType.range(nt, 4)
-                return NpcType.range(nt)
-            "#,
-            )
-            .eval()
-            .unwrap();
-        assert_eq!(v, 4);
-    }
-
-    #[test]
-    fn npctype_time_round_trip() {
-        let lua = create_lua_state().unwrap();
-        let v: i32 = lua
-            .load(
-                r#"
-                local nt = {}
-                NpcType.time(nt, 30000)
-                return NpcType.time(nt)
-            "#,
-            )
-            .eval()
-            .unwrap();
-        assert_eq!(v, 30000);
-    }
 
     // ── NpcType class metatable in registry ─────────────────────────────────
 
@@ -1955,5 +1676,45 @@ mod tests {
             .eval()
             .unwrap();
         assert!(v);
+    }
+
+    #[test]
+    fn dialog_options_have_the_number_of_the_known_texts() {
+        let lua = create_lua_state().unwrap();
+        lua.load(
+            r#"
+            kind = {}
+            assert(NpcType.addDialogOption(kind, 0, "zero") == nil)
+            assert(NpcType.addDialogOption(kind, 30, "job") == true)
+            assert(NpcType.addDialogOptions(kind, "Bye", "heal", "", "other") == true)
+            "#,
+        )
+        .exec()
+        .unwrap();
+        let kind: LuaTable = lua.globals().get("kind").unwrap();
+        let options: LuaTable = kind.get("_dialogOptions").unwrap();
+        let options: Vec<(u8, String)> = options
+            .sequence_values::<LuaTable>()
+            .flatten()
+            .map(|option| (option.get("id").unwrap(), option.get("text").unwrap()))
+            .collect();
+        let expected = [(30, "job"), (9, "Bye"), (21, "heal"), (23, "other")];
+        assert_eq!(options, expected.map(|(id, text)| (id, text.to_string())));
+    }
+
+    #[test]
+    fn the_event_type_chooses_the_script() {
+        let lua = create_lua_state().unwrap();
+        lua.load(
+            r#"
+            local kind, script = {}, function() end
+            assert(NpcType.onSay(kind, script) == false)
+            NpcType.eventType(kind, 9)
+            assert(NpcType.onBuyItem(kind, script) == true)
+            assert(kind.onCloseChannel == script and kind.onBuyItem == nil)
+            "#,
+        )
+        .exec()
+        .unwrap();
     }
 }

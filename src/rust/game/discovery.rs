@@ -93,13 +93,10 @@ impl GameWorld {
 
     pub(crate) fn handle_map_donation(&mut self, player_id: CreatureId, donation: MapDonation) {
         let MapDonation { area_id, amount } = donation;
-        let Some(player) = self.players.get_mut(&player_id) else {
-            return;
-        };
-        if amount == 0 || amount > MAX_SINGLE_DONATION {
+        if amount == 0 || amount > MAX_SINGLE_DONATION || !self.players.contains_key(&player_id) {
             return;
         }
-        if !player.pay_with_bank(amount) {
+        if !self.charge(player_id, amount) {
             self.send_text_message(
                 player_id,
                 MESSAGE_EVENT_ADVANCE,

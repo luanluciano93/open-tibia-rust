@@ -29,37 +29,28 @@
 // As funcoes send_* usam hex literals diretamente — o enum e a fonte canonica
 // dos valores e serve para logging/debugging.
 
+use crate::database::highscores::{HighscorePage, HighscoreQuery};
+use crate::game::highscores::{ALL_VOCATIONS, CATEGORIES};
+use crate::game::imbuement_system::Imbuement;
 use crate::creatures::creature::Creature;
-use crate::creatures::monster::monster::{LootEntry, MonsterType, MONSTER_TYPES};
+use crate::creatures::monster::monster::{monster_types, LootEntry, MonsterType};
 use crate::creatures::player::player::Player;
+use crate::creatures::player::bestiary::race_index;
 use crate::creatures::player::prey::{PreySlot, PreySlotState};
 use crate::creatures::player::systems::proficiency_shape::ShapedSlot;
 use crate::enums::creature::CreatureType;
 use crate::enums::network::Resource;
 use crate::io::xml::{
-    get_all_mounts, get_outfits_for_sex, get_vocation, load_mounts, load_outfits, MOUNTS, OUTFITS,
+    get_all_mounts, get_outfits_for_sex, get_vocation, load_outfits, OUTFITS,
 };
+use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
 use crate::network::output::OutputMessage;
 use crate::utils::constants::SERVER_BEAT;
 use crate::utils::definitions::{CreatureId, LightInfo, Outfit, Position};
 use crate::world::map::Map;
 use crate::world::tile::Tile;
-use quick_xml::events::Event;
-use quick_xml::Reader;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-
-#[derive(Debug, Clone)]
-struct FamiliarData {
-    vocation: u16,
-    look_type: u16,
-    name: String,
-    familiar_type: String,
-    enabled: bool,
-}
-
-static FAMILIARS: OnceLock<Vec<FamiliarData>> = OnceLock::new();
 
 // ════════════════════════════════════════════════════════════════════════════════
 // 1. LOGIN SEQUENCE
@@ -107,15 +98,14 @@ pub fn send_game_world(
 
     // 0x9F — Basic data
     // Resolve magic_shield from vocation flag (C++ getVocation()->getMagicShield())
-    // and is_gm from group_id >= GROUP_TYPE_GAMEMASTER (>= 2).
     let voc_magic_shield = crate::io::xml::get_vocation(player.vocation as u16)
         .map(|v| v.magic_shield)
         .unwrap_or(false);
-    let is_gm = player.group_id >= 2;
+    let is_gm = player.is_access();
     send_basic_data(msg, player, &[], voc_magic_shield, is_gm); // spell list populated by caller if needed
 
-    // 0xCD — Items price (empty during login, populated lazily from NPC shops)
-    send_items_price(msg, &[]);
+    // 0xCD — Items price: the world sends the real ones right after.
+    send_items_price(msg, &Default::default());
 
     // 0x9E — Premium trigger
     send_premium_trigger(msg);
@@ -123,18 +113,14 @@ pub fn send_game_world(
     // 0xCD — Items price (already sent above, skip duplicate)
 
     // 0xE9 — Prey prices
-    // C++ sends player->getPreyRerollPrice() which is level-based: 2000 * pow(level/100+1, 2)
-    // For level 100: 2000 * 4 = 8000. Default config: bonus_reroll=1, selection_list=5.
-    let prey_reroll_price = {
-        let level_stage = (player.level / 100) + 1;
-        2000u32.saturating_mul(level_stage as u32 * level_stage as u32)
-    };
-    send_prey_prices(msg, prey_reroll_price, 1, 5);
+    let price = |key| crate::config::get_integer(key).clamp(0, 255) as u8;
+    let (bonus, list) = (price("preyBonusRerollPrice"), price("preySelectListPrice"));
+    send_prey_prices(msg, player.prey_reroll_price(), bonus, list);
 
     // 0xE8 — Prey slot data (3 slots)
     // C++ player->sendPreyData(): sends sendPreyData(slot) for each + sendResourcesBalance(money, bank, preyCards)
     for slot in &player.prey.slots {
-        send_login_prey_slot(msg, slot, player.is_premium());
+        send_prey_data(msg, slot, player.is_premium());
     }
     // C++ sendResourcesBalance is called inside player->sendPreyData() with:
     //   RESOURCE_BANK(0x00), RESOURCE_INVENTORY_MONEY(0x01), RESOURCE_PREY_CARDS(0x0A),
@@ -143,7 +129,7 @@ pub fn send_game_world(
     // These are sent by the existing send_resources_balance() call at the end of this function.
 
     // 0xBF — Forging data
-    send_forging_data(msg, player.forge.dust_limit);
+    send_forging_data(msg, &crate::items::classification::all(), player.forge.dust_limit);
 
     // 0x82 — World light
     send_world_light(msg, clock.level(), crate::game::world_clock::LIGHT_COLOR);
@@ -160,27 +146,20 @@ pub fn send_game_world(
     send_inventory_ids(msg, &[], &[]);
 
     // 0xC0 — Loot containers
-    send_loot_containers(msg, false, &[]);
+    send_loot_containers(msg, player.quickloot_fallback != 0, &player.managed_containers());
 
     // 0x9F — Basic data (already sent above, skip duplicate)
 
-    // 0xC7 — Houses info
-    send_houses_info(msg, 0, 0, &[]);
+    // 0xC6 — Houses info: sent by the world, which has the houses
 
-    // 0xC1 — Monk status and active stances. C++ sends the three before the
-    // player appears; harmony and serene have no state in this server yet.
-    send_harmony_protocol(msg, 0);
-    send_serene_protocol(msg, false);
+    // 0xC1 — Monk status and active stances, before the player appears.
+    send_harmony_protocol(msg, player.combat.harmony);
+    send_serene_protocol(msg, player.combat.serene);
     send_stance_protocol(msg, &player.active_stance_spell_ids());
 
     // 0xA2 — Icons (condition icons from active conditions)
-    let mut condition_icons: u64 = 0;
-    for condition in &creature.conditions {
-        if let Some(icon_bit) = condition.condition_type.icon_bit() {
-            condition_icons |= icon_bit;
-        }
-    }
-    send_icons(msg, condition_icons, 0);
+    let icons = creature.conditions.iter().fold(0, |icons, condition| icons | condition.icons());
+    send_icons(msg, icons, 0);
 
     // 0xA7 — Fight modes (use player's saved modes)
     send_fight_modes(
@@ -211,8 +190,6 @@ const CYCLOPEDIA_BLESSING_NAMES: [&str; 8] = [
     "Blood Of The Mountain",
 ];
 
-const DEFAULT_CYCLOPEDIA_FAMILIAR_VOCATIONS: [u16; 2] = [4, 8];
-
 fn project_xml_path(file_name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("data")
@@ -222,67 +199,6 @@ fn project_xml_path(file_name: &str) -> PathBuf {
 
 fn ensure_outfits_loaded() {
     OUTFITS.get_or_init(|| load_outfits(&project_xml_path("outfits.xml")).unwrap_or_default());
-}
-
-fn ensure_mounts_loaded() {
-    MOUNTS.get_or_init(|| load_mounts(&project_xml_path("mounts.xml")).unwrap_or_default());
-}
-
-fn parse_familiars(path: &Path) -> Vec<FamiliarData> {
-    let Ok(content) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-
-    let mut reader = Reader::from_str(&content);
-    reader.config_mut().trim_text(true);
-
-    let mut buf = Vec::new();
-    let mut familiars = Vec::new();
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Empty(e)) if e.name().as_ref() == b"familiar" => {
-                let mut vocation = 0u16;
-                let mut look_type = 0u16;
-                let mut name = String::new();
-                let mut familiar_type = String::new();
-                let mut enabled = false;
-
-                for attr in e.attributes().flatten() {
-                    let key = std::str::from_utf8(attr.key.as_ref()).unwrap_or("");
-                    let val = std::str::from_utf8(&attr.value).unwrap_or("");
-                    match key {
-                        "vocation" => vocation = val.parse().unwrap_or(0),
-                        "lookType" | "looktype" => look_type = val.parse().unwrap_or(0),
-                        "name" => name = val.to_string(),
-                        "type" => familiar_type = val.to_string(),
-                        "enabled" => enabled = matches!(val, "yes" | "true" | "1"),
-                        _ => {}
-                    }
-                }
-
-                if look_type > 0 {
-                    familiars.push(FamiliarData {
-                        vocation,
-                        look_type,
-                        name,
-                        familiar_type,
-                        enabled,
-                    });
-                }
-            }
-            Ok(Event::Eof) => break,
-            Err(_) => return Vec::new(),
-            _ => {}
-        }
-        buf.clear();
-    }
-
-    familiars
-}
-
-fn ensure_familiars_loaded() {
-    FAMILIARS.get_or_init(|| parse_familiars(&project_xml_path("familiars.xml")));
 }
 
 fn infer_outfit_sex(look_type: u16) -> u8 {
@@ -302,138 +218,12 @@ fn cyclopedia_source_type(source: &str) -> u8 {
     }
 }
 
-fn cyclopedia_default_familiars() -> Vec<&'static FamiliarData> {
-    ensure_familiars_loaded();
-    let mut selected = Vec::new();
-    if let Some(entries) = FAMILIARS.get() {
-        for familiar in entries.iter().filter(|entry| {
-            entry.enabled && DEFAULT_CYCLOPEDIA_FAMILIAR_VOCATIONS.contains(&entry.vocation)
-        }) {
-            if selected
-                .iter()
-                .any(|existing: &&FamiliarData| existing.look_type == familiar.look_type)
-            {
-                continue;
-            }
-            selected.push(familiar);
-        }
-    }
-    selected
-}
-
 fn player_has_infinite_capacity(player: &Player) -> bool {
-    player.group_id >= 2
-}
-
-fn send_login_prey_slot(msg: &mut OutputMessage, slot: &PreySlot, is_premium: bool) {
-    // C++ computes free reroll seconds as: max(0, (freeRerollTimeStamp - OTSYS_TIME()) / 1000)
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let free_reroll_secs = slot.free_reroll_time.saturating_sub(now) as u32;
-
-    match slot.state {
-        PreySlotState::Locked => {
-            send_prey_data(
-                msg,
-                slot.index,
-                PreySlotState::Locked as u8,
-                None,
-                &[],
-                is_premium,
-                free_reroll_secs,
-                slot.option,
-                &[],
-            );
-        }
-        PreySlotState::Inactive => {
-            send_prey_data(
-                msg,
-                slot.index,
-                PreySlotState::Inactive as u8,
-                None,
-                &[],
-                false,
-                free_reroll_secs,
-                slot.option,
-                &[],
-            );
-        }
-        PreySlotState::Active => {
-            // Look up real monster name from the global registry.
-            // MonsterType doesn't store outfit data directly — we use lookTypeEx = race_id
-            // as the item appearance, which is what C++ sends when the monster's outfit.lookType == 0.
-            let name = bestiary_monster_by_race_id(slot.monster_race)
-                .map(|mtype| mtype.name.as_str())
-                .unwrap_or("Unknown");
-            let bonus = Some((
-                name,
-                0u16,  // look_type = 0 (item appearance mode)
-                0u8, 0u8, 0u8, 0u8, 0u8,  // head/body/legs/feet/addons (unused when look_type=0)
-                slot.monster_race,         // look_type_ex = race as item sprite
-                slot.bonus_type as u8,
-                slot.bonus_value,
-                slot.bonus_grade,
-                (slot.ticks_remaining / 20).min(u16::MAX as u32) as u16,
-            ));
-            send_prey_data(
-                msg,
-                slot.index,
-                PreySlotState::Active as u8,
-                bonus,
-                &[],
-                false,
-                free_reroll_secs,
-                slot.option,
-                &[],
-            );
-        }
-        PreySlotState::Selection | PreySlotState::SelectionChangeMonster => {
-            // For Selection/SelectionChangeMonster, build monster list from slot.monster_list.
-            // MonsterType doesn't store outfit — use lookTypeEx = 0 as fallback.
-            let mut selection_entries: Vec<(&str, u16, u16, u8, u8, u8, u8, u8)> = Vec::new();
-            for &race_id in &slot.monster_list {
-                if let Some(mtype) = bestiary_monster_by_race_id(race_id) {
-                    selection_entries.push((
-                        &mtype.name,
-                        0u16,   // look_type (0 = item appearance)
-                        0u16,   // look_type_ex
-                        0u8, 0u8, 0u8, 0u8, 0u8,  // head/body/legs/feet/addons
-                    ));
-                }
-            }
-            // For SelectionChangeMonster, also need bonus data
-            let active_data = if slot.state == PreySlotState::SelectionChangeMonster {
-                Some((
-                    "", 0u16, 0u8, 0u8, 0u8, 0u8, 0u8, 0u16,
-                    slot.bonus_type as u8,
-                    slot.bonus_value,
-                    slot.bonus_grade,
-                    0u16, // bonusTimeLeft (erased in SelectionChangeMonster)
-                ))
-            } else {
-                None
-            };
-            send_prey_data(
-                msg,
-                slot.index,
-                slot.state as u8,
-                active_data,
-                &selection_entries,
-                false,
-                free_reroll_secs,
-                slot.option,
-                &[],
-            );
-        }
-    }
+    player.has_flag(crate::creatures::player::combat_state::FLAG_INFINITE_CAPACITY)
 }
 
 pub fn bestiary_monster_by_race_id(race_id: u16) -> Option<&'static MonsterType> {
-    MONSTER_TYPES
-        .get()
-        .and_then(|types| types.values().find(|monster| monster.race_id == race_id))
+    monster_types().map(|(_, monster)| monster).find(|monster| monster.race_id == race_id)
 }
 
 pub fn calculate_bestiary_loot_difficulty(chance: u32) -> u8 {
@@ -497,9 +287,9 @@ fn send_add_player(msg: &mut OutputMessage, player_id: CreatureId) {
 
     msg.write_u8(0x00); // can_change_pvp
     msg.write_u8(0x00); // expert_mode
-    msg.write_string(""); // store images URL
-    msg.write_u16(25); // store coin packets
-    msg.write_u8(0x00); // exiva restrictions
+    msg.write_string(&crate::config::get_string("coinImagesURL"));
+    msg.write_u16(crate::config::get_unsigned("coinPacketSize") as u16);
+    msg.write_u8(crate::creatures::player::exiva::enabled().into()); // exiva button
 }
 
 /// 0x0A — Pending state entered (SERVER_LOGIN_OR_PENDING_STATE).
@@ -1089,16 +879,13 @@ pub fn compute_viewer_task_icons(viewer: &Player, race_id: u16) -> Vec<(u8, u8, 
     const SERIALIZE_BOUNTY_TASK: u8 = 9;
 
     // Bounty task icon: state Active && activeTask.raceId == raceId.
-    if viewer.bounty_tasks.is_active() && viewer.bounty_tasks.current_race == race_id {
+    if viewer.bounty_tasks.is_hunting(race_id) {
         augment.push((SERIALIZE_BOUNTY_TASK, CATEGORY_MODIFICATIONS, 0));
     }
 
     // Weekly task icon: any kill task with matching raceId still in progress.
-    for task in &viewer.weekly_tasks.kill_tasks {
-        if task.monster_race == race_id && task.kills_done < task.kills_needed {
-            augment.push((SERIALIZE_WEEKLY_TASK, CATEGORY_MODIFICATIONS, 0));
-            break;
-        }
+    if viewer.weekly_tasks.wants_kill_of(race_id) {
+        augment.push((SERIALIZE_WEEKLY_TASK, CATEGORY_MODIFICATIONS, 0));
     }
 
     augment
@@ -1228,7 +1015,7 @@ fn add_creature_inner_with_extra(
     if is_hidden {
         msg.write_u8(0x00);
     } else {
-        msg.write_u8(creature.health_percent());
+        msg.write_u8(creature.shown_health_percent());
     }
 
     msg.write_u8(creature.direction as u8);
@@ -1945,28 +1732,22 @@ pub fn send_player_stats(msg: &mut OutputMessage, player: &Player, creature: &Cr
     msg.write_u8(0xA0);
     msg.write_u32(creature.health.max(0) as u32);
     msg.write_u32(player.get_max_health().max(0) as u32); // includes Wheel bonus
-    msg.write_u32(player.get_effective_capacity());
+    msg.write_u32(if player_has_infinite_capacity(player) {
+        1_000_000
+    } else {
+        player.get_free_capacity().max(0) as u32
+    });
     msg.write_u64(player.experience);
     msg.write_u16(player.level as u16);
     msg.write_u16(get_level_percent(player)); // level percent (*100)
-    msg.write_u16(100); // base XP gain rate
-                        // C++: xpBoostPercent from condition + storeXpBoostPercent
-    let xp_boost_pct = player.get_storage(90003).max(0) as u16; // storage key for XP boost %
-    msg.write_u16(xp_boost_pct); // grinding XP boost
-    msg.write_u16(xp_boost_pct); // XP boost percent (same as grinding in practice)
-                                 // Stamina XP boost: 150% if stamina > 2400 min, 100% if > 840, 50% otherwise
-    let stamina_boost = if player.stamina > 2520 {
-        150u16
-    } else if player.stamina > 840 {
-        100
-    } else {
-        50
-    };
-    msg.write_u16(stamina_boost);
+    msg.write_u16(player.base_xp_gain); // base XP gain rate
+    msg.write_u16(player.displayed_boost(player.grinding_xp_boost)); // low level bonus
+    msg.write_u16(player.displayed_boost(player.xpboost_value)); // XP boost
+    msg.write_u16(player.stamina_xp_boost); // stamina multiplier (100 = 1.0x)
     msg.write_u32(creature.mana.max(0) as u32);
     msg.write_u32(player.get_max_mana().max(0) as u32); // includes Wheel bonus
     msg.write_u8(player.soul.min(255) as u8);
-    msg.write_u16(player.stamina);
+    msg.write_u16(shown_stamina(player));
     msg.write_u16(creature.base_speed);
     // Food ticks: from regeneration condition ticks_remaining, converted to seconds
     let food_ticks = creature
@@ -1977,23 +1758,12 @@ pub fn send_player_stats(msg: &mut OutputMessage, player: &Player, creature: &Cr
         .unwrap_or(0);
     // Each tick is tick_interval * 50ms. Food ticks in protocol = seconds remaining.
     msg.write_u16((food_ticks / 20).min(u16::MAX as u32) as u16); // ticks to seconds (/20 = 50ms*20=1s)
-                                                                  // Offline training time (minutes) from storage
-    msg.write_u16(player.get_storage(90002).max(0) as u16);
-    // XP boost time remaining (seconds)
-    let xp_boost_time = player.get_storage(90004).max(0) as u16;
-    msg.write_u16(xp_boost_time);
+    // Offline training time (minutes)
+    msg.write_u16((player.offline_training_time / 60_000).min(u32::from(u16::MAX)) as u16);
+    msg.write_u16(player.xpboost_stamina); // XP boost time remaining (seconds)
     msg.write_u8(0x01); // store boost available
-                        // Mana shield: look for ManaShield condition → use param as current shield amount
-    let mana_shield = creature
-        .conditions
-        .iter()
-        .find(|c| c.condition_type == crate::game::condition_system::ConditionType::ManaShield);
-    let (shield_current, shield_max) = match mana_shield {
-        Some(c) => (c.param.max(0) as u32, c.mana_delta.unsigned_abs()),
-        None => (0, 0),
-    };
-    msg.write_u32(shield_current);
-    msg.write_u32(shield_max);
+    msg.write_u32(creature.mana_shield);
+    msg.write_u32(creature.max_mana_shield);
 }
 
 fn get_level_percent(player: &Player) -> u16 {
@@ -2028,126 +1798,12 @@ fn get_magic_level_percent_scaled(player: &Player) -> u16 {
     progress.round().clamp(0.0, 10000.0) as u16
 }
 
-/// 0xA1 — Player skills (SERVER_PLAYER_SKILLS).
-pub fn send_player_skills(msg: &mut OutputMessage, player: &Player) {
-    msg.write_u8(0xA1);
+pub use super::skills::send_player_skills;
 
-    // Magic level: level, base, loyalty, percent*100
-    msg.write_u16(player.magic_level as u16);
-    msg.write_u16(player.magic_level as u16);
-    msg.write_u16(player.magic_level as u16);
-    msg.write_u16(player.magic_level_percent as u16 * 100);
-
-    // 7 skills (FIST..FISHING): level, base, loyalty, percent*100
-    for i in 0..7 {
-        let skill = &player.skills[i];
-        msg.write_u16(skill.level);
-        msg.write_u16(skill.level);
-        msg.write_u16(skill.level);
-        msg.write_u16(skill.percent as u16 * 100);
-    }
-
-    msg.write_u8(0x00); // terminator / extra skills count
-
-    // Capacity
-    msg.write_u32(player.capacity);
-    msg.write_u32(player.max_capacity);
-
-    // Weapon attack info from equipped items
-    // Flat damage bonus from equipment abilities (imbuements, etc.)
-    let flat_bonus = player.total_abilities.skills[0..7]
-        .iter()
-        .map(|&v| v.max(0) as u16)
-        .max()
-        .unwrap_or(0);
-    msg.write_u16(flat_bonus);
-    // Get attack from left hand weapon (slot 6 = left hand)
-    let weapon_attack = player
-        .inventory
-        .get(6)
-        .and_then(|s| s.as_ref())
-        .and_then(|i| crate::items::item_type::get_item_type(i.type_id))
-        .map(|it| it.attack.max(0) as u16)
-        .unwrap_or(7); // fist attack = 7
-    msg.write_u16(weapon_attack);
-    // C++ AddPlayerSkills: first element byte is ALWAYS CIPBIA_ELEMENTAL_PHYSICAL (= 0).
-    // Converted damage ratio is `elementalAttack / attackValue` (no *100).
-    // Second element byte is the actual element (`getCipbiaElement`).
-    const CIPBIA_ELEMENTAL_PHYSICAL: u8 = 0;
-    msg.write_u8(CIPBIA_ELEMENTAL_PHYSICAL);
-    let elem_type = player.total_abilities.element_type as u8;
-    let elem_damage = player.total_abilities.element_damage.max(0) as f64;
-    let total_attack = weapon_attack.max(1) as f64;
-    let converted_ratio = if elem_damage > 0.0 {
-        elem_damage / total_attack
-    } else {
-        0.0
-    };
-    add_double(msg, converted_ratio, 4);
-    msg.write_u8(cipbia_element(elem_type)); // actual element type
-
-    // Leech/crit from skills array (indices 7-12, stored as integer * 100)
-    let life_leech = player.skills[10].level as f64 / 100.0;
-    let mana_leech = player.skills[12].level as f64 / 100.0;
-    let crit_chance = player.skills[7].level as f64 / 100.0;
-    let crit_damage = player.skills[8].level as f64 / 100.0;
-    add_double(msg, life_leech, 4);
-    add_double(msg, mana_leech, 4);
-    add_double(msg, crit_chance, 4);
-    add_double(msg, crit_damage, 4);
-    // Onslaught: forge bonus from weapon (slot 6) tier
-    let onslaught = get_forge_bonus(player, 6, 0.50);
-    add_double(msg, onslaught, 4);
-
-    // Defense from equipped shield (slot 5) + armor from all equipped items
-    let shield_def = player
-        .inventory
-        .get(5)
-        .and_then(|s| s.as_ref())
-        .and_then(|i| crate::items::item_type::get_item_type(i.type_id))
-        .map(|it| it.defense.max(0) as u16)
-        .unwrap_or(0);
-    let total_armor: u16 = (1..=10usize)
-        .filter_map(|s| player.inventory.get(s)?.as_ref())
-        .filter_map(|i| crate::items::item_type::get_item_type(i.type_id))
-        .map(|it| it.armor.max(0) as u16)
-        .sum();
-    msg.write_u16(shield_def);
-    msg.write_u16(total_armor);
-    // Mantra total from wheel + equipment mantra absorb
-    let wheel_mantra = player.wheel.stats.iter().sum::<i32>().max(0) as u16 / 100;
-    let equip_mantra: i32 = player.total_abilities.mantra_absorb_value.iter().sum();
-    msg.write_u16(wheel_mantra + equip_mantra.max(0) as u16);
-    // Mitigation: C++ = totalArmor * 0.017 (capped)
-    let mitigation = total_armor as f64 * 0.017;
-    add_double(msg, mitigation, 4);
-    // Dodge: forge bonus from armor (slot 5)
-    let dodge = get_forge_bonus(player, 5, 0.25);
-    add_double(msg, dodge, 4);
-    // Reflection from equipment
-    let reflection: i16 = player.total_abilities.reflect_percent.iter().sum();
-    msg.write_u16(reflection.max(0) as u16);
-
-    // Element absorption from equipment
-    let mut absorb_entries: Vec<(u8, i16)> = Vec::new();
-    for (idx, &pct) in player.total_abilities.absorb_percent.iter().enumerate() {
-        if pct != 0 {
-            absorb_entries.push((cipbia_element(idx as u8), pct));
-        }
-    }
-    msg.write_u8(absorb_entries.len() as u8);
-    for (elem, pct) in &absorb_entries {
-        msg.write_u8(*elem);
-        msg.write_u8(pct.unsigned_abs() as u8);
-    }
-
-    // Forge bonuses from equipped items
-    let momentum = get_forge_bonus(player, 4, 0.25); // head (slot 4)
-    let transcendence = get_forge_bonus(player, 8, 0.25); // legs (slot 8)
-    let amplification = get_forge_bonus(player, 9, 0.25); // feet (slot 9)
-    add_double(msg, momentum, 4);
-    add_double(msg, transcendence, 4);
-    add_double(msg, amplification, 4);
+/// Without `staminaSystem` it is always full.
+fn shown_stamina(player: &Player) -> u16 {
+    const FULL: u16 = 42 * 60;
+    if crate::config::get_boolean("staminaSystem") { player.stamina } else { FULL }
 }
 
 /// 0x9C — Bless status (SERVER_BLESSINGS).
@@ -2156,9 +1812,9 @@ pub fn send_bless_status(msg: &mut OutputMessage, player: &Player) {
     msg.write_u8(0x9C);
     // Count blessings (skip id 1 = Twist of Fate)
     let bless_count = player.blessings.iter().filter(|&&b| b != 1).count();
-    // C++: glow = vocation > 0 && (blessCount >= 5 || level < 21)
-    // adventurerBlessingLevel is typically 21 in config
-    let glow = player.vocation as u16 > 0 && (bless_count >= 5 || player.level < 21);
+    let glow = player.vocation as u16 > 0
+        && ((bless_count >= 5 && crate::config::get_boolean("inventoryGlowOnFiveBless"))
+            || u64::from(player.level) < crate::config::get_unsigned("adventurersBlessingLevel"));
     // 15.30: the owned blessings as `1 << id` (Twist of Fate included), and the
     // old glow flag only when there is none.
     let mask = player
@@ -2267,20 +1923,13 @@ pub fn send_open_pvp_situations(msg: &mut OutputMessage, situations: u8) {
 }
 
 /// 0xCD — Items price (SERVER_SEND_ITEMS_PRICE).
-/// C++ sendItemsPrice: iterates g_game().getItemsPrice() → item_id(u16) + optional tier(u8) + price(u64).
-/// Tier byte is written only if upgradeClassification > 0.
-pub fn send_items_price(msg: &mut OutputMessage, prices: &[(u16, u64)]) {
+pub fn send_items_price(msg: &mut OutputMessage, prices: &crate::game::item_prices::Prices) {
     msg.write_u8(0xCD);
     msg.write_u16(prices.len() as u16);
-    for &(item_id, price) in prices {
+    for (&(item_id, tier), &price) in prices {
         msg.write_u16(item_id);
-        // C++: if item has upgradeClassification > 0, write tier byte
-        // For simplicity, check appearance flags for upgradeable
-        let flags = crate::io::appearances::get_appearance_flags(item_id)
-            .copied()
-            .unwrap_or_default();
-        if flags.upgradeable {
-            msg.write_u8(0); // tier 0 (base tier price)
+        if crate::items::item_type::get_item_type(item_id).is_some_and(|it| it.upgrade_classification > 0) {
+            msg.write_u8(tier);
         }
         msg.write_u64(price);
     }
@@ -2672,19 +2321,9 @@ pub fn send_close_shop(msg: &mut OutputMessage) {
     msg.write_u8(0x7C);
 }
 
-/// 0x7D/0x7E — Trade item request (SERVER_OWN_TRADE / SERVER_COUNTER_TRADE).
-pub fn send_trade_item_request(msg: &mut OutputMessage, name: &str, items: &[u16], ack: bool) {
-    msg.write_u8(if ack { 0x7D } else { 0x7E });
-    msg.write_string(name);
-    msg.write_u8(items.len().min(255) as u8);
-    for &item_id in items.iter().take(255) {
-        add_item(msg, item_id);
-    }
-}
-
 /// 0x7D/0x7E — Trade item request with real item data (SERVER_OWN_TRADE / SERVER_COUNTER_TRADE).
 /// C++ sendTradeItemRequest: recursively flattens containers, uses AddItem(msg, item) per item.
-pub fn send_trade_item_request_real(
+pub fn send_trade_item_request(
     msg: &mut OutputMessage,
     name: &str,
     items: &[crate::items::item::Item],
@@ -3143,11 +2782,8 @@ pub fn send_market_detail(msg: &mut OutputMessage, item_id: u16, has_tier: bool,
                 }
             }
             // Speed dividida por 2 (C++ HALF: speed >> 1).
-            if it.speed != 0 {
-                let half = it.speed / 2;
-                if half != 0 {
-                    parts.push(format!("speed {:+}", half));
-                }
+            if let Some(ab) = it.abilities.as_ref().filter(|ab| ab.speed / 2 != 0) {
+                parts.push(format!("speed {:+}", ab.speed / 2));
             }
         }
         if parts.is_empty() {
@@ -3712,82 +3348,59 @@ pub fn send_highscores_no_data(msg: &mut OutputMessage) {
     msg.write_u8(0x01);
 }
 
-/// 0xB1 — Highscores com dados (SERVER_HIGHSCORES).
-/// C++ sendHighscores: lista completa de highscores com vocations e categorias.
-#[allow(clippy::too_many_arguments)]
+/// 0xB1 — a page of the highscores (C++ `sendHighscores`).
 pub fn send_highscores(
     msg: &mut OutputMessage,
-    server_name: &str,
-    vocations: &[(u32, &str)], // (base_id, name)
-    selected_vocation: u32,
-    categories: &[(u8, &str)], // (id, name)
-    selected_category: u8,
-    page: u16,
-    pages: u16,
-    characters: &[HighscoreCharacter],
+    query: &HighscoreQuery,
+    page: &HighscorePage,
+    (vocations, vocation): (&[(u32, &str)], u32),
     player_guid: u32,
-    update_timer: u32,
+    updated_at: u32,
 ) {
     msg.write_u8(0xB1);
-    msg.write_u8(0x00); // all data available
+    msg.write_u8(0x00);
+    msg.write_u8(page.worlds.len() as u8);
+    for world in &page.worlds {
+        msg.write_string(world);
+    }
+    msg.write_string(&query.world);
+    msg.write_u8(0); // Kind of world.
+    msg.write_u8(0); // BattlEye.
 
-    msg.write_u8(1); // world count
-    msg.write_string(server_name);
-    msg.write_string(server_name); // selected world
-
-    msg.write_u8(0); // world category
-    msg.write_u8(0); // battle eye type
-
-    // Vocations: "all" + lista real
-    msg.write_u8((vocations.len() + 1) as u8);
-    msg.write_u32(0xFFFFFFFF); // all vocations
+    msg.write_u8(vocations.len() as u8 + 1);
+    msg.write_u32(ALL_VOCATIONS);
     msg.write_string("(all)");
-    for &(base_id, name) in vocations {
-        msg.write_u32(base_id);
+    for (base_id, name) in vocations {
+        msg.write_u32(*base_id);
         msg.write_string(name);
     }
-    msg.write_u32(selected_vocation);
+    let known = vocations.iter().any(|(base_id, _)| *base_id == vocation);
+    msg.write_u32(if known { vocation } else { ALL_VOCATIONS });
 
-    // Categories
-    msg.write_u8(categories.len() as u8);
-    for &(id, name) in categories {
+    msg.write_u8(CATEGORIES.len() as u8);
+    for (id, name) in CATEGORIES {
         msg.write_u8(id);
         msg.write_string(name);
     }
-    msg.write_u8(selected_category);
+    msg.write_u8(query.category);
 
-    // Page
-    msg.write_u16(page);
-    msg.write_u16(pages);
-
-    // Characters
-    msg.write_u8(characters.len() as u8);
-    for ch in characters {
-        msg.write_u32(ch.rank);
-        msg.write_string(&ch.name);
-        msg.write_string(&ch.loyalty_title);
-        msg.write_u8(ch.vocation);
-        msg.write_string(server_name);
-        msg.write_u16(ch.level);
-        msg.write_u8(if ch.id == player_guid { 0x01 } else { 0x00 });
-        msg.write_u64(ch.points);
+    msg.write_u16(page.page);
+    msg.write_u16(page.pages);
+    msg.write_u8(page.entries.len() as u8);
+    for entry in &page.entries {
+        msg.write_u32(entry.rank);
+        msg.write_string(&entry.name);
+        msg.write_string(""); // Loyalty title.
+        msg.write_u8(get_vocation(entry.vocation).map_or(0, |vocation| vocation.client_id as u8));
+        msg.write_string(&entry.world);
+        msg.write_u16(entry.level as u16);
+        msg.write_u8(u8::from(entry.player_id == player_guid));
+        msg.write_u64(entry.points);
     }
-
     msg.write_u8(0xFF);
     msg.write_u8(0);
     msg.write_u8(1);
-    msg.write_u32(update_timer);
-}
-
-/// Dados de um character no highscore.
-pub struct HighscoreCharacter {
-    pub rank: u32,
-    pub name: String,
-    pub loyalty_title: String,
-    pub vocation: u8,
-    pub level: u16,
-    pub id: u32,
-    pub points: u64,
+    msg.write_u32(updated_at);
 }
 
 /// 0xBA — Soul seals window (SERVER_SOUL_SEALS_WINDOW).
@@ -3833,17 +3446,39 @@ pub fn forge_dust_level_byte(dust_limit: u64) -> u8 {
     (dust_limit.saturating_sub(100) / 20).min(225) as u8
 }
 
-/// 0x86 — Forging data (SERVER_FORGING_DATA).
-/// C++ sendForgingData: classifications + core prices + convergence prices + dust limit level.
-pub fn send_forging_data(msg: &mut OutputMessage, dust_limit: u64) {
+/// 0x86 — Forging data: the prices by classification and tier.
+pub fn send_forging_data(
+    msg: &mut OutputMessage,
+    classifications: &[crate::items::classification::ItemClassification],
+    dust_limit: u64,
+) {
     msg.write_u8(0x86);
-    msg.write_u8(0); // classifications count (0 = no tiers)
-                     // Exalted core table per tier
-    msg.write_u8(0); // core prices count
-                     // Convergence fusion prices per tier
-    msg.write_u8(0); // convergence fusion prices count
-                     // Convergence transfer prices per tier
-    msg.write_u8(0); // convergence transfer prices count
+    let mut by_tier = std::collections::BTreeMap::new();
+    msg.write_u8(classifications.len() as u8);
+    for classification in classifications {
+        msg.write_u8(classification.id);
+        msg.write_u8(classification.tiers.len() as u8);
+        for (&tier, prices) in &classification.tiers {
+            msg.write_u8(tier.wrapping_sub(1));
+            msg.write_u64(prices.regular);
+            by_tier.insert(tier, prices);
+        }
+    }
+    msg.write_u8(by_tier.len() as u8);
+    for (&tier, prices) in &by_tier {
+        msg.write_u8(tier);
+        msg.write_u8(prices.cores);
+    }
+    msg.write_u8(by_tier.len() as u8);
+    for (&tier, prices) in &by_tier {
+        msg.write_u8(tier.wrapping_sub(1));
+        msg.write_u64(prices.convergence_fusion);
+    }
+    msg.write_u8(by_tier.len() as u8);
+    for (&tier, prices) in &by_tier {
+        msg.write_u8(tier);
+        msg.write_u64(prices.convergence_transfer);
+    }
     msg.write_u8(forge_dust_level_byte(dust_limit));
 }
 
@@ -4029,52 +3664,91 @@ pub fn send_forge_error(msg: &mut OutputMessage, error_message: &str) {
 // 16. IMBUEMENT
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// 0xEB — Open imbuement window (SERVER_SEND_IMBUEMENT_WINDOW).
-/// C++ openImbuementWindow: 3 sub-types with different byte layouts.
-pub fn send_imbuement_window(
+/// 0xEB, first of the three imbuing windows: on an item or on a scroll.
+pub fn send_imbuement_choice(msg: &mut OutputMessage) {
+    msg.write_u8(0xEB);
+    msg.write_u8(0);
+    msg.write_u8(0);
+    msg.write_u16(0);
+    msg.write_u32(0);
+}
+
+/// C++ `ProtocolGame::addImbuementInfo`. The scroll is one more material.
+fn add_imbuement(msg: &mut OutputMessage, imbuement: &Imbuement, scroll: Option<u16>) {
+    let (duration, price) = imbuement.base().map_or((0, 0), |base| (base.duration, base.price));
+    msg.write_u32(imbuement.id);
+    msg.write_string(&imbuement.full_name());
+    msg.write_string(&imbuement.description);
+    msg.write_u8(imbuement.tier as u8 - 1);
+    msg.write_u16(imbuement.icon_id);
+    msg.write_u32(duration);
+    let materials = imbuement.required_items.iter().copied().chain(scroll.map(|scroll| (scroll, 1)));
+    msg.write_u8(materials.clone().count() as u8);
+    for (item_id, count) in materials {
+        msg.write_u16(item_id);
+        msg.write_string(get_item_type(item_id).map_or("", |it| it.name.as_str()));
+        msg.write_u16(count);
+    }
+    msg.write_u32(price);
+}
+
+fn add_imbuement_list(
     msg: &mut OutputMessage,
-    window_type: u8, // 0=choice, 1=select_item, 2=scroll
-    item_id: u16,
-    has_tier: bool,
-    tier: u8,
-    slots: u8,
+    listed: &[&Imbuement],
+    scroll: Option<u16>,
+    materials: &[(u16, u16)],
+) {
+    msg.write_u16(listed.len() as u16);
+    for imbuement in listed {
+        add_imbuement(msg, imbuement, scroll);
+    }
+    msg.write_u32(materials.len() as u32);
+    for &(item_id, count) in materials {
+        msg.write_u16(item_id);
+        msg.write_u16(count);
+    }
+}
+
+/// 0xEB, the window of an item: its slots, then what it can still take.
+pub fn send_imbuement_item(
+    msg: &mut OutputMessage,
+    item: &Item,
+    listed: &[&Imbuement],
+    materials: &[(u16, u16)],
 ) {
     msg.write_u8(0xEB);
-    msg.write_u8(window_type);
-    msg.write_u8(0x00); // unknown byte
-
-    match window_type {
-        0 => {
-            // IMBUEMENT_WINDOW_CHOICE: C++ writes u16(0) + u32(0)
-            msg.write_u16(0x00);
-            msg.write_u32(0x00);
-        }
-        1 => {
-            // IMBUEMENT_WINDOW_SELECT_ITEM: full item + slots + imbuements + needs
-            msg.write_u16(item_id);
-            if has_tier {
-                msg.write_u8(tier);
-            }
-            msg.write_u8(slots);
-            for _ in 0..slots {
-                msg.write_u8(0x00); // slot empty
-            }
-            msg.write_u16(0); // available imbuements count
-            msg.write_u32(0); // needed items count
-        }
-        2 => {
-            // IMBUEMENT_WINDOW_SCROLL: C++ writes u8(0) + u8(0) + imbuements + needs
-            msg.write_u8(0x00);
-            msg.write_u8(0x00);
-            msg.write_u16(0); // available imbuements count
-            msg.write_u32(0); // needed items count
-        }
-        _ => {
-            // Fallback: same as choice
-            msg.write_u16(0x00);
-            msg.write_u32(0x00);
-        }
+    msg.write_u8(1);
+    msg.write_u8(0);
+    msg.write_u16(item.type_id);
+    if get_item_type(item.type_id).is_some_and(|it| it.is_upgradeable()) {
+        msg.write_u8(item.tier);
     }
+    msg.write_u8(item.imbuement_slot_count());
+    for slot in 0..item.imbuement_slot_count() {
+        let Some((left, imbuement)) = item.active_imbuement(slot) else {
+            msg.write_u8(0);
+            continue;
+        };
+        msg.write_u8(1);
+        add_imbuement(msg, imbuement, None);
+        msg.write_u32(left);
+        msg.write_u32(imbuement.base().map_or(0, |base| base.remove_cost));
+    }
+    add_imbuement_list(msg, listed, None, materials);
+}
+
+/// 0xEB, the window that imbues blank scrolls.
+pub fn send_imbuement_scrolls(
+    msg: &mut OutputMessage,
+    listed: &[&Imbuement],
+    blank_scroll: u16,
+    materials: &[(u16, u16)],
+) {
+    msg.write_u8(0xEB);
+    msg.write_u8(2);
+    msg.write_u8(0);
+    msg.write_u16(0);
+    add_imbuement_list(msg, listed, Some(blank_scroll), materials);
 }
 
 /// 0xEC — Close imbuement window (SERVER_SEND_CLOSE_IMBUEMENT_WINDOW).
@@ -4343,10 +4017,10 @@ pub fn send_outfit_window(
     add_outfit(msg, current);
     // C++ explicitly writes mount colors when lookMount == 0 (add_outfit skips them)
     if current.look_mount == 0 {
-        msg.write_u8(0); // mount head
-        msg.write_u8(0); // mount body
-        msg.write_u8(0); // mount legs
-        msg.write_u8(0); // mount feet
+        msg.write_u8(current.look_mount_head);
+        msg.write_u8(current.look_mount_body);
+        msg.write_u8(current.look_mount_legs);
+        msg.write_u8(current.look_mount_feet);
     }
     msg.write_u16(familiar);
 
@@ -4478,29 +4152,24 @@ pub fn send_house_window(msg: &mut OutputMessage, window_id: u32, text: &str) {
     msg.write_string(text);
 }
 
-/// 0x76 — Item inspection (SERVER_ITEM_INSPECTION).
-/// C++ sendItemInspection: u8 opcode + u8 0 + u8 type + u32 player_id + u8 1 + string name + AddItem + u8 0 + descriptions.
+/// 0x76 — C++ `sendItemInspection`. `window`: 0 an item, 1 the cyclopedia, 2
+/// the proficiency.
 pub fn send_item_inspection(
     msg: &mut OutputMessage,
     player_id: u32,
-    inspection_type: u8,
-    item_name: &str,
-    item_id: u16,
-    descriptions: &[(&str, &str)],
+    window: u8,
+    item: &crate::items::item::Item,
+    descriptions: &[(String, String)],
 ) {
     msg.write_u8(0x76);
-    msg.write_u8(0x00); // unknown
-    msg.write_u8(inspection_type); // 0=normal, 1=cyclopedia, 2=proficiency
-    msg.write_u32(player_id); // creature ID (MISSING before!)
-    msg.write_u8(0x01); // item count
-    msg.write_string(item_name); // item name
-    add_item(msg, item_id);
-    msg.write_u8(0x00); // unknown
-    msg.write_u8(descriptions.len() as u8);
-    for (key, value) in descriptions {
-        msg.write_string(key);
-        msg.write_string(value);
-    }
+    msg.write_u8(0x00);
+    msg.write_u8(window);
+    msg.write_u32(player_id);
+    msg.write_u8(0x01);
+    msg.write_string(item_name(item));
+    add_item_with_item(msg, item);
+    msg.write_u8(0x00);
+    write_descriptions(msg, descriptions);
 }
 
 /// 0x1D — Ping back (SERVER_PING_BACK).
@@ -4511,15 +4180,6 @@ pub fn send_ping(msg: &mut OutputMessage) {
 /// 0x1E — Ping (SERVER_PING).
 pub fn send_ping_back(msg: &mut OutputMessage) {
     msg.write_u8(0x1E);
-}
-
-/// 0x5B — Task board data (SERVER_TASK_BOARD).
-pub fn send_task_board_data(msg: &mut OutputMessage, sub_type: u8, data: &[u8]) {
-    msg.write_u8(0x5B);
-    msg.write_u8(sub_type);
-    for &b in data {
-        msg.write_u8(b);
-    }
 }
 
 /// 0x5C — Weapon proficiency experience (SERVER_WEAPON_PROFICIENCY_EXPERIENCE).
@@ -4630,32 +4290,6 @@ pub fn send_houses_info(
     msg.write_u16(house_ids.len() as u16);
     for &id in house_ids {
         msg.write_u32(id);
-    }
-}
-
-/// 0xC7 — House list (SERVER_CYCLOPEDIA_HOUSE_LIST).
-/// Minimal version — sends house IDs with state but no per-state detail data.
-/// The client expects additional fields depending on the state byte:
-///   State 0 (Available): string(bidder) + u8(isBidder) + u8(disableIndex) + optional auction data
-///   State 1 (Rented): string(owner) + u32(paidUntil) + u8(isOwner) + optional owner data
-///   State 2 (Transfer): complex transfer data
-///   State 3 (MoveOut): complex moveout data
-/// For full house data, use send_cyclopedia_house_list_full or build raw bytes in game.rs.
-pub fn send_cyclopedia_house_list(msg: &mut OutputMessage, houses: &[(u32, u8)]) {
-    msg.write_u8(0xC7);
-    msg.write_u16(houses.len() as u16);
-    for &(client_id, state) in houses {
-        msg.write_u32(client_id);
-        msg.write_u8(0x01); // 0x01 = Available category
-        msg.write_u8(state);
-        // When state == 0 (Available) with no bidder, C++ writes:
-        //   string("") + u8(0) + u8(0)
-        // We must include this to avoid client parse errors.
-        if state == 0 {
-            msg.write_string(""); // bidder name (empty)
-            msg.write_u8(0); // isBidder = false
-            msg.write_u8(0); // disableIndex = 0 (no error)
-        }
     }
 }
 
@@ -4778,23 +4412,12 @@ pub fn send_cyclopedia_character_general_stats_full(
     msg.write_u64(player.experience);
     msg.write_u16(player.level as u16);
     msg.write_u16(get_level_percent(player)); // level percent * 100
-    msg.write_u16(100); // base xp gain
-                        // Low level bonus: C++ gives +50% below level 50
-    let low_level_bonus = if player.level < 50 { 50u16 } else { 0 };
-    msg.write_u16(low_level_bonus);
-    let xp_boost_pct = player.get_storage(90003).max(0) as u16;
-    msg.write_u16(xp_boost_pct); // xp boost percent
-    let stamina_boost = if player.stamina > 2520 {
-        150u16
-    } else if player.stamina > 840 {
-        100
-    } else {
-        50
-    };
-    msg.write_u16(stamina_boost);
-    let xp_boost_time = player.get_storage(90004).max(0) as u16;
-    msg.write_u16(xp_boost_time); // xp boost remaining time
-    msg.write_u8(if xp_boost_pct == 0 { 0x01 } else { 0x00 }); // can buy xp boost
+    msg.write_u16(player.base_xp_gain); // base xp gain
+    msg.write_u16(player.displayed_boost(player.grinding_xp_boost)); // low level bonus
+    msg.write_u16(player.displayed_boost(player.xpboost_value)); // xp boost percent
+    msg.write_u16(player.stamina_xp_boost); // stamina multiplier (100 = 1.0x)
+    msg.write_u16(player.xpboost_stamina); // xp boost remaining time
+    msg.write_u8(if player.xpboost_stamina > 0 { 0x00 } else { 0x01 }); // can buy xp boost
     // C++: add<uint32_t>(std::min<int32_t>(health, u16::MAX)) — clamp a 65535
     // mesmo enviando 32 bits (comportamento de cyclopedia antigo).
     let clamp_hpmana = |v: i32| -> u32 { v.max(0).min(u16::MAX as i32) as u32 };
@@ -4803,7 +4426,7 @@ pub fn send_cyclopedia_character_general_stats_full(
     msg.write_u32(clamp_hpmana(creature.mana));
     msg.write_u32(clamp_hpmana(creature.mana_max));
     msg.write_u8(player.soul.min(255) as u8);
-    msg.write_u16(player.stamina);
+    msg.write_u16(shown_stamina(player));
     // Food ticks from regeneration condition
     let food_ticks = creature
         .conditions
@@ -4812,7 +4435,7 @@ pub fn send_cyclopedia_character_general_stats_full(
         .map(|c| c.ticks_remaining / 20) // convert to seconds
         .unwrap_or(0);
     msg.write_u16(food_ticks.min(u16::MAX as u32) as u16);
-    msg.write_u16(player.get_storage(90002).max(0) as u16); // offline training minutes
+    msg.write_u16((player.offline_training_time / 60_000) as u16); // offline training minutes
     msg.write_u16(creature.speed);
     msg.write_u16(creature.base_speed);
     let infinite_capacity = player_has_infinite_capacity(player);
@@ -5028,66 +4651,56 @@ pub fn send_cyclopedia_character_item_summary_full(
     write_section(msg, inbox);
 }
 
-/// 0xDA type 7 — Outfits and mounts.
-/// C++ sendCyclopediaCharacterOutfitsMounts: outfits + colors, mounts + colors, familiars.
-pub fn send_cyclopedia_character_outfits_mounts(msg: &mut OutputMessage, outfit: &Outfit) {
+/// 0xDA type 7 — what the player owns: outfits, mounts and familiars
+/// (C++ `sendCyclopediaCharacterOutfitsMounts`).
+pub fn send_cyclopedia_character_outfits_mounts(msg: &mut OutputMessage, player: &Player) {
     msg.write_u8(0xDA);
     msg.write_u8(7); // CYCLOPEDIA_CHARACTERINFO_OUTFITSMOUNTS
     msg.write_u8(0x00);
-    ensure_outfits_loaded();
-    ensure_mounts_loaded();
 
-    let sex = infer_outfit_sex(outfit.look_type);
-    let outfits = get_outfits_for_sex(sex);
-    let mounts = get_all_mounts();
-    let familiars = cyclopedia_default_familiars();
-
-    if outfits.is_empty() {
-        msg.write_u16(1);
+    let worn = &player.outfit;
+    let known = get_outfits_for_sex(player.sex as u8);
+    let outfits: Vec<_> = known
+        .iter()
+        .filter_map(|outfit| Some((outfit, crate::lua::refs::outfit_addons(player, outfit)?)))
+        .collect();
+    msg.write_u16(outfits.len() as u16);
+    for (outfit, addons) in &outfits {
         msg.write_u16(outfit.look_type);
-        msg.write_string("");
-        msg.write_u8(outfit.look_addons);
-        msg.write_u8(0);
-        msg.write_u32(1000);
-    } else {
-        msg.write_u16(outfits.len().min(u16::MAX as usize) as u16);
-        for entry in outfits.iter().take(u16::MAX as usize) {
-            msg.write_u16(entry.look_type);
-            msg.write_string(&entry.name);
-            msg.write_u8(0x03);
-            msg.write_u8(cyclopedia_source_type(&entry.from));
-            msg.write_u32(if entry.look_type == outfit.look_type {
-                1000
-            } else {
-                0
-            });
+        msg.write_string(&outfit.name);
+        msg.write_u8(*addons);
+        msg.write_u8(cyclopedia_source_type(&outfit.from));
+        msg.write_u32(if outfit.look_type == worn.look_type { 1000 } else { 0 });
+    }
+    if !outfits.is_empty() {
+        for color in [worn.look_head, worn.look_body, worn.look_legs, worn.look_feet] {
+            msg.write_u8(color);
         }
     }
 
-    msg.write_u8(outfit.look_head);
-    msg.write_u8(outfit.look_body);
-    msg.write_u8(outfit.look_legs);
-    msg.write_u8(outfit.look_feet);
-
-    msg.write_u16(mounts.len().min(u16::MAX as usize) as u16);
-    for mount in mounts.iter().take(u16::MAX as usize) {
+    let mounts: Vec<_> = get_all_mounts()
+        .iter()
+        .filter(|mount| crate::lua::refs::has_player_mount(player, mount.id))
+        .collect();
+    msg.write_u16(mounts.len() as u16);
+    for mount in &mounts {
         msg.write_u16(mount.client_id);
         msg.write_string(&mount.name);
         msg.write_u8(cyclopedia_source_type(&mount.mount_type));
         msg.write_u32(1000);
     }
     if !mounts.is_empty() {
-        msg.write_u8(outfit.look_mount_head);
-        msg.write_u8(outfit.look_mount_body);
-        msg.write_u8(outfit.look_mount_legs);
-        msg.write_u8(outfit.look_mount_feet);
+        for color in [worn.look_mount_head, worn.look_mount_body, worn.look_mount_legs, worn.look_mount_feet] {
+            msg.write_u8(color);
+        }
     }
 
-    msg.write_u16(familiars.len().min(u16::MAX as usize) as u16);
-    for familiar in familiars.iter().take(u16::MAX as usize) {
+    let familiars: Vec<_> = crate::io::xml::familiars_of(player).collect();
+    msg.write_u16(familiars.len() as u16);
+    for familiar in familiars {
         msg.write_u16(familiar.look_type);
         msg.write_string(&familiar.name);
-        msg.write_u8(cyclopedia_source_type(&familiar.familiar_type));
+        msg.write_u8(cyclopedia_source_type(&familiar.from));
         msg.write_u32(0);
     }
 }
@@ -5172,96 +4785,55 @@ pub fn send_cyclopedia_character_store_summary_full(
     }
 }
 
-/// 0xDA type 9 — Character inspection (itens equipados + dados do personagem).
-/// Defaults to empty; real data sent via send_cyclopedia_character_inspection_real().
+/// Item worn by a character under inspection.
+pub struct InspectionItem<'a> {
+    pub slot: u8,
+    pub item: &'a crate::items::item::Item,
+    pub imbuement_icons: Vec<u16>,
+    pub descriptions: Vec<(String, String)>,
+}
+
+fn write_descriptions(msg: &mut OutputMessage, descriptions: &[(String, String)]) {
+    msg.write_u8(descriptions.len().min(255) as u8);
+    for (key, value) in descriptions.iter().take(255) {
+        msg.write_string(key);
+        msg.write_string(value);
+    }
+}
+
+fn item_name(item: &crate::items::item::Item) -> &str {
+    use crate::enums::item::ItemAttribute;
+    item.get_attribute_string(ItemAttribute::Name).unwrap_or_else(|| {
+        crate::items::item_type::get_item_type(item.type_id).map_or("", |it| it.name.as_str())
+    })
+}
+
+/// 0xDA type 9 — C++ `sendCyclopediaCharacterInspection`: the equipment and a
+/// summary of the character. `extra_descriptions` is what only the own
+/// character shows (loyalty and preys).
 pub fn send_cyclopedia_character_inspection(
     msg: &mut OutputMessage,
     name: &str,
     outfit: &Outfit,
     level: u16,
     vocation: &str,
-) {
-    send_cyclopedia_character_inspection_real(msg, name, outfit, level, vocation, &[]);
-}
-
-/// Character inspection with real equipped items.
-/// C++ sendCyclopediaCharacterInspection: items with descriptions + player summary.
-/// Player summary always includes Level, Vocation, and Outfit; optionally Character Title,
-/// Loyalty Title, Marriage, and Active Prey descriptions.
-///
-/// `equipped`: (slot, client_id, item_name) — each item sends 0 imbuements & 0 descriptions.
-/// For full per-item details, use `send_cyclopedia_character_inspection_full`.
-pub fn send_cyclopedia_character_inspection_real(
-    msg: &mut OutputMessage,
-    name: &str,
-    outfit: &Outfit,
-    level: u16,
-    vocation: &str,
-    equipped: &[(u8, u16, &str)], // (slot, client_id, item_name)
-) {
-    // Convert to the full format with empty imbuements and descriptions per item.
-    let full: Vec<InspectionItem> = equipped.iter()
-        .map(|&(slot, client_id, item_name)| InspectionItem {
-            slot,
-            client_id,
-            name: item_name,
-            imbuement_icons: &[],
-            descriptions: &[],
-        })
-        .collect();
-    send_cyclopedia_character_inspection_full(
-        msg, name, outfit, level, vocation, &full, &[],
-    );
-}
-
-/// Equipped item entry for full cyclopedia character inspection.
-pub struct InspectionItem<'a> {
-    pub slot: u8,
-    pub client_id: u16,
-    pub name: &'a str,
-    pub imbuement_icons: &'a [u16],          // icon IDs from imbuement data
-    pub descriptions: &'a [(&'a str, &'a str)], // (key, value) pairs
-}
-
-/// Character inspection with full per-item details (imbuements + descriptions)
-/// and extended player summary fields.
-///
-/// C++ sendCyclopediaCharacterInspection format:
-///   opcode(DA) + type(09) + error(00) + u8(item_count) +
-///   per item: u8(slot) + string(name) + AddItem(id) + u8(imbue_count) + [u16(icon)]* + u8(desc_count) + [string+string]*
-///   + string(player_name) + AddOutfit(no mount) +
-///   u8(summary_count) + [string+string]* (Level, Vocation, Title, Loyalty, Marriage, Prey, Outfit)
-///
-/// `extra_descriptions`: additional player summary entries beyond Level+Vocation+Outfit
-/// (e.g. "Character Title"="...", "Loyalty Title"="...", "Married to"="...", "Active Prey N"="...")
-pub fn send_cyclopedia_character_inspection_full(
-    msg: &mut OutputMessage,
-    name: &str,
-    outfit: &Outfit,
-    level: u16,
-    vocation: &str,
     equipped: &[InspectionItem<'_>],
-    extra_descriptions: &[(&str, &str)],
+    title: &str,
+    extra_descriptions: &[(String, String)],
 ) {
     msg.write_u8(0xDA);
     msg.write_u8(9);
     msg.write_u8(0x00);
-    msg.write_u8(equipped.len().min(255) as u8);
-    for item in equipped.iter().take(255) {
-        msg.write_u8(item.slot);
-        msg.write_string(item.name);
-        add_item(msg, item.client_id);
-        // Imbuement icons (C++ iterates imbuement slots, writes icon u16 per active)
-        msg.write_u8(item.imbuement_icons.len().min(255) as u8);
-        for &icon in item.imbuement_icons.iter().take(255) {
+    msg.write_u8(equipped.len() as u8);
+    for worn in equipped {
+        msg.write_u8(worn.slot);
+        msg.write_string(item_name(worn.item));
+        add_item_with_item(msg, worn.item);
+        msg.write_u8(worn.imbuement_icons.len() as u8);
+        for &icon in &worn.imbuement_icons {
             msg.write_u16(icon);
         }
-        // Item descriptions (C++ calls Item::getDescriptions — key/value pairs)
-        msg.write_u8(item.descriptions.len().min(255) as u8);
-        for &(key, value) in item.descriptions.iter().take(255) {
-            msg.write_string(key);
-            msg.write_string(value);
-        }
+        write_descriptions(msg, &worn.descriptions);
     }
     msg.write_string(name);
     add_outfit_no_mount(msg, outfit);
@@ -5279,13 +4851,17 @@ pub fn send_cyclopedia_character_inspection_full(
             .unwrap_or_else(|| "unknown".to_string())
     };
     // Count: Level + Vocation + extras + Outfit (C++ writes Outfit last)
-    let desc_count = 3u8 + extra_descriptions.len().min(252) as u8;
+    let desc_count = 3u8 + u8::from(!title.is_empty()) + extra_descriptions.len().min(251) as u8;
     msg.write_u8(desc_count);
+    if !title.is_empty() {
+        msg.write_string("Character Title");
+        msg.write_string(title);
+    }
     msg.write_string("Level");
     msg.write_string(&level.to_string());
     msg.write_string("Vocation");
     msg.write_string(vocation);
-    for &(key, value) in extra_descriptions.iter().take(252) {
+    for (key, value) in extra_descriptions.iter().take(251) {
         msg.write_string(key);
         msg.write_string(value);
     }
@@ -5316,22 +4892,19 @@ pub fn send_cyclopedia_character_badges(
 }
 
 /// 0xDA type 11 — Titles.
-pub fn send_cyclopedia_character_titles(
-    msg: &mut OutputMessage,
-    current_title: u8,
-    titles: &[(u8, &str, &str, bool, bool)], // (id, name, description, permanent, unlocked)
-) {
+pub fn send_cyclopedia_character_titles(msg: &mut OutputMessage, player: &Player) {
+    use crate::creatures::player::systems::titles::TITLES;
     msg.write_u8(0xDA);
     msg.write_u8(11); // CYCLOPEDIA_CHARACTERINFO_TITLES
     msg.write_u8(0x00);
-    msg.write_u8(current_title);
-    msg.write_u8(titles.len().min(255) as u8);
-    for &(id, name, desc, permanent, unlocked) in titles.iter().take(255) {
-        msg.write_u8(id);
-        msg.write_string(name);
-        msg.write_string(desc);
-        msg.write_u8(if permanent { 0x01 } else { 0x00 });
-        msg.write_u8(if unlocked { 0x01 } else { 0x00 });
+    msg.write_u8(player.progress.current_title);
+    msg.write_u8(TITLES.len() as u8);
+    for title in TITLES {
+        msg.write_u8(title.id);
+        msg.write_string(title.name_for(player.sex));
+        msg.write_string(title.description);
+        msg.write_u8(title.permanent.into());
+        msg.write_u8(player.has_title(title.id).into());
     }
 }
 
@@ -5365,127 +4938,62 @@ pub fn send_cyclopedia_character_misc_stats(msg: &mut OutputMessage) {
 // 18c. PREY DATA
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// 0xE8 — Prey slot data (SERVER_SEND_PREY_DATA).
-/// Implementação completa com suporte a estados básicos.
-/// slot_id: 0-2, state: 0=Locked, 1=Inactive, 2=Active, 3=Selection, etc.
-pub fn send_prey_data(
-    msg: &mut OutputMessage,
-    slot_id: u8,
-    state: u8,
-    // Para state=Active: (name, looktype, lookhead, lookbody, looklegs, lookfeet, lookaddons,
-    //                      looktype_ex, bonus, bonus_pct, bonus_rarity, bonus_time_left)
-    active: Option<(&str, u16, u8, u8, u8, u8, u8, u16, u8, u16, u8, u16)>,
-    // Para state=Selection: lista de (name, looktype, looktype_ex, lookhead, lookbody, looklegs, lookfeet, lookaddons)
-    selection: &[(&str, u16, u16, u8, u8, u8, u8, u8)],
-    // Para state=Locked: 1=premium unlocked, 0=locked
-    is_premium: bool,
-    free_reroll_secs: u32,
-    option: u8,
-    // Para state=ListSelection (5): lista de raceIds do bestiary global.
-    // BUG FIX (sessao audit): antes era write_u16(0) hardcoded com TODO.
-    bestiary_races: &[u16],
-) {
+/// 0xE8 — one prey slot (C++ `ProtocolGame::sendPreyData`).
+pub fn send_prey_data(msg: &mut OutputMessage, slot: &PreySlot, is_premium: bool) {
+    let known = race_index();
+    let write_monster = |msg: &mut OutputMessage, kind: &MonsterType| {
+        msg.write_string(&kind.name);
+        let look = &kind.outfit;
+        msg.write_u16(look.look_type);
+        if look.look_type == 0 {
+            msg.write_u16(look.look_type_ex);
+            return;
+        }
+        for part in
+            [look.look_head, look.look_body, look.look_legs, look.look_feet, look.look_addons]
+        {
+            msg.write_u8(part);
+        }
+    };
+    let write_bonus = |msg: &mut OutputMessage| {
+        msg.write_u8(slot.bonus_type as u8);
+        msg.write_u16(slot.bonus_value);
+        msg.write_u8(slot.bonus_grade);
+    };
+
     msg.write_u8(0xE8);
-    msg.write_u8(slot_id);
-    msg.write_u8(state);
-    match state {
-        0 => {
-            // Locked
-            msg.write_u8(if is_premium { 0x01 } else { 0x00 });
-        }
-        1 => { // Inactive — sem dados extras
-        }
-        2 => {
-            // Active
-            if let Some((
-                name,
-                look_type,
-                head,
-                body,
-                legs,
-                feet,
-                addons,
-                look_ex,
-                bonus,
-                bonus_pct,
-                bonus_rarity,
-                bonus_time,
-            )) = active
-            {
-                msg.write_string(name);
-                msg.write_u16(look_type);
-                if look_type == 0 {
-                    msg.write_u16(look_ex);
-                } else {
-                    msg.write_u8(head);
-                    msg.write_u8(body);
-                    msg.write_u8(legs);
-                    msg.write_u8(feet);
-                    msg.write_u8(addons);
-                }
-                msg.write_u8(bonus);
-                msg.write_u16(bonus_pct);
-                msg.write_u8(bonus_rarity);
-                msg.write_u16(bonus_time);
+    msg.write_u8(slot.index);
+    msg.write_u8(slot.state as u8);
+    match slot.state {
+        PreySlotState::Locked => msg.write_u8(u8::from(is_premium)),
+        PreySlotState::Inactive => {}
+        PreySlotState::Active => {
+            if let Some(kind) = known.creature(slot.monster_race) {
+                write_monster(msg, kind);
+                write_bonus(msg);
+                msg.write_u16(slot.seconds_left);
             }
         }
-        3 => {
-            // Selection
-            msg.write_u8(selection.len().min(255) as u8);
-            for &(name, look_type, look_ex, head, body, legs, feet, addons) in
-                selection.iter().take(255)
-            {
-                msg.write_string(name);
-                msg.write_u16(look_type);
-                if look_type == 0 {
-                    msg.write_u16(look_ex);
-                } else {
-                    msg.write_u8(head);
-                    msg.write_u8(body);
-                    msg.write_u8(legs);
-                    msg.write_u8(feet);
-                    msg.write_u8(addons);
-                }
+        PreySlotState::Selection | PreySlotState::SelectionChangeMonster => {
+            if slot.state == PreySlotState::SelectionChangeMonster {
+                write_bonus(msg);
+            }
+            let kinds: Vec<_> =
+                slot.monster_list.iter().filter_map(|&race| known.creature(race)).collect();
+            msg.write_u8(kinds.len() as u8);
+            for kind in kinds {
+                write_monster(msg, kind);
             }
         }
-        4 => {
-            // SelectionChangeMonster — C++ sends: bonus info + monster selection list
-            // (same as Active's bonus + Selection's list)
-            if let Some((_, _, _, _, _, _, _, _, bonus, bonus_pct, bonus_rarity, _)) = active {
-                msg.write_u8(bonus);
-                msg.write_u16(bonus_pct);
-                msg.write_u8(bonus_rarity);
+        PreySlotState::ListSelection => {
+            msg.write_u16(known.creatures.len() as u16);
+            for kind in &known.creatures {
+                msg.write_u16(kind.race_id);
             }
-            msg.write_u8(selection.len().min(255) as u8);
-            for &(name, look_type, look_ex, head, body, legs, feet, addons) in
-                selection.iter().take(255)
-            {
-                msg.write_string(name);
-                msg.write_u16(look_type);
-                if look_type == 0 {
-                    msg.write_u16(look_ex);
-                } else {
-                    msg.write_u8(head);
-                    msg.write_u8(body);
-                    msg.write_u8(legs);
-                    msg.write_u8(feet);
-                    msg.write_u8(addons);
-                }
-            }
-        }
-        5 => {
-            // ListSelection — C++ sends u16(bestiaryList.size()) + u16[] raceIds
-            // C++ source: g_game().getBestiaryList() iterated as (raceId, name).
-            msg.write_u16(bestiary_races.len() as u16);
-            for &race_id in bestiary_races {
-                msg.write_u16(race_id);
-            }
-        }
-        _ => { // outros estados: enviar mínimo seguro
         }
     }
-    msg.write_u32(free_reroll_secs);
-    msg.write_u8(option);
+    msg.write_u32(slot.free_reroll_seconds());
+    msg.write_u8(slot.option);
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -5522,217 +5030,19 @@ pub fn send_bosstiary_data_packet(msg: &mut OutputMessage) {
     msg.write_u16(60);
 }
 
-/// Helper para escrever os 13 bytes detalhados de um slot bosstiary atribuído.
-/// Equivalente a C++ `sendBosstiarySlotsBytes(msg, race, killCount, bonus, killBonus, isInactive, removePrice)`.
-fn write_bosstiary_slot_bytes(
-    msg: &mut OutputMessage,
-    boss_race: u8,
-    boss_kill_count: u32,
-    bonus_loot: u16,
-    kill_bonus: u8,
-    is_inactive: u8,
-    remove_price: u32,
-) {
-    msg.write_u8(boss_race);
-    msg.write_u32(boss_kill_count);
-    msg.write_u16(bonus_loot);
-    msg.write_u8(kill_bonus);
-    msg.write_u8(boss_race);
-    // C++: msg.add<uint32_t>(isSlotInactive == 1 ? 0 : removePrice)
-    msg.write_u32(if is_inactive == 1 { 0 } else { remove_price });
-    msg.write_u8(is_inactive);
-}
-
-/// Detalhes de um slot bosstiary atribuído (C++ sendBosstiarySlotsBytes args).
-/// Tuple: (boss_race, kill_count, bonus_loot, kill_bonus, is_inactive, remove_price).
+/// (race, kills, loot bonus, kill bonus, inactive, remove price).
 pub type BosstiarySlotDetail = (u8, u32, u16, u8, u8, u32);
 
-/// 0x62 — Bosstiary slots window (boss tracker + pontos).
-/// C++ parseSendBosstiarySlots: points + 3 slots (each with isUnlocked + bossId + optional detail) + boss list.
-///
-/// BUG FIX (sessao audit): antes escrevia `write_u32(0)` hardcoded para slot1/slot2
-/// boss IDs, ignorando completamente boss assignment. UI bossiary não exibia
-/// dados (race / kill count / loot bonus). Agora aceita opcionais
-/// `boss_slot1` / `boss_slot2` com (boss_id, detail). Quando `Some`, escreve
-/// boss_id + bytes detalhados via `write_bosstiary_slot_bytes`. Igual para
-/// boosted boss slot.
-pub fn send_bosstiary_slots(
-    msg: &mut OutputMessage,
-    player_points: u32,
-    points_next_bonus: u32,
-    current_bonus: u16,
-    next_bonus: u16,
-    // Slot 1: Some((boss_id, detail)) quando atribuído; None deixa boss_id=0 sem detail bytes.
-    boss_slot1: Option<(u32, BosstiarySlotDetail)>,
-    // Slot 2: Some((boss_id, detail)) quando atribuído; None deixa boss_id=0 sem detail bytes.
-    boss_slot2: Option<(u32, BosstiarySlotDetail)>,
-    // Boosted boss: Some((boss_id, detail)) quando ativo; None deixa boss_id=0.
-    boosted_boss: Option<(u32, BosstiarySlotDetail)>,
-    available_bosses: &[(u32, u8)], // (boss_id, boss_race)
-) {
-    msg.write_u8(0x62);
-    msg.write_u32(player_points);
-    msg.write_u32(points_next_bonus);
-    msg.write_u16(current_bonus);
-    msg.write_u16(next_bonus);
-
-    // === Slot 1 ===
-    // C++: isSlotOneUnlocked = (bossesUnlockedList.size() > 0)
-    // Mantemos heurística existente (player_points > 0 || available_bosses não vazio || slot atribuído).
-    let slot_one_unlocked = player_points > 0
-        || !available_bosses.is_empty()
-        || boss_slot1.is_some();
-    msg.write_u8(if slot_one_unlocked { 0x01 } else { 0x00 });
-    if let Some((boss_id, detail)) = boss_slot1 {
-        msg.write_u32(if slot_one_unlocked { boss_id } else { 0 });
-        if slot_one_unlocked && boss_id != 0 {
-            let (race, kills, bonus, kill_bonus, inactive, price) = detail;
-            write_bosstiary_slot_bytes(msg, race, kills, bonus, kill_bonus, inactive, price);
-        }
-    } else {
-        msg.write_u32(0); // bossIdSlotOne = 0 (no boss assigned)
-        // C++: no sendBosstiarySlotsBytes when bossId == 0
-    }
-
-    // === Slot 2 (unlocked if playerBossPoints >= 1500) ===
-    let slot_two_unlocked = player_points >= 1500;
-    msg.write_u8(if slot_two_unlocked { 0x01 } else { 0x00 });
-    if slot_two_unlocked {
-        match boss_slot2 {
-            Some((boss_id, detail)) => {
-                msg.write_u32(boss_id);
-                if boss_id != 0 {
-                    let (race, kills, bonus, kill_bonus, inactive, price) = detail;
-                    write_bosstiary_slot_bytes(msg, race, kills, bonus, kill_bonus, inactive, price);
-                }
-            }
-            None => {
-                msg.write_u32(0); // unlocked but no boss assigned
-            }
-        }
-    } else {
-        msg.write_u32(1500); // points needed to unlock
-    }
-
-    // === Boosted boss slot ===
-    msg.write_u8(0x01); // isTodaySlotUnlocked = true (config BOOSTED_BOSS_SLOT)
-    match boosted_boss {
-        Some((boss_id, detail)) => {
-            msg.write_u32(boss_id);
-            if boss_id != 0 {
-                let (race, kills, bonus, kill_bonus, inactive, price) = detail;
-                write_bosstiary_slot_bytes(msg, race, kills, bonus, kill_bonus, inactive, price);
-            }
-        }
-        None => {
-            msg.write_u32(0); // no boosted boss
-        }
-    }
-
-    // === Available bosses list ===
-    if available_bosses.is_empty() {
-        msg.write_u8(0x00); // hasAvailableBosses = false
-    } else {
-        msg.write_u8(0x01); // hasAvailableBosses = true
-        msg.write_u16(available_bosses.len() as u16);
-        for &(boss_id, boss_race) in available_bosses {
-            msg.write_u32(boss_id);
-            msg.write_u8(boss_race);
-        }
-    }
-}
-
-// ════════════════════════════════════════════════════════════════════════════════
-// 18e. TASK HUNTING / BOUNTY / WEEKLY
-// ════════════════════════════════════════════════════════════════════════════════
-
-/// sendTaskHuntingData — no C++ a função é completamente vazia (vazia, sem pacote).
-/// Mantida como no-op para compatibilidade.
-pub fn send_task_hunting_data(_msg: &mut OutputMessage) {
-    // C++ equivalente é uma funcao vazia: void sendTaskHuntingData(...) { // }
-    // Não enviamos nenhum dado.
-}
-
-/// 0x5B sub 0 (TASK_BOARD_BOUNTY) — Bounty task data.
-/// Bounty task base state — no active tasks (C++ also minimal).
-pub fn send_bounty_task_data(msg: &mut OutputMessage) {
-    msg.write_u8(0x5B);
-    msg.write_u8(0x00); // TASK_BOARD_BOUNTY = 0
-                        // offer list
-    msg.write_u8(0); // 0 offers
-                     // reroll tokens
-    msg.write_u8(0); // tokens
-    msg.write_u8(1); // reroll mode: 1 = timer running
-    msg.write_u8(0); // difficulty: 0 = Beginner
-                     // talisman tiers (4 tiers: multiplier1, multiplier2, isActivedUpgrade, bountyPointsToUpgrade)
-    for _ in 0..4 {
-        msg.write_u8(1); // multiplier1
-        msg.write_u8(1); // multiplier2
-        msg.write_u8(0); // isActivedUpgrade
-        msg.write_u16(0); // bountyPointsToUpgrade
-    }
-    msg.write_u8(0); // preferred lists count
-}
-
-/// 0x5B sub 1 (TASK_BOARD_WEEKLY) — Weekly task data.
-/// Weekly task base state — no active tasks (Lua-driven).
-pub fn send_weekly_task_data(msg: &mut OutputMessage) {
-    msg.write_u8(0x5B);
-    msg.write_u8(0x01); // TASK_BOARD_WEEKLY = 1
-    msg.write_u16(0); // anyCreatureTotalKills
-    msg.write_u16(0); // anyCreatureCurrentKills
-    msg.write_u8(0); // kill tasks count
-    msg.write_u8(0); // delivery tasks count
-    msg.write_u8(0); // difficulty multiplier
-    msg.write_u32(0); // kill task reward exp
-    msg.write_u32(0); // delivery task reward exp
-    msg.write_u8(0); // completed kill tasks
-    msg.write_u8(0); // completed delivery tasks
-    msg.write_u8(0); // weekly progress finished
-    msg.write_u8(0); // unlocked difficulty
-    msg.write_u32(0); // reset timestamp
-    msg.write_u8(0); // weekly task expansion
-    msg.write_u32(0); // reward hunting task points
-    msg.write_u32(0); // reward soulseals
-}
-
-/// 0x5B — Hunting task shop data (SERVER_TASK_BOARD sub-type HUNT_SHOP).
-/// C++ sendHuntingTaskShopData: envia ofertas da loja de hunting tasks.
-/// offers: Vec<(offer_type, name, description, looktype_or_item_id, addon, item_id2, price, status)>
-pub fn send_hunting_task_shop_data(
-    msg: &mut OutputMessage,
-    offers: &[(u8, &str, &str, u32, u8, u32, u32, u8)],
-) {
-    msg.write_u8(0x5B);
-    // C++ Canary: TASK_BOARD_HUNT_SHOP = 2 (ioweeklytasks.hpp:21)
-    msg.write_u8(0x02);
-    msg.write_u8(offers.len().min(255) as u8);
-    for &(offer_type, name, description, looktype_or_item, addon, item_id2, price, status) in offers
-    {
-        if offer_type == 4 {
-            // BONUS_PROMOTION: special format
-            msg.write_u8(4);
-            msg.write_u16(0); // already purchased (store not implemented)
-            msg.write_u32(price);
-            msg.write_u8(status);
-        } else {
-            let client_type = if offer_type == 5 { 0 } else { offer_type };
-            msg.write_u8(client_type);
-            msg.write_string(name);
-            msg.write_string(description);
-            msg.write_u32(looktype_or_item);
-            if offer_type == 1 {
-                // Outfit
-                msg.write_u8(addon);
-            }
-            if offer_type == 3 {
-                // Item double
-                msg.write_u32(item_id2);
-            }
-            msg.write_u32(price);
-            msg.write_u8(status);
-        }
-    }
+/// Details of a boss in a slot. C++ `sendBosstiarySlotsBytes`.
+pub fn write_bosstiary_slot(msg: &mut OutputMessage, detail: BosstiarySlotDetail) {
+    let (race, kills, loot_bonus, kill_bonus, inactive, remove_price) = detail;
+    msg.write_u8(race);
+    msg.write_u32(kills);
+    msg.write_u16(loot_bonus);
+    msg.write_u8(kill_bonus);
+    msg.write_u8(race);
+    msg.write_u32(if inactive == 1 { 0 } else { remove_price });
+    msg.write_u8(inactive);
 }
 
 /// sendTakeScreenshot — no-op (C++ also empty/unimplemented).
@@ -5811,82 +5121,6 @@ pub fn send_outfit_window_custom_otcr(msg: &mut OutputMessage) {
     msg.write_u8(0); // auras count
     msg.write_u8(0); // effects count
     msg.write_u8(0); // shaders count
-}
-
-// ════════════════════════════════════════════════════════════════════════════════
-// 18h. TEAM FINDER (legacy — implementacao real esta no fim do arquivo)
-// ════════════════════════════════════════════════════════════════════════════════
-
-// Implementacoes ricas estao na secao "Team Finder" abaixo (proximo aos
-// testes), com signature que cobre o leader entry + secondary count byte
-// exatos do C++ sendLeaderTeamFinder.
-
-#[allow(dead_code, clippy::too_many_arguments)]
-fn _legacy_unused_send_team_finder_list(
-    msg: &mut OutputMessage,
-    teams: &[(u32, &str, u16, u16, u8, u16, u16, u32, u8, &[u16], u8)],
-) {
-    msg.write_u8(0x2D);
-    msg.write_u8(0x00); // no rate limit
-    msg.write_u16(teams.len() as u16);
-    for &(guid, name, min_lvl, max_lvl, voc_ids, slots, filled, ts, team_type, type_data, status) in
-        teams
-    {
-        msg.write_u32(guid);
-        msg.write_string(name);
-        msg.write_u16(min_lvl);
-        msg.write_u16(max_lvl);
-        msg.write_u8(voc_ids);
-        msg.write_u16(slots);
-        msg.write_u16(filled);
-        msg.write_u32(ts);
-        msg.write_u8(team_type);
-        // C++: team_type data — 1=boss(u16), 2=hunt(u16+u16), 3=quest(u16)
-        for &val in type_data {
-            msg.write_u16(val);
-        }
-        msg.write_u8(status);
-    }
-}
-
-#[allow(dead_code, clippy::too_many_arguments)]
-fn _legacy_unused_send_leader_team_finder(
-    msg: &mut OutputMessage,
-    reset: bool,
-    min_level: u16,
-    max_level: u16,
-    voc_ids: u8,
-    slots: u16,
-    free_slots: u16,
-    timestamp: u32,
-    team_type: u8,
-    type_data: &[u16],
-    members: &[(u32, &str, u16, u8, u8)], // (guid, name, level, vocation, status)
-) {
-    msg.write_u8(0x2C);
-    msg.write_u8(if reset { 0x01 } else { 0x00 });
-    if reset {
-        return;
-    }
-    msg.write_u16(min_level);
-    msg.write_u16(max_level);
-    msg.write_u8(voc_ids);
-    msg.write_u16(slots);
-    msg.write_u16(free_slots);
-    msg.write_u32(timestamp);
-    msg.write_u8(team_type);
-    // C++: team_type data — 1=boss(u16), 2=hunt(u16+u16), 3=quest(u16)
-    for &val in type_data {
-        msg.write_u16(val);
-    }
-    msg.write_u16(members.len() as u16);
-    for &(guid, name, level, vocation, status) in members {
-        msg.write_u32(guid);
-        msg.write_string(name);
-        msg.write_u16(level);
-        msg.write_u8(vocation);
-        msg.write_u8(status);
-    }
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -6244,39 +5478,6 @@ pub fn send_open_container(
 // 19. HELPERS INTERNOS
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// Get forge tier bonus from an equipped item slot.
-/// C++ IOForge::calculateTierMultiplier: tier * factor per slot.
-fn get_forge_bonus(player: &Player, slot: usize, factor: f64) -> f64 {
-    player
-        .inventory
-        .get(slot)
-        .and_then(|s| s.as_ref())
-        .map(|item| item.tier as f64 * factor)
-        .unwrap_or(0.0)
-}
-
-/// Convert internal CombatType index to CIPBIA element index for client.
-/// C++ combatTypeToIndex mapping.
-fn cipbia_element(combat_type: u8) -> u8 {
-    match combat_type {
-        0 => 0,  // None → Physical
-        1 => 0,  // Physical
-        2 => 5,  // Energy
-        3 => 3,  // Earth/Poison
-        4 => 1,  // Fire
-        5 => 0,  // LifeDrain → Physical
-        6 => 0,  // ManaDrain → Physical
-        7 => 6,  // Healing
-        8 => 0,  // Drown → Physical
-        9 => 4,  // Ice
-        10 => 7, // Holy
-        11 => 8, // Death
-        12 => 0, // undefined
-        13 => 0, // undefined
-        _ => 0,
-    }
-}
-
 /// Escreve um double no formato addDouble do Canary (precision u8 + encoded u32).
 pub fn add_double(msg: &mut OutputMessage, value: f64, precision: u8) {
     msg.write_u8(precision);
@@ -6378,7 +5579,7 @@ pub fn add_item_with_count(msg: &mut OutputMessage, item_id: u16, count: u8, tie
 }
 
 /// Escreve item no stream do protocolo (count=1, tier=0 defaults).
-fn add_item(msg: &mut OutputMessage, item_id: u16) {
+pub(crate) fn add_item(msg: &mut OutputMessage, item_id: u16) {
     use crate::io::appearances::get_appearance_flags;
     use crate::items::item_type::get_item_type;
 
@@ -6466,7 +5667,7 @@ fn add_item(msg: &mut OutputMessage, item_id: u16) {
 /// Escreve item com atributos REAIS de uma instância de Item (inventário, containers).
 /// Usa valores do Item em vez de defaults — contagem real, tier real, fluid real, charges reais.
 /// Mapeia para C++ ProtocolGame::AddItem(msg, item) — overload "by Item".
-fn add_item_with_item(msg: &mut OutputMessage, item: &crate::items::item::Item) {
+pub(crate) fn add_item_with_item(msg: &mut OutputMessage, item: &crate::items::item::Item) {
     use crate::io::appearances::get_appearance_flags;
 
     let type_id = item.type_id;
@@ -7432,8 +6633,8 @@ mod tests {
 
     #[test]
     fn send_creature_light_gm_self_overrides_to_full() {
-        // Access player (group >=3) com creature_id == viewer_id → 0xFF/0xFF
-        let ctx = PlayerViewContext::new(42, 3); // GM
+        // Access player com creature_id == viewer_id → 0xFF/0xFF
+        let ctx = PlayerViewContext::new(42, 4); // GM
         let light = LightInfo { level: 0, color: 0 };
         let mut msg = OutputMessage::new();
         send_creature_light(&mut msg, &ctx, 42, &light);
@@ -7966,13 +7167,13 @@ mod tests {
         player.level = 100;
         player.experience = 15_694_800;
         player.set_vocation(VocationType::Knight);
-        player.group_id = 6;
+        player.set_group(6);
         player.soul = 19;
         player.stamina = 2520;
         player.capacity = 1000;
         player.max_capacity = 1000;
         player.magic_level = 0;
-        player.storage.insert(90002, 720);
+        player.offline_training_time = 720 * 60_000;
         for skill in &mut player.skills[..7] {
             skill.level = 10;
             skill.percent = 0;
@@ -8022,76 +7223,34 @@ mod tests {
     }
 
     #[test]
-    fn test_send_cyclopedia_character_outfits_mounts_layout_matches_seed() {
-        let outfit = Outfit {
-            look_type: 128,
-            look_head: 78,
-            look_body: 78,
-            look_legs: 78,
-            look_feet: 78,
-            look_addons: 0,
-            look_mount_head: 0,
-            look_mount_body: 0,
-            look_mount_legs: 0,
-            look_mount_feet: 0,
-            ..Default::default()
-        };
+    fn the_character_page_shows_what_the_player_owns() {
+        crate::io::xml::load_looks_for_tests();
+        let mut player = Player::new(0x1000_0001, 1);
+        player.sex = crate::enums::creature::PlayerSex::Male;
+        player.outfit.look_type = 128;
+        player.outfit.look_head = 78;
 
         let mut msg = OutputMessage::new();
-        send_cyclopedia_character_outfits_mounts(&mut msg, &outfit);
+        send_cyclopedia_character_outfits_mounts(&mut msg, &player);
         let bytes = msg.as_bytes();
-
-        let mut cursor = 0usize;
-        assert_eq!(read_u8(bytes, &mut cursor), 0xDA);
-        assert_eq!(read_u8(bytes, &mut cursor), 0x07);
-        assert_eq!(read_u8(bytes, &mut cursor), 0x00);
-
-        let outfit_count = read_u16(bytes, &mut cursor);
-        assert_eq!(outfit_count, 130);
-        assert_eq!(read_u16(bytes, &mut cursor), 128);
-        assert_eq!(read_string(bytes, &mut cursor), "Citizen");
-        assert_eq!(read_u8(bytes, &mut cursor), 3);
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        assert_eq!(read_u32(bytes, &mut cursor), 1000);
-
-        for _ in 1..outfit_count {
-            let _look_type = read_u16(bytes, &mut cursor);
-            let _name = read_string(bytes, &mut cursor);
-            let _addons = read_u8(bytes, &mut cursor);
-            let _source = read_u8(bytes, &mut cursor);
-            let _selected = read_u32(bytes, &mut cursor);
+        let mut cursor = 3usize;
+        let outfits = read_u16(bytes, &mut cursor);
+        assert!(outfits > 0);
+        for index in 0..outfits {
+            let look_type = read_u16(bytes, &mut cursor);
+            let name = read_string(bytes, &mut cursor);
+            let addons = read_u8(bytes, &mut cursor);
+            read_u8(bytes, &mut cursor);
+            let worn = read_u32(bytes, &mut cursor);
+            if index == 0 {
+                assert_eq!((look_type, name.as_str(), addons, worn), (128, "Citizen", 0, 1000));
+            }
         }
-
         assert_eq!(read_u8(bytes, &mut cursor), 78);
-        assert_eq!(read_u8(bytes, &mut cursor), 78);
-        assert_eq!(read_u8(bytes, &mut cursor), 78);
-        assert_eq!(read_u8(bytes, &mut cursor), 78);
-
-        let mount_count = read_u16(bytes, &mut cursor);
-        // 250 mounts em 15.24, mais Radiant Nimbus e Jaracal em 15.30.
-        assert_eq!(mount_count, 252);
-        for _ in 0..mount_count {
-            let _client_id = read_u16(bytes, &mut cursor);
-            let _name = read_string(bytes, &mut cursor);
-            let _source = read_u8(bytes, &mut cursor);
-            let _selected = read_u32(bytes, &mut cursor);
-        }
-
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-
-        let familiar_count = read_u16(bytes, &mut cursor);
-        assert_eq!(familiar_count, 2);
-        assert_eq!(read_u16(bytes, &mut cursor), 991);
-        assert_eq!(read_string(bytes, &mut cursor), "Skullfrost");
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        assert_eq!(read_u32(bytes, &mut cursor), 0);
-        assert_eq!(read_u16(bytes, &mut cursor), 1365);
-        assert_eq!(read_string(bytes, &mut cursor), "Snowbash");
-        assert_eq!(read_u8(bytes, &mut cursor), 1);
-        assert_eq!(read_u32(bytes, &mut cursor), 0);
+        cursor += 3;
+        // No mount, so no colours of one, and no familiar.
+        assert_eq!(read_u16(bytes, &mut cursor), 0);
+        assert_eq!(read_u16(bytes, &mut cursor), 0);
         assert_eq!(cursor, bytes.len());
     }
 
@@ -8162,16 +7321,15 @@ mod tests {
         send_game_world(&mut msg, 1, &player, &creature, &map);
 
         let bytes = msg.as_bytes();
-        // Prey prices (0xE9): level 1 → level_stage=1, price=2000(0xD0 0x07),
-        // bonus_reroll=1, selection_list=5
+        // Prey prices (0xE9): 200 per level, a bonus for 1 card and the list for 5.
         let prey_prices_pos = bytes
             .windows(7)
-            .position(|window| window == [0xE9, 0xD0, 0x07, 0x00, 0x00, 0x01, 0x05])
-            .expect("0xE9 prey prices packet not found with expected dynamic price");
+            .position(|window| window == [0xE9, 200, 0, 0, 0, 1, 5])
+            .expect("prey prices");
         // After prey prices come 3 prey slot packets (0xE8 each)
-        let prey_bytes = &bytes[prey_prices_pos + 7..prey_prices_pos + 33];
+        let prey_bytes = &bytes[prey_prices_pos + 7..prey_prices_pos + 34];
         let expected = bytes_from_hex(
-            "E8 00 01 00 00 00 00 00
+            "E8 00 00 00 00 00 00 00 00
              E8 01 00 00 00 00 00 00 00
              E8 02 00 00 00 00 00 00 00",
         );
@@ -8270,33 +7428,26 @@ mod tests {
     }
 
     #[test]
-    fn send_player_stats_stamina_boost_brackets() {
-        // C++ formula: stamina > 2520 → 150, > 840 → 100, else → 50
-        for (stamina, expected) in [(2521u16, 150u16), (2520, 100), (841, 100), (840, 50), (0, 50)]
-        {
-            let mut player = build_test_player(3, 1, VocationType::None);
-            player.stamina = stamina;
-            let creature = build_test_creature(3, "S", CreatureType::Player);
-
-            let mut msg = OutputMessage::new();
-            send_player_stats(&mut msg, &player, &creature);
-            let bytes = msg.as_bytes();
-            // stamina_boost offset:
-            //   opcode(1) + h(4) + maxh(4) + cap(4) + exp(8) + level(2) + pct(2)
-            //   + base_xp(2) + grinding(2) + xp_boost(2) = offset 31
-            let got = u16::from_le_bytes([bytes[31], bytes[32]]);
-            assert_eq!(got, expected, "stamina={stamina} esperado={expected}");
-        }
+    fn send_player_stats_shows_the_experience_boosts() {
+        let mut player = build_test_player(3, 1, VocationType::None);
+        player.base_xp_gain = 200;
+        player.grinding_xp_boost = 30;
+        player.stamina_xp_boost = 150;
+        let creature = build_test_creature(3, "S", CreatureType::Player);
+        let mut msg = OutputMessage::new();
+        send_player_stats(&mut msg, &player, &creature);
+        // opcode(1) + h(4) + maxh(4) + cap(4) + exp(8) + level(2) + pct(2) = 25:
+        // base, grinding (over the base), store boost, stamina.
+        let bytes = msg.as_bytes();
+        let shown = [25, 27, 31].map(|at| u16::from_le_bytes([bytes[at], bytes[at + 1]]));
+        assert_eq!(shown, [200, 60, 150]);
     }
 
     #[test]
-    fn send_player_stats_mana_shield_from_condition() {
-        // ManaShield condition: param=current, mana_delta=-(max)
+    fn send_player_stats_mana_shield() {
         let player = build_test_player(4, 1, VocationType::None);
         let mut creature = build_test_creature(4, "Sh", CreatureType::Player);
-        let mut cond = Condition::new(RtConditionType::ManaShield, 1000, 1, 250);
-        cond.mana_delta = -500; // unsigned_abs() == 500 (max)
-        creature.conditions.push(cond);
+        (creature.mana_shield, creature.max_mana_shield) = (250, 500);
 
         let mut msg = OutputMessage::new();
         send_player_stats(&mut msg, &player, &creature);
@@ -8314,7 +7465,7 @@ mod tests {
         // C++ envia food_ticks/20 (cada tick = 50ms; /20 = segundos)
         let player = build_test_player(5, 1, VocationType::None);
         let mut creature = build_test_creature(5, "F", CreatureType::Player);
-        let cond = Condition::new(RtConditionType::Regeneration, 200, 1, 0); // 200 ticks → 10s
+        let cond = Condition::new(RtConditionType::Regeneration, 200); // 200 ticks → 10s
         creature.conditions.push(cond);
 
         let mut msg = OutputMessage::new();
@@ -8392,32 +7543,11 @@ mod tests {
     }
 
     #[test]
-    fn send_cyclopedia_general_stats_low_level_bonus_below_50() {
-        // C++ low level bonus: +50 abaixo de level 50, 0 a partir de 50
-        ensure_vocations_loaded_for_tests();
-        let mut msg49 = OutputMessage::new();
-        let p49 = build_test_player(1, 49, VocationType::None);
-        let c = build_test_creature(1, "L", CreatureType::Player);
-        send_cyclopedia_character_general_stats(&mut msg49, &p49, &c, &[0i16; 14]);
-        let b49 = msg49.as_bytes();
-
-        let mut msg50 = OutputMessage::new();
-        let p50 = build_test_player(1, 50, VocationType::None);
-        send_cyclopedia_character_general_stats(&mut msg50, &p50, &c, &[0i16; 14]);
-        let b50 = msg50.as_bytes();
-
-        // low_level_bonus offset: 0xDA(1) + type(1) + err(1) + exp(8) + level(2)
-        //  + level_pct(2) + base_xp(2) = 17
-        assert_eq!(u16::from_le_bytes([b49[17], b49[18]]), 50);
-        assert_eq!(u16::from_le_bytes([b50[17], b50[18]]), 0);
-    }
-
-    #[test]
     fn send_cyclopedia_general_stats_infinite_capacity_for_gms() {
         // group_id >= 2 → cap = u32::MAX
         ensure_vocations_loaded_for_tests();
         let mut player = build_test_player(1, 1, VocationType::None);
-        player.group_id = 6; // god
+        player.set_group(6); // god
         player.capacity = 100;
         player.max_capacity = 200;
         let creature = build_test_creature(1, "GM", CreatureType::Player);
@@ -8594,10 +7724,7 @@ mod tests {
         let creature = build_test_creature(123, "Rotworm", CreatureType::Monster);
         // creature.icons vazio → so o augment vai aparecer.
         let mut viewer = build_test_player(7, 50, VocationType::None);
-        viewer.bounty_tasks.current_race = 42;
-        viewer.bounty_tasks.kills_done = 0;
-        viewer.bounty_tasks.kills_needed = 100;
-        // is_active() → true.
+        viewer.bounty_tasks = crate::creatures::player::systems::task_board::BountyTasks::hunting(42);
 
         let mut msg = OutputMessage::new();
         add_creature_with_viewer(&mut msg, &creature, true, 0, &viewer, 42);
@@ -8614,7 +7741,6 @@ mod tests {
         let mut creature = build_test_creature(55, "Boss", CreatureType::Monster);
         creature.icons = vec![(5, 1, 0)]; // intrinsic Fiendish icon
         let viewer = build_test_player(7, 50, VocationType::None);
-        // bounty_tasks default: current_race=0 → is_active()=false.
 
         let mut msg_aug = OutputMessage::new();
         add_creature_with_viewer(&mut msg_aug, &creature, true, 0, &viewer, 99);
@@ -8636,8 +7762,7 @@ mod tests {
         // nao recebe augment. Replica C++ guard `creature->getMonster()`.
         let creature = build_test_creature(8, "Player2", CreatureType::Player);
         let mut viewer = build_test_player(7, 50, VocationType::None);
-        viewer.bounty_tasks.current_race = 42;
-        viewer.bounty_tasks.kills_needed = 100;
+        viewer.bounty_tasks = crate::creatures::player::systems::task_board::BountyTasks::hunting(42);
 
         let mut msg = OutputMessage::new();
         add_creature_with_viewer(&mut msg, &creature, true, 0, &viewer, 0);
@@ -8653,11 +7778,9 @@ mod tests {
         // viewer B tem bounty em race 99 → sem augment.
         let creature = build_test_creature(200, "Rotworm", CreatureType::Monster);
         let mut viewer_a = build_test_player(1, 50, VocationType::None);
-        viewer_a.bounty_tasks.current_race = 42;
-        viewer_a.bounty_tasks.kills_needed = 100;
+        viewer_a.bounty_tasks = crate::creatures::player::systems::task_board::BountyTasks::hunting(42);
         let mut viewer_b = build_test_player(2, 50, VocationType::None);
-        viewer_b.bounty_tasks.current_race = 99;
-        viewer_b.bounty_tasks.kills_needed = 100;
+        viewer_b.bounty_tasks = crate::creatures::player::systems::task_board::BountyTasks::hunting(99);
 
         let mut msg_a = OutputMessage::new();
         add_creature_with_viewer(&mut msg_a, &creature, true, 0, &viewer_a, 42);
@@ -8677,15 +7800,15 @@ mod tests {
 
     #[test]
     fn add_creature_with_viewer_weekly_task_match_emits_icon() {
-        use crate::creatures::player::systems::weekly_tasks::WeeklyKillTask;
+        use crate::creatures::player::systems::task_board::WeeklyKillTask;
         // Viewer com weekly kill task em progresso (kills_done < kills_needed)
         // matching o race do monstro → emite WeeklyTask icon (serialize=8 cat=1).
         let creature = build_test_creature(300, "Cyclops", CreatureType::Monster);
         let mut viewer = build_test_player(7, 50, VocationType::None);
-        viewer.weekly_tasks.kill_tasks.push(WeeklyKillTask {
-            monster_race: 77,
-            kills_needed: 300,
-            kills_done: 50,
+        viewer.weekly_tasks.kills.push(WeeklyKillTask {
+            race_id: 77,
+            total: 300,
+            kills: 50,
         });
 
         let mut msg = OutputMessage::new();
@@ -9245,16 +8368,14 @@ mod tests {
     ) -> Player {
         let mut p = Player::new(1, 1);
         if let Some(race) = bounty_race {
-            p.bounty_tasks.current_race = race;
-            p.bounty_tasks.kills_done = 0;
-            p.bounty_tasks.kills_needed = 100;
+            p.bounty_tasks = crate::creatures::player::systems::task_board::BountyTasks::hunting(race);
         }
         for &race in weekly_races {
-            p.weekly_tasks.kill_tasks.push(
-                crate::creatures::player::systems::weekly_tasks::WeeklyKillTask {
-                    monster_race: race,
-                    kills_needed: 300,
-                    kills_done: 0,
+            p.weekly_tasks.kills.push(
+                crate::creatures::player::systems::task_board::WeeklyKillTask {
+                    race_id: race,
+                    total: 300,
+                    kills: 0,
                 },
             );
         }
@@ -9361,8 +8482,7 @@ mod tests {
     #[test]
     fn completed_bounty_does_not_emit_icon() {
         let mut viewer = make_viewer_with_targets(Some(1234), &[]);
-        // Mark bounty completed (kills_done >= kills_needed).
-        viewer.bounty_tasks.kills_done = viewer.bounty_tasks.kills_needed;
+        viewer.bounty_tasks.count_kill(1234, u16::MAX);
         let intrinsic: Vec<(u8, u8, u16)> = vec![];
         let mut msg = OutputMessage::new();
         send_creature_icon_with_augment(&mut msg, 42, &intrinsic, &viewer, 1234);
@@ -10075,28 +9195,24 @@ mod tests {
 
     #[test]
     fn cyclopedia_titles_layout() {
+        let mut player = Player::new(1, 1);
+        player.progress.titles = vec![2];
+        player.progress.current_title = 2;
         let mut msg = OutputMessage::new();
-        let titles = [
-            (1u8, "Hunter", "Kill 100 monsters", true, true),
-            (2u8, "Rookie", "Reach level 10", false, false),
-        ];
-        send_cyclopedia_character_titles(&mut msg, 1, &titles);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xDA);
-        assert_eq!(bytes[1], 11);
-        let mut cursor = 3;
-        assert_eq!(read_u8(bytes, &mut cursor), 1); // current_title
-        assert_eq!(read_u8(bytes, &mut cursor), 2); // count
-        assert_eq!(read_u8(bytes, &mut cursor), 1);
-        assert_eq!(read_string(bytes, &mut cursor), "Hunter");
-        assert_eq!(read_string(bytes, &mut cursor), "Kill 100 monsters");
-        assert_eq!(read_u8(bytes, &mut cursor), 1); // permanent
-        assert_eq!(read_u8(bytes, &mut cursor), 1); // unlocked
-        assert_eq!(read_u8(bytes, &mut cursor), 2);
-        assert_eq!(read_string(bytes, &mut cursor), "Rookie");
-        assert_eq!(read_string(bytes, &mut cursor), "Reach level 10");
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
+        send_cyclopedia_character_titles(&mut msg, &player);
+        let mut expected = vec![0xDA, 11, 0, 2, 95];
+        for (id, name, text, unlocked) in [
+            (1, "Gold Hoarder", "Earned at least 1,000,000 gold.", 0),
+            (2, "Platinum Hoarder", "Earned at least 10,000,000 gold.", 1),
+        ] {
+            expected.push(id);
+            for text in [name, text] {
+                expected.extend_from_slice(&(text.len() as u16).to_le_bytes());
+                expected.extend_from_slice(text.as_bytes());
+            }
+            expected.extend_from_slice(&[0, unlocked]);
+        }
+        assert!(msg.as_bytes().starts_with(&expected));
     }
 
     #[test]
@@ -10124,44 +9240,6 @@ mod tests {
     }
 
     // ── Cyclopedia 0xC7 house list + 0xC6 houses_info ──────────────────────
-
-    #[test]
-    fn cyclopedia_house_list_empty() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_house_list(&mut msg, &[]);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xC7);
-        let mut cursor = 1;
-        assert_eq!(read_u16(bytes, &mut cursor), 0);
-        assert_eq!(bytes.len(), 3);
-    }
-
-    #[test]
-    fn cyclopedia_house_list_state_zero_writes_extra_fields() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_house_list(&mut msg, &[(100u32, 0u8)]);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xC7);
-        let mut cursor = 1;
-        assert_eq!(read_u16(bytes, &mut cursor), 1); // count
-        assert_eq!(read_u32(bytes, &mut cursor), 100); // client_id
-        assert_eq!(read_u8(bytes, &mut cursor), 0x01); // category
-        assert_eq!(read_u8(bytes, &mut cursor), 0); // state
-        // state == 0: bidder string + isBidder + disableIndex
-        assert_eq!(read_string(bytes, &mut cursor), "");
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-    }
-
-    #[test]
-    fn cyclopedia_house_list_state_nonzero_skips_extra_fields() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_house_list(&mut msg, &[(50u32, 1u8)]);
-        let bytes = msg.as_bytes();
-        // header (1) + count (2) + client_id (4) + category (1) + state (1) = 9
-        assert_eq!(bytes.len(), 9);
-        assert_eq!(bytes[8], 1);
-    }
 
     #[test]
     fn houses_info_layout() {
@@ -10247,13 +9325,29 @@ mod tests {
     #[test]
     fn forge_settings_layout() {
         let mut msg = OutputMessage::new();
-        send_forging_data(&mut msg, 100);
+        send_forging_data(&mut msg, &[], 100);
         // Four empty price lists and the dust limit level.
         assert_eq!(msg.as_bytes(), &[0x86, 0, 0, 0, 0, 0]);
 
         let mut msg = OutputMessage::new();
-        send_forging_data(&mut msg, 240);
-        assert_eq!(msg.as_bytes(), &[0x86, 0, 0, 0, 0, 7]);
+        let prices = crate::items::classification::TierPrices {
+            cores: 9,
+            regular: 1,
+            convergence_fusion: 2,
+            convergence_transfer: 3,
+        };
+        let class = crate::items::classification::ItemClassification { id: 4, tiers: [(1, prices)].into() };
+        send_forging_data(&mut msg, &[class], 240);
+        assert_eq!(
+            msg.as_bytes(),
+            &[
+                0x86, 1, 4, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, // classification 4, tier 0 to 1
+                1, 1, 9, // cores
+                1, 0, 2, 0, 0, 0, 0, 0, 0, 0, // convergence fusion
+                1, 1, 3, 0, 0, 0, 0, 0, 0, 0, // convergence transfer
+                7,
+            ]
+        );
         assert_eq!(forge_dust_level_byte(0), 0);
         assert_eq!(forge_dust_level_byte(119), 0);
         assert_eq!(forge_dust_level_byte(u64::MAX), 225);
@@ -10700,83 +9794,8 @@ mod tests {
         assert_eq!(read_u32(bytes, &mut cursor), 456);
     }
 
-    #[test]
-    fn bosstiary_slots_below_threshold_writes_unlock_cost() {
-        let mut msg = OutputMessage::new();
-        send_bosstiary_slots(&mut msg, 100, 1500, 0, 5, None, None, None, &[]);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0x62);
-        let mut cursor = 1;
-        assert_eq!(read_u32(bytes, &mut cursor), 100); // points
-        assert_eq!(read_u32(bytes, &mut cursor), 1500); // points_next_bonus
-        assert_eq!(read_u16(bytes, &mut cursor), 0); // current_bonus
-        assert_eq!(read_u16(bytes, &mut cursor), 5); // next_bonus
-        // Slot 1: unlocked porque player_points > 0
-        assert_eq!(read_u8(bytes, &mut cursor), 0x01);
-        assert_eq!(read_u32(bytes, &mut cursor), 0); // boss_id_slot_one
-        // Slot 2: locked (points < 1500)
-        assert_eq!(read_u8(bytes, &mut cursor), 0x00);
-        assert_eq!(read_u32(bytes, &mut cursor), 1500); // points needed
-        // Boosted slot
-        assert_eq!(read_u8(bytes, &mut cursor), 0x01);
-        assert_eq!(read_u32(bytes, &mut cursor), 0);
-        // No available bosses
-        assert_eq!(read_u8(bytes, &mut cursor), 0x00);
-    }
 
-    #[test]
-    fn bosstiary_slots_above_threshold_unlocks_slot_two() {
-        let mut msg = OutputMessage::new();
-        // boosted boss assigned: race=2, kills=10, bonus_loot=25, kill_bonus=3, inactive=0, price=5000
-        let boosted = Some((42u32, (2u8, 10u32, 25u16, 3u8, 0u8, 5000u32)));
-        send_bosstiary_slots(
-            &mut msg, 2000, 3000, 5, 10, None, None, boosted, &[(99u32, 2u8)],
-        );
-        let bytes = msg.as_bytes();
-        let mut cursor = 1 + 4 + 4 + 2 + 2; // skip header + points*2 + bonuses
-        // Slot 1
-        assert_eq!(read_u8(bytes, &mut cursor), 0x01);
-        assert_eq!(read_u32(bytes, &mut cursor), 0);
-        // Slot 2 unlocked
-        assert_eq!(read_u8(bytes, &mut cursor), 0x01);
-        assert_eq!(read_u32(bytes, &mut cursor), 0); // boss_id when unlocked = 0
-        // Boosted
-        assert_eq!(read_u8(bytes, &mut cursor), 0x01);
-        assert_eq!(read_u32(bytes, &mut cursor), 42);
-        // Boosted boss detail bytes (sendBosstiarySlotsBytes)
-        assert_eq!(read_u8(bytes, &mut cursor), 2);   // race
-        assert_eq!(read_u32(bytes, &mut cursor), 10); // kill_count
-        assert_eq!(read_u16(bytes, &mut cursor), 25); // bonus loot
-        assert_eq!(read_u8(bytes, &mut cursor), 3);   // kill_bonus
-        assert_eq!(read_u8(bytes, &mut cursor), 2);   // race (repeat)
-        assert_eq!(read_u32(bytes, &mut cursor), 5000); // remove price (inactive=0)
-        assert_eq!(read_u8(bytes, &mut cursor), 0);   // inactive
-        // Available bosses present
-        assert_eq!(read_u8(bytes, &mut cursor), 0x01);
-        assert_eq!(read_u16(bytes, &mut cursor), 1);
-        assert_eq!(read_u32(bytes, &mut cursor), 99);
-        assert_eq!(read_u8(bytes, &mut cursor), 2);
-    }
 
-    #[test]
-    fn bosstiary_slots_slot1_assigned_writes_detail_bytes() {
-        let mut msg = OutputMessage::new();
-        // Slot 1 assigned: boss_id=77, race=1, kills=300, bonus=50, kill_bonus=0, inactive=1 → price=0
-        let slot1 = Some((77u32, (1u8, 300u32, 50u16, 0u8, 1u8, 9999u32)));
-        send_bosstiary_slots(&mut msg, 200, 1500, 1, 5, slot1, None, None, &[]);
-        let bytes = msg.as_bytes();
-        let mut cursor = 1 + 4 + 4 + 2 + 2;
-        // Slot 1 unlocked + boss_id=77 + 13 detail bytes
-        assert_eq!(read_u8(bytes, &mut cursor), 0x01);
-        assert_eq!(read_u32(bytes, &mut cursor), 77);
-        assert_eq!(read_u8(bytes, &mut cursor), 1);    // race
-        assert_eq!(read_u32(bytes, &mut cursor), 300); // kill_count
-        assert_eq!(read_u16(bytes, &mut cursor), 50);  // bonus
-        assert_eq!(read_u8(bytes, &mut cursor), 0);    // kill_bonus
-        assert_eq!(read_u8(bytes, &mut cursor), 1);    // race repeat
-        assert_eq!(read_u32(bytes, &mut cursor), 0);   // remove price (inactive=1 forces 0)
-        assert_eq!(read_u8(bytes, &mut cursor), 1);    // inactive byte
-    }
 
     #[test]
     fn soul_seals_window_layout() {
@@ -10795,54 +9814,17 @@ mod tests {
     // ── Imbuement / Message Dialog ─────────────────────────────────────────
 
     #[test]
-    fn imbuement_window_choice_layout() {
-        let mut msg = OutputMessage::new();
-        send_imbuement_window(&mut msg, 0, 0, false, 0, 0);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xEB);
-        assert_eq!(bytes[1], 0); // window_type = choice
-        assert_eq!(bytes[2], 0); // unknown
-        // choice: u16(0) + u32(0) = 6 bytes
-        assert_eq!(bytes.len(), 3 + 2 + 4);
-    }
-
-    #[test]
-    fn imbuement_window_select_item_with_tier() {
-        let mut msg = OutputMessage::new();
-        send_imbuement_window(&mut msg, 1, 100, true, 3, 2);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xEB);
-        assert_eq!(bytes[1], 1);
-        let mut cursor = 3;
-        assert_eq!(read_u16(bytes, &mut cursor), 100); // item_id
-        assert_eq!(read_u8(bytes, &mut cursor), 3); // tier
-        assert_eq!(read_u8(bytes, &mut cursor), 2); // slots
-        assert_eq!(read_u8(bytes, &mut cursor), 0); // slot empty
-        assert_eq!(read_u8(bytes, &mut cursor), 0); // slot empty
-        assert_eq!(read_u16(bytes, &mut cursor), 0); // available imbuements
-        assert_eq!(read_u32(bytes, &mut cursor), 0); // needed items
-    }
-
-    #[test]
-    fn imbuement_window_select_item_no_tier_skips_byte() {
-        let mut msg = OutputMessage::new();
-        send_imbuement_window(&mut msg, 1, 200, false, 0, 1);
-        let bytes = msg.as_bytes();
-        let mut cursor = 3;
-        assert_eq!(read_u16(bytes, &mut cursor), 200);
-        // Sem tier byte
-        assert_eq!(read_u8(bytes, &mut cursor), 1); // slots
-    }
-
-    #[test]
-    fn imbuement_window_scroll_layout() {
-        let mut msg = OutputMessage::new();
-        send_imbuement_window(&mut msg, 2, 0, false, 0, 0);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xEB);
-        assert_eq!(bytes[1], 2);
-        // 3 + 1 + 1 + 2 + 4 = 11
-        assert_eq!(bytes.len(), 11);
+    fn imbuing_windows_without_imbuements() {
+        let bytes = |write: &dyn Fn(&mut OutputMessage)| {
+            let mut msg = OutputMessage::new();
+            write(&mut msg);
+            msg.as_bytes().to_vec()
+        };
+        assert_eq!(bytes(&send_imbuement_choice), [0xEB, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(
+            bytes(&|msg| send_imbuement_scrolls(msg, &[], 51442, &[(51442, 2)])),
+            [0xEB, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0xF2, 0xC8, 2, 0]
+        );
     }
 
     #[test]
@@ -11010,63 +9992,6 @@ mod tests {
 
     // ── Bosstiary data + Task helpers ──────────────────────────────────────
 
-    #[test]
-    fn bounty_task_data_layout() {
-        let mut msg = OutputMessage::new();
-        send_bounty_task_data(&mut msg);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0x5B);
-        assert_eq!(bytes[1], 0x00); // TASK_BOARD_BOUNTY
-        // header(2) + offers(1) + tokens(1) + reroll(1) + difficulty(1)
-        // + 4 talisman tiers (4*5 bytes) + preferred(1)
-        // = 2 + 4 + 20 + 1 = 27
-        assert_eq!(bytes.len(), 27);
-    }
-
-    #[test]
-    fn weekly_task_data_layout() {
-        let mut msg = OutputMessage::new();
-        send_weekly_task_data(&mut msg);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0x5B);
-        assert_eq!(bytes[1], 0x01); // TASK_BOARD_WEEKLY
-    }
-
-    #[test]
-    fn hunting_task_shop_data_outfit_writes_addon() {
-        let mut msg = OutputMessage::new();
-        let offers = [(1u8, "outfit", "desc", 100u32, 2u8, 0u32, 500u32, 1u8)];
-        send_hunting_task_shop_data(&mut msg, &offers);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0x5B);
-        assert_eq!(bytes[1], 0x02); // HUNT_SHOP
-        assert_eq!(bytes[2], 1); // count
-        let mut cursor = 3;
-        assert_eq!(read_u8(bytes, &mut cursor), 1); // offer type=1
-        assert_eq!(read_string(bytes, &mut cursor), "outfit");
-        assert_eq!(read_string(bytes, &mut cursor), "desc");
-        assert_eq!(read_u32(bytes, &mut cursor), 100); // looktype
-        assert_eq!(read_u8(bytes, &mut cursor), 2); // addon
-        assert_eq!(read_u32(bytes, &mut cursor), 500); // price
-        assert_eq!(read_u8(bytes, &mut cursor), 1); // status
-    }
-
-    #[test]
-    fn hunting_task_shop_data_bonus_promotion_special_format() {
-        let mut msg = OutputMessage::new();
-        // offer_type 4 = BONUS_PROMOTION
-        let offers = [(4u8, "x", "y", 0u32, 0u8, 0u32, 999u32, 0u8)];
-        send_hunting_task_shop_data(&mut msg, &offers);
-        let bytes = msg.as_bytes();
-        // header(2) + count(1) + offer_type(1) + already_purchased(2) + price(4) + status(1) = 11
-        assert_eq!(bytes.len(), 11);
-        let mut cursor = 3;
-        assert_eq!(read_u8(bytes, &mut cursor), 4);
-        assert_eq!(read_u16(bytes, &mut cursor), 0);
-        assert_eq!(read_u32(bytes, &mut cursor), 999);
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-    }
-
     // ── Features (OTCv8 / OTCR) ────────────────────────────────────────────
 
     #[test]
@@ -11204,54 +10129,24 @@ mod tests {
     }
 
     #[test]
-    fn prey_data_locked_premium_writes_one() {
-        let mut msg = OutputMessage::new();
-        send_prey_data(&mut msg, 0, 0, None, &[], true, 0, 0, &[]);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xE8);
-        assert_eq!(bytes[1], 0); // slot
-        assert_eq!(bytes[2], 0); // state = locked
-        assert_eq!(bytes[3], 0x01); // premium = true
-    }
-
-    #[test]
-    fn prey_data_locked_no_premium() {
-        let mut msg = OutputMessage::new();
-        send_prey_data(&mut msg, 1, 0, None, &[], false, 0, 0, &[]);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[3], 0x00);
-    }
-
-    #[test]
-    fn prey_data_inactive_state_only_trailing_bytes() {
-        // Inactive (state 1): no state-specific data,
-        // mas trailing free_reroll_secs (u32) + option (u8) sao sempre escritos.
-        let mut msg = OutputMessage::new();
-        send_prey_data(&mut msg, 2, 1, None, &[], false, 1234, 7, &[]);
-        let bytes = msg.as_bytes();
-        // header(1) + slot(1) + state(1) + free_reroll(4) + option(1) = 8
-        assert_eq!(bytes.len(), 8);
-        assert_eq!(bytes[2], 1); // state
-        let mut cursor = 3;
-        assert_eq!(read_u32(bytes, &mut cursor), 1234);
-        assert_eq!(read_u8(bytes, &mut cursor), 7);
-    }
-
-    #[test]
-    fn prey_data_list_selection_writes_bestiary_races() {
-        // ListSelection (state=5): u16 count + u16[] raceIds.
-        let mut msg = OutputMessage::new();
-        let races = [10u16, 20, 30];
-        send_prey_data(&mut msg, 0, 5, None, &[], false, 0, 0, &races);
-        let bytes = msg.as_bytes();
-        let mut cursor = 3; // header + slot + state
-        assert_eq!(read_u16(bytes, &mut cursor), 3); // count
-        assert_eq!(read_u16(bytes, &mut cursor), 10);
-        assert_eq!(read_u16(bytes, &mut cursor), 20);
-        assert_eq!(read_u16(bytes, &mut cursor), 30);
-        // trailing: free_reroll u32 + option u8
-        assert_eq!(read_u32(bytes, &mut cursor), 0);
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
+    fn prey_data_layout_by_state() {
+        let bytes = |state, premium| {
+            let mut slot = crate::creatures::player::prey::PlayerPrey::default().slots[1].clone();
+            slot.state = state;
+            slot.option = 2;
+            let mut msg = OutputMessage::new();
+            send_prey_data(&mut msg, &slot, premium);
+            msg.as_bytes().to_vec()
+        };
+        assert_eq!(bytes(PreySlotState::Locked, true), [0xE8, 1, 0, 1, 0, 0, 0, 0, 2]);
+        assert_eq!(bytes(PreySlotState::Locked, false), [0xE8, 1, 0, 0, 0, 0, 0, 0, 2]);
+        assert_eq!(bytes(PreySlotState::Inactive, true), [0xE8, 1, 1, 0, 0, 0, 0, 2]);
+        assert_eq!(bytes(PreySlotState::Selection, true), [0xE8, 1, 3, 0, 0, 0, 0, 0, 2]);
+        // The bonus that was kept comes before the list.
+        assert_eq!(
+            bytes(PreySlotState::SelectionChangeMonster, true),
+            [0xE8, 1, 4, 4, 5, 0, 1, 0, 0, 0, 0, 0, 2]
+        );
     }
 
     // ════════════════════════════════════════════════════════════════════════

@@ -67,6 +67,26 @@ fn set_words_from_args(lua: &Lua, args: mlua::Variadic<LuaValue>) -> LuaResult<L
     set_filter_values(lua, this, "_words", "_words_list", values)
 }
 
+/// `GroupType` by number or by name.
+fn group_from_value(value: &LuaValue) -> Option<i64> {
+    let group = match value {
+        LuaValue::Integer(group) => *group,
+        LuaValue::Number(group) => *group as i64,
+        LuaValue::String(name) => match &*name.to_string_lossy() {
+            "normal" => 1,
+            "tutor" => 2,
+            "senior tutor" | "seniortutor" => 3,
+            "gamemaster" | "gm" => 4,
+            "community manager" | "communitymanager" | "cm" => 5,
+            "god" => 6,
+            "tester" | "test" => 7,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    (1..=7).contains(&group).then_some(group)
+}
+
 pub fn register_talkaction(lua: &Lua) -> LuaResult<()> {
     let registered_talkactions: LuaTable = lua.create_table()?;
     lua.set_named_registry_value("__registered_talkactions", registered_talkactions)?;
@@ -97,10 +117,18 @@ pub fn register_talkaction(lua: &Lua) -> LuaResult<()> {
                 Some(LuaValue::Table(t)) => t.clone(),
                 _ => return Ok(LuaNil),
             };
-            if let Some(g) = args.get(1) {
-                this.set("_group_type", g.clone())?;
-            }
+            let group = args.get(1).and_then(group_from_value).ok_or_else(|| {
+                LuaError::runtime(format!("Invalid group type: {:?}", args.get(1)))
+            })?;
+            this.set("_group_type", group)?;
             Ok(LuaValue::Table(this))
+        })?,
+    )?;
+    mt.set(
+        "channel",
+        lua.create_function(|_, (this, channel): (LuaTable, i32)| {
+            this.set("_channel", channel)?;
+            Ok(this)
         })?,
     )?;
     mt.set(
@@ -766,19 +794,19 @@ mod tests {
         assert_eq!(s, "");
     }
 
-    // ── group_type with table value still stores it ─────────────────────────
+    // ── group names ─────────────────────────────────────────────────────────
 
     #[test]
-    fn group_type_stores_any_lua_value_type() {
+    fn group_type_accepts_the_names_of_the_groups() {
         let lua = fresh_lua();
-        let v: String = lua
-            .load("local t = TalkAction('/x'); t:groupType('admin'); return t._group_type")
+        let v: (i64, i64) = lua
+            .load("local a, b = TalkAction('/x'), TalkAction('/y'); a:groupType('god'); b:groupType('normal') \
+                   return a._group_type, b._group_type")
             .eval()
             .unwrap();
-        assert_eq!(v, "admin");
+        assert_eq!(v, (6, 1));
+        assert!(lua.load("TalkAction('/x'):groupType('admin')").exec().is_err());
     }
-
-    // ── isolation: separate Lua VMs do not share state ──────────────────────
 
     #[test]
     fn distinct_vms_have_independent_registries() {

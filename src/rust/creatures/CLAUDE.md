@@ -2,65 +2,41 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Structs e logica per-instance de criaturas. **20.127 LOC, 24 arquivos `.rs`** (4 top-level + sub-arvores `player/`, `monster/`, `npc/`).
+Structs e logica por criatura. **20.614 LOC, 39 arquivos**.
 
 ## Estrutura
 
-```
-creatures/
-├── mod.rs                      —    12   re-exports
-├── creature.rs                 — 2.174   Creature base (id/name/position/outfit/health/speed/conditions)
-├── monster/
-│   ├── mod.rs                  —     7
-│   └── monster.rs              — 2.603   Monster + MonsterType registry + loot
-├── npc/
-│   ├── mod.rs                  —     9
-│   ├── npc.rs                  —   854   NPC struct, shop hooks
-│   └── dialogue.rs             —   478   Dialogue state machine
-└── player/
-    ├── mod.rs                  —    15
-    ├── player.rs               — 2.998   Player struct (skills/inventory/depot/storage/flags)
-    ├── wheel.rs                — 3.582   Wheel of Destiny (slots, gems, perks, grade persistence)
-    ├── bestiary.rs             — 1.599   PlayerBestiary (entries, charms, points)
-    ├── prey.rs                 — 1.277   PlayerPrey (3 slots, bonus, reroll)
-    ├── forge.rs                —   910   PlayerForge (dust, sliver, core, history)
-    ├── party.rs                —   296   Party state (per-player view)
-    ├── guild.rs                —   169   Guild membership
-    └── systems/
-        ├── mod.rs              —    10
-        ├── bounty_tasks.rs     — 1.510   IOBountyTasks port (talisman, generator, blob, DB)
-        ├── weekly_tasks.rs     — 1.181   Weekly tasks state + DB round-trip
-        ├── imbuements.rs       —   147   PlayerImbuements (slot durations)
-        ├── attached_effects.rs —    97
-        ├── animus_mastery.rs   —    73
-        ├── proficiencies.rs    —    63
-        ├── titles.rs           —    34
-        └── badges.rs           —    29
-```
-
-## Equivalencias C++
-
-| Rust | C++ | Notas |
-|------|-----|-------|
-| `creature.rs` | `creature.cpp` + `creature.hpp` | Base compartilhada |
-| `player.rs` | `player.cpp` + `player.hpp` | Hot path; muita logica delegada a `game/` |
-| `wheel.rs` | `player_wheel.cpp` + `wheel_gems.cpp` + `io_wheel.cpp` | 47 basic + 94 supreme modifiers + grade persistence |
-| `player/carried.rs` | `player.cpp` + `game.cpp` | Itens e dinheiro carregados; copia das janelas abertas |
-| `player/hotkey_equip.rs` | `game.cpp` (`playerEquipItem`) | Tudo ou nada |
-| `monster/monster.rs` | `monster.cpp` + `monsters.cpp` | Struct + MonsterType registry |
-| `npc/` | `npc.cpp` + `npcs.cpp` | NPC + dialogue handler |
-| `systems/bounty_tasks.rs` | `io/iobountytasks.cpp` | Port completo (Splitmix64 RNG, blob serialize, lazy daily reset) |
-| `systems/weekly_tasks.rs` | `io/ioweeklytasks.cpp` | Port com DB round-trip |
+| Arquivo | LOC | Funcao | Equivalente C++ |
+|---------|----:|--------|-----------------|
+| `creature.rs` | 1.864 | Base: id, nome, posicao, vida, roupa, condicoes, velocidade | `creatures/creature.cpp` |
+| `monster/monster.rs`, `monster/spell.rs` | 2.498 | Monstro e `MonsterType`; magias dos monstros | `monster.cpp` + `monsters.cpp` |
+| `npc/npc.rs` | 260 | NPC e `NpcType` | `npc.cpp` + `npcs.cpp` |
+| `player/player.rs` | 2.636 | Struct `Player` | `player.cpp` |
+| `player/stats.rs`, `player/combat_state.rs` | 1.014 | O que equipamento, Roda e perks somam; estado de luta que nao e gravado | `player.cpp` |
+| `player/carried.rs`, `player/held_item.rs`, `player/carry_add.rs` | 1.114 | Contagens e dinheiro; um item pelo caminho; guardar um item onde couber | `player.cpp` (`queryAdd`, `queryDestination`) |
+| `player/equip_rules.rs`, `player/hotkey_equip.rs` | 551 | Quem veste o que e onde; equipar pela barra de acoes | `player.cpp` + `movement.cpp` + `game.cpp` |
+| `player/regeneration.rs` | 81 | Regeneracao por vocacao e comida | `vocation.cpp` + `player.cpp` |
+| `player/groups.rs` | 219 | Grupos de `groups.xml` e suas flags | `grouping/groups.cpp` |
+| `player/stance.rs` | 320 | Posturas e virtudes | `player.cpp` |
+| `player/progress.rs`, `player/bestiary.rs` | 996 | Lealdade, titulos e distintivos; Bestiario, Bosstiario e charms | `player.hpp` + `io/iobestiary.cpp` |
+| `player/prey.rs`, `player/forge.rs` | 967 | Slots de prey; regras da forja | `io/ioprey.cpp` + `player.cpp` |
+| `player/exiva.rs` | 354 | Painel de restricoes (0xCA) e "Find Person" | `protocolgame.cpp` + `spells.cpp` |
+| `player/party.rs`, `player/guild.rs` | 387 | Party e guilda do jogador | `grouping/` |
+| `player/wheel.rs`, `player/wheel_points.rs`, `player/wheel_gems.rs`, `player/wheel_bonus.rs` | 4.639 | Roda do Destino: dados, pontos, gemas e bonus | `player_wheel.cpp` + `wheel_gems.cpp` + `io_wheel.cpp` |
+| `player/systems/task_board.rs` | 601 | Bounty, talisma, tarefas semanais e loja | `iobountytasks.cpp` + `ioweeklytasks.cpp` |
+| `player/systems/weapon_proficiency.rs`, `player/systems/proficiency_shape.rs`, `player/systems/weapon_perks.rs` | 1.308 | Arvores, perks moldados e a soma que o combate le | `creatures/players/proficiencies/` |
+| `player/systems/titles.rs`, `player/systems/badges.rs`, `player/systems/animus_mastery.rs` | 641 | Titulos, distintivos e soul cores | `player_title.cpp`, `player_badge.cpp`, `animus_mastery.cpp` |
+| `player/systems/attached_effects.rs` | 97 | Asas, auras e efeitos do OTC | `player_attached_effects.cpp` |
 
 ## Invariantes
 
 1. **Creature e a base** — id, name, position, health, outfit, conditions vivem aqui. Player/Monster/NPC sao supersets.
-2. **MonsterType e estatico** — carregado de XML uma vez (ver `io/xml.rs`), referenciado por monstros instanciados via Arc/registry.
-3. **`process_conditions` consome `ConditionParams`** (`SoulRegen`, jitter `[min_value, |param|]`); skip em ZONE_PROTECTION espelha C++ `ConditionSoul::executeCondition`.
-4. **Stale targets**: `combat_system::handle_death` chama `Creature::on_target_disappeared` — nunca duplicar a logica de limpar `attack_target`/`follow_target` em outros sites.
-5. **PlayerWheel grades** persistem inline em `player_wheeldata.slot` via sentinel `0xFE` + version byte. `basic_grades` / `supreme_grades` sao round-tripped transparente — qualquer mudanca de schema precisa bumpar a version.
-6. **Combat NAO mora aqui** — `game/combat_system.rs`, `game/condition_system.rs`, `game/spell_registry.rs` sao a fonte de verdade. Este modulo expoe estado por-criatura; a maquinaria de eventos vive em `game/`.
-7. **Bounty/Weekly tasks**: lazy reset (chamado de `track_kill`/`claim_reward`); getters puros nao chamam `reset_if_due`. Stockpile capped em `BOUNTY_MAX_REROLL_TASKS = 10`. Claim e idempotente (segundo call -> `None`).
+2. **MonsterType** vem dos scripts do datapack. Mudar um (`change_monster_type`) vale para os monstros ja criados.
+3. **Condicoes** ficam em `Creature::conditions`, mas quem as aplica e tira e `game/condition_system.rs`.
+4. **Stale targets**: a morte em `game/` chama `Creature::on_target_disappeared` — nunca duplicar a logica de limpar `attack_target`/`follow_target` em outros sites.
+5. **Graus da Roda** ficam no KV do jogador, como no Crystal. O formato antigo, dentro de `player_wheeldata.slot` com o marcador `0xFE`, so e lido.
+6. **Combat NAO mora aqui** — `game/hit.rs`, `game/cast.rs` e `game/condition_system.rs` sao a fonte de verdade. Este modulo expoe estado por-criatura; a maquinaria de eventos vive em `game/`.
+7. **Skill, armadura e bonus** saem de `player/stats.rs` (`total_skill`...). Nao somar equipamento em outro lugar.
 8. **Player snapshot durante teleport**: clonar antes de chamar helpers que precisam de spectators. Ver comentario doc em `game/game.rs::teleport_player`.
 
 ## Lua surface
@@ -70,5 +46,5 @@ Bindings vivem em `lua/refs.rs` + `lua/functions/{player,creature,monster,npc}_f
 ## Regras
 
 1. **Player struct e o maior cliente** — inventory, depot, storage, conditions, skills, outfit, quest, stash. Adicionar campo aqui afeta serializacao DB (ver `database/queries.rs`).
-2. **Nao duplicar logica de combate** — combat esta em `game/combat_system.rs`.
-3. **DB round-trip helpers** (`db_snapshot()` / `restore_from_db()`) evitam dep cycle creatures<->database — manter o padrao para qualquer subsistema novo com persistencia.
+2. **Nao duplicar logica de combate** — ela esta em `game/`.
+3. **Nada de banco aqui**: `database/progress.rs`, `database/task_board.rs` e `game/player_save.rs` leem e gravam estes structs.

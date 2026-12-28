@@ -315,13 +315,13 @@ function talkAction.onSay(player, words, param)
         end
     end
 
-    -- ─── addBestiaryKillCount → getBestiaryKillCount ───────────────────
+    -- ─── addBestiaryKill → getBestiaryKillCount ───────────────────
     reportLine("INFO", "--- bestiary ---")
     do
         local ok = pcall(function()
-            local RACE_ID = 1 -- Rat
+            local RACE_ID = 21 -- Rat
             local before = player:getBestiaryKillCount(RACE_ID) or 0
-            player:addBestiaryKillCount(RACE_ID, 5)
+            player:addBestiaryKill("Rat", 5)
             local after = player:getBestiaryKillCount(RACE_ID) or 0
             assertTrue(
                 "bestiary kill count increased",

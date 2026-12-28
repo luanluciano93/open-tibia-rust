@@ -931,7 +931,7 @@ mod tests {
     #[test]
     fn test_read_string_cp1252_smart_quote() {
         // 0x91 in CP-1252 = U+2018 ('left single quote').
-        let mut data = vec![0x01, 0x00, 0x91];
+        let data = vec![0x01, 0x00, 0x91];
         let mut msg = NetworkMessage::from_bytes(data);
         let s = msg.read_string().unwrap();
         assert_eq!(s, "\u{2018}");

@@ -6,7 +6,7 @@
 pub mod config_manager;
 
 pub use config_manager::{
-    config_enum_keys, config_key_bindings, config_specs, current_config, get_boolean, get_integer,
-    get_unsigned, load_config, reload_config, set_config, world_id, ConfigSpec, ConfigValue,
+    config_enum_keys, config_key_bindings, config_specs, current_config, get_boolean, get_float, get_integer,
+    get_string, get_unsigned, load_config, reload, reload_config, set_config, set_path, world_id, ConfigSpec, ConfigValue,
     ConfigValueKind, ServerConfig, CONFIG,
 };

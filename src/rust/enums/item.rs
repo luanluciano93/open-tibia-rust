@@ -93,6 +93,7 @@ pub enum ObjectCategory {
     TibiaCoins = 23,
     CreatureProducts = 24,
     Quivers = 25,
+    Fists = 27,
     Gold = 30,
     Default = 31,
 }

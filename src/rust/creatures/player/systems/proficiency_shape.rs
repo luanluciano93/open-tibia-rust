@@ -4,8 +4,8 @@
 //! vocation's own list. C++ `Proficiencies::decodeShapeIndex` and the
 //! `Player::*WeaponProficiencySlot` functions.
 //!
-//! The effects of the perks in combat are not here: the server does not apply
-//! any weapon proficiency perk yet (see `docs/CRYSTAL_PORT.md`).
+//! The bonuses go into `Player::weapon_perks` with the ones of the tree
+//! (`weapon_proficiency.rs`).
 
 use crate::creatures::player::player::{Player, WeaponProficiencyEntry};
 use crate::enums::creature::VocationType;

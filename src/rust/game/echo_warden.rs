@@ -97,10 +97,11 @@ impl GameWorld {
         }
         kv_store::set(&kill_key(player, monster_name), KvValue::Bool(true));
         let points = warden_charm_points(stars);
-        player.bestiary.charm_points = player.bestiary.charm_points.saturating_add(points);
+        if points > 0 {
+            self.add_charm_points(player_id, i64::from(points));
+        }
 
         let mut msg = OutputMessage::new();
-        send::send_resource_balance(&mut msg, 0x1E, u64::from(player.bestiary.charm_points));
         if race_id != 0 {
             send::send_banner_leader_monster(&mut msg, race_id, points);
             send::send_bestiary_entry_changed(&mut msg, race_id);

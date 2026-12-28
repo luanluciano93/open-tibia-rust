@@ -12,7 +12,7 @@ function playerLoginGlobal.onLogin(player)
 		player:sendOutfitWindow()
 		local startStreakLevel = configManager.getNumber(configKeys.START_STREAK_LEVEL)
 		if startStreakLevel > 0 then
-			player:setStreakLevel(startStreakLevel)
+			player:kv():scoped("daily-reward"):set("streak", startStreakLevel)
 		end
 
 		db.query("UPDATE `players` SET `istutorial` = 0 WHERE `id` = " .. player:getGuid())
@@ -50,6 +50,14 @@ function playerLoginGlobal.onLogin(player)
 
 	if SCHEDULE_SPAWN_RATE ~= 100 then
 		sendBoostMessage(player, "Spawn Rate", SCHEDULE_SPAWN_RATE > 100)
+	end
+
+	if SCHEDULE_FIENDISH_RATE ~= 100 then
+		sendBoostMessage(player, "Fiendish Monsters", SCHEDULE_FIENDISH_RATE > 100)
+	end
+
+	if SCHEDULE_INFLUENCED_RATE ~= 100 then
+		sendBoostMessage(player, "Influenced Monsters", SCHEDULE_INFLUENCED_RATE > 100)
 	end
 
 	if SCHEDULE_LOOT_RATE ~= 100 then
@@ -135,16 +143,10 @@ function playerLoginGlobal.onLogin(player)
 	_G.NextUseStaminaTime[playerId] = 1
 	_G.NextUseXpStamina[playerId] = 1
 	_G.NextUseConcoctionTime[playerId] = 1
-	DailyReward.init(playerId)
 
 	local stats = player:inBossFight()
 	if stats then
 		stats.playerId = player:getId()
-	end
-
-	-- Remove Boss Time
-	if GetDailyRewardLastServerSave() >= player:getLastLoginSaved() then
-		player:setRemoveBossTime(1)
 	end
 
 	-- Change support outfit to a normal outfit to open customize character without crashes
@@ -166,18 +168,6 @@ function playerLoginGlobal.onLogin(player)
 	player:registerEvent("DropLoot")
 	player:registerEvent("BossParticipation")
 	player:registerEvent("UpdatePlayerOnAdvancedLevel")
-
-	-- Regeneration
-	local regenCondition = player:getCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT)
-	if not regenCondition then
-		local condition = Condition(CONDITION_REGENERATION, CONDITIONID_DEFAULT, 0, true)
-		local vocation = player:getVocation()
-		condition:setParameter(CONDITION_PARAM_HEALTHGAIN, vocation:getHealthGainAmount())
-		condition:setParameter(CONDITION_PARAM_MANAGAIN, vocation:getManaGainAmount())
-		condition:setParameter(CONDITION_PARAM_TICKS, -1)
-		condition:setParameter(CONDITION_PARAM_FOODTICKS, 0)
-		player:addCondition(condition)
-	end
 
 	-- Vocation Adjustment: re-frame the monk's active virtue. It was restored early in IOLoginData
 	-- (before the client's action bar existed), so the highlight did not stick; re-apply it here,

@@ -182,6 +182,8 @@ forgeInfluencedLimit = 300
 forgeFiendishLimit = 4
 forgeFiendishIntervalType = "hour"
 forgeFiendishIntervalTime = "1"
+forgeInfluencedIntervalType = "minute"
+forgeInfluencedIntervalTime = "30"
 
 ruseChanceFormulaA = 0.0307576
 ruseChanceFormulaB = 0.440697
@@ -268,6 +270,8 @@ familiarTime = 30
 partyAutoShareExperience = true
 -- partyShareRangeMultiplier: the range of the party share experience, default 3/2 (1.5)
 partyShareRangeMultiplier = 1.5
+-- time without hitting a monster after which a member stops the shared experience (ms)
+experienceShareActivity = 2 * 60 * 1000
 partyShareLootBoosts = false
 partyShareLootBoostsDimishingFactor = 0.7
 
@@ -297,6 +301,8 @@ onlyPremiumAccount = false
 -- NOTE: enableSupportOutfit enable GODS and GMS to select support outfit (gamemaster, customer support or community manager)
 autoLoot = false
 autoBank = false
+-- extra drops of data/items/bags.xml
+dropSurpriseBagsFromMonsters = false
 toggleGoldPouchAllowAnything = false
 toggleGoldPouchQuickLootOnly = false
 toggleServerIsRetroPVP = false
@@ -405,6 +411,7 @@ houseRentPeriod = "monthly"
 houseRentRate = 1.0
 houseOwnedByAccount = false
 houseBuyLevel = 100
+maxHousesLimit = 3
 housePurchasedShowPrice = false
 houseLoseAfterInactivity = 30 -- days; 0 = never
 onlyInvitedCanMoveHouseItems = true
@@ -413,6 +420,8 @@ togglehouseTransferOnRestart = true
 -- Item Usage
 timeBetweenActions = 200
 timeBetweenExActions = 1000
+timeBetweenNecklace = 500
+timeBetweenRing = 500
 -- Delay in MS between actions of the interface (buy and sell), of the market and of imbuements
 uiActionsDelay = 500
 marketActionsDelay = 1200
@@ -454,11 +463,31 @@ premiumToCreateMarketOffer = true
 checkExpiredMarketOffersEachMinutes = 60
 maxMarketOffersAtATimePerPlayer = 100
 
+-- Market orders placed on the website, read from the market_web_orders table
+-- NOTE: webMarketOrdersInterval = time in MS between two looks at the table
+toggleWebMarketOrders = true
+webMarketOrdersInterval = 2000
+
+-- Character bazaar: auctions created in the client and run by the website (MyAAC)
+-- NOTE: these have to match the bazaar settings of the website
+-- NOTE: charBazaarFee is charged in transferable coins when the auction is created
+-- NOTE: charBazaarVaultAccount = account that keeps the character during the auction
+charBazaarEnabled = true
+charBazaarFee = 50
+charBazaarTaxPercent = 12
+charBazaarVaultAccount = 1
+charBazaarMinLevel = 8
+charBazaarShowcaseSlots = 4
+charBazaarMinDays = 1
+charBazaarMaxDays = 28
+
 -- MySQL
 mysqlHost = "127.0.0.1"
 mysqlUser = "root"
 mysqlPass = ""
 mysqlDatabase = "canary"
+-- NOTE: mysqlDatabaseBackup = true writes database_backup/<day>/*.sql.gz when the server closes and keeps a week of them.
+-- It needs mysqldump (or mariadb-dump) installed.
 mysqlDatabaseBackup = false
 mysqlPort = 3306
 mysqlSock = ""
@@ -501,6 +530,10 @@ classicAttackSpeed = false
 showScriptsLogInConsole = false
 -- time to suppress negative conditions after being affected by them (ms)
 minDelayBetweenConditions = 0
+-- time without acting after trying to walk while paralyzed (ms)
+timeAfterParalyze = 500
+-- time a new magic field counts as an attack of its owner (ms)
+fieldOwnershipDuration = 5 * 1000
 -- configure maximum value of critical imbuement
 criticalChance = 10
 inventoryGlowOnFiveBless = false
@@ -509,6 +542,9 @@ skulledDeathLoseStoreItem = false
 experienceDisplayRates = true
 disableLegacyRaids = false
 disableMonsterArmor = false
+-- NOTE: multiplyElementalProtection: true = the protection of each item and imbuement
+-- applies over what the others let through; false = they are added up
+multiplyElementalProtection = true
 minElementalResistance = -200
 maxElementalResistance = 200
 maxDamageReflection = 200
@@ -521,6 +557,12 @@ combatChainTargets = 5
 combatChainSkillFormulaAxe = 0.9
 combatChainSkillFormulaClub = 0.7
 combatChainSkillFormulaSword = 1.1
+combatChainSkillFormulaFist = 1.0
+combatChainSkillFormulaDistance = 0.9
+combatChainSkillFormulaMissile = 0.9
+combatChainSkillFormulaWandsAndRods = 1.0
+-- NOTE: chainSystemVipOnly = true, only vip players use the chain system
+chainSystemVipOnly = true
 
 -- Global server Save
 -- NOTE: globalServerSaveNotifyDuration in minutes
@@ -548,6 +590,7 @@ rateExp = 1
 rateSkill = 1
 rateLoot = 1
 rateMagic = 1
+rateWeaponProficiency = 1
 rateSpawn = 1
 
 -- Killing in the name of Quest
@@ -701,60 +744,32 @@ echoWardenAuraMs = 2000
 echoWardenScatterRadius = 3
 echoWardenSpawnStepMs = 400
 
--- Keys of Crystal Server without effect yet
--- The server reads them, and Lua scripts can too, but the system behind each one is not ported.
--- The stage in parentheses is the one of docs/CRYSTAL_PORT.md that brings it.
+-- Guilds managed from the game: !createguild, !invite, !joinguild, !promote, !passleader...
+ingameGuildManagement = true
+levelToFormGuild = 8
+createGuildOnlyPremium = true
 
--- Market orders placed on the website (stage 7)
-toggleWebMarketOrders = true
-webMarketOrdersInterval = 2000
-
--- Character bazaar (stage 8)
-charBazaarEnabled = true
-charBazaarFee = 50
-charBazaarTaxPercent = 12
-charBazaarVaultAccount = 1
-charBazaarMinLevel = 8
-charBazaarShowcaseSlots = 4
-charBazaarMinDays = 1
-charBazaarMaxDays = 28
-
--- Weapon proficiency and exiva (stage 7)
-rateWeaponProficiency = 1
+-- Exiva
+-- NOTE: exivaRestrictionsOnlyOptionalWorlds = true, the restrictions panel only works in worlds of optional PvP
 exivaRestrictionsOnlyOptionalWorlds = true
 maxExivaWhitelist = 100
 
--- NOTE: multiplyElementalProtection: true = the protection of each item and imbuement
--- applies over what the others let through; false = they are added up
-multiplyElementalProtection = true
-
--- Combat, party and item delays (stage 7)
-fieldOwnershipDuration = 5 * 1000
-advancedPartyProtection = false
-experienceShareActivity = 2 * 60 * 1000
-timeBetweenNecklace = 500
-timeBetweenRing = 500
-timeAfterParalyze = 500
-
--- Chain system (stage 7)
-chainSystemVipOnly = true
-combatChainSkillFormulaFist = 1.0
-combatChainSkillFormulaDistance = 0.9
-combatChainSkillFormulaMissile = 0.9
-combatChainSkillFormulaWandsAndRods = 1.0
-
--- World systems (stage 7)
+-- World
+-- NOTE: allowLureCreatures = true, monsters drawn too far from their spawn do not go back
+-- NOTE: toggleSpecialTiles = true, tiles of the premium area only for premium players; the others go to freeTownId
 allowLureCreatures = false
 enableOfflineTraining = true
 bedsOnlyPremium = true
-maxHousesLimit = 3
 toggleSpecialTiles = false
 freeTownId = 8
-forgeInfluencedIntervalType = "minute"
-forgeInfluencedIntervalTime = "30"
-dropSurpriseBagsFromMonsters = false
 
--- Read only by the Lua scripts of the Crystal datapack (stage 8)
+-- Keys that change nothing here
+-- They stay because they are keys of Crystal Server. Why each one has no effect: docs/CRYSTAL_PORT.md.
+-- In the sections above: maxPacketsPerSecond, maxContainerDepth, toggleSaveAsync, passwordType, memoryConst,
+-- temporaryConst, parallelism, showScriptsLogInConsole, convertUnsafeScripts, metricsEnableOstream,
+-- metricsOstreamInterval, allowOldProtocol, defaultPriority and taskHunting* (the task board replaced that system).
+-- Crystal Server itself never uses refundBeginningWeaponMana, stashMoving and pushDistanceDelay, nor these:
+advancedPartyProtection = false
 logPlayerIP = false
 luaDebugHook = false
 mountSounds = false
@@ -762,10 +777,7 @@ storeCombinedCoins = true
 storeCoinType = 0
 timeToRegenMinuteStamina = 3 * 60
 timeToRegenMinutePremiumStamina = 6 * 60
-ingameGuildManagement = true
 toggleGuildWars = false
 guildWarsDefaultFrags = 100
 guildWarsMinimunFrags = 10
-levelToFormGuild = 8
-createGuildOnlyPremium = true
 toggleGuildHallNeedGuild = true

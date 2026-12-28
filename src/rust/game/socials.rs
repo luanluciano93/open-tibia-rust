@@ -3,9 +3,9 @@
 //! C++ side: `protocolgame_socials.cpp` and `ProtocolGame::sendSocialBadges`.
 
 use crate::creatures::player::player::Player;
+use crate::creatures::player::systems::badges::BADGES;
 use crate::database::socials::{self, Change, Relation, SocialCharacter, SocialEntry};
-use crate::enums::creature::{PlayerSex, VocationType};
-use crate::game::advanced_systems::{get_player_badges, BADGE_DEFS, TITLE_DEFS};
+use crate::enums::creature::VocationType;
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
 use crate::game::kv_store::{self, now_seconds, KvScope, KvValue};
 use crate::network::message::NetworkMessage;
@@ -112,16 +112,6 @@ fn parse(action: u8, data: Vec<u8>, character: u32) -> Option<Request> {
     })
 }
 
-fn title_name(player: &Player) -> &'static str {
-    TITLE_DEFS
-        .iter()
-        .find(|title| title.id == player.current_title_id)
-        .map_or("", |title| match player.sex {
-            PlayerSex::Female => title.female_name,
-            PlayerSex::Male => title.male_name,
-        })
-}
-
 /// World, vocation, level and outfit, or nothing of it when it is private.
 struct Details<'a> {
     world: &'a str,
@@ -199,14 +189,14 @@ impl GameWorld {
             }
             Request::Badges => self.send_social_badges(player_id),
             Request::ShowBadge { id, visible } => {
-                if get_player_badges(player).iter().any(|(badge, _)| *badge == id) {
+                if u8::try_from(id).is_ok_and(|id| player.has_badge(id)) {
                     badge_scope(account).set(&id.to_string(), KvValue::Bool(visible));
                 }
                 self.send_social_badges(player_id);
             }
             Request::Title { id } => {
                 if let Some(player) = self.players.get_mut(&player_id) {
-                    player.current_title_id = id;
+                    player.set_current_title(id);
                 }
                 self.send_cyclopedia_character_base_information(player_id);
             }
@@ -295,7 +285,7 @@ impl GameWorld {
         msg.write_u32(character.account);
         msg.write_u32(character.id);
         msg.write_string(&character.name);
-        msg.write_string(online.map_or("", title_name));
+        msg.write_string(online.map_or("", Player::current_title_name));
         msg.write_string(details.world);
         msg.write_string(details.vocation);
         msg.write_u16(details.level);
@@ -319,13 +309,12 @@ impl GameWorld {
 
     fn send_social_badges(&self, player_id: CreatureId) {
         let Some(player) = self.players.get(&player_id) else { return };
-        let owned = get_player_badges(player);
         let visibility = badge_scope(player.account_id);
         let mut msg = begin(DATA_BADGES);
-        msg.write_u8(BADGE_DEFS.len() as u8);
-        for badge in BADGE_DEFS {
+        msg.write_u8(BADGES.len() as u8);
+        for badge in BADGES {
             let id = u32::from(badge.id);
-            let unlocked = owned.iter().any(|(own, _)| *own == id);
+            let unlocked = player.has_badge(badge.id);
             let visible = visibility.get(&id.to_string()) == Some(KvValue::Bool(true));
             msg.write_u32(id);
             msg.write_string(badge.name);
@@ -393,8 +382,8 @@ impl GameWorld {
             msg.write_u8(online.is_some().into());
             msg.write_u32(characters.first().map_or(0, |character| character.last_login));
             msg.write_u8(online.is_some_and(Player::is_premium).into());
-            msg.write_string(""); // Loyalty title.
-            msg.write_u8(0); // Public badges.
+            msg.write_string(online.map_or("", |player| player.progress.loyalty_title.as_str()));
+            msg.write_u8(0); // Public badges, which Crystal does not send either.
         }
 
         // Private: only the name that was asked for. Otherwise the searched
@@ -417,7 +406,7 @@ impl GameWorld {
             msg.write_u32(character.id);
             msg.write_string(&character.name);
             msg.write_u8((main == Some(character.id)).into());
-            msg.write_string(online.map_or("", title_name));
+            msg.write_string(online.map_or("", Player::current_title_name));
             msg.write_string(details.world);
             msg.write_string(details.vocation);
             msg.write_u16(details.level);

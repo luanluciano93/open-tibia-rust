@@ -3,8 +3,9 @@
 //! Maps to C++ `src/lua/functions/creatures/guild_functions.cpp`
 //! and `party_functions.cpp`.
 
-use crate::creatures::player::party::Party;
-use crate::game::guild_system::{Guild, GuildRank};
+use crate::game::guild_system::GuildRank;
+use crate::game::party as game_party;
+use crate::game::rates::{self, Script};
 use crate::lua::functions::vocation_functions::base_vocation_id;
 use crate::lua::refs::LuaPlayerRef;
 use crate::lua::world_bridge::{with_world, with_world_mut};
@@ -121,65 +122,29 @@ fn party_player_id(value: &LuaValue) -> Option<u32> {
     }
 }
 
+/// The id of a party that still exists.
+fn living_party(party: &LuaTable) -> LuaResult<Option<u32>> {
+    let id: u32 = party.get("_party_id")?;
+    Ok(party_exists(id).then_some(id))
+}
+
+/// `party:method(player)`: nil once the party is gone.
+fn party_player_method(
+    lua: &Lua,
+    run: fn(&Lua, u32, u32) -> Option<bool>,
+) -> LuaResult<LuaFunction> {
+    lua.create_function(move |lua, (party, player): (LuaTable, LuaValue)| {
+        let player = party_player_id(&player)
+            .filter(|id| with_world(|w| w.players.contains_key(id)).unwrap_or(false));
+        let Some(player) = player else {
+            tracing::error!("Lua Party: player not found");
+            return Ok(None);
+        };
+        Ok(living_party(&party)?.and_then(|party| run(lua, party, player)))
+    })
+}
+
 pub fn register_guild(lua: &Lua) -> LuaResult<()> {
-    lua.register_userdata_type::<Guild>(|reg| {
-        reg.add_method("getId", |_, g, ()| Ok(g.id));
-        reg.add_method("getName", |_, g, ()| Ok(g.name.clone()));
-        reg.add_method("getMotd", |_, g, ()| Ok(g.motd.clone()));
-        reg.add_method("getOwnerGuid", |_, g, ()| Ok(g.owner_id));
-        reg.add_method("getOwnerId", |_, g, ()| Ok(g.owner_id));
-        reg.add_method("getMemberCount", |_, g, ()| Ok(g.member_count() as u32));
-        reg.add_method(
-            "isMember",
-            |_, g, player_id: u32| Ok(g.is_member(player_id)),
-        );
-        reg.add_method("getMembersOnline", |lua, g, ()| {
-            build_members_online(lua, g.id)
-        });
-        reg.add_method("getRanks", |lua, g, ()| {
-            let ranks = lua.create_table()?;
-            for (index, rank) in g.ranks.iter().enumerate() {
-                ranks.set(index + 1, rank_to_table(lua, rank)?)?;
-            }
-            Ok(ranks)
-        });
-        reg.add_method("getRankById", |lua, g, rank_id: u32| {
-            match g.get_rank_by_id(rank_id) {
-                Some(rank) => Ok(LuaValue::Table(rank_to_table(lua, rank)?)),
-                None => Ok(LuaNil),
-            }
-        });
-        reg.add_method("getRankByLevel", |lua, g, level: u32| {
-            match g.get_rank_by_level(level) {
-                Some(rank) => Ok(LuaValue::Table(rank_to_table(lua, rank)?)),
-                None => Ok(LuaNil),
-            }
-        });
-    })?;
-
-    lua.register_userdata_type::<Party>(|reg| {
-        reg.add_method("getLeader", |_, p, ()| Ok(p.leader));
-        reg.add_method("getSize", |_, p, ()| Ok(p.size()));
-        reg.add_method(
-            "isMember",
-            |_, p, player_id: u32| Ok(p.is_member(player_id)),
-        );
-        reg.add_method(
-            "isLeader",
-            |_, p, player_id: u32| Ok(p.is_leader(player_id)),
-        );
-        reg.add_method("isSharedExperienceActive", |_, p, ()| {
-            Ok(p.shared_experience_active)
-        });
-        reg.add_method("getMembers", |lua, p, ()| {
-            let members = lua.create_table()?;
-            for (i, &id) in p.members.iter().enumerate() {
-                members.set(i + 1, id)?;
-            }
-            Ok(members)
-        });
-    })?;
-
     // Metatables para rawgetmetatable
     let registry: LuaTable = lua.named_registry_value("__class_metatables")?;
     let g_mt = lua.create_table()?;
@@ -279,6 +244,19 @@ pub fn register_guild(lua: &Lua) -> LuaResult<()> {
                         }
                         Ok(LuaValue::Table(result))
                     })?
+                    .into_lua(lua),
+                "addRank" => lua
+                    .create_function(
+                        |_, (guild, id, name, level): (LuaTable, u32, String, u32)| {
+                            let guild_id: u32 = guild.get("_guild_id")?;
+                            Ok(with_world_mut(|w| {
+                                let guild = w.guild_system.get_mut(guild_id)?;
+                                guild.ranks.push(GuildRank { id, name, level });
+                                Some(true)
+                            })
+                            .flatten())
+                        },
+                    )?
                     .into_lua(lua),
                 "getRankById" => lua
                     .create_function(move |lua, (guild, rank_id): (LuaTable, u32)| {
@@ -478,6 +456,91 @@ pub fn register_guild(lua: &Lua) -> LuaResult<()> {
                             .unwrap_or(false))
                         })?
                         .into_lua(lua),
+                    "disband" => lua
+                        .create_function(|lua, party: LuaTable| {
+                            let Some(id) = living_party(&party)? else {
+                                return Ok(None);
+                            };
+                            game_party::disband(&mut Script(lua), id);
+                            Ok(Some(true))
+                        })?
+                        .into_lua(lua),
+                    "setLeader" => party_player_method(lua, |_, party, player| {
+                        with_world_mut(|w| game_party::pass_leadership(w, party, player))
+                    })?
+                    .into_lua(lua),
+                    "addInvite" => party_player_method(lua, |_, party, player| {
+                        with_world_mut(|w| game_party::invite(w, party, player))
+                    })?
+                    .into_lua(lua),
+                    "removeInvite" => party_player_method(lua, |lua, party, player| {
+                        Some(game_party::remove_invite(&mut Script(lua), party, player))
+                    })?
+                    .into_lua(lua),
+                    "addMember" => party_player_method(lua, |lua, party, player| {
+                        Some(game_party::join(&mut Script(lua), party, player))
+                    })?
+                    .into_lua(lua),
+                    "removeMember" => party_player_method(lua, |lua, party, player| {
+                        Some(game_party::leave(&mut Script(lua), party, player, false))
+                    })?
+                    .into_lua(lua),
+                    "getInvitees" => lua
+                        .create_function(|lua, party: LuaTable| {
+                            let id: u32 = party.get("_party_id")?;
+                            let Some(invites) =
+                                with_world(|w| w.parties.get(&id).map(|p| p.invites.clone()))
+                                    .flatten()
+                            else {
+                                return Ok(None);
+                            };
+                            let refs = invites.into_iter().map(LuaPlayerRef);
+                            lua.create_sequence_from(refs).map(Some)
+                        })?
+                        .into_lua(lua),
+                    "getInviteeCount" => lua
+                        .create_function(|_, party: LuaTable| {
+                            let id: u32 = party.get("_party_id")?;
+                            Ok(with_world(|w| w.parties.get(&id).map(|p| p.invites.len()))
+                                .flatten())
+                        })?
+                        .into_lua(lua),
+                    "getMinLevel" => lua
+                        .create_function(|_, party: LuaTable| {
+                            let id: u32 = party.get("_party_id")?;
+                            Ok(with_world(|w| game_party::level_range(w, id))
+                                .flatten()
+                                .map(|range| range.0))
+                        })?
+                        .into_lua(lua),
+                    "getMaxLevel" => lua
+                        .create_function(|_, party: LuaTable| {
+                            let id: u32 = party.get("_party_id")?;
+                            Ok(with_world(|w| game_party::level_range(w, id))
+                                .flatten()
+                                .map(|range| range.1))
+                        })?
+                        .into_lua(lua),
+                    "setSharedExperience" => lua
+                        .create_function(|_, (party, active): (LuaTable, Option<bool>)| {
+                            let Some(id) = living_party(&party)? else {
+                                return Ok(None);
+                            };
+                            let active = active.unwrap_or(false);
+                            Ok(with_world_mut(|w| {
+                                game_party::set_shared_experience(w, id, active)
+                            }))
+                        })?
+                        .into_lua(lua),
+                    "shareExperience" => lua
+                        .create_function(|lua, (party, amount): (LuaTable, f64)| {
+                            let Some(id) = living_party(&party)? else {
+                                return Ok(None);
+                            };
+                            rates::share_experience(&mut Script(lua), id, None, amount as u64);
+                            Ok(Some(true))
+                        })?
+                        .into_lua(lua),
                     _ => match global_class_method(lua, "Party", key.as_str())? {
                         Some(value) => Ok(value),
                         None => Ok(LuaValue::Function(lua.create_function(
@@ -537,34 +600,8 @@ pub fn register_guild(lua: &Lua) -> LuaResult<()> {
                 return Ok(LuaNil);
             };
 
-            // If player already has a party → C++ returns nil to signal
-            // "cannot create, already in one". Keep that contract.
-            let existing = with_world(|w| {
-                w.players
-                    .get(&player_id)
-                    .and_then(|p| p.party_id)
-            })
-            .flatten();
-            if existing.is_some() {
-                return Ok(LuaNil);
-            }
-
-            // Otherwise, CREATE a fresh party with the player as leader.
-            let new_party_id = with_world_mut(|w| {
-                if !w.players.contains_key(&player_id) {
-                    return None;
-                }
-                let party_id = w.next_party_id();
-                w.parties.insert(
-                    party_id,
-                    crate::creatures::player::party::Party::new(player_id),
-                );
-                if let Some(player) = w.players.get_mut(&player_id) {
-                    player.party_id = Some(party_id);
-                }
-                Some(party_id)
-            })
-            .flatten();
+            // Nil when the player already has a party.
+            let new_party_id = with_world_mut(|w| game_party::create(w, player_id)).flatten();
 
             match new_party_id {
                 Some(id) => lookup_party_ref(lua, id),
@@ -1218,5 +1255,44 @@ mod tests {
         let v: bool = lua.load("return p:isLeader(42)").eval().unwrap();
         assert!(!v);
     }
-}
 
+    #[test]
+    fn a_script_runs_a_party_from_the_invitation_to_the_end() {
+        use crate::creatures::creature::Creature;
+        use crate::creatures::player::Player;
+        use crate::enums::creature::CreatureType;
+        use crate::lua::world_bridge::{clear_world, set_world};
+
+        let lua = create_lua_state().unwrap();
+        let mut world = crate::game::game::GameWorld::default();
+        for (id, level) in [(1, 60), (2, 90)] {
+            let mut player = Player::new(id, id);
+            player.level = level;
+            world.players.insert(id, player);
+            world.add_creature(Creature::new(id, format!("P{id}"), CreatureType::Player));
+            lua.globals().set(format!("p{id}"), crate::lua::refs::LuaPlayerRef(id)).unwrap();
+        }
+        set_world(&mut world);
+        let result = lua
+            .load(
+                "local party = Party(p1)
+                assert(Party(p1) == nil)
+                assert(party:addMember(p2) == false)
+                assert(party:addInvite(p2) == true and party:getInviteeCount() == 1)
+                assert(party:addInvite(p2) == false)
+                assert(#party:getInvitees() == 1)
+                assert(party:addMember(p2) == true and party:getInviteeCount() == 0)
+                assert(party:getMinLevel() == 60 and party:getMaxLevel() == 90)
+                assert(party:setLeader(p1) == false and party:setLeader(p2) == true)
+                assert(party:setSharedExperience(true) and party:isSharedExperienceActive())
+                assert(party:shareExperience(1000) == true)
+                assert(party:removeMember(p1) == true)
+                assert(party:disband() == nil and party:getMinLevel() == nil)",
+            )
+            .exec();
+        clear_world();
+        result.unwrap();
+        assert!(world.parties.is_empty());
+        assert!(world.players[&1].experience > 0 && world.players[&2].experience > 0);
+    }
+}

@@ -5,6 +5,7 @@
 //! Branches oldProtocol IGNORADAS — somente protocolo mais recente (15.23+).
 
 use super::opcodes::ClientOpcodes;
+use crate::creatures::player::exiva::ExivaRequest;
 use crate::network::message::NetworkMessage;
 use crate::utils::definitions::{CreatureId, Direction, Position};
 use anyhow::Result;
@@ -102,9 +103,7 @@ pub enum GamePacket {
     UpArrowContainer {
         cid: u8,
     }, // 0x88
-    UpdateContainer {
-        cid: u8,
-    }, // 0xCA
+    UpdateExiva(ExivaRequest), // 0xCA
     BrowseField {
         pos: Position,
     }, // 0xCB
@@ -285,6 +284,7 @@ pub enum GamePacket {
     }, // 0xA8
     PartyAnalyzerAction {
         action: u8,
+        price_type: Option<u8>,
         prices: Vec<(u16, u64)>,
     }, // 0x2B
 
@@ -342,13 +342,8 @@ pub enum GamePacket {
     TrackQuest, // 0xD0
     /// 0xD1 — MarketStatistics. u16 itemId. No-op.
     MarketStatistics, // 0xD1
-    /// 0xD8 — OpenRewardWall. No payload. No-op.
-    OpenRewardWall, // 0xD8
-    /// 0xD9 — DailyRewardHistory. No payload. No-op.
-    DailyRewardHistory, // 0xD9
-    /// 0xDA — CollectDailyReward. u8 bonusShrine + u8 count + N*(u16+u8).
-    /// `bonus_shrine == 0` = shrine path, `== 1` = panel path.
-    CollectDailyReward { bonus_shrine: u8 }, // 0xDA
+    /// 0xD8 (wall), 0xD9 (history) and 0xDA (u8 target + u8 count + N*(u16 item + u8 amount)).
+    DailyReward(crate::game::daily_reward::Request),
     /// 0xDB — CyclopediaMapAction. Action 1 donates gold to an area.
     CyclopediaMapAction { donation: Option<MapDonation> }, // 0xDB
     /// 0xE0 — MarkGameNewsAsRead. No payload. No-op.
@@ -536,8 +531,7 @@ pub enum GamePacket {
     // ── Prey ───────────────────────────────────────────────────────
     PreyAction {
         slot: u8,
-        action: u8,
-        data: Vec<u8>,
+        action: crate::game::prey::PreyAction,
     }, // 0xEB
 
     // ── Forge ──────────────────────────────────────────────────────
@@ -654,9 +648,8 @@ pub enum GamePacket {
 #[derive(Debug)]
 pub enum InspectionData {
     NormalObject { pos: Position },
-    NpcTrade { item_id: u16, count: u8 },
-    Cyclopedia { item_id: u16, count: u8 },
-    Proficiency { item_id: u16, count: u8 },
+    /// An item of a shop, of the cyclopedia or of the proficiency window.
+    ItemType { item_id: u16, count: u8 },
     Unknown,
 }
 
@@ -759,6 +752,85 @@ fn parse_map_request(mut body: &[u8]) -> Option<MapDonation> {
     MapDonation::new(area, amount)
 }
 
+/// 0xD3, after the opcode.
+pub fn read_outfit(msg: &mut NetworkMessage) -> Result<GamePacket> {
+    let outfit_type = msg.read_u8()?;
+    let look_type = msg.read_u16()?;
+    let look_head = msg.read_u8()?.min(132);
+    let look_body = msg.read_u8()?.min(132);
+    let look_legs = msg.read_u8()?.min(132);
+    let look_feet = msg.read_u8()?.min(132);
+    let look_addons = msg.read_u8()?;
+
+    // Defaults
+    let mut mount_id = 0u16;
+    let mut mount_head = 0u8;
+    let mut mount_body = 0u8;
+    let mut mount_legs = 0u8;
+    let mut mount_feet = 0u8;
+    let mut is_mounted = false;
+    let mut familiar = 0u16;
+    let mut random_mount = false;
+    let mut show_off_pos = None;
+    let mut show_off_item_id = 0u16;
+    let mut show_off_stack_pos = 0u8;
+    let mut show_off_direction = 0u8;
+    let mut show_off_visible = false;
+
+    if outfit_type == 0 {
+        // Normal outfit change
+        mount_id = msg.read_u16()?;
+        mount_head = msg.read_u8()?.min(132);
+        mount_body = msg.read_u8()?.min(132);
+        mount_legs = msg.read_u8()?.min(132);
+        mount_feet = msg.read_u8()?.min(132);
+        is_mounted = msg.read_u8()? != 0;
+        familiar = msg.read_u16()?;
+        random_mount = msg.read_u8()? != 0;
+        // OTCR wings/aura/effects/shader skipped (Cipsoft client não envia)
+    } else if outfit_type == 1 {
+        // Try outfit — read and discard u32
+        let _ = msg.read_u32()?;
+    } else if outfit_type == 2 {
+        // ShowOff socket (podium)
+        let pos = msg.read_position()?;
+        show_off_pos = Some(pos);
+        show_off_item_id = msg.read_u16()?;
+        show_off_stack_pos = msg.read_u8()?;
+        mount_id = msg.read_u16()?;
+        mount_head = msg.read_u8()?.min(132);
+        mount_body = msg.read_u8()?.min(132);
+        mount_legs = msg.read_u8()?.min(132);
+        mount_feet = msg.read_u8()?.min(132);
+        // Direction clamped 0 (NORTH) .. 3 (WEST)
+        show_off_direction = msg.read_u8()?.min(3);
+        show_off_visible = msg.read_u8()? != 0;
+    }
+
+    Ok(GamePacket::SetOutfit {
+        outfit_type,
+        look_type,
+        look_head,
+        look_body,
+        look_legs,
+        look_feet,
+        look_addons,
+        mount_id,
+        mount_head,
+        mount_body,
+        mount_legs,
+        mount_feet,
+        is_mounted,
+        familiar,
+        random_mount,
+        show_off_pos,
+        show_off_item_id,
+        show_off_stack_pos,
+        show_off_direction,
+        show_off_visible,
+    })
+}
+
 /// Faz parse de um pacote do game protocol vindo do client.
 /// Corresponde ao C++ ProtocolGame::parsePacketFromDispatcher().
 pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
@@ -823,7 +895,7 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
         0x2B => {
             // Canary PARTYANALYZERACTION: RESET=0, PRICETYPE=1, PRICEVALUE=2
             // PRICEVALUE (2) sends the price list. PRICETYPE (1) names the price since
-            // 15.30 (0 market, 1 leader); the server keeps no price type.
+            // 15.30 (0 market, 1 leader).
             let action = msg.read_u8()?;
             let mut prices = Vec::new();
             if action == 0x02 {
@@ -836,10 +908,9 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
                     }
                 }
             }
-            if action == 0x01 && msg.remaining() >= 1 {
-                let _ = msg.read_u8()?;
-            }
-            GamePacket::PartyAnalyzerAction { action, prices }
+            let named = action == 0x01 && msg.remaining() >= 1;
+            let price_type = if named { Some(msg.read_u8()?) } else { None };
+            GamePacket::PartyAnalyzerAction { action, price_type, prices }
         }
 
         // ── Team Finder Leader ─────────────────────────────────────
@@ -1479,7 +1550,7 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
             }
         }
         0xC0 => {
-            let page = msg.read_u8()?;
+            let page = if msg.remaining() >= 1 { msg.read_u8()? } else { 0 };
             GamePacket::ForgeBrowseHistory { page }
         }
 
@@ -1512,11 +1583,7 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
         // ── Update Tile (no-op) ────────────────────────────────────
         0xC9 => GamePacket::UpdateTile,
 
-        // ── Update Container ───────────────────────────────────────
-        0xCA => {
-            let cid = msg.read_u8()?;
-            GamePacket::UpdateContainer { cid }
-        }
+        0xCA => GamePacket::UpdateExiva(ExivaRequest::read(msg)?),
 
         // ── Browse Field ───────────────────────────────────────────
         0xCB => {
@@ -1543,21 +1610,11 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
                 0 => InspectionData::NormalObject {
                     pos: msg.read_position()?,
                 },
-                1 => {
-                    let item_id = msg.read_u16()?;
-                    let count = msg.read_u8()?;
-                    InspectionData::NpcTrade { item_id, count }
-                }
-                2 => {
-                    let item_id = msg.read_u16()?;
-                    let count = msg.read_u8()?;
-                    InspectionData::Cyclopedia { item_id, count }
-                }
-                3 => {
-                    let item_id = msg.read_u16()?;
-                    let count = msg.read_u8()?;
-                    InspectionData::Proficiency { item_id, count }
-                }
+                // 2 is an item of a player trade: the C++ answers nothing.
+                1 | 3 | 4 => InspectionData::ItemType {
+                    item_id: msg.read_u16()?,
+                    count: msg.read_u8()?,
+                },
                 _ => InspectionData::Unknown,
             };
             GamePacket::InspectionObject {
@@ -1573,20 +1630,10 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
         0xD2 => GamePacket::RequestOutfit,
         // C++ parseSetOutfit: 3 variants baseadas em outfit_type.
         // 0 = Normal outfit change, 1 = Try outfit (u32 unknown), 2 = ShowOff socket/podium.
-        //
-        // 0xD3 conflito com modules.xml byte=211 (hireling_module) — RESOLVIDO
-        // sessao 70. Quando `lua::environment::load_modules` registra um
-        // handler recvbyte para 0xD3 (hireling_module.lua via modules.xml),
-        // a flag `is_module_recvbyte_registered(0xD3)` vira true e a parse
-        // layer emite `ModuleRecvbyte { opcode: 0xD3, raw_data }` em vez de
-        // SetOutfit. O dispatcher Lua (game.rs::ModuleRecvbyte handler)
-        // entao re-parseia os bytes via LuaNetworkMessage. Mirrors C++
-        // `g_modules().getEventByRecvbyte(0xD3, false)` em parseSetOutfit.
-        //
-        // Sem modulo registrado (caso default), comportamento antigo:
-        // parseamos os campos tipados de SetOutfit e despachamos via
-        // PlayerToWorldMessage::SetOutfit.
-        0xD3 if crate::lua::event_dispatch::is_module_recvbyte_registered(0xD3) => {
+        // The hireling module of the datapack gets it raw, ahead of the
+        // normal handling: see `game::outfit::receive`.
+        // The char bazaar module answers 0x76, see `data/modules/modules.xml`.
+        0xD3 | 0x76 if crate::lua::event_dispatch::is_module_recvbyte_registered(opcode) => {
             let remaining = msg.remaining();
             let raw_data = if remaining > 0 {
                 msg.read_bytes(remaining)?
@@ -1595,83 +1642,7 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
             };
             GamePacket::ModuleRecvbyte { opcode, raw_data }
         }
-        0xD3 => {
-            let outfit_type = msg.read_u8()?;
-            let look_type = msg.read_u16()?;
-            let look_head = msg.read_u8()?.min(132);
-            let look_body = msg.read_u8()?.min(132);
-            let look_legs = msg.read_u8()?.min(132);
-            let look_feet = msg.read_u8()?.min(132);
-            let look_addons = msg.read_u8()?;
-
-            // Defaults
-            let mut mount_id = 0u16;
-            let mut mount_head = 0u8;
-            let mut mount_body = 0u8;
-            let mut mount_legs = 0u8;
-            let mut mount_feet = 0u8;
-            let mut is_mounted = false;
-            let mut familiar = 0u16;
-            let mut random_mount = false;
-            let mut show_off_pos = None;
-            let mut show_off_item_id = 0u16;
-            let mut show_off_stack_pos = 0u8;
-            let mut show_off_direction = 0u8;
-            let mut show_off_visible = false;
-
-            if outfit_type == 0 {
-                // Normal outfit change
-                mount_id = msg.read_u16()?;
-                mount_head = msg.read_u8()?.min(132);
-                mount_body = msg.read_u8()?.min(132);
-                mount_legs = msg.read_u8()?.min(132);
-                mount_feet = msg.read_u8()?.min(132);
-                is_mounted = msg.read_u8()? != 0;
-                familiar = msg.read_u16()?;
-                random_mount = msg.read_u8()? != 0;
-                // OTCR wings/aura/effects/shader skipped (Cipsoft client não envia)
-            } else if outfit_type == 1 {
-                // Try outfit — read and discard u32
-                let _ = msg.read_u32()?;
-            } else if outfit_type == 2 {
-                // ShowOff socket (podium)
-                let pos = msg.read_position()?;
-                show_off_pos = Some(pos);
-                show_off_item_id = msg.read_u16()?;
-                show_off_stack_pos = msg.read_u8()?;
-                mount_id = msg.read_u16()?;
-                mount_head = msg.read_u8()?.min(132);
-                mount_body = msg.read_u8()?.min(132);
-                mount_legs = msg.read_u8()?.min(132);
-                mount_feet = msg.read_u8()?.min(132);
-                // Direction clamped 0 (NORTH) .. 3 (WEST)
-                show_off_direction = msg.read_u8()?.min(3);
-                show_off_visible = msg.read_u8()? != 0;
-            }
-
-            GamePacket::SetOutfit {
-                outfit_type,
-                look_type,
-                look_head,
-                look_body,
-                look_legs,
-                look_feet,
-                look_addons,
-                mount_id,
-                mount_head,
-                mount_body,
-                mount_legs,
-                mount_feet,
-                is_mounted,
-                familiar,
-                random_mount,
-                show_off_pos,
-                show_off_item_id,
-                show_off_stack_pos,
-                show_off_direction,
-                show_off_visible,
-            }
-        }
+        0xD3 => read_outfit(msg)?,
         0xD4 => {
             let mounted = msg.read_u8()? != 0;
             GamePacket::ToggleMount { mounted }
@@ -1827,13 +1798,18 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
 
         // ── Prey Action ────────────────────────────────────────────
         0xEB => {
+            use crate::game::prey::PreyAction as Action;
             let slot = msg.read_u8()?;
-            let action = msg.read_u8()?;
-            let mut data = Vec::new();
-            while msg.remaining() > 0 {
-                data.push(msg.read_u8()?);
-            }
-            GamePacket::PreyAction { slot, action, data }
+            let action = match msg.read_u8()? {
+                0 => Action::RerollList,
+                1 => Action::RerollBonus,
+                2 => Action::PickFromList(msg.read_u8()?),
+                3 => Action::OpenBestiary,
+                4 => Action::PickFromBestiary(msg.read_u16()?),
+                5 => Action::SetOption(msg.read_u8()?),
+                _ => return Ok(Some(GamePacket::Unknown { opcode })),
+            };
+            GamePacket::PreyAction { slot, action }
         }
 
         // ── Resource Balance ───────────────────────────────────────
@@ -2067,20 +2043,20 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
             if msg.remaining() >= 2 { let _ = msg.read_u16()?; }
             GamePacket::MarketStatistics
         }
-        0xD8 => GamePacket::OpenRewardWall,
-        0xD9 => GamePacket::DailyRewardHistory,
+        0xD8 => GamePacket::DailyReward(crate::game::daily_reward::Request::OpenWall),
+        0xD9 => GamePacket::DailyReward(crate::game::daily_reward::Request::History),
         0xDA => {
-            // CollectDailyReward: u8 bonusShrine + u8 count + N*(u16+u8)
-            let bonus_shrine = if msg.remaining() >= 1 { msg.read_u8()? } else { 0 };
-            if msg.remaining() >= 1 {
-                let count = msg.read_u8()?;
-                for _ in 0..count {
-                    if msg.remaining() < 3 { break; }
-                    let _ = msg.read_u16()?;
-                    let _ = msg.read_u8()?;
+            // The items are only there when the reward of the day has a choice.
+            let target = if msg.remaining() >= 1 { msg.read_u8()? } else { 0 };
+            let count = if msg.remaining() >= 1 { msg.read_u8()? } else { 0 };
+            let mut items = Vec::new();
+            for _ in 0..count {
+                if msg.remaining() < 3 {
+                    break;
                 }
+                items.push((msg.read_u16()?, msg.read_u8()?));
             }
-            GamePacket::CollectDailyReward { bonus_shrine }
+            GamePacket::DailyReward(crate::game::daily_reward::Request::Select { target, items })
         }
         0xDB => {
             let action = if msg.remaining() >= 1 { msg.read_u8()? } else { 0xFF };
@@ -4050,13 +4026,13 @@ mod tests {
         match parse_packet(&mut msg).unwrap().unwrap() {
             GamePacket::InspectionObject {
                 inspection_type,
-                data: InspectionData::NpcTrade { item_id, count },
+                data: InspectionData::ItemType { item_id, count },
             } => {
                 assert_eq!(inspection_type, 1);
                 assert_eq!(item_id, 3210);
                 assert_eq!(count, 5);
             }
-            _ => panic!("Expected InspectionObject NpcTrade"),
+            _ => panic!("Expected InspectionObject ItemType"),
         }
     }
 
@@ -4382,7 +4358,7 @@ mod tests {
         bytes.extend_from_slice(&2500u64.to_le_bytes());
         let mut msg = NetworkMessage::from_bytes(bytes);
         match parse_packet(&mut msg).unwrap().unwrap() {
-            GamePacket::PartyAnalyzerAction { action, prices } => {
+            GamePacket::PartyAnalyzerAction { action, prices, .. } => {
                 assert_eq!(action, 2);
                 assert_eq!(prices.len(), 2);
                 assert_eq!(prices[0], (3210, 1000));
@@ -4398,7 +4374,7 @@ mod tests {
         let bytes = vec![0x2B, 0x00];
         let mut msg = NetworkMessage::from_bytes(bytes);
         match parse_packet(&mut msg).unwrap().unwrap() {
-            GamePacket::PartyAnalyzerAction { action, prices } => {
+            GamePacket::PartyAnalyzerAction { action, prices, .. } => {
                 assert_eq!(action, 0);
                 assert!(prices.is_empty());
             }
@@ -4488,16 +4464,6 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_update_container() {
-        let bytes = vec![0xCA, 0x07];
-        let mut msg = NetworkMessage::from_bytes(bytes);
-        match parse_packet(&mut msg).unwrap().unwrap() {
-            GamePacket::UpdateContainer { cid } => assert_eq!(cid, 7),
-            _ => panic!("Expected UpdateContainer"),
-        }
-    }
-
-    #[test]
     fn test_parse_depot_search_item_request() {
         // sem tier
         let mut bytes = vec![0x94];
@@ -4522,13 +4488,17 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_collect_daily_reward_panel_path() {
-        // bonus_shrine=1 (panel) + count + 0 entries
-        let bytes = vec![0xDA, 0x01, 0x00];
-        let mut msg = NetworkMessage::from_bytes(bytes);
-        match parse_packet(&mut msg).unwrap().unwrap() {
-            GamePacket::CollectDailyReward { bonus_shrine } => assert_eq!(bonus_shrine, 1),
-            _ => panic!("Expected CollectDailyReward"),
+    fn test_parse_select_daily_reward() {
+        use crate::game::daily_reward::Request;
+        for (bytes, items) in [
+            (vec![0xDA, 1, 2, 10, 0, 3, 11, 0, 1], vec![(10, 3), (11, 1)]),
+            (vec![0xDA, 1], vec![]),
+        ] {
+            let mut msg = NetworkMessage::from_bytes(bytes);
+            match parse_packet(&mut msg).unwrap().unwrap() {
+                GamePacket::DailyReward(request) => assert_eq!(request, Request::Select { target: 1, items }),
+                _ => panic!("Expected DailyReward"),
+            }
         }
     }
 
@@ -4581,7 +4551,7 @@ mod tests {
 
     #[test]
     fn test_parse_inspection_unknown_type_returns_unknown() {
-        // Tipos > 3 caem em InspectionData::Unknown sem ler bytes extras.
+        // Tipos > 4 caem em InspectionData::Unknown sem ler bytes extras.
         let bytes = vec![0xCD, 0xFF];
         let mut msg = NetworkMessage::from_bytes(bytes);
         match parse_packet(&mut msg).unwrap().unwrap() {

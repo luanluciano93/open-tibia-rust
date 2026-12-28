@@ -1,6 +1,9 @@
 //! Lua bindings for House/Town using world_bridge lookups.
 
-use crate::game::house_system::{GUEST_LIST, SUBOWNER_LIST};
+use crate::game::game::GameWorld;
+use crate::game::house_system::{House, HouseAccessLevel, GUEST_LIST, SUBOWNER_LIST};
+use crate::items::item_type::get_item_type;
+use crate::lua::functions::item_functions::push_item_ref;
 use crate::lua::refs::LuaPlayerRef;
 use crate::lua::world_bridge::{with_world, with_world_mut};
 use crate::utils::definitions::Position;
@@ -23,6 +26,16 @@ fn position_from_lua_value(val: &LuaValue) -> LuaResult<Position> {
     }
 }
 
+
+fn creature_id(value: &LuaValue) -> Option<u32> {
+    value.as_userdata()?.borrow::<LuaPlayerRef>().ok().map(|player| player.0)
+}
+
+/// The level of who is online counts their account and group.
+fn level_in(world: &GameWorld, house: &House, guid: u32, name: &str) -> HouseAccessLevel {
+    let online = world.guid_to_cid.get(&guid).and_then(|id| world.players.get(id));
+    online.map_or_else(|| house.get_access_level(guid, name), |player| house.level_of(player))
+}
 
 fn player_identity(value: LuaValue) -> Option<(u32, String)> {
     match &value {
@@ -119,6 +132,35 @@ pub(crate) fn push_town_ref(lua: &Lua, town_id: u32) -> LuaResult<LuaValue> {
     Ok(LuaValue::Table(town))
 }
 
+/// The items of the house that pass the filter; nil without the house.
+fn house_items(
+    lua: &Lua,
+    house_id: u32,
+    filter: fn(&crate::world::tile::TileItem) -> bool,
+) -> LuaResult<Option<LuaTable>> {
+    let found = with_world(|world| {
+        world.house_system.get_house(house_id)?;
+        let positions = world.house_positions(house_id);
+        let map = world.map.read();
+        let mut found = Vec::new();
+        for position in positions {
+            let items = map.get_tile(&position).map_or(&[][..], |tile| &tile.items);
+            for (index, item) in items.iter().enumerate().filter(|(_, item)| filter(item)) {
+                found.push((item.type_id, position, index));
+            }
+        }
+        Some(found)
+    });
+    let Some(found) = found.flatten() else {
+        return Ok(None);
+    };
+    let table = lua.create_table()?;
+    for (type_id, position, index) in found {
+        table.push(push_item_ref(lua, None, type_id, Some(position), Some(index), 1)?)?;
+    }
+    Ok(Some(table))
+}
+
 fn register_house_metatable(lua: &Lua) -> LuaResult<()> {
     let house_mt = lua.create_table()?;
     let house_index =
@@ -153,15 +195,6 @@ fn register_house_metatable(lua: &Lua) -> LuaResult<()> {
                         .unwrap_or(0))
                     })?
                     .into_lua(lua),
-                "setOwnerGuid" => lua
-                    .create_function(|_, (house, owner_guid): (LuaTable, u32)| {
-                        let id = house.get::<u32>("_id")?;
-                        Ok(with_world_mut(|world| {
-                            world.house_system.set_owner_guid(id, owner_guid)
-                        })
-                        .unwrap_or(false))
-                    })?
-                    .into_lua(lua),
                 "getRent" => lua
                     .create_function(|_, house: LuaTable| {
                         let id = house.get::<u32>("_id")?;
@@ -189,7 +222,7 @@ fn register_house_metatable(lua: &Lua) -> LuaResult<()> {
                             world
                                 .house_system
                                 .get_house(id)
-                                .map(|house| house.bed_count)
+                                .map(|_| crate::game::beds::count(world, id))
                         })
                         .flatten()
                         .unwrap_or(0))
@@ -258,9 +291,11 @@ fn register_house_metatable(lua: &Lua) -> LuaResult<()> {
                         };
 
                         Ok(with_world(|world| {
-                            world
-                                .house_system
-                                .can_edit_access_list(id, list_id, guid, &name)
+                            let house = world.house_system.get_house(id);
+                            house.is_some_and(|house| {
+                                level_in(world, house, guid, &name) == HouseAccessLevel::Owner
+                                    || house.can_edit_access_list(list_id, guid, &name)
+                            })
                         })
                         .unwrap_or(false))
                     })?
@@ -276,7 +311,7 @@ fn register_house_metatable(lua: &Lua) -> LuaResult<()> {
                             world
                                 .house_system
                                 .get_house(id)
-                                .map(|house| house.is_invited(guid, &name))
+                                .map(|house| level_in(world, house, guid, &name) != HouseAccessLevel::NotInvited)
                         })
                         .flatten()
                         .unwrap_or(false))
@@ -305,20 +340,9 @@ fn register_house_metatable(lua: &Lua) -> LuaResult<()> {
                 "getExitPosition" => lua
                     .create_function(|lua, house: LuaTable| {
                         let id = house.get::<u32>("_id")?;
-                        // Mirror C++ House::getExitPosition: prefer the
-                        // configured exit override (when present), otherwise
-                        // fall back to the owning town's temple position.
-                        // Sessao 71 wired `houses.xml` (`<house exit_x exit_y
-                        // exit_z>`) into `house.exit_pos` via
-                        // `HouseSystem::apply_xml_overrides`. When `Some`,
-                        // it wins over the temple fallback.
                         let position = with_world(|world| {
                             let house = world.house_system.get_house(id)?;
-                            if let Some(pos) = house.exit_pos {
-                                return Some(pos);
-                            }
-                            let town = world.house_system.get_town(house.town_id)?;
-                            Some(town.temple_position)
+                            Some(house.exit_pos.unwrap_or(house.entry_pos))
                         })
                         .flatten();
 
@@ -338,49 +362,73 @@ fn register_house_metatable(lua: &Lua) -> LuaResult<()> {
                     .create_function(|_, (house, owner_guid): (LuaTable, u32)| {
                         let id = house.get::<u32>("_id")?;
                         Ok(with_world_mut(|world| {
-                            world.house_system.set_owner_guid(id, owner_guid)
+                            world.set_house_owner(id, owner_guid);
                         })
-                        .unwrap_or(false))
+                        .is_some())
                     })?
                     .into_lua(lua),
                 "hasItemOnTile" => lua
-                    .create_function(|_, (house, pos): (LuaTable, LuaValue)| {
-                        let _id = house.get::<u32>("_id")?;
-                        let position = position_from_lua_value(&pos)?;
-                        Ok(with_world(|world| {
-                            world
-                                .map
-                                .read()
-                                .get_tile(&position)
-                                .map(|tile| !tile.items.is_empty())
-                        })
-                        .flatten()
-                        .unwrap_or(false))
+                    .create_function(|_, house: LuaTable| {
+                        let id = house.get::<u32>("_id")?;
+                        Ok(with_world(|world| world.house_has_items(id)).unwrap_or(false))
                     })?
                     .into_lua(lua),
                 "getPrice" => lua
                     .create_function(|_, house: LuaTable| {
                         let id = house.get::<u32>("_id")?;
-                        Ok(with_world(|world| {
-                            world.house_system.get_house(id).map(|h| h.rent)
+                        Ok(with_world(|world| world.house_system.get_house(id).map(|house| house.price()))
+                            .flatten()
+                            .unwrap_or(0))
+                    })?
+                    .into_lua(lua),
+                "isGuildhall" => lua
+                    .create_function(|_, house: LuaTable| {
+                        let id = house.get::<u32>("_id")?;
+                        Ok(with_world(|world| world.house_system.get_house(id).map(|house| house.guildhall))
+                            .flatten()
+                            .unwrap_or(false))
+                    })?
+                    .into_lua(lua),
+                "getOwnerName" => lua
+                    .create_function(|_, house: LuaTable| {
+                        let id = house.get::<u32>("_id")?;
+                        Ok(with_world(|world| world.house_system.get_house(id).map(|house| house.owner_name.clone()))
+                            .flatten()
+                            .unwrap_or_default())
+                    })?
+                    .into_lua(lua),
+                "getOwnerAccountId" => lua
+                    .create_function(|_, house: LuaTable| {
+                        let id = house.get::<u32>("_id")?;
+                        Ok(with_world(|world| world.house_system.get_house(id).map(|house| house.owner_account))
+                            .flatten()
+                            .unwrap_or(0))
+                    })?
+                    .into_lua(lua),
+                "getDoorCount" => lua
+                    .create_function(|_, house: LuaTable| {
+                        let id = house.get::<u32>("_id")?;
+                        Ok(with_world(|world| world.house_system.get_house(id).map(|house| house.doors.len() as u32))
+                            .flatten()
+                            .unwrap_or(0))
+                    })?
+                    .into_lua(lua),
+                "getDoors" => lua
+                    .create_function(|lua, house: LuaTable| {
+                        house_items(lua, house.get("_id")?, |item| item.house_door_id.is_some())
+                    })?
+                    .into_lua(lua),
+                "getBeds" => lua
+                    .create_function(|lua, house: LuaTable| {
+                        house_items(lua, house.get("_id")?, |item| {
+                            get_item_type(item.type_id).is_some_and(|kind| kind.is_bed())
                         })
-                        .flatten()
-                        .unwrap_or(0))
                     })?
                     .into_lua(lua),
                 "getTiles" => lua
                     .create_function(|lua, house: LuaTable| {
                         let id = house.get::<u32>("_id")?;
-                        let tiles = with_world(|world| {
-                            let map = world.map.read();
-                            let mut result = Vec::new();
-                            for tile in map.tiles() {
-                                if tile.house_id == Some(id) {
-                                    result.push(tile.position);
-                                }
-                            }
-                            result
-                        })
+                        let tiles = with_world(|world| world.house_positions(id))
                         .unwrap_or_default();
 
                         let table = lua.create_table()?;
@@ -398,38 +446,64 @@ fn register_house_metatable(lua: &Lua) -> LuaResult<()> {
                 "getTileCount" => lua
                     .create_function(|_, house: LuaTable| {
                         let id = house.get::<u32>("_id")?;
-                        Ok(with_world(|world| {
-                            let map = world.map.read();
-                            map.tiles()
-                                .filter(|tile| tile.house_id == Some(id))
-                                .count() as u32
-                        })
+                        Ok(with_world(|world| world.house_positions(id).len() as u32)
                         .unwrap_or(0))
                     })?
                     .into_lua(lua),
                 "setNewOwnerGuid" => lua
-                    .create_function(|_, (house, guid): (LuaTable, Option<i32>)| {
+                    .create_function(|_, (house, guid): (LuaTable, Option<u32>)| {
                         let id = house.get::<u32>("_id")?;
-                        let guid = guid.unwrap_or(-1);
-                        with_world_mut(|world| {
-                            if let Some(h) = world.house_system.get_house_mut(id) {
-                                h.new_owner = guid;
-                            }
-                        });
-                        Ok(true)
+                        let done = with_world_mut(|world| world.schedule_house_owner(id, guid.unwrap_or(0)));
+                        Ok(done.unwrap_or(false).then_some(true))
+                    })?
+                    .into_lua(lua),
+                "startTrade" => lua
+                    .create_function(|_, (house, player, partner): (LuaTable, LuaValue, LuaValue)| {
+                        let id = house.get::<u32>("_id")?;
+                        let (Some(player), Some(partner)) = (creature_id(&player), creature_id(&partner)) else {
+                            return Ok(None);
+                        };
+                        Ok(with_world_mut(|world| world.start_house_trade(id, player, partner)))
+                    })?
+                    .into_lua(lua),
+                "kickPlayer" => lua
+                    .create_function(|_, (house, player, target): (LuaTable, LuaValue, LuaValue)| {
+                        let id = house.get::<u32>("_id")?;
+                        let (Some(player), Some(target)) = (creature_id(&player), creature_id(&target)) else {
+                            return Ok(false);
+                        };
+                        Ok(with_world_mut(|world| world.kick_from_house(id, Some(player), target)).unwrap_or(false))
+                    })?
+                    .into_lua(lua),
+                "getAccessLevel" => lua
+                    .create_function(|_, (house, player): (LuaTable, LuaValue)| {
+                        let id = house.get::<u32>("_id")?;
+                        let Some((guid, name)) = player_identity(player) else { return Ok(None) };
+                        Ok(with_world(|world| {
+                            let house = world.house_system.get_house(id)?;
+                            Some(level_in(world, house, guid, &name) as u8)
+                        })
+                        .flatten())
+                    })?
+                    .into_lua(lua),
+                "isInAccessList" => lua
+                    .create_function(|_, (house, player, list_id): (LuaTable, LuaValue, u32)| {
+                        let id = house.get::<u32>("_id")?;
+                        let Some((guid, name)) = player_identity(player) else { return Ok(false) };
+                        Ok(with_world(|world| {
+                            let house = world.house_system.get_house(id)?;
+                            Some(house.is_in_access_list(list_id, guid, &name))
+                        })
+                        .flatten()
+                        .unwrap_or(false))
                     })?
                     .into_lua(lua),
                 "hasNewOwnership" => lua
                     .create_function(|_, house: LuaTable| {
                         let id = house.get::<u32>("_id")?;
-                        Ok(with_world(|world| {
-                            world
-                                .house_system
-                                .get_house(id)
-                                .map(|h| h.new_owner > 0)
-                        })
-                        .flatten()
-                        .unwrap_or(false))
+                        Ok(with_world(|world| world.house_system.get_house(id).map(|house| house.new_owner >= 0 && crate::config::get_boolean("togglehouseTransferOnRestart")))
+                            .flatten()
+                            .unwrap_or(false))
                     })?
                     .into_lua(lua),
                 _ => lua
@@ -1101,21 +1175,20 @@ mod tests {
     }
 
     #[test]
-    fn fake_house_set_new_owner_guid_returns_true() {
+    fn fake_house_set_new_owner_guid_needs_the_house() {
         let lua = setup_lua();
         let house = make_fake_house(&lua, 1);
         lua.globals().set("h", house).unwrap();
-        // setNewOwnerGuid always returns true (no-op when world absent)
-        let v: bool = lua.load("return h:setNewOwnerGuid(7)").eval().unwrap();
+        let v: bool = lua.load("return h:setNewOwnerGuid(7) == nil").eval().unwrap();
         assert!(v);
     }
 
     #[test]
-    fn fake_house_set_new_owner_guid_with_nil_returns_true() {
+    fn fake_house_set_new_owner_guid_with_nil_needs_the_house() {
         let lua = setup_lua();
         let house = make_fake_house(&lua, 1);
         lua.globals().set("h", house).unwrap();
-        let v: bool = lua.load("return h:setNewOwnerGuid(nil)").eval().unwrap();
+        let v: bool = lua.load("return h:setNewOwnerGuid(nil) == nil").eval().unwrap();
         assert!(v);
     }
 
@@ -1279,5 +1352,41 @@ mod tests {
         let lua = setup_lua();
         let is_nil: bool = lua.load("return House(-1.5) == nil").eval().unwrap();
         assert!(is_nil);
+    }
+
+    #[test]
+    fn a_house_lists_its_doors() {
+        use crate::utils::definitions::Position;
+        use crate::world::tile::TileItem;
+
+        let lua = crate::lua::environment::create_lua_state().unwrap();
+        let mut world = crate::game::game::GameWorld::default();
+        let house = crate::game::house_system::House { id: 5, ..Default::default() };
+        world.house_system.insert_house(house);
+        for (x, door) in [(100, Some(3)), (101, None)] {
+            let mut map = world.map.write();
+            let tile = map.get_or_create_tile(Position::new(x, 100, 7));
+            tile.house_id = Some(5);
+            tile.items.push(TileItem {
+                slot: 0,
+                type_id: 1628,
+                subtype: 1,
+                action_id: 0,
+                unique_id: 0,
+                house_door_id: door,
+                text: None,
+            });
+        }
+        crate::lua::world_bridge::set_world(&mut world);
+        let result = lua
+            .load(
+                "local doors = House(5):getDoors()
+                assert(#doors == 1 and doors[1]:getId() == 1628)
+                assert(doors[1]:getPosition().x == 100)
+                assert(#House(5):getBeds() == 0)",
+            )
+            .exec();
+        crate::lua::world_bridge::clear_world();
+        result.unwrap();
     }
 }

@@ -101,6 +101,17 @@ pub enum Direction {
 }
 
 impl Direction {
+    pub const ALL: [Self; 8] = [
+        Self::North,
+        Self::East,
+        Self::South,
+        Self::West,
+        Self::SouthWest,
+        Self::SouthEast,
+        Self::NorthWest,
+        Self::NorthEast,
+    ];
+
     /// Bit threshold separating cardinal (0..=3) from diagonal (4..=7)
     /// directions. Mirrors the C++ `DIRECTION_DIAGONAL_MASK = 0x04` constant
     /// — variants 4-7 (SouthWest, SouthEast, NorthWest, NorthEast) all have

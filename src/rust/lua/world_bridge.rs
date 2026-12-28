@@ -25,11 +25,14 @@
 
 use crate::game::game::GameWorld;
 use std::cell::Cell;
+use std::panic::Location;
 
 thread_local! {
     static WORLD_PTR: Cell<*mut GameWorld> = const { Cell::new(std::ptr::null_mut()) };
     static SHARED_BORROWS: Cell<i32> = const { Cell::new(0) };
     static MUT_BORROW_ACTIVE: Cell<bool> = const { Cell::new(false) };
+    /// Who took the world last, to tell who is in the way.
+    static HOLDER: Cell<Option<&'static Location<'static>>> = const { Cell::new(None) };
 }
 
 /// Seta o ponteiro do mundo antes de rodar callbacks Lua.
@@ -43,27 +46,33 @@ pub fn clear_world() {
     WORLD_PTR.with(|ptr| ptr.set(std::ptr::null_mut()));
 }
 
+/// Whether a script may run now: not from inside a `with_world_mut`, where it
+/// would not reach the world.
+pub fn scripts_can_run() -> bool {
+    !MUT_BORROW_ACTIVE.with(|m| m.get())
+}
+
 /// Executa uma closure com acesso imutável ao GameWorld.
 ///
 /// Retorna `None` se:
 /// - não houver mundo disponível (fora de callback), OU
 /// - já existe um `with_world_mut` ativo (reentrance violadora detectada).
+#[track_caller]
 pub fn with_world<F, R>(f: F) -> Option<R>
 where
     F: FnOnce(&GameWorld) -> R,
 {
+    let here = Location::caller();
     WORLD_PTR.with(|ptr| {
         let p = ptr.get();
         if p.is_null() {
             return None;
         }
         if MUT_BORROW_ACTIVE.with(|m| m.get()) {
-            tracing::error!(
-                "world_bridge: with_world() called while with_world_mut() is active — \
-                 reentrance violation, returning None to avoid aliasing UB"
-            );
+            refuse(here);
             return None;
         }
+        HOLDER.with(|holder| holder.set(Some(here)));
         SHARED_BORROWS.with(|c| c.set(c.get() + 1));
         // SAFETY: ptr é válido (set_world/clear_world em volta), e nenhum
         // borrow exclusivo existe (checado acima). Múltiplos shared borrows
@@ -80,30 +89,26 @@ where
 /// - não houver mundo disponível, OU
 /// - já existe outro `with_world` ou `with_world_mut` ativo
 ///   (reentrance violadora detectada — evita `&mut` + `&` ou `&mut` + `&mut`).
+#[track_caller]
 pub fn with_world_mut<F, R>(f: F) -> Option<R>
 where
     F: FnOnce(&mut GameWorld) -> R,
 {
+    let here = Location::caller();
     WORLD_PTR.with(|ptr| {
         let p = ptr.get();
         if p.is_null() {
             return None;
         }
         if MUT_BORROW_ACTIVE.with(|m| m.get()) {
-            tracing::error!(
-                "world_bridge: with_world_mut() called while another with_world_mut() \
-                 is active — reentrance violation, returning None to avoid aliasing UB"
-            );
+            refuse(here);
             return None;
         }
         if SHARED_BORROWS.with(|c| c.get()) > 0 {
-            tracing::error!(
-                "world_bridge: with_world_mut() called while with_world() is active \
-                 (shared borrows > 0) — reentrance violation, returning None to avoid \
-                 aliasing UB"
-            );
+            refuse(here);
             return None;
         }
+        HOLDER.with(|holder| holder.set(Some(here)));
         MUT_BORROW_ACTIVE.with(|m| m.set(true));
         // SAFETY: ptr é válido (set_world/clear_world em volta), e nenhum
         // outro borrow (shared ou exclusivo) existe (checado acima).
@@ -111,6 +116,12 @@ where
         MUT_BORROW_ACTIVE.with(|m| m.set(false));
         Some(result)
     })
+}
+
+/// The world is already in use: the answer is `None`, to not break memory.
+fn refuse(caller: &Location) {
+    let holder = HOLDER.with(Cell::get).map_or_else(String::new, ToString::to_string);
+    tracing::error!("world_bridge: {caller} asks for the world, in use by {holder}: reentrance violation");
 }
 
 #[cfg(test)]

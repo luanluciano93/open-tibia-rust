@@ -82,9 +82,9 @@ end
 
 local callback = EventCallback("CreatureOnCombatTaint")
 
-function callback.creatureOnCombat(caster, target, damage)
+function callback.creatureOnCombat(caster, target, primaryValue, primaryType, secondaryValue, secondaryType, origin)
 	if not caster or not target then
-		return true
+		return primaryValue, primaryType, secondaryValue, secondaryType
 	end
 
 	-- Second taint
@@ -95,8 +95,10 @@ function callback.creatureOnCombat(caster, target, damage)
 
 	-- Third taint
 	if caster:getMonster() then
-		damage.primary.value, damage.secondary.value = onMonsterAttackPlayer(target, damage.primary.value, damage.secondary.value)
+		primaryValue, secondaryValue = onMonsterAttackPlayer(target, primaryValue, secondaryValue)
 	end
+
+	return primaryValue, primaryType, secondaryValue, secondaryType
 end
 
 callback:register()

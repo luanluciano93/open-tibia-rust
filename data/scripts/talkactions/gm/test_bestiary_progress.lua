@@ -1,25 +1,11 @@
 -- /test_bestiary_progress <race_id> <kills>
 --
--- Set the caller's bestiary kill counter for a specific monster race.
+-- Add bestiary kills to the caller for a specific monster race.
 -- Used to reach the kill threshold that charm-assign paths require
 -- (sendBuyCharmRune action=1 checks the race has been "completed").
 --
--- Cross-server API surface:
---   * Canary C++  : player:addBestiaryKillCount(raceId, count) →
---                    Player::bestiaryKills map (same backing store
---                    used by IOBestiary::getKillStatus and all
---                    cyclopedia bestiary queries).
---   * canary-rust : player:addBestiaryKillCount(raceId, count) →
---                    refs.rs:2314, writes to PlayerBestiary::entries
---                    directly. Note that Rust's path here does NOT
---                    call PlayerBestiary::add_kill (which would also
---                    award charm points at the third threshold), it
---                    only increments the raw counter — this matches
---                    Canary's addBestiaryKillCount which also skips
---                    side effects.
---
--- STATUS: Works on both servers via the same method. This is the
--- canonical cross-server state pinner for bestiary kill state.
+-- Goes through player:addBestiaryKill, so crossing a stage announces it and the
+-- last one gives the charm points.
 --
 -- Argument format: "<race_id> <kills>" — whitespace or comma
 -- separated, matching the style of /test_teleport.
@@ -49,7 +35,12 @@ function testBestiaryProgress.onSay(player, words, param)
 		return true
 	end
 
-	player:addBestiaryKillCount(raceId, kills)
+	local monsterType = MonsterType(raceId)
+	if not monsterType then
+		player:sendCancelMessage("Unknown race id.")
+		return true
+	end
+	player:addBestiaryKill(monsterType:name(), kills)
 	return true
 end
 

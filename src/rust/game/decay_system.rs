@@ -1,26 +1,13 @@
 //! Item decay scheduling and execution.
 //!
-//! TODOs herdados da auditoria de decay (sessao 62):
-//!
-//! - **BUG #1 (HIGH) — Decay registration gap**: hoje `add_decay` so e
-//!   chamado para corpses (`combat_system.rs::handle_death`), mailbox/use-with
-//!   (`game.rs` ~7466, ~7766), Lua `Game.createItem`/drop-no-tile
-//!   (`game.rs` ~14044, `lua/.../game_functions.rs` ~531). Falta cobertura
-//!   em transform/place/move generico, reload de OTBM (items decaying
-//!   salvos em disco) e item_system::*. Requer mudancas em
-//!   `combat_system.rs`, `item_system.rs`, `world/map.rs` e `io/otbm`.
-//!   Escopo amplo demais — adiar para sessao dedicada.
-//!
-//! - **BUG #4 (MEDIUM) — Move-to-depot nao para decay**: items movidos
-//!   para depot/inbox/loja continuam decaindo na fila pois nunca tem
-//!   `stop_decay`/`remove_decay` chamado. Requer mudancas em
-//!   `item_system.rs` (drag-drop handlers) e estender uma `DecayLocation`
-//!   enum para distinguir tile/inventory/depot. Adiar.
+//! Only items on the ground are here: what is held or in a depot keeps its
+//! duration.
 
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
 use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
 use crate::utils::definitions::Position;
+use crate::world::map::Map;
 use std::array;
 
 const DECAY_BUCKET_COUNT: usize = 4;
@@ -55,6 +42,8 @@ pub struct DecayEntry {
     pub item_id: u16,
     pub decay_to: Option<u16>,
     pub ticks_remaining: u32,
+    /// Placed by the map file: it changes, but never disappears.
+    pub from_map: bool,
 }
 
 #[derive(Debug)]
@@ -160,7 +149,40 @@ impl DecaySystem {
             item_id,
             decay_to,
             ticks_remaining,
+            from_map: false,
         });
+    }
+
+    /// Start the decay of what the map file placed: only what nobody can carry
+    /// away, as `MapCache::createItem` in C++. There the tile starts when it is
+    /// first visited; here the whole map is loaded, so everything starts now.
+    pub fn add_map_items(&mut self, map: &Map) -> usize {
+        let mut count = 0;
+        for (&(x, y, z), tile) in &map.tiles {
+            for (index, item) in tile.items.iter().enumerate() {
+                let Some(kind) = get_item_type(item.type_id).filter(|_| item.unique_id == 0) else {
+                    continue;
+                };
+                let Some(target) = kind.decay_target().filter(|_| kind.decay_time > 0) else {
+                    continue;
+                };
+                if kind.flags.moveable {
+                    continue;
+                }
+                // Spread over the wheel, so that no tick has to walk them all.
+                let bucket = count % DECAY_BUCKET_COUNT;
+                self.buckets[bucket].push(DecayEntry {
+                    position: Position { x, y, z },
+                    item_index: Some(index),
+                    item_id: item.type_id,
+                    decay_to: Some(target),
+                    ticks_remaining: kind.decay_time.saturating_mul(DECAY_TICKS_PER_SECOND),
+                    from_map: true,
+                });
+                count += 1;
+            }
+        }
+        count
     }
 
     pub fn move_decay(
@@ -193,13 +215,39 @@ impl DecaySystem {
         );
     }
 
-    pub fn resync_position(&mut self, position: Position, items: &[Item]) {
+    /// Stop what decays on the tiles that `gone` says were replaced.
+    pub fn forget(&mut self, gone: impl Fn(Position) -> bool) {
         for bucket in &mut self.buckets {
+            bucket.retain(|entry| !gone(entry.position));
+        }
+    }
+
+    /// Seconds until an item decays, `None` when it is not decaying.
+    pub fn time_left(&self, position: Position, item_index: usize, item_id: u16) -> Option<u32> {
+        let find = |exact| {
+            find_entry_index(&self.buckets, position, Some(item_index), item_id, exact)
+        };
+        let (bucket, entry) = find(true).or_else(|| find(false))?;
+        Some(self.buckets[bucket][entry].ticks_remaining)
+    }
+
+    /// The items of a tile changed: what stays keeps the time it had left.
+    pub fn resync_position(&mut self, position: Position, items: &[Item]) {
+        let mut before = Vec::new();
+        for bucket in &mut self.buckets {
+            before.extend(bucket.iter().filter(|entry| entry.position == position).copied());
             bucket.retain(|entry| entry.position != position);
         }
-
+        before.sort_by_key(|entry| entry.item_index);
         for (index, item) in items.iter().enumerate() {
-            self.add_decay(position, index, item.type_id);
+            match before.iter().position(|entry| entry.item_id == item.type_id) {
+                Some(known) => {
+                    let mut entry = before.remove(known);
+                    entry.item_index = Some(index);
+                    self.buckets[self.current_bucket].push(entry);
+                }
+                None => self.add_decay_for_item(position, index, item),
+            }
         }
     }
 
@@ -262,9 +310,13 @@ impl DecaySystem {
                                 item_type.decay_target(),
                                 next_ticks,
                             );
+                            if let Some(next) = self.buckets[bucket_index].last_mut() {
+                                next.from_map = entry.from_map;
+                            }
                         }
                     }
                 }
+                None if entry.from_map => {}
                 None => actions.push(DecayAction::Remove {
                     position: entry.position,
                     item_id: entry.item_id,
@@ -339,11 +391,8 @@ fn apply_decay_action(world: &mut GameWorld, action: DecayAction) {
                 return;
             }
 
-            if get_item_type(item_id).is_some_and(|item_type| item_type.is_container()) {
-                world
-                    .tile_containers
-                    .remove(&(position.x, position.y, position.z));
-            }
+            world.map.write().prune_ground(&position);
+            crate::game::ground_containers::refresh_windows(world, position);
 
             let snapshot = world.map.read().get_tile(&position).cloned();
             world.broadcast_in_range(
@@ -372,11 +421,8 @@ fn apply_decay_action(world: &mut GameWorld, action: DecayAction) {
                 return;
             }
 
-            if get_item_type(item_id).is_some_and(|item_type| item_type.is_container()) {
-                world
-                    .tile_containers
-                    .remove(&(position.x, position.y, position.z));
-            }
+            world.map.write().prune_ground(&position);
+            crate::game::ground_containers::refresh_windows(world, position);
 
             let snapshot = world.map.read().get_tile(&position).cloned();
             world.broadcast_in_range(
@@ -693,13 +739,12 @@ mod tests {
         let pos = Position::new(5, 5, 7);
         let mut system = DecaySystem::new();
 
-        // Pre-existing stale entry at position
+        // The corpse was at another index and has 10 seconds left.
         system.schedule_decay(pos, Some(99), 500, Some(501), 10);
-        // resync with 2 items: corpse (500, decays) and helmet (100, no decay)
+        system.schedule_decay(pos, Some(98), 777, None, 10);
         let items = vec![Item::from_type(500, 1), Item::from_type(100, 1)];
         system.resync_position(pos, &items);
 
-        // Stale entry should be gone; only the corpse (500) creates a decay.
         let entries_at_pos: Vec<DecayEntry> = system
             .buckets
             .iter()
@@ -711,6 +756,16 @@ mod tests {
         assert_eq!(entries_at_pos.len(), 1);
         assert_eq!(entries_at_pos[0].item_id, 500);
         assert_eq!(entries_at_pos[0].item_index, Some(0));
+        assert_eq!(entries_at_pos[0].ticks_remaining, 10);
+    }
+
+    #[test]
+    fn what_the_map_placed_never_disappears() {
+        let mut system = DecaySystem::new();
+        system.schedule_decay(Position::new(5, 5, 7), Some(0), 64_000, None, 1);
+        system.buckets[0][0].from_map = true;
+        assert!(system.process_tick().is_empty());
+        assert!(system.buckets.iter().all(Vec::is_empty));
     }
 
     #[test]
@@ -857,6 +912,7 @@ mod tests {
             item_id: 500,
             decay_to: Some(501),
             ticks_remaining: 12,
+            from_map: false,
         };
         let copy = entry;
         assert_eq!(copy.position, entry.position);

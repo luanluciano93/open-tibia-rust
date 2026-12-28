@@ -71,33 +71,6 @@ pub fn register_monster(lua: &Lua) -> LuaResult<()> {
     )?;
     mt_table.set_metatable(Some(mt_meta));
 
-    // Default methods that scripts may override (e.g., monstertype.lua)
-    // These ensure tests pass before the datapack defines real implementations.
-    mt_table.set(
-        "createLoot",
-        lua.create_function(|lua, _args: mlua::Variadic<LuaValue>| {
-            lua.create_table()
-        })?,
-    )?;
-    mt_table.set(
-        "skull",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| {
-            Ok(0u8)
-        })?,
-    )?;
-    mt_table.set(
-        "calculateBagYouDesireChance",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| {
-            Ok(0.0f64)
-        })?,
-    )?;
-    mt_table.set(
-        "generateLootRoll",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| {
-            Ok(0u32)
-        })?,
-    )?;
-
     lua.globals().set("MonsterType", mt_table)?;
 
     // Monster() constructor + static methods
@@ -106,11 +79,7 @@ pub fn register_monster(lua: &Lua) -> LuaResult<()> {
         "__call",
         lua.create_function(|lua, (_self, id): (LuaValue, LuaValue)| {
             use crate::lua::world_bridge::with_world;
-            let cid = match id {
-                LuaValue::Integer(i) => Some(i as u32),
-                LuaValue::Number(n) => Some(n as u32),
-                _ => None,
-            };
+            let cid = crate::lua::refs::creature_id_of(&id);
             if let Some(cid) = cid {
                 let is_monster = with_world(|w| w.monsters.contains_key(&cid)).unwrap_or(false);
                 if is_monster {
@@ -231,71 +200,9 @@ mod tests {
         assert!(v);
     }
 
-    #[test]
-    fn monstertype_create_loot_default_returns_table() {
-        // Default `createLoot` returns an empty table (overridable by datapack).
-        let lua = create_lua_state().unwrap();
-        let n: u32 = lua
-            .load("return #MonsterType.createLoot()")
-            .eval()
-            .unwrap();
-        assert_eq!(n, 0);
-    }
-
-    #[test]
-    fn monstertype_skull_default_returns_zero() {
-        let lua = create_lua_state().unwrap();
-        let v: u8 = lua
-            .load("return MonsterType.skull()")
-            .eval()
-            .unwrap();
-        assert_eq!(v, 0);
-    }
-
-    #[test]
-    fn monstertype_calculate_bag_chance_default_zero() {
-        let lua = create_lua_state().unwrap();
-        let v: f64 = lua
-            .load("return MonsterType.calculateBagYouDesireChance()")
-            .eval()
-            .unwrap();
-        assert_eq!(v, 0.0);
-    }
-
     // ────────────────────────────────────────────────────────────────────
     // Fase 9w — additional coverage for Monster + MonsterType bindings
     // ────────────────────────────────────────────────────────────────────
-
-    #[test]
-    fn monstertype_generate_loot_roll_default_returns_u32() {
-        let lua = create_lua_state().unwrap();
-        let v: u32 = lua
-            .load("return MonsterType.generateLootRoll()")
-            .eval()
-            .unwrap();
-        assert_eq!(v, 0);
-    }
-
-    #[test]
-    fn monstertype_create_loot_default_with_args_returns_table() {
-        // The default ignores all extra args and returns an empty table.
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("return type(MonsterType.createLoot(1, 2, 'foo')) == 'table'")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn monstertype_skull_with_extra_args_returns_zero() {
-        let lua = create_lua_state().unwrap();
-        let v: u8 = lua
-            .load("return MonsterType.skull('extra', 'args')")
-            .eval()
-            .unwrap();
-        assert_eq!(v, 0);
-    }
 
     #[test]
     fn monstertype_constructor_no_args_returns_nil() {
@@ -374,27 +281,6 @@ mod tests {
     }
 
     #[test]
-    fn monstertype_global_has_default_methods() {
-        // The defaults registered by register_monster.
-        let lua = create_lua_state().unwrap();
-        for method in &[
-            "createLoot",
-            "skull",
-            "calculateBagYouDesireChance",
-            "generateLootRoll",
-        ] {
-            let v: bool = lua
-                .load(&format!(
-                    "return type(MonsterType['{}']) == 'function'",
-                    method
-                ))
-                .eval()
-                .unwrap();
-            assert!(v, "MonsterType.{} should be a default function", method);
-        }
-    }
-
-    #[test]
     fn monster_global_has_static_methods() {
         let lua = create_lua_state().unwrap();
         for method in &["getById", "getByName"] {
@@ -459,27 +345,6 @@ mod tests {
             .eval()
             .unwrap();
         assert!(v);
-    }
-
-    #[test]
-    fn monstertype_skull_returns_u8_typed() {
-        // Default returns 0u8 — verify Lua sees an integer.
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("return MonsterType.skull() == 0")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn monstertype_calculate_bag_takes_args_and_returns_zero() {
-        let lua = create_lua_state().unwrap();
-        let v: f64 = lua
-            .load("return MonsterType.calculateBagYouDesireChance(1, 2, 3)")
-            .eval()
-            .unwrap();
-        assert_eq!(v, 0.0);
     }
 
     #[test]

@@ -9,7 +9,7 @@ OFFER_TYPE_ALLBLESSINGS
 dofile(CORE_DIRECTORY .. "/modules/scripts/gamestore/init.lua")
 -- Config
 
-local GameStore = require("gamestore.constants")
+-- init.lua made GameStore a global, and that is the one that the libraries read
 require("gamestore.helpers")
 
 HomeBanners = {

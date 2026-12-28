@@ -7,18 +7,19 @@
 use crate::database::connection::TOKIO_HANDLE;
 use crate::database::DB_POOL;
 use mlua::prelude::*;
-use sqlx::Column;
+use sqlx::{Column, TypeInfo};
+use parking_lot::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Last insert ID from db.query() — updated after each INSERT.
 static LAST_INSERT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Simple result set holder for db.storeQuery().
-/// Stores rows as Vec of Vec<(column_name, value_string)>.
+/// The cells keep the bytes of the value, as `getString` and `getStream` give.
 #[derive(Debug, Clone)]
 pub(crate) struct DbResultSet {
     columns: Vec<String>,
-    rows: Vec<Vec<Option<String>>>,
+    rows: Vec<Vec<Option<Vec<u8>>>>,
     current_row: usize,
 }
 
@@ -34,25 +35,20 @@ impl DbResultSet {
         for row in rows {
             let mut row_data = Vec::with_capacity(columns.len());
             for i in 0..columns.len() {
-                // BUG #4 fix: extended fallback chain for SQL types.
-                // Order matters: try most-specific first to avoid loss of precision.
-                let val: Option<String> = row
+                // The most specific type first, to keep the precision. DECIMAL
+                // (SUM and AVG) comes as text and sqlx has no type for it here.
+                let val: Option<Vec<u8>> = row
                     .try_get::<String, _>(i)
                     .ok()
                     .or_else(|| row.try_get::<i64, _>(i).ok().map(|v| v.to_string()))
                     .or_else(|| row.try_get::<u64, _>(i).ok().map(|v| v.to_string()))
                     .or_else(|| row.try_get::<f64, _>(i).ok().map(|v| v.to_string()))
                     .or_else(|| {
-                        row.try_get::<Vec<u8>, _>(i).ok().map(|v| {
-                            // hex-encode BLOB for safe Lua string transport
-                            let mut s = String::with_capacity(v.len() * 2);
-                            for b in &v {
-                                use std::fmt::Write;
-                                let _ = write!(s, "{:02x}", b);
-                            }
-                            s
-                        })
-                    });
+                        let decimal = row.columns()[i].type_info().name() == "DECIMAL";
+                        decimal.then(|| row.try_get_unchecked::<String, _>(i).ok()).flatten()
+                    })
+                    .map(String::into_bytes)
+                    .or_else(|| row.try_get::<Vec<u8>, _>(i).ok());
                 row_data.push(val);
             }
             data_rows.push(row_data);
@@ -70,12 +66,11 @@ impl DbResultSet {
 fn db_execute_sync(query: &str) -> Option<(u64, u64)> {
     let pool = DB_POOL.get()?;
     let handle = TOKIO_HANDLE.get()?;
-    let query = query.to_string();
-    let result = handle.block_on(async { sqlx::query(&query).execute(pool).await });
+    let result = handle.block_on(async { sqlx::query(query).execute(pool).await });
     match result {
         Ok(r) => Some((r.rows_affected(), r.last_insert_id())),
         Err(e) => {
-            tracing::error!("db.query error: {e}");
+            tracing::error!("db.query error: {e}: {query}");
             None
         }
     }
@@ -83,27 +78,15 @@ fn db_execute_sync(query: &str) -> Option<(u64, u64)> {
 
 /// Execute a SELECT query synchronously, returning rows as string columns.
 ///
-/// Returns:
-/// - `Some(DbResultSet)` with rows populated when the query succeeds AND yields >= 1 row.
-/// - `Some(DbResultSet)` with `rows` empty when the query succeeds but returns 0 rows.
-///   Lua scripts can still call `:next()` (returns false) without nil-dereferencing.
-/// - `None` only when the query itself fails (DB error, no pool, etc.).
-///
-/// Type fallbacks (BUG #4 fix): String → i64 → u64 → f64 → Vec<u8>.
-/// MySQL DATETIME/TIMESTAMP columns are returned by sqlx as `String` natively
-/// (e.g. `"2024-01-15 12:30:45"`) so the first branch catches them. Binary BLOBs
-/// fall back to hex-encoded strings. Types beyond these (e.g. JSON) yield None
-/// so callers see the column as empty rather than panicking.
-/// chrono is NOT a project dependency; we rely on sqlx's String adapter for dates.
+/// `None` when it has no rows or fails, as `Database::storeQuery` in C++.
 fn db_store_query_sync(query: &str) -> Option<DbResultSet> {
     let pool = DB_POOL.get()?;
     let handle = TOKIO_HANDLE.get()?;
-    let query_str = query.to_string();
-    let result = handle.block_on(async { sqlx::query(&query_str).fetch_all(pool).await });
+    let result = handle.block_on(async { sqlx::query(query).fetch_all(pool).await });
     match result {
-        Ok(rows) => Some(DbResultSet::from_rows(&rows)),
+        Ok(rows) => (!rows.is_empty()).then(|| DbResultSet::from_rows(&rows)),
         Err(e) => {
-            tracing::error!("db.storeQuery error: {e}");
+            tracing::error!("db.storeQuery error: {e}: {query}");
             None
         }
     }
@@ -130,6 +113,87 @@ fn db_table_exists_sync(table_name: &str) -> bool {
     matches!(result, Ok(Some(_)))
 }
 
+fn result_value(lua: &Lua, result: Option<DbResultSet>) -> LuaResult<LuaValue> {
+    match result {
+        Some(result) => Ok(LuaValue::UserData(lua.create_userdata(result)?)),
+        None => Ok(LuaValue::Boolean(false)),
+    }
+}
+
+enum AsyncOutcome {
+    Executed(bool),
+    Rows(Option<DbResultSet>),
+}
+
+/// Registry table with the callbacks of the queries that are running.
+const ASYNC_CALLBACKS: &str = "db_async_callbacks";
+static NEXT_CALLBACK: AtomicU64 = AtomicU64::new(1);
+static ASYNC_DONE: Mutex<Vec<(u64, AsyncOutcome)>> = Mutex::new(Vec::new());
+
+fn callbacks(lua: &Lua) -> LuaResult<LuaTable> {
+    if let Some(table) = lua.named_registry_value::<Option<LuaTable>>(ASYNC_CALLBACKS)? {
+        return Ok(table);
+    }
+    let table = lua.create_table()?;
+    lua.set_named_registry_value(ASYNC_CALLBACKS, &table)?;
+    Ok(table)
+}
+
+fn run_async(lua: &Lua, query: String, callback: Option<LuaFunction>, store: bool) -> LuaResult<()> {
+    let (Some(pool), Some(handle)) = (DB_POOL.get(), TOKIO_HANDLE.get()) else {
+        return Ok(());
+    };
+    let callback = match callback {
+        Some(callback) => {
+            let id = NEXT_CALLBACK.fetch_add(1, Ordering::Relaxed);
+            callbacks(lua)?.raw_set(id, callback)?;
+            Some(id)
+        }
+        None => None,
+    };
+    let pool = pool.clone();
+    handle.spawn(async move {
+        let outcome = if store {
+            sqlx::query(&query).fetch_all(&pool).await.map(|rows| {
+                let rows = (!rows.is_empty()).then(|| DbResultSet::from_rows(&rows));
+                AsyncOutcome::Rows(rows)
+            })
+        } else {
+            sqlx::query(&query).execute(&pool).await.map(|_| AsyncOutcome::Executed(true))
+        };
+        let outcome = outcome.unwrap_or_else(|e| {
+            tracing::error!("async query error: {e}: {query}");
+            if store { AsyncOutcome::Rows(None) } else { AsyncOutcome::Executed(false) }
+        });
+        if let Some(id) = callback {
+            ASYNC_DONE.lock().push((id, outcome));
+        }
+    });
+    Ok(())
+}
+
+/// Call the callbacks of the queries that finished. The world cannot be
+/// borrowed here.
+pub fn run_async_callbacks(lua: &Lua) {
+    let done = std::mem::take(&mut *ASYNC_DONE.lock());
+    for (id, outcome) in done {
+        let call = || -> LuaResult<()> {
+            let callbacks = callbacks(lua)?;
+            let Some(callback) = callbacks.raw_get::<Option<LuaFunction>>(id)? else {
+                return Ok(());
+            };
+            callbacks.raw_remove(id)?;
+            match outcome {
+                AsyncOutcome::Executed(success) => callback.call(success),
+                AsyncOutcome::Rows(rows) => callback.call(result_value(lua, rows)?),
+            }
+        };
+        if let Err(e) = call() {
+            tracing::error!("Database callback: {e:?}");
+        }
+    }
+}
+
 /// Register db namespace.
 pub fn register_db(lua: &Lua) -> LuaResult<()> {
     let db = lua.create_table()?;
@@ -146,19 +210,12 @@ pub fn register_db(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // db.storeQuery(sql) — execute a SELECT query, returns result set or nil
+    // db.storeQuery(sql) — the result set, or false when there are no rows
     // The result set is a table with methods: next(), getNumber(), getString()
     db.set(
         "storeQuery",
         lua.create_function(|lua, query: String| {
-            let rs = match db_store_query_sync(&query) {
-                Some(rs) => rs,
-                None => return Ok(LuaNil),
-            };
-
-            // Create result set as UserData
-            let ud = lua.create_userdata(rs)?;
-            Ok(LuaValue::UserData(ud))
+            result_value(lua, db_store_query_sync(&query))
         })?,
     )?;
 
@@ -192,13 +249,13 @@ pub fn register_db(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // db.escapeBlob(s) — escape binary data for SQL
+    // db.escapeBlob(s, length)
     db.set(
         "escapeBlob",
-        lua.create_function(|_, s: String| {
-            // Convert to hex for safe insertion
-            let hex: String = s.bytes().map(|b| format!("{:02x}", b)).collect();
-            Ok(format!("x'{}'", hex))
+        lua.create_function(|_, (blob, length): (LuaString, Option<usize>)| {
+            let bytes = blob.as_bytes();
+            let taken = bytes.iter().take(length.unwrap_or(usize::MAX));
+            Ok(format!("x'{}'", taken.map(|byte| format!("{byte:02x}")).collect::<String>()))
         })?,
     )?;
 
@@ -214,21 +271,19 @@ pub fn register_db(lua: &Lua) -> LuaResult<()> {
         lua.create_function(|_, name: String| Ok(db_table_exists_sync(&name)))?,
     )?;
 
-    // db.asyncQuery(sql) — fire-and-forget query on background thread
-    // C++ IOThreadManager::addTask runs the query off the main thread.
-    // We spawn a tokio task to execute it asynchronously.
+    // db.asyncQuery(sql[, callback(success)])
     db.set(
         "asyncQuery",
-        lua.create_function(|_, query: String| {
-            if let (Some(pool), Some(handle)) = (DB_POOL.get(), TOKIO_HANDLE.get()) {
-                let pool = pool.clone();
-                handle.spawn(async move {
-                    if let Err(e) = sqlx::query(&query).execute(&pool).await {
-                        tracing::error!("db.asyncQuery error: {e}");
-                    }
-                });
-            }
-            Ok(true)
+        lua.create_function(|lua, (query, callback): (String, Option<LuaFunction>)| {
+            run_async(lua, query, callback, false)
+        })?,
+    )?;
+
+    // db.asyncStoreQuery(sql[, callback(resultId or false)])
+    db.set(
+        "asyncStoreQuery",
+        lua.create_function(|lua, (query, callback): (String, Option<LuaFunction>)| {
+            run_async(lua, query, callback, true)
         })?,
     )?;
 
@@ -239,6 +294,13 @@ pub fn register_db(lua: &Lua) -> LuaResult<()> {
 // ─────────────────────────────────────────────────────────────────────────────
 // DbResultSet UserData — provides getNumber/getString/next methods
 // ─────────────────────────────────────────────────────────────────────────────
+
+impl DbResultSet {
+    fn cell(&self, column: &str) -> Option<&[u8]> {
+        let index = self.columns.iter().position(|name| name == column)?;
+        self.rows.get(self.current_row)?.get(index)?.as_deref()
+    }
+}
 
 impl LuaUserData for DbResultSet {
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
@@ -251,79 +313,18 @@ impl LuaUserData for DbResultSet {
                 Ok(false)
             }
         });
-
-        // getNumber(result, column_name) — get column value as number
-        // In Canary C++, first arg is the result handle (self), second is column name
-        methods.add_method("getNumber", |_, this, col_name: String| {
-            let col_idx = this.columns.iter().position(|c| c == &col_name);
-            match col_idx {
-                Some(idx) => {
-                    let val = this
-                        .rows
-                        .get(this.current_row)
-                        .and_then(|row| row.get(idx))
-                        .and_then(|v| v.as_ref())
-                        .and_then(|s| s.parse::<f64>().ok())
-                        .unwrap_or(0.0);
-                    Ok(val)
-                }
-                None => Ok(0.0),
-            }
+        methods.add_method("getNumber", |_, this, column: String| {
+            let text = this.cell(&column).and_then(|cell| std::str::from_utf8(cell).ok());
+            Ok(text.and_then(|text| text.parse::<f64>().ok()).unwrap_or(0.0))
         });
-
-        // getString(result, column_name) — get column value as string
-        methods.add_method("getString", |_, this, col_name: String| {
-            let col_idx = this.columns.iter().position(|c| c == &col_name);
-            match col_idx {
-                Some(idx) => {
-                    let val = this
-                        .rows
-                        .get(this.current_row)
-                        .and_then(|row| row.get(idx))
-                        .and_then(|v| v.clone())
-                        .unwrap_or_default();
-                    Ok(val)
-                }
-                None => Ok(String::new()),
-            }
+        methods.add_method("getString", |lua, this, column: String| {
+            lua.create_string(this.cell(&column).unwrap_or_default())
         });
-
-        // getDataInt / getDataString — aliases used by some scripts
-        methods.add_method("getDataInt", |_, this, col_name: String| {
-            let col_idx = this.columns.iter().position(|c| c == &col_name);
-            match col_idx {
-                Some(idx) => {
-                    let val = this
-                        .rows
-                        .get(this.current_row)
-                        .and_then(|row| row.get(idx))
-                        .and_then(|v| v.as_ref())
-                        .and_then(|s| s.parse::<i64>().ok())
-                        .unwrap_or(0);
-                    Ok(val)
-                }
-                None => Ok(0),
-            }
+        methods.add_method("getStream", |lua, this, column: String| {
+            let cell = this.cell(&column).unwrap_or_default();
+            Ok((lua.create_string(cell)?, cell.len()))
         });
-
-        methods.add_method("getDataString", |_, this, col_name: String| {
-            let col_idx = this.columns.iter().position(|c| c == &col_name);
-            match col_idx {
-                Some(idx) => {
-                    let val = this
-                        .rows
-                        .get(this.current_row)
-                        .and_then(|row| row.get(idx))
-                        .and_then(|v| v.clone())
-                        .unwrap_or_default();
-                    Ok(val)
-                }
-                None => Ok(String::new()),
-            }
-        });
-
-        // free() — no-op, Rust GC handles cleanup
-        methods.add_method("free", |_, _this, ()| Ok(()));
+        methods.add_method("free", |_, _this, ()| Ok(true));
     }
 }
 
@@ -350,7 +351,7 @@ mod tests {
             columns: columns.iter().map(|s| s.to_string()).collect(),
             rows: rows
                 .into_iter()
-                .map(|r| r.into_iter().map(|c| c.map(|s| s.to_string())).collect())
+                .map(|r| r.into_iter().map(|c| c.map(|s| s.as_bytes().to_vec())).collect())
                 .collect(),
             current_row: 0,
         }
@@ -512,6 +513,13 @@ mod tests {
     }
 
     #[test]
+    fn escape_blob_takes_binary_up_to_the_length() {
+        let lua = fresh_lua();
+        let s: String = lua.load(r"return db.escapeBlob('\255\0abc', 3)").eval().unwrap();
+        assert_eq!(s, "x'ff0061'");
+    }
+
+    #[test]
     fn escape_blob_single_byte() {
         let lua = fresh_lua();
         let s: String = lua.load("return db.escapeBlob('A')").eval().unwrap();
@@ -542,18 +550,6 @@ mod tests {
             .eval()
             .unwrap();
         assert_eq!(s, "x'7f'");
-    }
-
-    #[test]
-    fn escape_blob_invalid_utf8_byte_raises() {
-        // Surprising behavior (documented, not fixed): `db.escapeBlob` takes
-        // `String` (Rust UTF-8) so bytes 0x80-0xFF in a Lua "raw" string fail
-        // conversion. C++ Canary accepts arbitrary binary; Rust binding
-        // currently rejects non-UTF-8 input. For binary blobs, callers must
-        // hex-encode upstream. This test pins the current behavior.
-        let lua = fresh_lua();
-        let r = lua.load("return db.escapeBlob(string.char(255))").exec();
-        assert!(r.is_err());
     }
 
     #[test]
@@ -616,10 +612,10 @@ mod tests {
     }
 
     #[test]
-    fn store_query_without_pool_returns_nil() {
+    fn store_query_without_a_result_returns_false() {
         let lua = fresh_lua();
         let v: bool = lua
-            .load("return db.storeQuery('SELECT 1') == nil")
+            .load("return db.storeQuery('SELECT 1') == false")
             .eval()
             .unwrap();
         assert!(v);
@@ -633,17 +629,6 @@ mod tests {
             .eval()
             .unwrap();
         assert!(!v);
-    }
-
-    #[test]
-    fn async_query_without_pool_returns_true_silently() {
-        let lua = fresh_lua();
-        // asyncQuery is fire-and-forget and always returns true (matches C++ behavior)
-        let v: bool = lua
-            .load("return db.asyncQuery('UPDATE foo SET bar=1')")
-            .eval()
-            .unwrap();
-        assert!(v);
     }
 
     #[test]
@@ -745,57 +730,6 @@ mod tests {
         lua.globals().set("rs", ud).unwrap();
         let v: f64 = lua.load("return rs:getNumber('lvl')").eval().unwrap();
         assert_eq!(v, 0.0);
-    }
-
-    #[test]
-    fn rs_get_data_int_parses_signed() {
-        let lua = Lua::new();
-        let rs = make_rs(&["x"], vec![vec![Some("-7")]]);
-        let ud = lua.create_userdata(rs).unwrap();
-        lua.globals().set("rs", ud).unwrap();
-        let v: i64 = lua.load("return rs:getDataInt('x')").eval().unwrap();
-        assert_eq!(v, -7);
-    }
-
-    #[test]
-    fn rs_get_data_int_overflow_returns_zero() {
-        let lua = Lua::new();
-        // i64 max = 9223372036854775807; this exceeds it
-        let rs = make_rs(&["x"], vec![vec![Some("99999999999999999999")]]);
-        let ud = lua.create_userdata(rs).unwrap();
-        lua.globals().set("rs", ud).unwrap();
-        let v: i64 = lua.load("return rs:getDataInt('x')").eval().unwrap();
-        assert_eq!(v, 0);
-    }
-
-    #[test]
-    fn rs_get_data_int_missing_returns_zero() {
-        let lua = Lua::new();
-        let rs = make_rs(&["a"], vec![vec![Some("1")]]);
-        let ud = lua.create_userdata(rs).unwrap();
-        lua.globals().set("rs", ud).unwrap();
-        let v: i64 = lua.load("return rs:getDataInt('z')").eval().unwrap();
-        assert_eq!(v, 0);
-    }
-
-    #[test]
-    fn rs_get_data_string_first_row() {
-        let lua = Lua::new();
-        let rs = make_rs(&["v"], vec![vec![Some("hello")]]);
-        let ud = lua.create_userdata(rs).unwrap();
-        lua.globals().set("rs", ud).unwrap();
-        let v: String = lua.load("return rs:getDataString('v')").eval().unwrap();
-        assert_eq!(v, "hello");
-    }
-
-    #[test]
-    fn rs_get_data_string_missing_returns_empty() {
-        let lua = Lua::new();
-        let rs = make_rs(&["v"], vec![vec![Some("x")]]);
-        let ud = lua.create_userdata(rs).unwrap();
-        lua.globals().set("rs", ud).unwrap();
-        let v: String = lua.load("return rs:getDataString('z')").eval().unwrap();
-        assert_eq!(v, "");
     }
 
     #[test]

@@ -3,6 +3,10 @@
 //! Loads vocations.xml, outfits.xml, mounts.xml, groups.xml, etc.
 //! Maps to C++ `src/io/` XML loading functions.
 
+use crate::enums::combat::CombatType;
+use crate::game::condition_system::{Condition, ConditionType, DamageOverTime, Effect};
+use crate::items::item_script::{self, Augment, ItemScript};
+use crate::items::item_type::ItemType;
 use anyhow::{Context, Result};
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -16,6 +20,19 @@ pub static VOCATIONS: OnceLock<HashMap<u16, VocationData>> = OnceLock::new();
 /// Get a vocation by ID.
 pub fn get_vocation(id: u16) -> Option<&'static VocationData> {
     VOCATIONS.get().and_then(|m| m.get(&id))
+}
+
+/// What scripts added to the absorption of each vocation, by vocation and `CombatType`.
+static ABSORB_CHANGES: std::sync::RwLock<std::collections::BTreeMap<(u16, usize), i16>> =
+    std::sync::RwLock::new(std::collections::BTreeMap::new());
+
+/// The vocations of the datapack, for tests that need the real ones.
+#[cfg(test)]
+pub fn load_vocations_for_tests() {
+    VOCATIONS.get_or_init(|| {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/XML/vocations.xml");
+        load_vocations(&path).expect("vocations.xml")
+    });
 }
 
 /// Vocation definition (from vocations.xml).
@@ -60,6 +77,15 @@ pub struct VocationData {
     // Flags
     pub magic_shield: bool,
     pub can_combat: bool,
+
+    pub wand_rod_damage_multiplier: f64,
+    /// 1 to 5, the same for the promoted vocation.
+    pub base_id: u8,
+    pub avatar_look_type: u16,
+    /// Names of the lesser, regular and greater gem of the wheel.
+    pub wheel_gems: [String; 3],
+    /// Percent absorbed of each damage, by `CombatType`.
+    pub absorb_percent: [i16; 14],
 }
 
 /// C++ skillBase[7] = { 50, 50, 50, 50, 30, 100, 20 }
@@ -75,10 +101,10 @@ impl Default for VocationData {
             client_id: 0,
             description: String::new(),
             health_gain: 5,
-            health_gain_ticks: 6,
+            health_gain_ticks: 6000,
             health_gain_amount: 1,
             mana_gain: 5,
-            mana_gain_ticks: 6,
+            mana_gain_ticks: 6000,
             mana_gain_amount: 1,
             soul_max: 100,
             soul_gain_ticks: 120000,
@@ -99,11 +125,131 @@ impl Default for VocationData {
             pvp_damage_dealt_multiplier: 1.0,
             magic_shield: false,
             can_combat: true,
+            wand_rod_damage_multiplier: 1.0,
+            base_id: 0,
+            avatar_look_type: 0,
+            wheel_gems: Default::default(),
+            absorb_percent: [0; 14],
         }
     }
 }
 
+/// Damage types changed by each attribute of `<absorb>`, as `CombatType`.
+fn vocation_absorb_types(attribute: &str) -> &'static [usize] {
+    match attribute {
+        "percentall" => &[0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+        "percentelements" => &[1, 2, 3, 9],
+        "percentmagic" => &[1, 2, 3, 9, 10, 11],
+        "percentphysical" => &[0],
+        "percentenergy" => &[1],
+        "percentearth" => &[2],
+        "percentfire" => &[3],
+        "percentlifedrain" => &[5],
+        "percentmanadrain" => &[6],
+        "percenthealing" => &[7],
+        "percentdrown" => &[8],
+        "percentice" => &[9],
+        "percentholy" => &[10],
+        "percentdeath" => &[11],
+        "percentagony" => &[12],
+        "percentneutral" => &[13],
+        _ => &[],
+    }
+}
+
 impl VocationData {
+    /// Percent absorbed of a damage, with what scripts changed.
+    pub fn absorb(&self, combat: usize) -> i16 {
+        let changes = ABSORB_CHANGES.read().unwrap_or_else(|e| e.into_inner());
+        let change = changes.get(&(self.id, combat)).copied().unwrap_or(0);
+        self.absorb_percent.get(combat).map_or(0, |percent| percent.saturating_add(change))
+    }
+
+    /// C++ `Vocation::increaseAbsorbPercent`.
+    pub fn increase_absorb(&self, combat: usize, percent: i16) {
+        if combat < self.absorb_percent.len() {
+            let mut changes = ABSORB_CHANGES.write().unwrap_or_else(|e| e.into_inner());
+            let change = changes.entry((self.id, combat)).or_default();
+            *change = change.saturating_add(percent);
+        }
+    }
+
+    /// Read `<skill>`, `<formula>`, `<mitigation>`, `<pvp>`, `<gem>` or `<absorb>`.
+    fn read_child(&mut self, element: &quick_xml::events::BytesStart) {
+        fn number(target: &mut f64, value: &str) {
+            if let Ok(value) = value.parse() {
+                *target = value;
+            }
+        }
+        let name = element.name().as_ref().to_ascii_lowercase();
+        let attributes: Vec<(String, String)> = element
+            .attributes()
+            .flatten()
+            .map(|attribute| {
+                (
+                    String::from_utf8_lossy(attribute.key.as_ref()).to_ascii_lowercase(),
+                    String::from_utf8_lossy(&attribute.value).into_owned(),
+                )
+            })
+            .collect();
+        let index = |key: &str| -> Option<usize> {
+            attributes.iter().find(|(name, _)| name == key)?.1.parse().ok()
+        };
+        for (key, value) in &attributes {
+            match (name.as_slice(), key.as_str()) {
+                (b"skill", "multiplier") => {
+                    if let Some(multiplier) =
+                        index("id").and_then(|id| self.skill_multipliers.get_mut(id))
+                    {
+                        number(multiplier, value);
+                    }
+                }
+                (b"formula", "meleedamage") => number(&mut self.melee_damage_multiplier, value),
+                (b"formula", "distdamage") => number(&mut self.dist_damage_multiplier, value),
+                (b"formula", "wandroddamage") => {
+                    number(&mut self.wand_rod_damage_multiplier, value)
+                }
+                (b"formula", "defense") => number(&mut self.defense_multiplier, value),
+                (b"formula", "armor") => number(&mut self.armor_multiplier, value),
+                (b"mitigation", "multiplier") => number(&mut self.mitigation_factor, value),
+                (b"mitigation", "primaryshield") => {
+                    number(&mut self.mitigation_primary_shield, value)
+                }
+                (b"mitigation", "secondaryshield") => {
+                    number(&mut self.mitigation_secondary_shield, value)
+                }
+                (b"pvp", "damagereceivedmultiplier") => {
+                    number(&mut self.pvp_damage_received_multiplier, value)
+                }
+                (b"pvp", "damagedealtmultiplier") => {
+                    number(&mut self.pvp_damage_dealt_multiplier, value)
+                }
+                (b"gem", "name") => {
+                    if let Some(gem) = index("quality").and_then(|id| self.wheel_gems.get_mut(id)) {
+                        *gem = value.clone();
+                    }
+                }
+                (b"absorb", _) => {
+                    let percent: i16 = value.parse().unwrap_or(0);
+                    for &combat_type in vocation_absorb_types(key) {
+                        self.absorb_percent[combat_type] += percent;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Item id of the gem of a quality (0 lesser, 1 regular, 2 greater).
+    /// C++ `Vocation::getWheelGemId`.
+    pub fn wheel_gem_id(&self, quality: u8) -> Option<u16> {
+        let name = self.wheel_gems.get(usize::from(quality))?;
+        if name.is_empty() {
+            return None;
+        }
+        crate::items::item_type::get_item_id_by_name(name)
+    }
+
     /// Get mana needed to advance from magLevel to magLevel+1.
     /// C++ formula: floor(1600 * manaMultiplier^(magLevel-1))
     pub fn get_req_mana(&self, mag_level: u32) -> u64 {
@@ -160,11 +306,14 @@ pub fn load_vocations(path: &Path) -> Result<HashMap<u16, VocationData>> {
     reader.config_mut().trim_text(true);
 
     let mut vocations = HashMap::new();
+    let mut current: Option<VocationData> = None;
     let mut buf = Vec::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) | Ok(Event::Empty(e)) if e.name().as_ref() == b"vocation" => {
+            Ok(ref event @ (Event::Start(ref e) | Event::Empty(ref e)))
+                if e.name().as_ref() == b"vocation" =>
+            {
                 let mut voc = VocationData::default();
                 for attr in e.attributes().flatten() {
                     let key = std::str::from_utf8(attr.key.as_ref()).unwrap_or("");
@@ -176,6 +325,20 @@ pub fn load_vocations(path: &Path) -> Result<HashMap<u16, VocationData>> {
                         "description" => voc.description = val.to_string(),
                         "gainhp" => voc.health_gain = val.parse().unwrap_or(5),
                         "gainmana" => voc.mana_gain = val.parse().unwrap_or(5),
+                        "baseid" => voc.base_id = val.parse().unwrap_or(0),
+                        "avatarlooktype" => voc.avatar_look_type = val.parse().unwrap_or(0),
+                        "gainhpticks" => {
+                            voc.health_gain_ticks = val.parse().unwrap_or(voc.health_gain_ticks)
+                        }
+                        "gainhpamount" => {
+                            voc.health_gain_amount = val.parse().unwrap_or(voc.health_gain_amount)
+                        }
+                        "gainmanaticks" => {
+                            voc.mana_gain_ticks = val.parse().unwrap_or(voc.mana_gain_ticks)
+                        }
+                        "gainmanaamount" => {
+                            voc.mana_gain_amount = val.parse().unwrap_or(voc.mana_gain_amount)
+                        }
                         "gaincap" => voc.capacity_gain = val.parse().unwrap_or(10),
                         "soulmax" => voc.soul_max = val.parse().unwrap_or(100),
                         "attackspeed" => voc.attack_speed = val.parse().unwrap_or(1500),
@@ -203,9 +366,11 @@ pub fn load_vocations(path: &Path) -> Result<HashMap<u16, VocationData>> {
                         "pvpdamagedealtmultiplier" => {
                             voc.pvp_damage_dealt_multiplier = val.parse().unwrap_or(1.0)
                         }
-                        "magicshield" | "manashield" => voc.magic_shield = val == "1",
-                        "combat" => voc.can_combat = val != "0",
-                        "soulgainticks" | "soulticks" => {
+                        "magicshield" | "manashield" => {
+                            voc.magic_shield = matches!(val, "1" | "true" | "yes")
+                        }
+                        "canCombat" | "combat" => voc.can_combat = !matches!(val, "0" | "false" | "no"),
+                        "gainsoulticks" | "soulgainticks" | "soulticks" => {
                             voc.soul_gain_ticks = val.parse().unwrap_or(120000)
                         }
                         // Skill multipliers from vocations.xml
@@ -233,7 +398,21 @@ pub fn load_vocations(path: &Path) -> Result<HashMap<u16, VocationData>> {
                         _ => {}
                     }
                 }
-                vocations.insert(voc.id, voc);
+                if matches!(event, Event::Empty(_)) {
+                    vocations.insert(voc.id, voc);
+                } else {
+                    current = Some(voc);
+                }
+            }
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                if let Some(voc) = current.as_mut() {
+                    voc.read_child(&e);
+                }
+            }
+            Ok(Event::End(e)) if e.name().as_ref() == b"vocation" => {
+                if let Some(voc) = current.take() {
+                    vocations.insert(voc.id, voc);
+                }
             }
             Ok(Event::Eof) => break,
             Err(e) => return Err(anyhow::anyhow!("XML parse error: {e}")),
@@ -245,175 +424,152 @@ pub fn load_vocations(path: &Path) -> Result<HashMap<u16, VocationData>> {
     Ok(vocations)
 }
 
-/// Pre-scan items.xml for ladder/door types ONLY.
-/// Called BEFORE Lua scripts load so that `Game.getLadderIds()` returns real data.
-/// Returns (ladders_count, doors_count).
-pub fn prescan_items_types(path: &Path) -> Result<(usize, usize)> {
+/// Load items from items.xml and populate the global ITEM_TYPES registry, on
+/// top of what the client data says (see `load_appearances`).
+pub fn load_items_xml(path: &Path) -> Result<usize> {
     let content = std::fs::read_to_string(path)
         .with_context(|| format!("Failed to read items file: {}", path.display()))?;
-
-    let mut reader = Reader::from_str(&content);
-    reader.config_mut().trim_text(true);
-
-    let mut buf = Vec::new();
-    // Current item scope. Supports both `id` and `fromid`/`toid` range forms
-    // (C++ `items.cpp:284-309`). When a type="ladder" / "door" attribute is
-    // seen inside the scope, we register every id in the range.
-    let mut current_ids: Vec<u16> = Vec::new();
-    let mut ladders = 0usize;
-    let mut doors = 0usize;
-
-    fn collect_ids(e: &quick_xml::events::BytesStart, out: &mut Vec<u16>) {
-        out.clear();
-        let mut id: u16 = 0;
-        let mut from_id: u16 = 0;
-        let mut to_id: u16 = 0;
-        for attr in e.attributes().flatten() {
-            let name = std::str::from_utf8(attr.key.as_ref()).unwrap_or("");
-            let val = std::str::from_utf8(&attr.value).unwrap_or("");
-            match name {
-                "id" => id = val.parse().unwrap_or(0),
-                "fromid" => from_id = val.parse().unwrap_or(0),
-                "toid" => to_id = val.parse().unwrap_or(0),
-                _ => {}
-            }
-        }
-        if id > 0 {
-            out.push(id);
-        } else if from_id > 0 && to_id >= from_id {
-            for i in from_id..=to_id {
-                out.push(i);
-            }
-        }
-    }
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) if e.name().as_ref() == b"item" => {
-                collect_ids(&e, &mut current_ids);
-            }
-            Ok(Event::Empty(e)) if e.name().as_ref() == b"attribute" => {
-                if current_ids.is_empty() {
-                    continue;
-                }
-                let mut key_val = String::new();
-                let mut val_val = String::new();
-                for attr in e.attributes().flatten() {
-                    let name = std::str::from_utf8(attr.key.as_ref()).unwrap_or("");
-                    let val = std::str::from_utf8(&attr.value).unwrap_or("");
-                    match name {
-                        "key" => key_val = val.to_lowercase(),
-                        "value" => val_val = val.to_lowercase(),
-                        _ => {}
-                    }
-                }
-                if key_val == "type" {
-                    match val_val.as_str() {
-                        "ladder" => {
-                            for id in &current_ids {
-                                crate::items::item_type::register_ladder_id(*id);
-                                ladders += 1;
-                            }
-                        }
-                        "door" => {
-                            for id in &current_ids {
-                                crate::items::item_type::register_door_id(*id);
-                                doors += 1;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            Ok(Event::End(e)) if e.name().as_ref() == b"item" => {
-                current_ids.clear();
-            }
-            Ok(Event::Eof) => break,
-            Err(e) => return Err(anyhow::anyhow!("items.xml pre-scan error: {e}")),
-            _ => {}
-        }
-        buf.clear();
-    }
-
-    Ok((ladders, doors))
+    let (items, names) = read_items_xml(&content, crate::io::appearances::take_client_items())?;
+    let count = items.len();
+    crate::items::item_type::set_item_types(items, names);
+    Ok(count)
 }
 
-/// Load items from items.xml and populate the global ITEM_TYPES registry.
-pub fn load_items_xml(path: &Path) -> Result<usize> {
-    use crate::items::item_type::{ItemType, ITEM_TYPES};
-
-    let content = std::fs::read_to_string(path)
-        .with_context(|| format!("Failed to read items file: {}", path.display()))?;
-
-    let mut reader = Reader::from_str(&content);
-    reader.config_mut().trim_text(true);
-
-    let mut items: HashMap<u16, ItemType> = HashMap::new();
-    let mut buf = Vec::new();
-    // Current item accumulator. `from_id`/`to_id` are set only when the XML
-    // node uses `<item fromid="X" toid="Y">` instead of `id`. In that case we
-    // fan out the template to every id in the inclusive range on `</item>`.
-    // C++ reference: `src/items/items.cpp:284-309` iterates fromid..=toid.
-    struct ItemAcc {
-        template: ItemType,
-        from_id: u16,
-        to_id: u16,
+/// A bed in use goes back to the first one that becomes it.
+fn link_beds(items: &mut HashMap<u16, crate::items::item_type::ItemType>) {
+    let mut ids: Vec<u16> = items.iter().filter(|(_, item)| item.flags.bed).map(|(&id, _)| id).collect();
+    ids.sort_unstable();
+    for id in ids {
+        let Some(bed) = items.get_mut(&id).map(|item| &mut item.bed) else { continue };
+        if bed.male == 0 {
+            bed.male = bed.female;
+        } else if bed.female == 0 {
+            bed.female = bed.male;
+        }
+        for used in [bed.male, bed.female] {
+            if let Some(used) = items.get_mut(&used).filter(|used| used.bed.free == 0) {
+                used.bed.free = id;
+            }
+        }
     }
-    let mut current_item: Option<ItemAcc> = None;
+}
 
-    fn parse_item_header(e: &quick_xml::events::BytesStart) -> ItemAcc {
-        let mut template = ItemType::default();
-        let mut from_id: u16 = 0;
-        let mut to_id: u16 = 0;
+type ItemTypes = HashMap<u16, ItemType>;
+type ItemNames = HashMap<String, u16>;
+
+/// C++ `Items::loadFromXml`. Without the client data only the items of the XML exist.
+fn read_items_xml(content: &str, client: Option<ItemTypes>) -> Result<(ItemTypes, ItemNames)> {
+    let whole = client.is_some();
+    let mut items = client.unwrap_or_default();
+    let mut names = ItemNames::new();
+    let mut ids: Vec<u16> = items.keys().copied().collect();
+    ids.sort_unstable();
+    for id in ids {
+        let name = items[&id].name.to_lowercase();
+        if !name.is_empty() {
+            names.entry(name).or_insert(id);
+        }
+    }
+    let mut loaded = std::collections::HashSet::new();
+
+    // The items of a node: `fromid`/`toid` stand for all the ids between them.
+    let mut open_node = |e: &quick_xml::events::BytesStart, items: &mut ItemTypes| -> Vec<ItemType> {
+        let (mut from, mut to) = (0u16, 0u16);
+        let (mut name, mut article, mut plural) = (String::new(), None, None);
         for attr in e.attributes().flatten() {
-            let key = std::str::from_utf8(attr.key.as_ref()).unwrap_or("");
-            let val = std::str::from_utf8(&attr.value).unwrap_or("");
-            match key {
-                "id" => template.id = val.parse().unwrap_or(0),
-                "fromid" => from_id = val.parse().unwrap_or(0),
-                "toid" => to_id = val.parse().unwrap_or(0),
-                "name" => template.name = val.to_string(),
-                "article" => template.article = val.to_string(),
-                "plural" => template.plural = val.to_string(),
+            let val = attr.unescape_value().unwrap_or_default();
+            match attr.key.as_ref() {
+                b"id" => {
+                    from = val.parse().unwrap_or(0);
+                    to = from;
+                }
+                b"fromid" => from = val.parse().unwrap_or(0),
+                b"toid" => to = val.parse().unwrap_or(0),
+                b"name" => name = val.into_owned(),
+                b"article" => article = Some(val.into_owned()),
+                b"plural" => plural = Some(val.into_owned()),
                 _ => {}
             }
         }
-        ItemAcc {
-            template,
-            from_id,
-            to_id,
-        }
-    }
-
-    fn commit_acc(acc: ItemAcc, items: &mut HashMap<u16, ItemType>) {
-        if acc.template.id > 0 {
-            items.insert(acc.template.id, acc.template);
-        } else if acc.from_id > 0 && acc.to_id >= acc.from_id {
-            // Fan out: replicate the template for every id in [from_id, to_id].
-            for id in acc.from_id..=acc.to_id {
-                let mut clone = acc.template.clone();
-                clone.id = id;
-                items.insert(id, clone);
+        let mut node = Vec::new();
+        for id in from.max(1)..=to {
+            // The ids below 100 are the fluids, which the client does not have.
+            if whole && id >= 100 && !items.contains_key(&id) {
+                continue;
             }
+            if !loaded.insert(id) {
+                tracing::warn!("items.xml: duplicate item with id {id}");
+                continue;
+            }
+            let mut item = items.remove(&id).unwrap_or_else(|| ItemType {
+                slot_position: ItemType::SLOTP_HAND,
+                ..ItemType::new(id)
+            });
+            if !name.is_empty() && item.name != name {
+                let old = item.name.to_lowercase();
+                if names.get(&old) == Some(&id) {
+                    names.remove(&old);
+                }
+                names.entry(name.to_lowercase()).or_insert(id);
+                item.name.clone_from(&name);
+            }
+            if let Some(article) = &article {
+                item.article.clone_from(article);
+            }
+            if let Some(plural) = &plural {
+                item.plural.clone_from(plural);
+            }
+            node.push(item);
         }
-    }
+        node
+    };
+    let close_node = |node: &mut Vec<ItemType>, items: &mut ItemTypes| {
+        items.extend(node.drain(..).map(|item| (item.id, item)));
+    };
 
+    let mut reader = Reader::from_str(content);
+    reader.config_mut().trim_text(true);
+    let mut buf = Vec::new();
+    let mut node: Vec<ItemType> = Vec::new();
+    // Attribute with children being read.
+    let mut block: Option<Block> = None;
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) if e.name().as_ref() == b"item" => {
-                current_item = Some(parse_item_header(&e));
-            }
+            Ok(Event::Start(e)) if e.name().as_ref() == b"item" => node = open_node(&e, &mut items),
             Ok(Event::Empty(e)) if e.name().as_ref() == b"item" => {
-                commit_acc(parse_item_header(&e), &mut items);
+                close_node(&mut open_node(&e, &mut items), &mut items);
             }
-            Ok(Event::Empty(e)) if e.name().as_ref() == b"attribute" => {
-                if let Some(ref mut acc) = current_item {
-                    parse_item_attribute(&mut acc.template, &e);
+            Ok(Event::End(e)) if e.name().as_ref() == b"item" => close_node(&mut node, &mut items),
+            Ok(Event::Start(e)) if e.name().as_ref() == b"attribute" => {
+                let (key, value) = key_and_value(&e);
+                match block.as_mut() {
+                    Some(block) => block.open(&key, &value),
+                    None => {
+                        for item in &mut node {
+                            parse_item_attribute(item, &key, value.clone());
+                        }
+                        block = Some(Block::new(&key, &value));
+                    }
                 }
             }
-            Ok(Event::End(e)) if e.name().as_ref() == b"item" => {
-                if let Some(acc) = current_item.take() {
-                    commit_acc(acc, &mut items);
+            Ok(Event::Empty(e)) if e.name().as_ref() == b"attribute" => {
+                let (key, value) = key_and_value(&e);
+                match block.as_mut() {
+                    Some(block) => block.read(&key, &value),
+                    None => {
+                        for item in &mut node {
+                            parse_item_attribute(item, &key, value.clone());
+                        }
+                    }
+                }
+            }
+            Ok(Event::End(e)) if e.name().as_ref() == b"attribute" => {
+                if block.as_mut().is_some_and(|block| !block.close()) {
+                    if let Some(block) = block.take() {
+                        for item in &mut node {
+                            block.clone().finish(item);
+                        }
+                    }
                 }
             }
             Ok(Event::Eof) => break,
@@ -423,76 +579,213 @@ pub fn load_items_xml(path: &Path) -> Result<usize> {
         buf.clear();
     }
 
+    // The worn form of an item is of the same kind.
+    let worn: Vec<(u16, u8)> = items
+        .values()
+        .filter(|item| item.transform_equip_to != 0)
+        .map(|item| (item.transform_equip_to, item.kind()))
+        .collect();
+    for (id, kind) in worn {
+        if let Some(form) = items.get_mut(&id).filter(|form| form.kind() == 0) {
+            form.xml_kind = kind;
+        }
+    }
+
     // ── Depot-by-name heuristic ──
     // Some depot items in the datapack are declared as plain containers without
-    // `type="depot"` — notably `id=3502` "depot chest" and `id=22797..22811`
-    // "depot box I..XV". C++ Canary treats these as depot-capable because their
-    // `ItemType::isDepot()` check is driven by `type == ITEM_TYPE_DEPOT` **or**
-    // by the item having been registered under the depot range. To stay
-    // datapack-driven without hardcoding IDs, we promote any container whose
-    // name starts with "depot " to `flags.depot = true`. This covers both the
-    // legacy depot chest (3502) and the modern depot boxes, and the player's
-    // virtual depot view (`handle_open_depot`) will kick in on use.
+    // `type="depot"`: "depot chest" (3502) and "depot box I..XV". Using one of
+    // them opens the depot view (`handle_open_depot`).
     for item in items.values_mut() {
-        if item.flags.container && item.flags.depot {
-            continue;
-        }
-        let n = item.name.to_ascii_lowercase();
-        if n == "depot chest" || n.starts_with("depot box") || n.starts_with("depot locker") {
+        let name = item.name.to_ascii_lowercase();
+        if name == "depot chest" || name.starts_with("depot box") || name.starts_with("depot locker") {
             item.flags.container = true;
             item.flags.depot = true;
         }
     }
-
-    // ── Merge slot_position from appearances.dat `clothes.slot` ──
-    // items.xml raramente especifica <slotType> (~228 de 17k items). C++ Canary
-    // deriva slot_position do appearances.dat `clothes.slot` que corresponde
-    // a ClothSlot_t no cliente. Sem este merge, armor/amulet/etc. tem
-    // slot_position=0 e `can_equip_in_slot` aceita qualquer slot (bug: colocar
-    // armor no slot de amuleto). Aplicado APOS o parse de items.xml para que
-    // uma declaracao explicita no XML tenha precedencia.
-    if let Some(clothes_map) = crate::io::appearances::APPEARANCE_CLOTHES_SLOT.get() {
-        let mut merged = 0u32;
-        for (&id, &slot) in clothes_map.iter() {
-            if let Some(item) = items.get_mut(&id) {
-                // Apenas preenche se items.xml nao trouxe slotType explicito.
-                if item.slot_position == 0 {
-                    let bit = 1u32 << (slot.saturating_sub(1) as u32);
-                    item.slot_position = bit;
-                    merged += 1;
-                }
-            }
-        }
-        tracing::info!("items.xml: merged {} slot_position entries from appearances.dat clothes.slot", merged);
-    }
-
-    let count = items.len();
-    let _ = ITEM_TYPES.set(items);
-    Ok(count)
+    link_beds(&mut items);
+    Ok((items, names))
 }
 
-fn parse_item_attribute(
-    item: &mut crate::items::item_type::ItemType,
-    e: &quick_xml::events::BytesStart,
-) {
-    let mut key_str = String::new();
-    let mut val_str = String::new();
-    for attr in e.attributes().flatten() {
-        let k = std::str::from_utf8(attr.key.as_ref()).unwrap_or("");
-        let v = std::str::from_utf8(&attr.value).unwrap_or("");
-        match k {
-            "key" => key_str = v.to_lowercase(),
-            "value" => val_str = v.to_string(),
+fn key_and_value(e: &quick_xml::events::BytesStart) -> (String, String) {
+    let (mut key, mut value) = (String::new(), String::new());
+    for attribute in e.attributes().flatten() {
+        let text = std::str::from_utf8(&attribute.value).unwrap_or("");
+        match attribute.key.as_ref() {
+            b"key" => key = text.to_ascii_lowercase(),
+            b"value" => value = text.to_string(),
             _ => {}
         }
     }
-    match key_str.as_str() {
+    (key, value)
+}
+
+/// Attribute of `items.xml` that has children of its own.
+#[derive(Clone)]
+enum Block {
+    Field(Option<FieldReader>),
+    Script(ItemScript),
+    /// The spells; the flag tells whether one of them is open.
+    Augments(Vec<Augment>, bool),
+    Imbuements(Vec<(String, u8)>),
+    /// Training speed of an exercise dummy.
+    Dummy(u16),
+    /// Children nobody reads.
+    Other,
+}
+
+impl Block {
+    fn new(key: &str, value: &str) -> Self {
+        match key {
+            "field" => Self::Field(FieldReader::new(value)),
+            "script" => Self::Script(ItemScript::new(value)),
+            "augments" => Self::Augments(Vec::new(), false),
+            "imbuementslot" => Self::Imbuements(Vec::new()),
+            "type" if value.eq_ignore_ascii_case("dummy") => Self::Dummy(0),
+            _ => Self::Other,
+        }
+    }
+
+    /// A child with children: only the spells of the augments have them.
+    fn open(&mut self, key: &str, value: &str) {
+        if let Self::Augments(augments, open) = self {
+            *open = true;
+            augments.extend(Augment::new(key, value));
+        }
+    }
+
+    /// Returns whether the block itself is still open.
+    fn close(&mut self) -> bool {
+        match self {
+            Self::Augments(_, open) => std::mem::take(open),
+            _ => false,
+        }
+    }
+
+    fn read(&mut self, key: &str, value: &str) {
+        match self {
+            Self::Field(Some(field)) => field.read(key, value.parse().unwrap_or(0)),
+            Self::Script(script) => script.read(key, value),
+            Self::Augments(augments, true) => {
+                if let (Some(augment), Ok(value)) = (augments.last_mut(), value.parse()) {
+                    augment.set_value(value);
+                }
+            }
+            Self::Augments(augments, false) => augments.extend(Augment::new(key, value)),
+            Self::Imbuements(types) => {
+                types.push((key.to_string(), value.parse().unwrap_or(0)));
+            }
+            Self::Dummy(rate) => {
+                if key == "rate" {
+                    *rate = value.parse().unwrap_or(0);
+                }
+            }
+            Self::Field(None) | Self::Other => {}
+        }
+    }
+
+    fn finish(self, item: &mut crate::items::item_type::ItemType) {
+        match self {
+            Self::Field(Some(field)) => field.finish(item),
+            Self::Script(script) => {
+                if script.level > 0 {
+                    item.min_req_level = script.level.min(u32::from(u16::MAX)) as u16;
+                }
+                if let Some(weapon_type) = script.weapon_type {
+                    item.weapon_type = weapon_type;
+                }
+                if script.is_weapon && item.weapon_type == ItemType::WEAPON_WAND {
+                    item.combat_type = script.wand_element.unwrap_or_default() as u8;
+                    // Average damage, which the client shows.
+                    let average = (script.from_damage + script.to_damage) / 2;
+                    item.max_hit_chance = average.clamp(0, 255) as u8;
+                }
+                item.script = Some(Box::new(script));
+            }
+            Self::Augments(augments, _) => item.augments = augments,
+            Self::Imbuements(types) => item.imbuement_types = types,
+            Self::Dummy(rate) => crate::items::item_type::register_dummy(item.id, rate),
+            Self::Field(None) | Self::Other => {}
+        }
+    }
+}
+
+/// `field` attribute of an item: the condition of a magic field
+/// (C++ `ItemParse::parseFieldCombatDamage`).
+#[derive(Clone)]
+struct FieldReader {
+    condition: Condition,
+    ticks: i32,
+    count: i32,
+    start: i32,
+}
+
+impl FieldReader {
+    fn new(name: &str) -> Option<Self> {
+        let kind = match name.to_ascii_lowercase().as_str() {
+            "fire" => ConditionType::Fire,
+            "energy" => ConditionType::Energy,
+            "poison" => ConditionType::Poison,
+            "drown" => ConditionType::Drown,
+            "physical" => ConditionType::Bleeding,
+            "agony" => ConditionType::Agony,
+            _ => {
+                tracing::warn!("items.xml: unknown field {name}");
+                return None;
+            }
+        };
+        let condition = Condition::new(kind, 0).with_condition_id(0);
+        Some(Self { condition, ticks: 0, count: 1, start: 0 })
+    }
+
+    fn read(&mut self, key: &str, value: i32) {
+        match key {
+            "ticks" => self.ticks = value,
+            "count" => self.count = value.max(1),
+            "start" => self.start = value.max(0),
+            "damage" => {
+                if self.start == 0 {
+                    self.condition.add_damage(self.count, self.ticks, -value);
+                }
+                for round in DamageOverTime::spread(value, self.start) {
+                    self.condition.add_damage(1, self.ticks, -round);
+                }
+                self.start = 0;
+            }
+            _ => {}
+        }
+    }
+
+    fn finish(mut self, item: &mut crate::items::item_type::ItemType) {
+        if let Effect::Damage(damage) = &mut self.condition.effect {
+            damage.field = true;
+            damage.force_update = !damage.rounds.is_empty();
+        }
+        item.combat_type =
+            self.condition.condition_type.damage_type().map_or(0, |element| element as u8);
+        item.field = Some(Box::new(self.condition));
+    }
+}
+
+fn parse_item_attribute(item: &mut ItemType, key_str: &str, val_str: String) {
+    match key_str {
         "weight" => item.weight = val_str.parse().unwrap_or(0),
         "attack" => item.attack = val_str.parse().unwrap_or(0),
         "defense" => item.defense = val_str.parse().unwrap_or(0),
         "extradef" => item.extra_defense = val_str.parse().unwrap_or(0),
         "armor" => item.armor = val_str.parse().unwrap_or(0),
-        "hitchance" => item.hit_chance = val_str.parse().unwrap_or(0),
+        "mantra" => {
+            let value: i32 = val_str.parse().unwrap_or(0);
+            item.mantra = value;
+            let absorb = &mut item.abilities.get_or_insert_default().mantra_absorb_value;
+            for element in [
+                CombatType::EnergyDamage,
+                CombatType::FireDamage,
+                CombatType::EarthDamage,
+                CombatType::IceDamage,
+            ] {
+                absorb[element as usize] += value;
+            }
+        }
         "meleeattackeffect" => {
             item.melee_swing = match val_str.to_ascii_lowercase().trim_end_matches("attack") {
                 "sword" => 1,
@@ -505,10 +798,50 @@ fn parse_item_attribute(
             }
         }
         "range" => item.shoot_range = val_str.parse().unwrap_or(0),
+        "shoottype" => match item_script::shoot_type(&val_str) {
+            Some(shoot_type) => item.shoot_type = shoot_type,
+            None => tracing::warn!("items.xml: unknown shootType {val_str}"),
+        },
+        "ammotype" => match item_script::ammo_type(&val_str) {
+            Some(ammo_type) => item.ammo_type = ammo_type,
+            None => tracing::warn!("items.xml: unknown ammoType {val_str}"),
+        },
+        "hitchance" => item.hit_chance = val_str.parse::<i8>().unwrap_or(0).clamp(-100, 100),
+        "maxhitchance" => {
+            item.max_hit_chance = val_str.parse::<u32>().unwrap_or(0).min(100) as u8;
+        }
+        "replaceable" => item.flags.fixed_field = val_str == "0",
+        "elementalbond" => {
+            item.elemental_bond = val_str.clone();
+            abilities(item).element_type = match val_str.as_str() {
+                "energy" => CombatType::EnergyDamage,
+                "earth" => CombatType::EarthDamage,
+                "physical" => CombatType::PhysicalDamage,
+                _ => return,
+            };
+        }
+        "reflectdamage" => {
+            abilities(item).reflect_flat[CombatType::PhysicalDamage as usize] +=
+                val_str.parse().unwrap_or(0);
+        }
+        "magicshieldcapacityflat" => {
+            abilities(item).magic_shield_capacity_flat += val_str.parse().unwrap_or(0);
+        }
+        "magicshieldcapacitypercent" => {
+            abilities(item).magic_shield_capacity_percent += val_str.parse().unwrap_or(0);
+        }
+        "energymagiclevelpoints" => add_element_magic(item, CombatType::EnergyDamage, &val_str),
+        "earthmagiclevelpoints" => add_element_magic(item, CombatType::EarthDamage, &val_str),
+        "firemagiclevelpoints" => add_element_magic(item, CombatType::FireDamage, &val_str),
+        "healingmagiclevelpoints" => add_element_magic(item, CombatType::Healing, &val_str),
+        "holymagiclevelpoints" => add_element_magic(item, CombatType::HolyDamage, &val_str),
+        "icemagiclevelpoints" => add_element_magic(item, CombatType::IceDamage, &val_str),
+        "deathmagiclevelpoints" => add_element_magic(item, CombatType::DeathDamage, &val_str),
+        "physicalmagiclevelpoints" => {
+            add_element_magic(item, CombatType::PhysicalDamage, &val_str)
+        }
         "speed" => {
             let v: i16 = val_str.parse().unwrap_or(0);
-            item.speed = v;
-            // Also set ability speed for equipment bonus calculation
             if v != 0 {
                 let a = item
                     .abilities
@@ -516,15 +849,33 @@ fn parse_item_attribute(
                 a.speed = v as i32;
             }
         }
-        "containersize" => {
-            item.max_items = val_str.parse().unwrap_or(0);
-            item.flags.container = true;
+        "containersize" => item.max_items = val_str.parse().unwrap_or(0),
+        "loottype" => {
+            if let Some(kind) = crate::items::item_type::kind_by_xml_name(&val_str) {
+                item.xml_kind = kind;
+            }
+        }
+        "fluidsource" => match fluid_by_name(&val_str) {
+            Some(fluid) => item.fluid_source = fluid,
+            None => tracing::warn!("items.xml: unknown fluidSource {val_str}"),
+        },
+        "maxtextlen" => item.max_text_len = val_str.parse().unwrap_or(0),
+        "writeonceitemid" => item.write_once_to = val_str.parse().unwrap_or(0),
+        "leveldoor" => item.level_door = val_str.parse().unwrap_or(0),
+        "showattributes" => item.flags.show_attributes = truthy(&val_str),
+        "showcharges" => item.flags.show_charges = truthy(&val_str),
+        "stopduration" => item.flags.stop_duration = truthy(&val_str),
+        "usedbyhouseguests" => item.flags.used_by_guests = truthy(&val_str),
+        "blocking" => item.flags.block_solid = truthy(&val_str),
+        "primarytype" => {
+            item.store_category = crate::items::store_category::from_primary_type(&val_str);
+            item.soul_core = val_str.eq_ignore_ascii_case("soul cores");
         }
         "charges" => item.charges = val_str.parse().unwrap_or(0),
         "description" => item.description = val_str,
         "decayto" => item.decay_to = val_str.parse().unwrap_or(-1),
         "duration" => item.decay_time = val_str.parse().unwrap_or(0),
-        "showduration" => item.show_duration = val_str == "1",
+        "showduration" => item.show_duration = truthy(&val_str),
         "weapontype" => {
             item.flags.spellbook = val_str == "spellbook";
             item.weapon_type = match val_str.as_str() {
@@ -541,27 +892,34 @@ fn parse_item_attribute(
             }
         }
         "slottype" => {
-            // C++ uses bitmasks: SLOTP_HEAD=1<<0, SLOTP_NECKLACE=1<<1, etc.
-            // SLOTP_HAND = SLOTP_LEFT | SLOTP_RIGHT = 0x30
+            // Whatever goes somewhere else goes in the hands too.
+            let hand = ItemType::SLOTP_HAND;
             item.slot_position = match val_str.as_str() {
-                "head" => 0x01,        // SLOTP_HEAD = 1 << 0
-                "necklace" => 0x02,    // SLOTP_NECKLACE = 1 << 1
-                "backpack" => 0x04,    // SLOTP_BACKPACK = 1 << 2
-                "body" => 0x08,        // SLOTP_ARMOR = 1 << 3
-                "right-hand" => 0x10,  // SLOTP_RIGHT = 1 << 4
-                "left-hand" => 0x20,   // SLOTP_LEFT = 1 << 5
-                "legs" => 0x40,        // SLOTP_LEGS = 1 << 6
-                "feet" => 0x80,        // SLOTP_FEET = 1 << 7
-                "ring" => 0x100,       // SLOTP_RING = 1 << 8
-                "ammo" => 0x200,       // SLOTP_AMMO = 1 << 9
-                "hand" => 0x30,        // SLOTP_HAND = LEFT | RIGHT
-                "two-handed" => 0x830, // SLOTP_TWO_HAND(1<<11) | SLOTP_LEFT | SLOTP_RIGHT
-                _ => 0,
+                "head" => hand | ItemType::SLOTP_HEAD,
+                "body" => hand | ItemType::SLOTP_ARMOR,
+                "legs" => hand | ItemType::SLOTP_LEGS,
+                "feet" => hand | ItemType::SLOTP_FEET,
+                "backpack" => hand | ItemType::SLOTP_BACKPACK,
+                "two-handed" => hand | ItemType::SLOTP_TWO_HAND,
+                "right-hand" => ItemType::SLOTP_RIGHT,
+                "left-hand" => ItemType::SLOTP_LEFT,
+                "necklace" => hand | ItemType::SLOTP_NECKLACE,
+                "ring" => hand | ItemType::SLOTP_RING,
+                "ammo" => hand | ItemType::SLOTP_AMMO,
+                "hand" => hand,
+                _ => {
+                    tracing::warn!("items.xml: unknown slotType {val_str}");
+                    hand
+                }
             }
         }
-        "blockprojectile" => item.flags.block_projectile = val_str == "1",
-        "readable" | "allowdistread" => item.flags.readable = true,
-        "writeable" => item.flags.writable = true,
+        "blockprojectile" => item.flags.block_projectile = truthy(&val_str),
+        "allowdistread" => item.flags.read_from_afar = truthy(&val_str),
+        "readable" => item.flags.readable = truthy(&val_str),
+        "writeable" => {
+            item.flags.writable = truthy(&val_str);
+            item.flags.readable = item.flags.writable;
+        }
         "floorchange" => {
             use crate::items::item_type::FloorChange;
             item.flags.floor_change = match val_str.as_str() {
@@ -595,9 +953,12 @@ fn parse_item_attribute(
                     crate::items::item_type::register_door_id(item.id);
                     item.flags.door = true;
                 }
-                "container" | "rewardchest" | "mailbox" | "trashholder" => {
+                "container" => {
                     item.flags.container = true;
+                    item.group = crate::io::appearances::ITEM_GROUP_CONTAINER;
                 }
+                "rewardchest" => item.flags.container = true,
+                "trashholder" => item.flags.trashholder = true,
                 "depot" => {
                     // Depot locker/chest: both container (renders via OpenContainer)
                     // and depot-flagged (triggers virtual depot view in handle_use_item).
@@ -613,21 +974,53 @@ fn parse_item_attribute(
                 _ => {}
             }
         }
-        "rotateto" => {
-            item.flags.rotatable = true;
-            item.rotate_to = val_str.parse().unwrap_or(0);
+        // The names that items.xml uses, see C++ `magicEffectNames`.
+        "effect" => {
+            item.magic_effect = match val_str.as_str() {
+                "redspark" => 1,
+                "bluebubble" => 2,
+                "poff" => 3,
+                "teleport" => 11,
+                "greenbubble" => 9,
+                "fire" => 16,
+                other => {
+                    tracing::warn!("items.xml: unknown effect {other} of item {}", item.id);
+                    0
+                }
+            }
         }
-        "movable" | "moveable" => item.flags.moveable = val_str != "0",
-        "allowpickupable" | "pickupable" => item.flags.pickupable = val_str == "1",
-        "showcount" => item.flags.show_count = val_str == "1",
+        "bedpart" => item.bed.pillow = matches!(val_str.as_str(), "pillow" | "1"),
+        "bedpartof" => item.bed.part_of = val_str.parse().unwrap_or(0),
+        "partnerdirection" => {
+            item.bed.partner = match val_str.as_str() {
+                "east" | "e" | "1" => (1, 0),
+                "south" | "s" | "2" => (0, 1),
+                "west" | "w" | "3" => (-1, 0),
+                _ => (0, -1),
+            }
+        }
+        "maletransformto" | "malesleeper" => item.bed.male = val_str.parse().unwrap_or(0),
+        "femaletransformto" | "femalesleeper" => item.bed.female = val_str.parse().unwrap_or(0),
+        "rotateto" => item.rotate_to = val_str.parse().unwrap_or(0),
+        "movable" => item.flags.moveable = truthy(&val_str),
+        "allowpickupable" | "pickupable" => item.flags.pickupable = truthy(&val_str),
+        "showcount" => item.flags.show_count = truthy(&val_str),
         "vertical" => item.is_vertical = val_str == "1",
         "horizontal" => item.is_horizontal = val_str == "1",
-        "transformto" | "transformonuse" => item.transform_to = val_str.parse().unwrap_or(0),
-        "transformequipto" => item.transform_equip_to = val_str.parse().unwrap_or(0),
+        "transformonuse" => item.transform_to = val_str.parse().unwrap_or(0),
+        "transformequipto" => {
+            item.transform_equip_to = val_str.parse().unwrap_or(0);
+            if i32::from(item.transform_equip_to) == item.decay_to {
+                tracing::warn!("items.xml: item {} decays to its worn form", item.id);
+                item.decay_to = 0;
+            }
+        }
         "transformdeequipto" => item.transform_deequip_to = val_str.parse().unwrap_or(0),
         "destroyto" => item.destroy_to = val_str.parse().unwrap_or(0),
-        "wrapableto" => item.wrapable_to = val_str.parse().unwrap_or(0),
-        "wrapcontainer" | "wrapkit" => item.flags.wrapable = val_str == "1",
+        "wrapableto" => {
+            item.wrapable_to = val_str.parse().unwrap_or(0);
+            item.flags.wrapable = true;
+        }
         "corpsetype" => item.corpse_type = match val_str.as_str() {
             "venom" => 1,
             "blood" => 2,
@@ -661,7 +1054,7 @@ fn parse_item_attribute(
         }
         "absorbpercentphysical" => set_ability_absorb(item, 0, &val_str),
         "absorbpercentenergy" => set_ability_absorb(item, 1, &val_str),
-        "absorbpercentearth" => set_ability_absorb(item, 2, &val_str),
+        "absorbpercentearth" | "absorbpercentpoison" => set_ability_absorb(item, 2, &val_str),
         "absorbpercentfire" => set_ability_absorb(item, 3, &val_str),
         "absorbpercentlifedrain" => set_ability_absorb(item, 5, &val_str),
         "absorbpercentmanadrain" => set_ability_absorb(item, 6, &val_str),
@@ -704,12 +1097,12 @@ fn parse_item_attribute(
         "skilldist" | "skilldistance" => set_ability_skill(item, 4, &val_str),
         "skillshield" | "skillshielding" => set_ability_skill(item, 5, &val_str),
         "skillfishing" => set_ability_skill(item, 6, &val_str),
-        "skillcriticalhitchance" => set_ability_skill(item, 7, &val_str),
-        "skillcriticalhitdamage" => set_ability_skill(item, 8, &val_str),
-        "skilllifeleechamount" => set_ability_skill(item, 10, &val_str),
-        "skilllifeleechchance" => set_ability_skill(item, 9, &val_str),
-        "skillmanaleechamount" => set_ability_skill(item, 12, &val_str),
-        "skillmanaleechchance" => set_ability_skill(item, 11, &val_str),
+        "criticalhitchance" | "skillcriticalhitchance" => set_ability_skill(item, 7, &val_str),
+        "criticalhitdamage" | "skillcriticalhitdamage" => set_ability_skill(item, 8, &val_str),
+        "lifeleechamount" | "skilllifeleechamount" => set_ability_skill(item, 10, &val_str),
+        "lifeleechchance" | "skilllifeleechchance" => set_ability_skill(item, 9, &val_str),
+        "manaleechamount" | "skillmanaleechamount" => set_ability_skill(item, 12, &val_str),
+        "manaleechchance" | "skillmanaleechchance" => set_ability_skill(item, 11, &val_str),
 
         // ── Abilities: stat bonuses ───────────────────────────────
         "maxhitpoints" => set_ability_stat(item, 0, &val_str),
@@ -748,7 +1141,7 @@ fn parse_item_attribute(
             let a = item
                 .abilities
                 .get_or_insert_with(|| Box::new(crate::items::abilities::Abilities::default()));
-            match key_str.as_str() {
+            match key_str {
                 "regeneration" => a.regeneration = val_str == "1",
                 "healthgain" => a.health_gain = val_str.parse().unwrap_or(0),
                 "managain" => a.mana_gain = val_str.parse().unwrap_or(0),
@@ -802,7 +1195,37 @@ fn parse_item_attribute(
     }
 }
 
+/// Boolean of the XML, as pugixml reads it.
+fn truthy(value: &str) -> bool {
+    matches!(value.as_bytes().first(), Some(b'1' | b't' | b'T' | b'y' | b'Y'))
+}
+
+/// C++ `FluidTypesMap`.
+fn fluid_by_name(name: &str) -> Option<u8> {
+    const FLUIDS: [(&str, u8); 20] = [
+        ("water", 1), ("blood", 5), ("beer", 3), ("slime", 6), ("lemonade", 12),
+        ("milk", 9), ("mana", 10), ("life", 11), ("oil", 7), ("urine", 8),
+        ("coconut", 15), ("wine", 2), ("mud", 4), ("fruitjuice", 14), ("rum", 13),
+        ("tea", 17), ("mead", 16), ("ink", 18), ("candyfluid", 19), ("chocolate", 20),
+    ];
+    let known = FLUIDS.iter().find(|(known, _)| known.eq_ignore_ascii_case(name));
+    known.map(|(_, fluid)| *fluid)
+}
+
 // ── Ability helper functions ──────────────────────────────────────────────
+
+fn abilities(
+    item: &mut crate::items::item_type::ItemType,
+) -> &mut crate::items::abilities::Abilities {
+    item.abilities.get_or_insert_with(Default::default)
+}
+
+/// Magic level for one element, which is also the element of the item.
+fn add_element_magic(item: &mut crate::items::item_type::ItemType, element: CombatType, value: &str) {
+    let abilities = abilities(item);
+    abilities.specialized_magic_level[element as usize] += value.parse::<i32>().unwrap_or(0);
+    abilities.element_type = element;
+}
 
 fn set_ability_absorb(item: &mut crate::items::item_type::ItemType, idx: usize, val: &str) {
     let v: i16 = val.parse().unwrap_or(0);
@@ -930,6 +1353,72 @@ pub struct MountData {
     pub mount_type: String, // "quest", "store", "arena", or ""
     /// Light of the rider while mounted.
     pub light: crate::utils::definitions::LightInfo,
+}
+
+/// A familiar of a vocation (from familiars.xml).
+#[derive(Debug, Clone)]
+pub struct FamiliarData {
+    pub vocation: u16,
+    pub look_type: u16,
+    pub name: String,
+    pub premium: bool,
+    pub unlocked: bool,
+    /// "quest" or "".
+    pub from: String,
+}
+
+pub static FAMILIARS: OnceLock<Vec<FamiliarData>> = OnceLock::new();
+
+/// Load the enabled familiars of familiars.xml.
+pub fn load_familiars(path: &Path) -> Result<Vec<FamiliarData>> {
+    let content = std::fs::read_to_string(path)
+        .with_context(|| format!("Failed to read familiars file: {}", path.display()))?;
+    let mut reader = Reader::from_str(&content);
+    let mut familiars = Vec::new();
+    loop {
+        let tag = match reader.read_event().context("familiars.xml")? {
+            Event::Eof => return Ok(familiars),
+            Event::Empty(tag) | Event::Start(tag) if tag.name().as_ref() == b"familiar" => tag,
+            _ => continue,
+        };
+        let text = |name: &str| {
+            let attribute = tag.attributes().flatten().find(|attribute| attribute.key.as_ref() == name.as_bytes());
+            attribute.map(|attribute| String::from_utf8_lossy(&attribute.value).into_owned())
+        };
+        let yes = |name: &str, default: bool| {
+            text(name).map_or(default, |value| matches!(value.as_str(), "yes" | "true" | "1"))
+        };
+        let number = |name: &str| text(name).and_then(|value| value.parse().ok()).unwrap_or(0);
+        if yes("enabled", true) && number("lookType") != 0 {
+            familiars.push(FamiliarData {
+                vocation: number("vocation"),
+                look_type: number("lookType"),
+                name: text("name").unwrap_or_default(),
+                premium: yes("premium", false),
+                unlocked: yes("unlocked", true),
+                from: text("type").unwrap_or_default(),
+            });
+        }
+    }
+}
+
+/// Familiars the player has (C++ `Player::getFamiliar`).
+pub fn familiars_of(player: &crate::creatures::player::Player) -> impl Iterator<Item = &'static FamiliarData> + '_ {
+    let all = FAMILIARS.get().map_or(&[][..], Vec::as_slice).iter();
+    all.filter(|familiar| familiar.vocation == player.vocation as u16).filter(|familiar| {
+        player.is_access()
+            || !(familiar.premium && !player.is_premium())
+                && (familiar.unlocked || player.has_familiar(familiar.look_type))
+    })
+}
+
+/// The outfits, mounts and familiars of `data/XML`.
+#[cfg(test)]
+pub fn load_looks_for_tests() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/XML");
+    OUTFITS.get_or_init(|| load_outfits(&directory.join("outfits.xml")).expect("outfits.xml"));
+    MOUNTS.get_or_init(|| load_mounts(&directory.join("mounts.xml")).expect("mounts.xml"));
+    FAMILIARS.get_or_init(|| load_familiars(&directory.join("familiars.xml")).expect("familiars.xml"));
 }
 
 /// Global outfit registry (loaded once at startup).
@@ -1120,6 +1609,27 @@ pub struct HouseXmlEntry {
     pub client_id: u16,
 }
 
+/// Names of the zones the map has by number (`<map>-zones.xml`).
+pub fn load_zones_xml(path: &Path) -> Result<Vec<(u16, String)>> {
+    let content = std::fs::read_to_string(path)
+        .with_context(|| format!("Failed to read zones file: {}", path.display()))?;
+    let mut reader = Reader::from_str(&content);
+    let mut zones = Vec::new();
+    loop {
+        match reader.read_event()? {
+            Event::Empty(zone) | Event::Start(zone) if zone.name().as_ref() == b"zone" => {
+                let attribute = |name: &str| -> Result<String> {
+                    let value = zone.try_get_attribute(name)?.context("zone without id or name")?;
+                    Ok(value.unescape_value()?.into_owned())
+                };
+                zones.push((attribute("zoneid")?.parse()?, attribute("name")?));
+            }
+            Event::Eof => return Ok(zones),
+            _ => {}
+        }
+    }
+}
+
 /// Parse a `houses.xml` document and return the list of house entries.
 ///
 /// Recognized attributes (per house element):
@@ -1142,6 +1652,57 @@ pub fn load_houses_xml(path: &Path) -> Result<Vec<HouseXmlEntry>> {
     let content = std::fs::read_to_string(path)
         .with_context(|| format!("Failed to read houses file: {}", path.display()))?;
     parse_houses_xml(&content)
+}
+
+static STORAGES: OnceLock<HashMap<String, i32>> = OnceLock::new();
+
+/// Load the names of `storages.xml`; returns how many there are.
+pub fn load_storages(path: &Path) -> Result<usize> {
+    let content = std::fs::read_to_string(path)
+        .with_context(|| format!("Failed to read {}", path.display()))?;
+    let storages = STORAGES.get_or_init(|| parse_storages(&content));
+    Ok(storages.len())
+}
+
+/// Storage key of a name in `storages.xml`.
+pub fn storage_key(name: &str) -> Option<i32> {
+    STORAGES.get()?.get(name).copied()
+}
+
+/// C++ `Storages::loadFromXML`: the key counts from the start of its range.
+fn parse_storages(content: &str) -> HashMap<String, i32> {
+    let mut reader = Reader::from_str(content);
+    let mut storages = HashMap::new();
+    let mut start = 0;
+    loop {
+        let event = match reader.read_event() {
+            Ok(event) => event,
+            Err(error) => {
+                tracing::error!("storages.xml: {error}");
+                break;
+            }
+        };
+        let element = match &event {
+            Event::Eof => break,
+            Event::Start(element) | Event::Empty(element) => element,
+            _ => continue,
+        };
+        let attribute = |name: &str| {
+            let value = element.try_get_attribute(name).ok()??;
+            Some(String::from_utf8_lossy(&value.value).into_owned())
+        };
+        let number = |name: &str| attribute(name).and_then(|value| value.parse::<i32>().ok());
+        match element.name().as_ref() {
+            b"range" => start = number("start").unwrap_or(0),
+            b"storage" => {
+                if let (Some(name), Some(key)) = (attribute("name"), number("key")) {
+                    storages.insert(name, start + key);
+                }
+            }
+            _ => {}
+        }
+    }
+    storages
 }
 
 /// In-memory variant of `load_houses_xml` for testing and embedded data.
@@ -1220,6 +1781,88 @@ pub fn parse_houses_xml(content: &str) -> Result<Vec<HouseXmlEntry>> {
     }
 
     Ok(houses)
+}
+
+#[cfg(test)]
+mod item_type_tests {
+    use super::*;
+
+    fn client_item(id: u16, name: &str) -> (u16, ItemType) {
+        let mut item = ItemType { name: name.into(), slot_position: ItemType::SLOTP_HAND, ..ItemType::new(id) };
+        (item.flags.moveable, item.flags.show_count) = (true, true);
+        (id, item)
+    }
+
+    #[test]
+    fn the_xml_completes_the_client_data() {
+        let client = HashMap::from([
+            client_item(100, "void"),
+            client_item(200, "old book"),
+            client_item(201, "book"),
+            client_item(202, ""),
+            client_item(203, ""),
+        ]);
+        let xml = r#"<items>
+            <item id="2" name="blood"/>
+            <item fromid="200" toid="201" article="a" name="blessed book">
+                <attribute key="writeable" value="1"/>
+                <attribute key="maxTextLen" value="1023"/>
+                <attribute key="writeOnceItemId" value="203"/>
+                <attribute key="slotType" value="two-handed"/>
+                <attribute key="script" value="moveevent">
+                    <attribute key="level" value="30"/>
+                </attribute>
+            </item>
+            <item id="202" name="well">
+                <attribute key="fluidSource" value="Water"/>
+                <attribute key="movable" value="0"/>
+                <attribute key="blocking" value="1"/>
+                <attribute key="stopduration" value="1"/>
+                <attribute key="loottype" value="tools"/>
+            </item>
+            <item id="202" name="duplicate"/>
+            <item id="900" name="not in the client"/>
+        </items>"#;
+        let (items, names) = read_items_xml(xml, Some(client)).unwrap();
+        assert_eq!(items.len(), 6, "the unknown one is left out");
+        for id in [200, 201] {
+            let book = &items[&id];
+            assert_eq!((book.name.as_str(), book.article.as_str()), ("blessed book", "a"));
+            assert!(book.flags.moveable && book.flags.readable && book.flags.writable);
+            assert_eq!((book.max_text_len, book.write_once_to, book.min_req_level), (1023, 203, 30));
+            assert!(book.is_two_handed() && book.matches_inventory_slot(6));
+        }
+        let well = &items[&202];
+        assert_eq!((well.name.as_str(), well.fluid_source, well.kind()), ("well", 1, 14));
+        assert!(!well.flags.moveable && well.flags.block_solid && well.flags.stop_duration);
+        assert_eq!(names.get("blessed book"), Some(&200), "the first one with the name");
+        assert_eq!((names.get("old book"), names.get("book")), (None, None));
+        assert_eq!((names.get("void"), names.get("blood")), (Some(&100), Some(&2)));
+    }
+
+    #[test]
+    fn the_datapack_items_know_what_the_client_says() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/items");
+        let client = std::fs::read(folder.join("appearances.dat")).unwrap();
+        let (_, client) = crate::io::appearances::read_appearances(&client).unwrap();
+        let xml = std::fs::read_to_string(folder.join("items.xml")).unwrap();
+        let (items, names) = read_items_xml(&xml, Some(client)).unwrap();
+        let item = |name: &str| &items[&names[name]];
+
+        let coin = item("gold coin");
+        assert_eq!(coin.id, 3031);
+        assert!(coin.flags.stackable && coin.flags.moveable && coin.flags.pickupable);
+        assert!(!coin.flags.block_solid);
+        let locker = &items[&3497];
+        assert!(!locker.flags.moveable && locker.flags.block_solid);
+        assert!(items[&1295].flags.block_solid, "stone wall");
+        let grass = &items[&4526];
+        assert!(grass.speed > 0 && !grass.flags.block_solid);
+        let armor = item("golden armor");
+        assert!(armor.matches_inventory_slot(4) && !armor.matches_inventory_slot(1));
+        let wrong = items.values().find(|it| it.flags.container && it.group != 2);
+        assert!(wrong.is_none(), "the client would not read the container byte: {wrong:?}");
+    }
 }
 
 #[cfg(test)]
@@ -2097,9 +2740,8 @@ mod tests {
 // (matching C++ `IOImbuements::loadXmlData` numbering) so `Item` instances
 // can reference imbuements by stable id.
 
-use crate::enums::combat::CombatType;
 use crate::game::imbuement_system::{
-    Imbuement, ImbuementCategory, ImbuementEffect, ImbuementRegistry, ImbuementTier, IMBUEMENTS,
+    BaseImbuement, Imbuement, ImbuementCategory, ImbuementEffect, ImbuementRegistry, ImbuementTier, IMBUEMENTS,
 };
 
 /// Parse + register imbuements into the global `IMBUEMENTS` registry.
@@ -2160,7 +2802,22 @@ pub fn parse_imbuements_xml(content: &str) -> Result<ImbuementRegistry> {
                     .collect();
 
                 match name.as_str() {
+                    "base" => {
+                        let number = |key: &str| attrs.get(key).and_then(|value| value.parse().ok());
+                        registry.bases.push(BaseImbuement {
+                            id: number("id").unwrap_or(0) as u16,
+                            name: attrs.get("name").cloned().unwrap_or_default(),
+                            price: number("price").unwrap_or(0),
+                            remove_cost: number("removecost").unwrap_or(0),
+                            duration: number("duration").unwrap_or(0),
+                        });
+                    }
                     "category" => {
+                        if let (Some(id), Some(name)) =
+                            (attrs.get("id").and_then(|id| id.parse().ok()), attrs.get("name"))
+                        {
+                            registry.category_names.insert(id, name.clone());
+                        }
                         if let (Some(id), Some(agg)) = (
                             attrs.get("id").and_then(|s| s.parse::<u16>().ok()),
                             attrs.get("agressive").map(|s| s == "1"),
@@ -2185,8 +2842,12 @@ pub fn parse_imbuements_xml(content: &str) -> Result<ImbuementRegistry> {
                             .and_then(|s| s.parse::<u16>().ok())
                             .unwrap_or(1);
                         current = Some(PendingImbuement {
+                            premium: attrs.get("premium").is_some_and(|value| truthy(value)),
+                            storage: attrs.get("storage").and_then(|value| value.parse().ok()).unwrap_or(0),
+                            scroll_id: attrs.get("scrollid").and_then(|value| value.parse().ok()).unwrap_or(0),
                             id: next_id,
                             name: imb_name,
+                            description: String::new(),
                             tier: base,
                             category_id,
                             icon_id,
@@ -2231,8 +2892,12 @@ pub fn parse_imbuements_xml(content: &str) -> Result<ImbuementRegistry> {
 }
 
 struct PendingImbuement {
+    premium: bool,
+    storage: u32,
+    scroll_id: u16,
     id: u32,
     name: String,
+    description: String,
     tier: ImbuementTier,
     category_id: u16,
     icon_id: u16,
@@ -2249,6 +2914,7 @@ impl PendingImbuement {
         Some(Imbuement {
             id: self.id,
             name: self.name,
+            description: self.description,
             tier: self.tier,
             category,
             effect,
@@ -2257,6 +2923,10 @@ impl PendingImbuement {
             protection_cost: 0,
             icon_id: self.icon_id,
             aggressive: self.aggressive,
+            category_id: self.category_id,
+            premium: self.premium,
+            storage: self.storage,
+            scroll_id: self.scroll_id,
         })
     }
 }
@@ -2264,6 +2934,7 @@ impl PendingImbuement {
 fn apply_imbuement_attribute(p: &mut PendingImbuement, attrs: &HashMap<String, String>) {
     let key = attrs.get("key").map(String::as_str).unwrap_or("");
     match key {
+        "description" => p.description = attrs.get("value").cloned().unwrap_or_default(),
         "item" => {
             if let (Some(id), Some(count)) = (
                 attrs.get("value").and_then(|s| s.parse::<u16>().ok()),
@@ -2478,6 +3149,16 @@ mod imbuement_tests {
         let res = load_imbuements_xml(path);
         assert!(res.is_ok());
         assert_eq!(res.unwrap(), 0);
+    }
+
+    #[test]
+    fn storage_keys_count_from_the_start_of_their_range() {
+        let storages = super::parse_storages(
+            "<storages><!-- <range start=\"5\"/> --><range start=\"100\" end=\"200\">
+                <storage name=\"a.b\" key=\"1\"/></range><range start=\"300\" end=\"400\">
+                <storage name=\"c\" key=\"2\"/></range></storages>",
+        );
+        assert_eq!((storages["a.b"], storages["c"], storages.len()), (101, 302, 2));
     }
 
     #[test]

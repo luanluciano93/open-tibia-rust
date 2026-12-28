@@ -7,14 +7,22 @@ use std::collections::HashMap;
 
 pub type PartyId = u32;
 
-/// Per-member analyzer data (C++ PartyAnalyzer).
+/// What a member did for the analyzer (C++ `PartyAnalyzer`).
 #[derive(Debug, Clone, Default)]
 pub struct PartyAnalyzerEntry {
-    pub loot_value: u64,
-    pub supply_value: u64,
-    pub damage_dealt: i64,
-    pub healing_done: i64,
-    pub loot_items: Vec<(u16, u16)>, // (item_id, count) for detailed tracking
+    pub name: String,
+    /// By item.
+    pub loot: HashMap<u16, u64>,
+    pub supplies: HashMap<u16, u64>,
+    pub damage: u64,
+    pub healing: u64,
+}
+
+/// Which prices the analyzer uses, as the client numbers them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PriceType {
+    Market = 0,
+    Leader = 1,
 }
 
 /// Party state.
@@ -25,8 +33,14 @@ pub struct Party {
     pub invites: Vec<CreatureId>,
     pub shared_experience: bool,
     pub shared_experience_active: bool,
-    /// Party analyzer data per member (C++ Party::m_priceType, m_analyzerMap).
+    pub price_type: PriceType,
+    /// When the analyzer started, in unix seconds.
+    pub analyzer_since: u64,
+    /// The members have not been told of the last changes.
+    pub analyzer_changed: bool,
     pub analyzer: HashMap<CreatureId, PartyAnalyzerEntry>,
+    /// When each member last fought or healed a member, in unix ms.
+    pub last_action: HashMap<CreatureId, u64>,
 }
 
 impl Party {
@@ -37,8 +51,19 @@ impl Party {
             invites: Vec::new(),
             shared_experience: false,
             shared_experience_active: false,
+            price_type: PriceType::Market,
+            analyzer_since: crate::game::kv_store::now_seconds(),
+            analyzer_changed: false,
             analyzer: HashMap::new(),
+            last_action: HashMap::new(),
         }
+    }
+
+    /// C++ `Party::isPlayerActive`: fought within `experienceShareActivity`.
+    pub fn is_active(&self, member: CreatureId, now_ms: u64) -> bool {
+        self.last_action.get(&member).is_some_and(|last| {
+            now_ms.saturating_sub(*last) <= crate::config::get_unsigned("experienceShareActivity")
+        })
     }
 
     pub fn is_leader(&self, player_id: CreatureId) -> bool {
@@ -107,109 +132,6 @@ impl Party {
 
     pub fn is_empty(&self) -> bool {
         self.members.len() <= 1 && self.invites.is_empty()
-    }
-
-    /// Check if shared experience can be active (level range check).
-    /// C++ Party::canUseSharedExperience — levels within 2/3 ratio.
-    pub fn can_share_experience(&self, levels: &[u32]) -> bool {
-        if levels.len() < 2 {
-            return false;
-        }
-        let min = *levels.iter().min().unwrap_or(&1);
-        let max = *levels.iter().max().unwrap_or(&1);
-        // C++ formula: highest <= lowest * 1.5 (or 3/2 ratio)
-        (max as f64) <= (min as f64) * 1.5
-    }
-
-    /// Calculate shared experience for party.
-    /// C++ Party::shareExperience — distributes XP among members.
-    /// Returns a vec of (member_id, xp_share) for each member.
-    pub fn calculate_shared_experience(
-        &self,
-        raw_exp: u64,
-        killer_id: CreatureId,
-        member_levels: &[(CreatureId, u32, u8)], // (id, level, vocation_base_id)
-    ) -> Vec<(CreatureId, u64)> {
-        if !self.shared_experience || member_levels.len() < 2 {
-            return vec![(killer_id, raw_exp)];
-        }
-
-        let levels: Vec<u32> = member_levels.iter().map(|(_, l, _)| *l).collect();
-        if !self.can_share_experience(&levels) {
-            return vec![(killer_id, raw_exp)];
-        }
-
-        let member_count = member_levels.len() as f64;
-
-        // Count unique base vocations for bonus
-        let mut voc_set = std::collections::HashSet::new();
-        for (_, _, voc) in member_levels {
-            if *voc > 0 {
-                voc_set.insert(*voc);
-            }
-        }
-        let unique_vocations = voc_set.len();
-
-        // Vocation bonus: 20% per unique vocation beyond the first (C++ formula)
-        let vocation_bonus = if unique_vocations > 1 {
-            ((unique_vocations - 1) as f64) * 0.20
-        } else {
-            0.0
-        };
-
-        // Base XP per member: raw / count * (1 + bonus)
-        // C++ SharedExpMultiplier = 0.80 base (each member gets 80% / count, + voc bonus)
-        let base_share = raw_exp as f64 / member_count;
-        let stamina_multiplier = 1.0; // Simplified; C++ checks each member's stamina
-
-        let mut result = Vec::with_capacity(member_levels.len());
-        for (id, _level, _voc) in member_levels {
-            let share = (base_share * (1.0 + vocation_bonus) * stamina_multiplier).floor() as u64;
-            result.push((*id, share.max(1)));
-        }
-
-        result
-    }
-
-    // ── Party Analyzer ────────────────────────────────────────────
-
-    /// Party analyzer tracking data (C++ Party::updatePlayerTicks, Party::addAnalyzerLoot).
-
-    /// Track looted item for party analyzer.
-    pub fn track_loot(&mut self, player_id: CreatureId, item_id: u16, count: u16) {
-        let entry = self.analyzer.entry(player_id).or_default();
-        entry.loot_items.push((item_id, count));
-        // Value calculation requires item_type price lookup — caller should provide value
-    }
-
-    /// Track loot value (gold amount) for party analyzer.
-    pub fn track_loot_value(&mut self, player_id: CreatureId, value: u64) {
-        self.analyzer.entry(player_id).or_default().loot_value += value;
-    }
-
-    /// Track supply use (potion/rune cost) for party analyzer.
-    pub fn track_supply(&mut self, player_id: CreatureId, value: u64) {
-        self.analyzer.entry(player_id).or_default().supply_value += value;
-    }
-
-    /// Track damage dealt for party analyzer.
-    pub fn track_damage(&mut self, player_id: CreatureId, damage: i32) {
-        self.analyzer.entry(player_id).or_default().damage_dealt += damage as i64;
-    }
-
-    /// Track healing done for party analyzer.
-    pub fn track_healing(&mut self, player_id: CreatureId, healing: i32) {
-        self.analyzer.entry(player_id).or_default().healing_done += healing as i64;
-    }
-
-    /// Get analyzer entry for a member.
-    pub fn get_analyzer(&self, player_id: CreatureId) -> Option<&PartyAnalyzerEntry> {
-        self.analyzer.get(&player_id)
-    }
-
-    /// Reset analyzer data for all members.
-    pub fn reset_analyzer(&mut self) {
-        self.analyzer.clear();
     }
 
     // ════════════════════════════════════════════════════════════════════════

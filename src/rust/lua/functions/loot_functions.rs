@@ -29,6 +29,33 @@ pub struct LuaLootItem {
     pub child_loot: Vec<LuaLootItem>,
 }
 
+impl LuaLootItem {
+    pub fn to_entry(&self) -> crate::creatures::monster::monster::LootEntry {
+        crate::creatures::monster::monster::LootEntry {
+            item_id: self.item_id,
+            count_min: self.min_count,
+            count_max: self.count_max,
+            chance: self.chance,
+            sub_type: self.sub_type,
+            action_id: i32::from(self.action_id),
+            text: self.text.clone(),
+            unique: self.unique,
+            children: self.child_loot.iter().map(Self::to_entry).collect(),
+        }
+    }
+}
+
+impl LuaLoot {
+    /// Item the setters change: `Loot()` is one item by itself in C++.
+    fn current(&mut self) -> &mut LuaLootItem {
+        if self.items.is_empty() {
+            self.items.push(LuaLootItem::default());
+        }
+        let last = self.items.len() - 1;
+        &mut self.items[last]
+    }
+}
+
 impl Default for LuaLoot {
     fn default() -> Self {
         Self { items: Vec::new() }
@@ -138,23 +165,23 @@ impl mlua::UserData for LuaLoot {
         // setId — set the item ID for the last added loot item
         methods.add_method_mut("setId", |_, loot, id: Option<u16>| {
             if let Some(id) = id {
-                if let Some(last) = loot.items.last_mut() {
-                    last.item_id = id;
-                }
+                let last = loot.current();
+                last.item_id = id;
             }
             Ok(true)
         });
         // setIdFromName — look up item ID by name and set it
         methods.add_method_mut("setIdFromName", |_, loot, name: Option<String>| {
-            if let Some(name) = name {
-                if let Some(id) = get_item_id_by_name(&name) {
-                    if let Some(last) = loot.items.last_mut() {
-                        last.item_id = id;
-                        last.name = name;
-                    }
-                }
-            }
-            Ok(true)
+            let name = name.unwrap_or_default();
+            let found = (!name.is_empty()).then(|| get_item_id_by_name(&name)).flatten();
+            let Some(id) = found else {
+                tracing::warn!("Loot:setIdFromName: unknown item {name}");
+                return Ok(None);
+            };
+            let last = loot.current();
+            last.item_id = id;
+            last.name = name;
+            Ok(Some(true))
         });
         // addChildLoot — accept either:
         //   - LuaLoot userdata (C++ Loot::addChildLoot semantic): copy ALL
@@ -173,10 +200,9 @@ impl mlua::UserData for LuaLoot {
                 // 1) Userdata form: borrow LuaLoot and copy items
                 if let LuaValue::UserData(ud) = &value {
                     if let Ok(child_loot) = ud.borrow::<LuaLoot>() {
-                        if let Some(last) = loot.items.last_mut() {
-                            for child_item in &child_loot.items {
-                                last.child_loot.push(child_item.clone());
-                            }
+                        let last = loot.current();
+                        for child_item in &child_loot.items {
+                            last.child_loot.push(child_item.clone());
                         }
                         return Ok(true);
                     }
@@ -202,128 +228,104 @@ impl mlua::UserData for LuaLoot {
                     if let Ok(n) = table.get::<String>("name") {
                         child.name = n;
                     }
-                    if let Some(last) = loot.items.last_mut() {
-                        last.child_loot.push(child);
-                    }
+                    let last = loot.current();
+                    last.child_loot.push(child);
                 }
                 Ok(true)
             },
         );
         // setCountMax / setMaxCount (alias)
         methods.add_method_mut("setCountMax", |_, loot, count: u16| {
-            if let Some(last) = loot.items.last_mut() {
-                last.count_max = count;
-            }
+            let last = loot.current();
+            last.count_max = count;
             Ok(true)
         });
         methods.add_method_mut("setMaxCount", |_, loot, count: u16| {
-            if let Some(last) = loot.items.last_mut() {
-                last.count_max = count;
-            }
+            let last = loot.current();
+            last.count_max = count;
             Ok(true)
         });
         methods.add_method_mut("setMinCount", |_, loot, count: u16| {
-            if let Some(last) = loot.items.last_mut() {
-                last.min_count = count;
-            }
+            let last = loot.current();
+            last.min_count = count;
             Ok(true)
         });
-        // setNameItem — alias for setIdFromName + setName
-        methods.add_method_mut("setNameItem", |_, loot, name: Option<String>| {
-            if let Some(name) = name {
-                if let Some(last) = loot.items.last_mut() {
-                    last.name = name.clone();
-                    if let Some(id) = get_item_id_by_name(&name) {
-                        last.item_id = id;
-                    }
-                }
-            }
+        // setNameItem — the name on the dropped item, not which item it is
+        methods.add_method_mut("setNameItem", |_, loot, name: String| {
+            loot.current().name = name;
             Ok(true)
         });
         // setText / setDescription (already exists for description)
         methods.add_method_mut("setText", |_, loot, text: String| {
-            if let Some(last) = loot.items.last_mut() {
-                last.text = text;
-            }
+            let last = loot.current();
+            last.text = text;
             Ok(true)
         });
         // setArticle
         methods.add_method_mut("setArticle", |_, loot, article: String| {
-            if let Some(last) = loot.items.last_mut() {
-                last.article = article;
-            }
+            let last = loot.current();
+            last.article = article;
             Ok(true)
         });
         // Equipment-stat setters (Tibia loot equipment customization)
         methods.add_method_mut("setAttack", |_, loot, v: i32| {
-            if let Some(last) = loot.items.last_mut() {
-                last.attack = v;
-            }
+            let last = loot.current();
+            last.attack = v;
             Ok(true)
         });
         methods.add_method_mut("setDefense", |_, loot, v: i32| {
-            if let Some(last) = loot.items.last_mut() {
-                last.defense = v;
-            }
+            let last = loot.current();
+            last.defense = v;
             Ok(true)
         });
         methods.add_method_mut("setExtraDefense", |_, loot, v: i32| {
-            if let Some(last) = loot.items.last_mut() {
-                last.extra_defense = v;
-            }
+            let last = loot.current();
+            last.extra_defense = v;
             Ok(true)
         });
         methods.add_method_mut("setArmor", |_, loot, v: i32| {
-            if let Some(last) = loot.items.last_mut() {
-                last.armor = v;
-            }
+            let last = loot.current();
+            last.armor = v;
             Ok(true)
         });
         methods.add_method_mut("setShootRange", |_, loot, v: i32| {
-            if let Some(last) = loot.items.last_mut() {
-                last.shoot_range = v;
-            }
+            let last = loot.current();
+            last.shoot_range = v;
             Ok(true)
         });
         methods.add_method_mut("setHitChance", |_, loot, v: i32| {
-            if let Some(last) = loot.items.last_mut() {
-                last.hit_chance = v;
-            }
+            let last = loot.current();
+            last.hit_chance = v;
             Ok(true)
         });
         // setChance
         methods.add_method_mut("setChance", |_, loot, chance: u32| {
-            if let Some(last) = loot.items.last_mut() {
-                last.chance = chance;
-            }
+            let last = loot.current();
+            last.chance = chance;
             Ok(true)
         });
         // setSubType
         methods.add_method_mut("setSubType", |_, loot, sub: i32| {
-            if let Some(last) = loot.items.last_mut() {
-                last.sub_type = sub;
-            }
+            let last = loot.current();
+            last.sub_type = sub;
             Ok(true)
         });
         // setActionId
         methods.add_method_mut("setActionId", |_, loot, aid: u16| {
-            if let Some(last) = loot.items.last_mut() {
-                last.action_id = aid;
-            }
+            let last = loot.current();
+            last.action_id = aid;
             Ok(true)
         });
         // setDescription / setText
         methods.add_method_mut("setDescription", |_, loot, text: String| {
-            if let Some(last) = loot.items.last_mut() {
-                last.text = text;
-            }
+            let last = loot.current();
+            last.text = text;
             Ok(true)
         });
         // setUnique
         methods.add_method_mut("setUnique", |_, loot, unique: bool| {
-            if let Some(last) = loot.items.last_mut() {
-                last.unique = unique;
-            }
+            let last = loot.current();
+            last.unique = unique;
             Ok(true)
         });
     }
@@ -664,13 +666,10 @@ mod tests {
     }
 
     #[test]
-    fn loot_set_id_from_name_with_nil_no_panic() {
+    fn loot_set_id_from_name_with_nil_is_nil() {
         let lua = fresh_lua();
-        let r: bool = lua
-            .load("return Loot():setIdFromName(nil)")
-            .eval()
-            .unwrap();
-        assert!(r);
+        let r: LuaValue = lua.load("return Loot():setIdFromName(nil)").eval().unwrap();
+        assert_eq!(r, LuaValue::Nil);
     }
 
     // ── addChildLoot ───────────────────────────────────────────────────────────

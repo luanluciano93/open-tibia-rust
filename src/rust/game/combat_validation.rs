@@ -1,1154 +1,767 @@
-//! Combat validation — PvP rules, protection zones, skull system.
+//! Who may attack whom, and what an attack costs the attacker: protection
+//! zones, world type, fight condition, PZ lock and skulls.
 //!
-//! Maps to C++ `Combat::canDoCombat()` in `combat.cpp`.
-//! Validates whether an attacker can attack a target based on game rules.
+//! Maps to C++ `Combat::canTargetCreature`, `Combat::canDoCombat`
+//! (`creatures/combat/combat.cpp`) and to `Player::onAttackedCreature`,
+//! `Player::getSkullClient`, `Player::onKilledPlayer` and
+//! `Player::addUnjustifiedDead` (`creatures/players/player.cpp`).
 
-use crate::creatures::creature::Creature;
-use crate::creatures::player::player::Player;
-use crate::enums::creature::CreatureType;
-use crate::game::guild_system::GuildSystem;
-use crate::world::tile::Tile;
+use crate::creatures::player::combat_state::{
+    now_ms, UnjustifiedKill, FLAG_CANNOT_ATTACK_MONSTER, FLAG_CANNOT_ATTACK_PLAYER,
+    FLAG_CANNOT_BE_ATTACKED, FLAG_CANNOT_USE_COMBAT, FLAG_IGNORE_PROTECTION_ZONE,
+    FLAG_NOT_GAIN_IN_FIGHT, FLAG_NOT_GAIN_UNJUSTIFIED,
+};
+use crate::creatures::player::Player;
+use crate::enums::creature::Skull;
+use crate::game::condition_system::{Condition, ConditionType};
+use crate::game::game::{GameWorld, WorldToPlayerMessage};
+use crate::server::protocol::protocolgame::view_context::WorldType;
+use crate::utils::definitions::{CreatureId, Position};
+use crate::world::tile::TileFlags;
 
-/// Result of combat validation.
+/// Why an attack is refused (subset of C++ `ReturnValue`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CombatError {
-    /// Attacker is in protection zone.
-    ActionNotPermittedInProtectionZone,
-    /// Target is in protection zone.
-    TargetInProtectionZone,
-    /// Target is in no-PvP zone.
-    TargetInNoPvpZone,
-    /// Secure mode prevents attacking.
-    SecureModeEnabled,
-    /// Target level too low (protection level).
-    TargetUnderProtection,
-    /// Cannot attack party member.
-    CannotAttackPartyMember,
-    /// Cannot attack guild member.
-    CannotAttackGuildMember,
-    /// Target is not reachable (different floor etc).
-    TargetNotReachable,
-    /// Cannot attack this creature.
-    CannotAttack,
+    ProtectionZone,
+    PersonInProtectionZone,
+    NoPvpZone,
+    SecureMode,
+    Player,
+    Creature,
+    NoRoom,
+    CannotThrow,
+    GoDown,
+    GoUp,
+    /// A script refused it and already told the player why.
+    Script,
 }
 
-/// Protection level — players below this level cannot be attacked in PvP.
-/// C++: `g_configManager().getNumber(PROTECTION_LEVEL)` (default 50).
-const PROTECTION_LEVEL: u32 = 50;
-
-/// Skull constants (matches C++ `Skulls_t`).
-const SKULL_NONE: u8 = 0;
-const SKULL_BLACK: u8 = 5;
-
-/// Both attacker AND target tile in PvP zone bypass secure-mode + protection level.
-/// C++ `Combat::isInPvpZone(attacker, target)` — combat.cpp:319.
-fn is_in_pvp_zone(attacker_tile: Option<&Tile>, target_tile: Option<&Tile>) -> bool {
-    matches!(attacker_tile, Some(t) if t.flags.pvp_zone)
-        && matches!(target_tile, Some(t) if t.flags.pvp_zone)
+impl CombatError {
+    /// Text the client shows (C++ `getReturnMessage`).
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::ProtectionZone => "This action is not permitted in a protection zone.",
+            Self::PersonInProtectionZone => "You may not attack a person in a protection zone.",
+            Self::NoPvpZone => "This action is not permitted in a non pvp zone.",
+            Self::SecureMode => {
+                "Turn secure mode off if you really want to attack unmarked players."
+            }
+            Self::Player => "You may not attack this player.",
+            Self::Creature => "You may not attack this creature.",
+            Self::NoRoom => "There is not enough room.",
+            Self::CannotThrow => "You cannot throw there.",
+            Self::GoDown => "First go downstairs.",
+            Self::GoUp => "First go upstairs.",
+            Self::Script => "",
+        }
+    }
 }
 
-/// Mirrors C++ `Combat::isProtected(attacker, target)` — combat.cpp:323.
-/// Returns true if attacker MAY NOT attack target (target is "protected").
-/// Protection rule: any side under PROTECTION_LEVEL, OR attacker is black-skull
-/// against a target that is not on his skullClient list (i.e. unattacked).
-fn is_protected(attacker: &Player, target: &Player) -> bool {
-    if target.level < PROTECTION_LEVEL || attacker.level < PROTECTION_LEVEL {
+pub(crate) const FACTION_DEFAULT: u8 = 0;
+pub(crate) const FACTION_PLAYER: u8 = 1;
+const VOCATION_NONE: u8 = 0;
+
+// ── Zones ────────────────────────────────────────────────────────────────────
+
+fn flags_at(world: &GameWorld, position: Position) -> TileFlags {
+    world.map.read().get_tile(&position).map(|tile| tile.flags.clone()).unwrap_or_default()
+}
+
+fn flags_of(world: &GameWorld, id: CreatureId) -> TileFlags {
+    world.creatures.get(&id).map(|c| flags_at(world, c.position)).unwrap_or_default()
+}
+
+/// Both creatures stand in a PvP zone, where nothing is a crime.
+pub fn in_pvp_zone(world: &GameWorld, a: CreatureId, b: CreatureId) -> bool {
+    flags_of(world, a).pvp_zone && flags_of(world, b).pvp_zone
+}
+
+pub(crate) fn faction_of(world: &GameWorld, id: CreatureId) -> u8 {
+    if let Some(player) = world.players.get(&id) {
+        return player.combat.faction.unwrap_or(FACTION_PLAYER);
+    }
+    match world.creatures.get(&id).and_then(|creature| creature.master) {
+        Some(master) if master != id => faction_of(world, master),
+        _ => world.monsters.get(&id).map_or(FACTION_DEFAULT, |monster| monster.get_faction()),
+    }
+}
+
+/// C++ `Monster::isEnemyFaction`; a summon asks its master.
+pub(crate) fn is_enemy_faction(world: &GameWorld, id: CreatureId, faction: u8) -> bool {
+    let master = world.creatures.get(&id).and_then(|creature| creature.master);
+    match master.filter(|master| world.monsters.contains_key(master)) {
+        Some(master) => is_enemy_faction(world, master, faction),
+        None => world
+            .monsters
+            .get(&id)
+            .and_then(|monster| {
+                crate::creatures::monster::monster::get_monster_type(&monster.type_name)
+            })
+            .is_some_and(|kind| kind.enemy_factions.contains(&faction)),
+    }
+}
+
+// ── May attack ───────────────────────────────────────────────────────────────
+
+/// Combat on a tile (C++ `Combat::canDoCombat(caster, tile, aggressive)`).
+pub fn can_do_combat_tile(
+    world: &GameWorld,
+    caster: CreatureId,
+    position: Position,
+    aggressive: bool,
+) -> Result<(), CombatError> {
+    {
+        let map = world.map.read();
+        if let Some(tile) = map.get_tile(&position) {
+            if tile.blocks_projectile() {
+                return Err(CombatError::NoRoom);
+            }
+            let ignores = world
+                .players
+                .get(&caster)
+                .is_some_and(|player| player.has_flag(FLAG_IGNORE_PROTECTION_ZONE));
+            if aggressive && tile.flags.protection_zone && !ignores {
+                return Err(CombatError::ProtectionZone);
+            }
+            if tile.has_teleport() {
+                return Err(CombatError::CannotThrow);
+            }
+        }
+    }
+    if let Some(from) = world.creatures.get(&caster).map(|creature| creature.position) {
+        if from.z < position.z {
+            return Err(CombatError::GoDown);
+        }
+        if from.z > position.z {
+            return Err(CombatError::GoUp);
+        }
+    }
+    if crate::lua::combat_events::on_area_combat(world, caster, position, aggressive) {
+        Ok(())
+    } else {
+        Err(CombatError::Script)
+    }
+}
+
+/// C++ `Combat::isProtected`.
+fn is_protected(world: &GameWorld, attacker: &Player, target: &Player) -> bool {
+    let level = crate::config::get_unsigned("protectionLevel") as u32;
+    if attacker.level < level || target.level < level {
         return true;
     }
-    // Black-skull cannot attack unmarked targets (anti grief).
-    // We approximate skullClient(target) == NONE by checking target.skull == 0
-    // — full implementation requires per-attacker skullClient tracking.
-    if attacker.skull == SKULL_BLACK && target.skull == SKULL_NONE {
+    let peaceful = |player: &Player| {
+        crate::io::xml::get_vocation(player.vocation as u16)
+            .is_some_and(|vocation| !vocation.can_combat)
+    };
+    let none = |player: &Player| player.vocation as u8 == VOCATION_NONE;
+    if (peaceful(attacker) || peaceful(target)) && (none(attacker) || none(target)) {
         return true;
     }
-    false
+    attacker.skull == Skull::Black as u8
+        && skull_seen_by(world, attacker.creature_id, target.creature_id) == Skull::None
 }
 
-/// Check if a creature can perform combat on a tile (area attacks).
-/// Maps to C++ `Combat::canDoCombat(caster, tile, aggressive)`.
-pub fn can_do_combat_tile(tile: Option<&Tile>, aggressive: bool) -> Result<(), CombatError> {
+/// [`is_protected`] for creatures; only players protect each other.
+pub fn are_protected(world: &GameWorld, attacker: CreatureId, target: CreatureId) -> bool {
+    match (world.players.get(&attacker), world.players.get(&target)) {
+        (Some(attacker), Some(target)) => is_protected(world, attacker, target),
+        _ => false,
+    }
+}
+
+/// The player itself, or the one its master is.
+pub fn player_behind(world: &GameWorld, id: CreatureId) -> Option<CreatureId> {
+    let master = world.creatures.get(&id).and_then(|creature| creature.master);
+    [Some(id), master].into_iter().flatten().find(|id| world.players.contains_key(id))
+}
+
+/// C++ `Combat::canDoCombat(attacker, target, aggressive)`: what every hit of
+/// an area checks for each creature on it.
+pub fn can_do_combat_creature(
+    world: &GameWorld,
+    attacker: CreatureId,
+    target: CreatureId,
+    aggressive: bool,
+) -> Result<(), CombatError> {
     if !aggressive {
         return Ok(());
     }
-
-    let tile = match tile {
-        Some(t) => t,
-        None => return Ok(()),
+    let Some(victim) = world.creatures.get(&target) else {
+        return Ok(());
     };
-
-    // Protection zone blocks aggressive actions
-    if tile.flags.protection_zone {
-        return Err(CombatError::ActionNotPermittedInProtectionZone);
+    let there = flags_at(world, victim.position);
+    let target_player = world.players.get(&target);
+    if target_player.is_some() && there.protection_zone {
+        return Err(CombatError::ProtectionZone);
     }
 
-    // Teleport tiles block projectiles
-    if tile.has_teleport() {
-        return Err(CombatError::CannotAttack);
+    if let Some(source) = world.creatures.get(&attacker) {
+        let attacker_player = world.players.get(&attacker);
+        let master_player = source.master.and_then(|id| world.players.get(&id));
+        let is_monster = world.monsters.contains_key(&attacker);
+        let faction = faction_of(world, attacker);
+        let target_master = victim.master.and_then(|id| world.players.get(&id));
+
+        if let Some(victim) = target_player {
+            if victim.has_flag(FLAG_CANNOT_BE_ATTACKED) {
+                return Err(CombatError::Player);
+            }
+            if let Some(player) = attacker_player.or(master_player) {
+                if player.has_flag(FLAG_CANNOT_ATTACK_PLAYER) || is_protected(world, player, victim) {
+                    return Err(CombatError::Player);
+                }
+                let here = flags_at(world, source.position);
+                if there.no_pvp_zone || (attacker_player.is_some() && here.no_pvp_zone) {
+                    return Err(CombatError::NoPvpZone);
+                }
+            } else if is_monster
+                && faction != FACTION_DEFAULT
+                && !is_enemy_faction(world, attacker, FACTION_PLAYER)
+            {
+                return Err(CombatError::Player);
+            }
+        } else if world.monsters.contains_key(&target) {
+            if is_monster
+                && !matches!(faction, FACTION_DEFAULT | FACTION_PLAYER)
+                && !is_enemy_faction(world, attacker, faction_of(world, target))
+            {
+                return Err(CombatError::Creature);
+            }
+            if let Some(player) = attacker_player {
+                if player.has_flag(FLAG_CANNOT_ATTACK_MONSTER) {
+                    return Err(CombatError::Creature);
+                }
+                if target_master.is_some() && there.no_pvp_zone {
+                    return Err(CombatError::NoPvpZone);
+                }
+            } else if is_monster
+                && target_master.is_none()
+                && faction == FACTION_DEFAULT
+                && master_player.is_none()
+            {
+                return Err(CombatError::Creature);
+            }
+        } else {
+            return Err(CombatError::Creature);
+        }
+
+        let by_player = attacker_player.or(master_player).is_some();
+        if by_player
+            && WorldType::from_config() == WorldType::NoPvp
+            && !in_pvp_zone(world, attacker, target)
+        {
+            if target_player.is_some() {
+                return Err(CombatError::Player);
+            }
+            if target_master.is_some() {
+                return Err(CombatError::Creature);
+            }
+        }
     }
 
-    Ok(())
+    if crate::lua::combat_events::on_target_combat(world, attacker, target) {
+        Ok(())
+    } else {
+        Err(CombatError::Script)
+    }
 }
 
-/// Check if an attacker can attack a target creature.
-/// Maps to C++ `Combat::canDoCombat(attacker, target, aggressive)`.
-pub fn can_do_combat_creature(
-    attacker: &Creature,
-    attacker_player: Option<&Player>,
-    target: &Creature,
-    target_player: Option<&Player>,
-    attacker_tile: Option<&Tile>,
-    target_tile: Option<&Tile>,
-) -> Result<(), CombatError> {
-    // ── Same creature check ──
-    if attacker.id == target.id {
-        return Err(CombatError::CannotAttack);
-    }
-
-    // ── Protection zone checks ──
-    if let Some(tile) = attacker_tile {
-        if tile.flags.protection_zone && attacker.is_player() {
-            return Err(CombatError::ActionNotPermittedInProtectionZone);
-        }
-    }
-
-    if let Some(tile) = target_tile {
-        if tile.flags.protection_zone && target.is_player() {
-            return Err(CombatError::TargetInProtectionZone);
-        }
-        // No-PvP zone: player vs player only
-        if tile.flags.no_pvp_zone && attacker.is_player() && target.is_player() {
-            return Err(CombatError::TargetInNoPvpZone);
-        }
-    }
-
-    // ── Player vs Player specific checks ──
-    if let (Some(a_player), Some(t_player)) = (attacker_player, target_player) {
-        // Check guild war status — wars bypass PZ, secure mode, protection level
-        let in_guild_war = are_players_in_guild_war(a_player, t_player);
-        // PvP zones (both tiles flagged) also bypass secure mode + protection.
-        // C++ `Combat::canTargetCreature` line 259 uses `!isInPvpZone(...)`
-        // around the secure-mode check.
-        let in_pvp_zone = is_in_pvp_zone(attacker_tile, target_tile);
-
-        if !in_guild_war && !in_pvp_zone {
-            // Secure mode prevents attacking unmarked players
-            if a_player.secure_mode && t_player.skull == 0 {
-                return Err(CombatError::SecureModeEnabled);
-            }
-
-            // Protection (level + black-skull rule). Mirrors C++ isProtected().
-            if is_protected(a_player, t_player) {
-                return Err(CombatError::TargetUnderProtection);
-            }
-        }
-
-        // Party check — cannot attack party members (even in war)
-        if let (Some(a_party), Some(t_party)) = (a_player.party_id, t_player.party_id) {
-            if a_party == t_party {
-                return Err(CombatError::CannotAttackPartyMember);
-            }
-        }
-
-        // Guild check — cannot attack same guild members
-        if let (Some(a_guild), Some(t_guild)) = (a_player.guild_id, t_player.guild_id) {
-            if a_guild == t_guild {
-                return Err(CombatError::CannotAttackGuildMember);
-            }
-        }
-    }
-
-    // ── Monster attacking player in PZ ──
-    if attacker.creature_type == CreatureType::Monster && target.is_player() {
-        if let Some(tile) = target_tile {
-            if tile.flags.protection_zone {
-                return Err(CombatError::TargetInProtectionZone);
-            }
-        }
-    }
-
-    // ── Summon restrictions ──
-    // If attacker is a summon (has master), check master vs target
-    if let Some(master_id) = attacker.master {
-        if master_id == target.id {
-            // Summon cannot attack its own master
-            return Err(CombatError::CannotAttack);
-        }
-        // If target is also a summon of the same master
-        if target.master == Some(master_id) {
-            return Err(CombatError::CannotAttack);
-        }
-    }
-
-    Ok(())
-}
-
-/// Quick check: can this player attack anyone right now?
-/// Used for attack/follow validation before starting combat.
-pub fn can_player_attack(_player: &Player, player_tile: Option<&Tile>) -> Result<(), CombatError> {
-    // Player in protection zone cannot start attacks
-    if let Some(tile) = player_tile {
-        if tile.flags.protection_zone {
-            return Err(CombatError::ActionNotPermittedInProtectionZone);
-        }
-    }
-    Ok(())
-}
-
-/// Validate whether a player can set a creature as attack target.
-/// Maps to C++ `Combat::canTargetCreature(player, target)`.
-/// Called from handle_attack BEFORE setting the attack target.
-/// Returns Ok(()) if the attack is allowed, or a CombatError with the
-/// appropriate error message for the client.
+/// Marking a creature to attack (C++ `Combat::canTargetCreature`).
 pub fn can_target_creature(
-    attacker: &Player,
-    attacker_creature: &Creature,
-    target_creature: &Creature,
-    target_player: Option<&Player>,
-    attacker_tile: Option<&Tile>,
-    target_tile: Option<&Tile>,
+    world: &GameWorld,
+    attacker: CreatureId,
+    target: CreatureId,
 ) -> Result<(), CombatError> {
-    // Cannot target self
-    if attacker_creature.id == target_creature.id {
-        return Err(CombatError::CannotAttack);
+    let (Some(player), Some(victim)) = (world.players.get(&attacker), world.creatures.get(&target))
+    else {
+        return Err(CombatError::Creature);
+    };
+    if attacker == target {
+        return Err(CombatError::Player);
     }
-
-    // Protection zone checks (unless player has IgnoreProtectionZone flag — GM)
-    if attacker.group_id < 3 {
-        // Attacker in PZ
-        if let Some(tile) = attacker_tile {
-            if tile.flags.protection_zone {
-                return Err(CombatError::ActionNotPermittedInProtectionZone);
-            }
+    if !player.has_flag(FLAG_IGNORE_PROTECTION_ZONE) {
+        let (here, there) = (flags_of(world, attacker), flags_at(world, victim.position));
+        if here.protection_zone || there.protection_zone {
+            return Err(CombatError::ProtectionZone);
         }
-
-        // Target in PZ
-        if let Some(tile) = target_tile {
-            if tile.flags.protection_zone {
-                return Err(CombatError::TargetInProtectionZone);
+        if player_behind(world, target).is_some() {
+            if here.no_pvp_zone {
+                return Err(CombatError::NoPvpZone);
             }
-        }
-
-        // No-PvP zone: only applies if target is a player
-        if target_creature.is_player() {
-            if let Some(tile) = attacker_tile {
-                if tile.flags.no_pvp_zone {
-                    return Err(CombatError::TargetInNoPvpZone);
-                }
-            }
-            if let Some(tile) = target_tile {
-                if tile.flags.no_pvp_zone {
-                    return Err(CombatError::TargetInNoPvpZone);
-                }
+            if there.no_pvp_zone {
+                return Err(CombatError::PersonInProtectionZone);
             }
         }
     }
-
-    // Target must be attackable
-    if !target_creature.is_attackable() {
-        return Err(CombatError::CannotAttack);
+    let other = world.players.get(&target);
+    if player.has_flag(FLAG_CANNOT_USE_COMBAT) || !victim.is_attackable() {
+        return Err(if other.is_some() { CombatError::Player } else { CombatError::Creature });
     }
-
-    // PvP checks: secure mode, protection level, party, guild
-    if let Some(t_player) = target_player {
-        let in_guild_war = are_players_in_guild_war(attacker, t_player);
-        let in_pvp_zone = is_in_pvp_zone(attacker_tile, target_tile);
-
-        if !in_guild_war && !in_pvp_zone {
-            // Secure mode prevents attacking unmarked players
-            if attacker.secure_mode && t_player.skull == 0 {
-                return Err(CombatError::SecureModeEnabled);
-            }
-
-            // Protection (level + black-skull rule). Mirrors C++ isProtected().
-            if is_protected(attacker, t_player) {
-                return Err(CombatError::TargetUnderProtection);
-            }
+    if let Some(other) = other {
+        if is_protected(world, player, other) {
+            return Err(CombatError::Player);
         }
-
-        // Party check
-        if let (Some(a_party), Some(t_party)) = (attacker.party_id, t_player.party_id) {
-            if a_party == t_party {
-                return Err(CombatError::CannotAttackPartyMember);
-            }
-        }
-
-        // Guild check (same guild, no war)
-        if let (Some(a_guild), Some(t_guild)) = (attacker.guild_id, t_player.guild_id) {
-            if a_guild == t_guild {
-                return Err(CombatError::CannotAttackGuildMember);
-            }
+        if player.secure_mode
+            && !in_pvp_zone(world, attacker, target)
+            && skull_seen_by(world, attacker, target) == Skull::None
+        {
+            return Err(CombatError::SecureMode);
         }
     }
-
-    Ok(())
+    can_do_combat_creature(world, attacker, target, true)
 }
 
-/// Convert a CombatError to the exact error text Canary C++ sends to the client.
-/// Maps to C++ `ReturnValue` → `getReturnMessage()`.
-pub fn combat_error_message(error: &CombatError) -> &'static str {
-    match error {
-        CombatError::ActionNotPermittedInProtectionZone => {
-            "You may not attack a person in a protection zone."
+/// A black skull cannot touch, hurt or heal, someone who did nothing to them.
+pub fn is_black_skull_against_innocent(
+    world: &GameWorld,
+    attacker: CreatureId,
+    target: CreatureId,
+) -> bool {
+    attacker != target
+        && world.players.contains_key(&target)
+        && world.players.get(&attacker).is_some_and(|player| player.skull == Skull::Black as u8)
+        && skull_seen_by(world, attacker, target) == Skull::None
+}
+
+// ── Fight condition ──────────────────────────────────────────────────────────
+
+/// C++ `Player::addInFightTicks`.
+pub fn enter_fight(world: &mut GameWorld, id: CreatureId, pz_lock: bool) {
+    enter_fight_for(world, id, pz_lock, crate::config::get_integer("pzLocked"));
+}
+
+fn enter_fight_for(world: &mut GameWorld, id: CreatureId, pz_lock: bool, duration_ms: i64) {
+    const MS_PER_TICK: i64 = 50;
+    let Some(player) = world.players.get_mut(&id) else {
+        return;
+    };
+    if player.has_flag(FLAG_NOT_GAIN_IN_FIGHT) {
+        return;
+    }
+    player.pz_locked |= pz_lock;
+    let ticks = (duration_ms / MS_PER_TICK).max(1) as u32;
+    world.add_condition(id, Condition::new(ConditionType::InFight, ticks));
+}
+
+/// The fight ended: unlock and forget who was attacked. Red and black skulls
+/// have their own time (C++ `Player::onEndCondition(CONDITION_INFIGHT)`).
+pub fn leave_fight(world: &mut GameWorld, id: CreatureId) {
+    let Some(player) = world.players.get_mut(&id) else {
+        return;
+    };
+    player.pz_locked = false;
+    player.combat.attacked.clear();
+    if matches!(player.skull, skull if skull == Skull::Red as u8 || skull == Skull::Black as u8) {
+        return;
+    }
+    set_skull(world, id, Skull::None);
+}
+
+/// `attacker` hit `target` (C++ `Player::onAttackedCreature`), itself or
+/// through a summon.
+pub fn on_attack(world: &mut GameWorld, attacker: CreatureId, target: CreatureId) {
+    let attacker = match world.creatures.get(&attacker).and_then(|creature| creature.master) {
+        Some(master) if world.players.contains_key(&master) => master,
+        _ => attacker,
+    };
+    let Some(player) = world.players.get(&attacker) else {
+        return;
+    };
+    if flags_of(world, target).pvp_zone {
+        return;
+    }
+    if attacker == target {
+        enter_fight(world, attacker, false);
+        return;
+    }
+    if player.has_flag(FLAG_NOT_GAIN_IN_FIGHT) {
+        return;
+    }
+    if let Some(victim) = world.players.get(&target) {
+        let friends = is_partner(player, victim) || is_guild_mate(player, victim);
+        if !friends {
+            attack_player(world, attacker, target);
         }
-        CombatError::TargetInProtectionZone => {
-            "You may not attack a person in a protection zone."
+    }
+    enter_fight(world, attacker, false);
+}
+
+fn attack_player(world: &mut GameWorld, attacker: CreatureId, target: CreatureId) {
+    let hardcore = WorldType::from_config() == WorldType::PvpEnforced;
+    let defends = skull_seen_by(world, attacker, target) == Skull::Yellow;
+    let at_war = are_at_war(world, attacker, target);
+    let fair = in_pvp_zone(world, attacker, target) || at_war;
+    let Some(victim) = world.players.get(&target) else {
+        return;
+    };
+    let (victim_id, victim_skull) = (victim.id, victim.skull);
+    let Some(player) = world.players.get(&attacker) else {
+        return;
+    };
+    let attacked_first = !victim.has_attacked(player);
+    let avenges = victim.has_killed(player.id);
+    let clean = player.skull == Skull::None as u8;
+    let lock = hardcore || !(clean && defends) && attacked_first;
+
+    let mut white = false;
+    if let Some(player) = world.players.get_mut(&attacker) {
+        player.pz_locked |= lock;
+        if clean && defends {
+            player.add_attacked(victim_id);
+        } else if attacked_first && !fair {
+            player.add_attacked(victim_id);
+            white = clean && victim_skull == Skull::None as u8 && !avenges;
         }
-        CombatError::TargetInNoPvpZone => {
-            "You may not attack a person in a non-PvP zone."
-        }
-        CombatError::SecureModeEnabled => {
-            "Turn off Secure Mode if you really want to attack unmarked players."
-        }
-        CombatError::TargetUnderProtection => {
-            "You may not attack this player."
-        }
-        CombatError::CannotAttackPartyMember => {
-            "You may not attack this player."
-        }
-        CombatError::CannotAttackGuildMember => {
-            "You may not attack this player."
-        }
-        CombatError::TargetNotReachable => {
-            "You can not throw there."
-        }
-        CombatError::CannotAttack => {
-            "You may not attack this creature."
-        }
+    }
+    if white {
+        set_skull(world, attacker, Skull::White);
+    } else {
+        send_skull(world, target, attacker);
     }
 }
 
-/// Check if two players are in opposing guilds that have an active war.
-/// When in guild war, PZ restrictions and secure mode are bypassed.
-///
-/// Storage-based fallback path. Mantida por compat com Lua scripts legados
-/// (que setam storage 60000+guild_id). Para checagem autoritativa, prefira
-/// `are_players_in_guild_war_via_guilds` que consulta `Guild.active_wars`
-/// (carregado de `guild_wars` via `load_guilds`).
-pub fn are_players_in_guild_war(a: &Player, b: &Player) -> bool {
-    match (a.guild_id, b.guild_id) {
-        (Some(a_guild), Some(b_guild)) if a_guild != b_guild => {
-            // Players have war_enemy_guild set by Lua/guild system
-            a.get_storage(60000 + b_guild as i32) > 0 || b.get_storage(60000 + a_guild as i32) > 0
-        }
+/// The player took a hit, blocked or not.
+pub fn on_attacked(world: &mut GameWorld, target: CreatureId) {
+    enter_fight(world, target, false);
+}
+
+// ── Skulls ───────────────────────────────────────────────────────────────────
+
+pub(crate) fn is_partner(a: &Player, b: &Player) -> bool {
+    a.creature_id != b.creature_id && a.party_id.is_some() && a.party_id == b.party_id
+}
+
+fn is_guild_mate(a: &Player, b: &Player) -> bool {
+    a.guild_id.is_some() && a.guild_id == b.guild_id
+}
+
+/// The guilds of both players are at war with each other.
+pub fn are_at_war(world: &GameWorld, a: CreatureId, b: CreatureId) -> bool {
+    match (world.players.get(&a), world.players.get(&b)) {
+        (Some(a), Some(b)) => match (a.guild_id, b.guild_id) {
+            (Some(a), Some(b)) => a != b && world.guild_system.are_guilds_at_war(a, b),
+            _ => false,
+        },
         _ => false,
     }
 }
 
-/// Variante autoritativa: consulta `GuildSystem.active_wars` primeiro
-/// (state real do banco em `guild_wars`), com fallback ao storage para
-/// compatibilidade com Lua scripts legados que setem 60000+guild_id.
-pub fn are_players_in_guild_war_via_guilds(a: &Player, b: &Player, guilds: &GuildSystem) -> bool {
-    match (a.guild_id, b.guild_id) {
-        (Some(a_guild), Some(b_guild)) if a_guild != b_guild => {
-            if guilds.are_guilds_at_war(a_guild, b_guild) {
-                return true;
+/// Skull of `id` on the screen of `viewer` (C++ `Player::getSkullClient`).
+pub fn skull_seen_by(world: &GameWorld, viewer: CreatureId, id: CreatureId) -> Skull {
+    let Some(creature) = world.creatures.get(&id) else {
+        return Skull::None;
+    };
+    let (Some(watching), Some(player)) = (world.players.get(&viewer), world.players.get(&id)) else {
+        return creature.skull;
+    };
+    if WorldType::from_config() != WorldType::Pvp || player.has_flag(FLAG_NOT_GAIN_IN_FIGHT) {
+        return Skull::None;
+    }
+    if creature.skull != Skull::None {
+        return creature.skull;
+    }
+    let killer = match viewer == id {
+        true => player.has_unavenged_kill(),
+        false => player.has_killed(watching.id),
+    };
+    if killer {
+        Skull::Orange
+    } else if player.has_attacked(watching) {
+        Skull::Yellow
+    } else if is_partner(watching, player) {
+        Skull::Green
+    } else {
+        Skull::None
+    }
+}
+
+/// Change the skull and show it to everybody around.
+pub fn set_skull(world: &mut GameWorld, id: CreatureId, skull: Skull) {
+    let Some(creature) = world.creatures.get_mut(&id) else {
+        return;
+    };
+    creature.skull = skull;
+    let position = creature.position;
+    if let Some(player) = world.players.get_mut(&id) {
+        player.skull = skull as u8;
+    }
+    for viewer in world.spatial.get_in_range(&position, 9, 7) {
+        send_skull(world, viewer, id);
+    }
+}
+
+pub fn send_skull(world: &GameWorld, viewer: CreatureId, id: CreatureId) {
+    if world.player_senders.contains_key(&viewer) {
+        let skull = skull_seen_by(world, viewer, id) as u8;
+        world.send_to_player(viewer, WorldToPlayerMessage::CreatureSkull { creature_id: id, skull });
+    }
+}
+
+/// `killer` finished or helped to kill the player `target`. Returns whether it
+/// was murder (C++ `Player::onKilledPlayer`).
+pub fn on_killed_player(
+    world: &mut GameWorld,
+    killer: CreatureId,
+    target: CreatureId,
+    last_hit: bool,
+) -> bool {
+    let at_war = are_at_war(world, killer, target);
+    let fair = in_pvp_zone(world, killer, target);
+    let in_arena = flags_of(world, target).pvp_zone;
+    let (Some(player), Some(victim)) = (world.players.get(&killer), world.players.get(&target))
+    else {
+        return false;
+    };
+    let provoked = !player.has_attacked(victim) || victim.has_attacked(player);
+    if in_arena
+        || fair
+        || provoked
+        || killer == target
+        || player.has_flag(FLAG_NOT_GAIN_IN_FIGHT)
+        || is_partner(player, victim)
+        || is_guild_mate(player, victim)
+    {
+        return false;
+    }
+
+    let player_id = player.id;
+    let (victim_id, victim_name) = (victim.id, victim.name.clone());
+    let mut murder = false;
+    if victim.has_killed(player_id) {
+        if let Some(victim) = world.players.get_mut(&target) {
+            let kill = victim
+                .combat
+                .kills
+                .iter_mut()
+                .find(|kill| kill.target == player_id && kill.unavenged);
+            if let Some(kill) = kill {
+                kill.unavenged = false;
             }
-            // Fallback storage (Lua compat)
-            a.get_storage(60000 + b_guild as i32) > 0 || b.get_storage(60000 + a_guild as i32) > 0
         }
-        _ => false,
+        if let Some(player) = world.players.get_mut(&killer) {
+            player.combat.attacked.remove(&victim_id);
+        }
+    } else if victim.skull == Skull::None as u8 && !at_war {
+        murder = true;
+        add_unjustified_kill(world, killer, victim_id, &victim_name);
+    }
+
+    let fighting = world
+        .creatures
+        .get(&killer)
+        .is_some_and(|creature| creature.has_active_condition(ConditionType::InFight));
+    if last_hit && fighting {
+        enter_fight_for(world, killer, true, crate::config::get_integer("whiteSkullTime"));
+    }
+    murder
+}
+
+fn add_unjustified_kill(world: &mut GameWorld, killer: CreatureId, victim: u32, name: &str) {
+    const MESSAGE_EVENT_ADVANCE: u8 = 19;
+    const DAY: u64 = 24 * 60 * 60;
+    let Some(player) = world.players.get_mut(&killer) else {
+        return;
+    };
+    if player.has_flag(FLAG_NOT_GAIN_UNJUSTIFIED)
+        || WorldType::from_config() == WorldType::PvpEnforced
+    {
+        return;
+    }
+    let kill = UnjustifiedKill { target: victim, time: now_ms() / 1000, unavenged: true };
+    player.combat.kills.push(kill);
+    let limits = ["dayKillsToRedSkull", "weekKillsToRedSkull", "monthKillsToRedSkull"]
+        .map(crate::config::get_integer);
+    let skull = skull_for_kills(player.kill_counts(), limits);
+    let already_black = player.skull == Skull::Black as u8;
+    if let Some(skull) = skull.filter(|_| !already_black) {
+        let days = if skull == Skull::Black { "blackSkullDuration" } else { "redSkullDuration" };
+        player.skull_time = crate::config::get_unsigned(days) * DAY;
+        set_skull(world, killer, skull);
+    }
+    world.send_to_player(
+        killer,
+        WorldToPlayerMessage::TextMessage {
+            text: format!("Warning! The murder of {name} was not justified."),
+            message_type: MESSAGE_EVENT_ADVANCE,
+        },
+    );
+    world.send_unjustified_points(killer);
+}
+
+/// Red skull at the limit of any period and black at twice as much.
+fn skull_for_kills(kills: (i64, i64, i64), limits: [i64; 3]) -> Option<Skull> {
+    let reached = |times: i64| {
+        [kills.0, kills.1, kills.2].into_iter().zip(limits).any(|(kills, limit)| kills >= limit * times)
+    };
+    if reached(2) {
+        Some(Skull::Black)
+    } else if reached(1) {
+        Some(Skull::Red)
+    } else {
+        None
     }
 }
 
-/// Determine skull color for attacker after hitting target.
-/// Returns the new skull type (0=none, 3=white, 4=red, 5=black).
-pub fn get_skull_after_attack(attacker: &Player, target: &Player) -> u8 {
-    // If target already has a skull, attacker doesn't get one
-    if target.skull > 0 {
-        return attacker.skull;
+/// Count the skull down, only online; it ends outside of fights.
+pub fn check_skull_time(world: &mut GameWorld, id: CreatureId, elapsed_seconds: u64) {
+    let fighting = world
+        .creatures
+        .get(&id)
+        .is_some_and(|creature| creature.has_active_condition(ConditionType::InFight));
+    let Some(player) = world.players.get_mut(&id) else {
+        return;
+    };
+    player.skull_time = player.skull_time.saturating_sub(elapsed_seconds);
+    let lasting = player.skull == Skull::Red as u8 || player.skull == Skull::Black as u8;
+    if lasting && player.skull_time == 0 && !fighting {
+        set_skull(world, id, Skull::None);
     }
-
-    // If attacker already has a skull, keep it
-    if attacker.skull >= 4 {
-        return attacker.skull; // red/black stays
-    }
-
-    // Attacking an innocent player gives white skull
-    3 // White skull
 }
 
-// ── Sessao 35c: testes unitarios ────────────────────────────────────────
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::creatures::creature::Creature;
-    use crate::creatures::player::player::Player;
+    use crate::creatures::monster::monster::Monster;
     use crate::enums::creature::CreatureType;
-    use crate::utils::definitions::Position;
     use crate::world::tile::Tile;
 
-    fn make_player(id: u32, level: u32) -> Player {
-        let mut p = Player::new(id as crate::utils::definitions::CreatureId, 1);
-        p.level = level;
-        p
+    const KILLER: CreatureId = 1;
+    const VICTIM: CreatureId = 2;
+
+    fn place(world: &mut GameWorld, id: CreatureId, x: u16, kind: CreatureType) {
+        let mut creature = Creature::new(id, format!("c{id}"), kind);
+        creature.position = Position::new(x, 100, 7);
+        creature.health = 100;
+        creature.health_max = 100;
+        world.map.write().set_tile(Tile::new(creature.position));
+        world.creatures.insert(id, creature);
     }
 
-    fn make_creature(id: u32, ct: CreatureType) -> Creature {
-        Creature::new(id as crate::utils::definitions::CreatureId, "test".into(), ct)
+    fn duel() -> GameWorld {
+        let mut world = GameWorld::default();
+        for (id, x) in [(KILLER, 100), (VICTIM, 101)] {
+            place(&mut world, id, x, CreatureType::Player);
+            let mut player = Player::new(id, 1);
+            player.id = 1000 + id;
+            player.level = 200;
+            player.secure_mode = false;
+            world.players.insert(id, player);
+        }
+        world
     }
 
-    fn make_tile(pz: bool, no_pvp: bool) -> Tile {
-        let mut t = Tile::new(Position::new(100, 100, 7));
-        t.flags.protection_zone = pz;
-        t.flags.no_pvp_zone = no_pvp;
-        t
-    }
-
-    #[test]
-    fn test_pz_blocks_aggressive_tile_combat() {
-        let pz = make_tile(true, false);
-        let r = can_do_combat_tile(Some(&pz), true);
-        assert_eq!(r, Err(CombatError::ActionNotPermittedInProtectionZone));
-    }
-
-    #[test]
-    fn test_pz_allows_non_aggressive_tile_combat() {
-        let pz = make_tile(true, false);
-        // Non-aggressive (heal area) sempre passa
-        assert!(can_do_combat_tile(Some(&pz), false).is_ok());
-        assert!(can_do_combat_tile(None, false).is_ok());
-        assert!(can_do_combat_tile(None, true).is_ok());
-    }
-
-    #[test]
-    fn test_cannot_attack_self() {
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(1, CreatureType::Player);
-        let r = can_do_combat_creature(&attacker, None, &target, None, None, None);
-        assert_eq!(r, Err(CombatError::CannotAttack));
-    }
-
-    #[test]
-    fn test_secure_mode_blocks_unmarked_target() {
-        let mut a_player = make_player(1, 100);
-        let t_player = make_player(2, 100);
-        a_player.secure_mode = true;
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            None,
-            None,
-        );
-        assert_eq!(r, Err(CombatError::SecureModeEnabled));
-    }
-
-    #[test]
-    fn test_secure_mode_allows_skulled_target() {
-        let mut a_player = make_player(1, 100);
-        let mut t_player = make_player(2, 100);
-        a_player.secure_mode = true;
-        t_player.skull = 4; // red skull
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            None,
-            None,
-        );
-        assert!(r.is_ok());
-    }
-
-    #[test]
-    fn test_protection_level_blocks_low_level_target() {
-        let a_player = make_player(1, 100);
-        let t_player = make_player(2, 30); // Below PROTECTION_LEVEL
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            None,
-            None,
-        );
-        assert_eq!(r, Err(CombatError::TargetUnderProtection));
-    }
-
-    #[test]
-    fn test_protection_level_blocks_low_level_attacker() {
-        let a_player = make_player(1, 30); // Below
-        let t_player = make_player(2, 100);
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            None,
-            None,
-        );
-        assert_eq!(r, Err(CombatError::TargetUnderProtection));
-    }
-
-    #[test]
-    fn test_cannot_attack_party_member() {
-        let mut a_player = make_player(1, 100);
-        let mut t_player = make_player(2, 100);
-        a_player.party_id = Some(7);
-        t_player.party_id = Some(7);
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            None,
-            None,
-        );
-        assert_eq!(r, Err(CombatError::CannotAttackPartyMember));
-    }
-
-    #[test]
-    fn test_cannot_attack_guild_member() {
-        let mut a_player = make_player(1, 100);
-        let mut t_player = make_player(2, 100);
-        a_player.guild_id = Some(42);
-        t_player.guild_id = Some(42);
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            None,
-            None,
-        );
-        assert_eq!(r, Err(CombatError::CannotAttackGuildMember));
-    }
-
-    #[test]
-    fn test_no_pvp_zone_blocks_pvp() {
-        let a_player = make_player(1, 100);
-        let t_player = make_player(2, 100);
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let no_pvp = make_tile(false, true);
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            None,
-            Some(&no_pvp),
-        );
-        assert_eq!(r, Err(CombatError::TargetInNoPvpZone));
-    }
-
-    #[test]
-    fn test_summon_cannot_attack_master() {
-        let mut summon = make_creature(10, CreatureType::Monster);
-        summon.master = Some(5);
-        let target = make_creature(5, CreatureType::Player);
-        let r = can_do_combat_creature(&summon, None, &target, None, None, None);
-        assert_eq!(r, Err(CombatError::CannotAttack));
-    }
-
-    #[test]
-    fn test_summons_same_master_cannot_attack() {
-        let mut summon_a = make_creature(10, CreatureType::Monster);
-        let mut summon_b = make_creature(11, CreatureType::Monster);
-        summon_a.master = Some(5);
-        summon_b.master = Some(5);
-        let r = can_do_combat_creature(&summon_a, None, &summon_b, None, None, None);
-        assert_eq!(r, Err(CombatError::CannotAttack));
-    }
-
-    #[test]
-    fn test_player_in_pz_cannot_attack() {
-        let player = make_player(1, 100);
-        let pz = make_tile(true, false);
-        let r = can_player_attack(&player, Some(&pz));
-        assert_eq!(r, Err(CombatError::ActionNotPermittedInProtectionZone));
-    }
-
-    #[test]
-    fn test_player_outside_pz_can_attack() {
-        let player = make_player(1, 100);
-        let normal = make_tile(false, false);
-        assert!(can_player_attack(&player, Some(&normal)).is_ok());
-        assert!(can_player_attack(&player, None).is_ok());
-    }
-
-    #[test]
-    fn test_can_target_creature_self() {
-        let attacker = make_player(1, 100);
-        let attacker_c = make_creature(1, CreatureType::Player);
-        let target_c = make_creature(1, CreatureType::Player);
-        let r = can_target_creature(&attacker, &attacker_c, &target_c, None, None, None);
-        assert_eq!(r, Err(CombatError::CannotAttack));
-    }
-
-    #[test]
-    fn test_can_target_gm_bypasses_pz() {
-        let mut gm = make_player(1, 100);
-        gm.group_id = 3; // GM
-        let attacker_c = make_creature(1, CreatureType::Player);
-        let target_c = make_creature(2, CreatureType::Monster);
-        let pz = make_tile(true, false);
-        let r = can_target_creature(&gm, &attacker_c, &target_c, None, Some(&pz), None);
-        // GM (group_id >= 3) bypassa PZ check
-        assert!(r.is_ok());
-    }
-
-    #[test]
-    fn test_combat_error_messages_complete() {
-        // Garante que todos os errors tem mensagem
-        for err in [
-            CombatError::ActionNotPermittedInProtectionZone,
-            CombatError::TargetInProtectionZone,
-            CombatError::TargetInNoPvpZone,
-            CombatError::SecureModeEnabled,
-            CombatError::TargetUnderProtection,
-            CombatError::CannotAttackPartyMember,
-            CombatError::CannotAttackGuildMember,
-            CombatError::TargetNotReachable,
-            CombatError::CannotAttack,
-        ] {
-            let msg = combat_error_message(&err);
-            assert!(!msg.is_empty(), "msg vazia para {:?}", err);
+    fn zone(world: &GameWorld, x: u16, change: impl Fn(&mut TileFlags)) {
+        if let Some(tile) = world.map.write().get_tile_mut(&Position::new(x, 100, 7)) {
+            change(&mut tile.flags);
         }
     }
 
     #[test]
-    fn test_skull_attacker_keeps_red_skull() {
-        let mut attacker = make_player(1, 100);
-        let target = make_player(2, 100);
-        attacker.skull = 4; // red
-        let new_skull = get_skull_after_attack(&attacker, &target);
-        assert_eq!(new_skull, 4);
-    }
+    fn a_player_marks_another_unless_a_zone_or_level_protects_them() {
+        let mut world = duel();
+        assert_eq!(can_target_creature(&world, KILLER, VICTIM), Ok(()));
+        assert_eq!(can_target_creature(&world, KILLER, KILLER), Err(CombatError::Player));
 
-    #[test]
-    fn test_skull_attacking_innocent_gives_white() {
-        let attacker = make_player(1, 100);
-        let target = make_player(2, 100);
-        // attacker.skull = 0, target.skull = 0 → returns white (3)
-        let new_skull = get_skull_after_attack(&attacker, &target);
-        assert_eq!(new_skull, 3);
-    }
-
-    #[test]
-    fn test_skull_attacking_skulled_target_no_change() {
-        let attacker = make_player(1, 100);
-        let mut target = make_player(2, 100);
-        target.skull = 3; // white
-        let new_skull = get_skull_after_attack(&attacker, &target);
-        assert_eq!(new_skull, 0); // attacker keeps original (none)
-    }
-
-    #[test]
-    fn test_guild_war_no_storage_returns_false() {
-        let mut a = make_player(1, 100);
-        let mut b = make_player(2, 100);
-        a.guild_id = Some(1);
-        b.guild_id = Some(2);
-        // Sem storage de guerra
-        assert!(!are_players_in_guild_war(&a, &b));
-    }
-
-    fn make_pvp_tile() -> Tile {
-        let mut t = Tile::new(Position::new(100, 100, 7));
-        t.flags.pvp_zone = true;
-        t
-    }
-
-    #[test]
-    fn test_pvp_zone_bypasses_secure_mode() {
-        // Both attacker + target on PvP-zone tiles → secure-mode is bypassed.
-        let mut a_player = make_player(1, 100);
-        let t_player = make_player(2, 100);
-        a_player.secure_mode = true;
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let pvp_a = make_pvp_tile();
-        let pvp_t = make_pvp_tile();
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            Some(&pvp_a),
-            Some(&pvp_t),
+        zone(&world, 101, |flags| flags.protection_zone = true);
+        assert_eq!(can_target_creature(&world, KILLER, VICTIM), Err(CombatError::ProtectionZone));
+        zone(&world, 101, |flags| flags.protection_zone = false);
+        zone(&world, 101, |flags| flags.no_pvp_zone = true);
+        assert_eq!(
+            can_target_creature(&world, KILLER, VICTIM),
+            Err(CombatError::PersonInProtectionZone)
         );
-        assert!(r.is_ok(), "PvP zone must bypass secure-mode");
+        zone(&world, 101, |flags| flags.no_pvp_zone = false);
+
+        world.players.get_mut(&VICTIM).expect("victim").level = 1;
+        let protected = crate::config::get_integer("protectionLevel") > 1;
+        assert_eq!(can_target_creature(&world, KILLER, VICTIM).is_err(), protected);
     }
 
     #[test]
-    fn test_pvp_zone_bypasses_protection_level() {
-        let a_player = make_player(1, 30); // below protection
-        let t_player = make_player(2, 100);
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let pvp_a = make_pvp_tile();
-        let pvp_t = make_pvp_tile();
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            Some(&pvp_a),
-            Some(&pvp_t),
-        );
-        assert!(r.is_ok(), "PvP zone must bypass protection level");
+    fn secure_mode_stops_attacks_on_unmarked_players_only() {
+        let mut world = duel();
+        world.players.get_mut(&KILLER).expect("killer").secure_mode = true;
+        assert_eq!(can_target_creature(&world, KILLER, VICTIM), Err(CombatError::SecureMode));
+        world.creatures.get_mut(&VICTIM).expect("victim").skull = Skull::White;
+        assert_eq!(can_target_creature(&world, KILLER, VICTIM), Ok(()));
     }
 
     #[test]
-    fn test_only_one_side_in_pvp_zone_does_not_bypass() {
-        // C++ isInPvpZone requires BOTH tiles flagged. One-sided = no bypass.
-        let mut a_player = make_player(1, 100);
-        let t_player = make_player(2, 100);
-        a_player.secure_mode = true;
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let pvp_a = make_pvp_tile();
-        let normal_t = make_tile(false, false);
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            Some(&pvp_a),
-            Some(&normal_t),
-        );
-        assert_eq!(r, Err(CombatError::SecureModeEnabled));
+    fn wild_monsters_do_not_fight_each_other() {
+        let mut world = GameWorld::default();
+        for (id, x) in [(10, 100), (11, 101)] {
+            place(&mut world, id, x, CreatureType::Monster);
+            world.monsters.insert(id, Monster::new(id, "Rat".into()));
+        }
+        assert_eq!(can_do_combat_creature(&world, 10, 11, true), Err(CombatError::Creature));
+        assert_eq!(can_do_combat_creature(&world, 10, 11, false), Ok(()));
     }
 
     #[test]
-    fn test_black_skull_cannot_attack_unmarked() {
-        // C++ isProtected: SKULL_BLACK + skullClient(target)==NONE → protected.
-        let mut a_player = make_player(1, 100);
-        let t_player = make_player(2, 100);
-        a_player.skull = 5; // black
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            None,
-            None,
-        );
-        assert_eq!(r, Err(CombatError::TargetUnderProtection));
+    fn attacking_first_gives_a_white_skull_and_defending_a_yellow_one() {
+        let mut world = duel();
+        on_attack(&mut world, KILLER, VICTIM);
+        let killer = &world.players[&KILLER];
+        assert!(killer.pz_locked);
+        assert_eq!(killer.skull, Skull::White as u8);
+        assert!(world.creatures[&KILLER].has_active_condition(ConditionType::InFight));
+
+        on_attack(&mut world, VICTIM, KILLER);
+        assert_eq!(world.players[&VICTIM].skull, Skull::None as u8);
+        assert!(!world.players[&VICTIM].pz_locked);
+
+        leave_fight(&mut world, KILLER);
+        assert_eq!(world.players[&KILLER].skull, Skull::None as u8);
+        assert!(!world.players[&KILLER].pz_locked);
     }
 
     #[test]
-    fn test_black_skull_can_attack_skulled_target() {
-        // Black-skull attacker vs already-skulled target is allowed.
-        let mut a_player = make_player(1, 100);
-        let mut t_player = make_player(2, 100);
-        a_player.skull = 5;
-        t_player.skull = 4; // red
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(
-            &attacker,
-            Some(&a_player),
-            &target,
-            Some(&t_player),
-            None,
-            None,
-        );
-        assert!(r.is_ok());
+    fn party_members_hit_each_other_without_a_skull() {
+        let mut world = duel();
+        for id in [KILLER, VICTIM] {
+            world.players.get_mut(&id).expect("player").party_id = Some(5);
+        }
+        on_attack(&mut world, KILLER, VICTIM);
+        assert_eq!(world.players[&KILLER].skull, Skull::None as u8);
+        assert_eq!(skull_seen_by(&world, KILLER, VICTIM), Skull::Green);
     }
 
     #[test]
-    fn test_can_target_pvp_zone_bypasses_secure_mode() {
-        let mut attacker = make_player(1, 100);
-        let t_player = make_player(2, 100);
-        attacker.secure_mode = true;
-        let attacker_c = make_creature(1, CreatureType::Player);
-        let target_c = make_creature(2, CreatureType::Player);
-        let pvp_a = make_pvp_tile();
-        let pvp_t = make_pvp_tile();
-        let r = can_target_creature(
-            &attacker,
-            &attacker_c,
-            &target_c,
-            Some(&t_player),
-            Some(&pvp_a),
-            Some(&pvp_t),
-        );
-        assert!(r.is_ok());
+    fn murder_is_remembered_until_avenged() {
+        let mut world = duel();
+        on_attack(&mut world, KILLER, VICTIM);
+        assert!(on_killed_player(&mut world, KILLER, VICTIM, true));
+        assert!(world.players[&KILLER].has_killed(1000 + VICTIM));
+
+        leave_fight(&mut world, KILLER);
+        assert_eq!(skull_seen_by(&world, VICTIM, KILLER), Skull::Orange);
+        on_attack(&mut world, VICTIM, KILLER);
+        assert_eq!(world.players[&VICTIM].skull, Skull::None as u8);
+        assert!(!on_killed_player(&mut world, VICTIM, KILLER, true));
+        assert!(!world.players[&KILLER].has_killed(1000 + VICTIM));
     }
 
     #[test]
-    fn test_guild_war_same_guild_no_war() {
-        let mut a = make_player(1, 100);
-        let mut b = make_player(2, 100);
-        a.guild_id = Some(5);
-        b.guild_id = Some(5);
-        // Mesma guild = sem guerra
-        assert!(!are_players_in_guild_war(&a, &b));
-    }
-
-    // ── Fase 9s: cobertura adicional ─────────────────────────────────────
-
-    #[test]
-    fn test_pz_attacker_monster_does_not_block() {
-        // attacker_tile.pz=true mas attacker eh monstro → bloqueio do
-        // attacker_tile NAO se aplica (so checa is_player()).
-        let pz = make_tile(true, false);
-        let attacker = make_creature(10, CreatureType::Monster);
-        let target = make_creature(20, CreatureType::Monster);
-        let r = can_do_combat_creature(
-            &attacker,
-            None,
-            &target,
-            None,
-            Some(&pz), // attacker em pz mas eh monster
-            None,
-        );
-        // Como attacker nao eh player, attacker_tile.pz nao bloqueia
-        assert!(r.is_ok());
+    fn kills_turn_the_skull_red_and_then_black() {
+        let limits = [3, 5, 10];
+        assert_eq!(skull_for_kills((2, 4, 9), limits), None);
+        assert_eq!(skull_for_kills((3, 3, 3), limits), Some(Skull::Red));
+        assert_eq!(skull_for_kills((2, 4, 10), limits), Some(Skull::Red));
+        assert_eq!(skull_for_kills((1, 10, 10), limits), Some(Skull::Black));
     }
 
     #[test]
-    fn test_pz_target_blocked_when_player() {
-        let pz = make_tile(true, false);
-        let attacker = make_creature(1, CreatureType::Monster);
-        let target = make_creature(2, CreatureType::Player);
-        let target_player = make_player(2, 100);
-        let r = can_do_combat_creature(
-            &attacker, None, &target, Some(&target_player), None, Some(&pz),
-        );
-        assert_eq!(r, Err(CombatError::TargetInProtectionZone));
-    }
-
-    #[test]
-    fn test_no_pvp_zone_does_not_block_pve() {
-        let attacker = make_creature(1, CreatureType::Player);
-        let target = make_creature(2, CreatureType::Monster);
-        let attacker_player = make_player(1, 100);
-        let no_pvp = make_tile(false, true);
-        // No-pvp zone so afeta player vs player
-        let r = can_do_combat_creature(
-            &attacker, Some(&attacker_player), &target, None, None, Some(&no_pvp),
-        );
-        assert!(r.is_ok());
-    }
-
-    #[test]
-    fn test_can_target_pz_attacker_blocks_normal_player() {
-        let mut p = make_player(1, 100);
-        p.group_id = 1; // normal player
-        let attacker_c = make_creature(1, CreatureType::Player);
-        let target_c = make_creature(2, CreatureType::Monster);
-        let pz = make_tile(true, false);
-        let r = can_target_creature(&p, &attacker_c, &target_c, None, Some(&pz), None);
-        assert_eq!(r, Err(CombatError::ActionNotPermittedInProtectionZone));
-    }
-
-    #[test]
-    fn test_can_target_no_pvp_zone_player_target() {
-        let attacker = make_player(1, 100);
-        let attacker_c = make_creature(1, CreatureType::Player);
-        let target_c = make_creature(2, CreatureType::Player);
-        let target_p = make_player(2, 100);
-        let no_pvp = make_tile(false, true);
-        let r = can_target_creature(
-            &attacker, &attacker_c, &target_c, Some(&target_p), None, Some(&no_pvp),
-        );
-        assert_eq!(r, Err(CombatError::TargetInNoPvpZone));
-    }
-
-    #[test]
-    fn test_can_target_party_member_blocked() {
-        let mut a = make_player(1, 100);
-        let mut t = make_player(2, 100);
-        a.party_id = Some(99);
-        t.party_id = Some(99);
-        let ac = make_creature(1, CreatureType::Player);
-        let tc = make_creature(2, CreatureType::Player);
-        let r = can_target_creature(&a, &ac, &tc, Some(&t), None, None);
-        assert_eq!(r, Err(CombatError::CannotAttackPartyMember));
-    }
-
-    #[test]
-    fn test_can_target_guild_member_blocked() {
-        let mut a = make_player(1, 100);
-        let mut t = make_player(2, 100);
-        a.guild_id = Some(7);
-        t.guild_id = Some(7);
-        let ac = make_creature(1, CreatureType::Player);
-        let tc = make_creature(2, CreatureType::Player);
-        let r = can_target_creature(&a, &ac, &tc, Some(&t), None, None);
-        assert_eq!(r, Err(CombatError::CannotAttackGuildMember));
-    }
-
-    #[test]
-    fn test_skull_red_keeps_value_after_attack_innocent() {
-        let mut attacker = make_player(1, 100);
-        let target = make_player(2, 100);
-        attacker.skull = 4; // red
-        let new_skull = get_skull_after_attack(&attacker, &target);
-        assert_eq!(new_skull, 4); // red mantido
-    }
-
-    #[test]
-    fn test_skull_black_keeps_value_after_attack() {
-        let mut attacker = make_player(1, 100);
-        let target = make_player(2, 100);
-        attacker.skull = 5; // black
-        let new_skull = get_skull_after_attack(&attacker, &target);
-        assert_eq!(new_skull, 5);
-    }
-
-    #[test]
-    fn test_skull_white_does_not_promote_when_already_white() {
-        let mut attacker = make_player(1, 100);
-        let target = make_player(2, 100);
-        attacker.skull = 3; // white
-        // White ainda nao eh red/black → reentra a mesma logica do innocent
-        let new_skull = get_skull_after_attack(&attacker, &target);
-        assert_eq!(new_skull, 3); // recebe white novo
-    }
-
-    #[test]
-    fn test_protection_level_attacker_below_target_above() {
-        // Same as test_protection_level_blocks_low_level_attacker mas nivel
-        // limite exato (49 e 50)
-        let a = make_player(1, 49);
-        let t = make_player(2, 100);
-        let ac = make_creature(1, CreatureType::Player);
-        let tc = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(&ac, Some(&a), &tc, Some(&t), None, None);
-        assert_eq!(r, Err(CombatError::TargetUnderProtection));
-        // No nivel 50 nao bloqueia
-        let a2 = make_player(1, 50);
-        let r2 = can_do_combat_creature(&ac, Some(&a2), &tc, Some(&t), None, None);
-        assert!(r2.is_ok());
-    }
-
-    /// Sessao 58 fix: protection level NAO bypassado pelo skull do target.
-    /// C++ Combat::isProtected blocks low-level attack regardless of target skull.
-    /// Test renomeado para refletir new correct behavior.
-    #[test]
-    fn test_target_skulled_does_not_bypass_protection_level() {
-        let a = make_player(1, 100);
-        let mut t = make_player(2, 30); // baixo nivel
-        t.skull = 4; // red skull, mas isso NAO bypassa protection level
-        let ac = make_creature(1, CreatureType::Player);
-        let tc = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(&ac, Some(&a), &tc, Some(&t), None, None);
-        // Post-sessao 58: blocked because target nivel < PROTECTION_LEVEL
-        assert!(r.is_err());
-    }
-
-    #[test]
-    fn test_can_target_unattackable_creature_returns_cannotattack() {
-        let attacker = make_player(1, 100);
-        let attacker_c = make_creature(1, CreatureType::Player);
-        // Criatura nao atacavel (npc)
-        let mut npc_c = make_creature(2, CreatureType::Npc);
-        npc_c.set_attackable(false);
-        let r = can_target_creature(&attacker, &attacker_c, &npc_c, None, None, None);
-        assert!(matches!(r, Err(CombatError::CannotAttack) | Err(_)));
-    }
-
-    #[test]
-    fn test_combat_error_messages_distinct_text() {
-        // Mensagens de varios erros distintos devem realmente ser distintas
-        let pz_msg = combat_error_message(&CombatError::ActionNotPermittedInProtectionZone);
-        let secure_msg = combat_error_message(&CombatError::SecureModeEnabled);
-        let throw_msg = combat_error_message(&CombatError::TargetNotReachable);
-        assert_ne!(pz_msg, secure_msg);
-        assert_ne!(pz_msg, throw_msg);
-        assert_ne!(secure_msg, throw_msg);
-    }
-
-    #[test]
-    fn test_combat_error_pz_attacker_and_target_share_message() {
-        // C++ unifica a mensagem de "person in protection zone" para os 2 lados
-        let a = combat_error_message(&CombatError::ActionNotPermittedInProtectionZone);
-        let b = combat_error_message(&CombatError::TargetInProtectionZone);
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn test_attacker_can_attack_when_target_player_missing() {
-        // Caso defensivo: attacker_player=Some, target_player=None (target eh
-        // monster mas attacker eh player)
-        let a = make_player(1, 100);
-        let ac = make_creature(1, CreatureType::Player);
-        let tc = make_creature(2, CreatureType::Monster);
-        let r = can_do_combat_creature(&ac, Some(&a), &tc, None, None, None);
-        assert!(r.is_ok());
-    }
-
-    #[test]
-    fn test_summon_attacks_unrelated_creature_ok() {
-        // Summon ataca creature que nao eh master nem irmao
-        let mut summon = make_creature(10, CreatureType::Monster);
-        summon.master = Some(5);
-        let target = make_creature(99, CreatureType::Monster);
-        let r = can_do_combat_creature(&summon, None, &target, None, None, None);
-        assert!(r.is_ok());
-    }
-
-    #[test]
-    fn test_pz_transition_check_via_can_player_attack() {
-        let p = make_player(1, 100);
-        // Em PZ → bloqueia
-        let pz = make_tile(true, false);
-        assert!(can_player_attack(&p, Some(&pz)).is_err());
-        // Sem tile (None) → libera
-        assert!(can_player_attack(&p, None).is_ok());
-    }
-
-    #[test]
-    fn test_guild_war_with_storage_returns_true() {
-        let mut a = make_player(1, 100);
-        let mut b = make_player(2, 100);
-        a.guild_id = Some(10);
-        b.guild_id = Some(20);
-        // Storage de guerra: a tem flag 60020 > 0
-        a.set_storage(60000 + 20, 1);
-        assert!(are_players_in_guild_war(&a, &b));
-    }
-
-    #[test]
-    fn test_secure_mode_bypassed_by_guild_war() {
-        let mut a = make_player(1, 100);
-        let mut t = make_player(2, 100);
-        a.secure_mode = true;
-        a.guild_id = Some(10);
-        t.guild_id = Some(20);
-        // Storage de guerra
-        a.set_storage(60000 + 20, 1);
-        let ac = make_creature(1, CreatureType::Player);
-        let tc = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(&ac, Some(&a), &tc, Some(&t), None, None);
-        // Em guild war, secure mode eh bypassed (mas party/guild same-id checks
-        // ainda aplicam — diferentes guilds aqui, OK)
-        assert!(r.is_ok(), "guild war deveria bypassar secure_mode: {:?}", r);
-    }
-
-    #[test]
-    fn test_protection_level_bypassed_by_guild_war() {
-        let mut a = make_player(1, 100);
-        let mut t = make_player(2, 30);
-        a.guild_id = Some(10);
-        t.guild_id = Some(20);
-        a.set_storage(60000 + 20, 1);
-        let ac = make_creature(1, CreatureType::Player);
-        let tc = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(&ac, Some(&a), &tc, Some(&t), None, None);
-        assert!(r.is_ok(), "guild war deveria bypassar protection level");
-    }
-
-    #[test]
-    fn test_party_member_blocked_even_in_guild_war() {
-        // Mesmo em guild war, party members nao podem se atacar
-        let mut a = make_player(1, 100);
-        let mut t = make_player(2, 100);
-        a.guild_id = Some(10);
-        t.guild_id = Some(20);
-        a.party_id = Some(33);
-        t.party_id = Some(33);
-        a.set_storage(60000 + 20, 1);
-        let ac = make_creature(1, CreatureType::Player);
-        let tc = make_creature(2, CreatureType::Player);
-        let r = can_do_combat_creature(&ac, Some(&a), &tc, Some(&t), None, None);
-        assert_eq!(r, Err(CombatError::CannotAttackPartyMember));
-    }
-
-    /// Sessao 58 fix: skull NAO bypassa protection level em can_target.
-    /// Test renomeado.
-    #[test]
-    fn test_can_target_skulled_low_level_blocked() {
-        let attacker = make_player(1, 100);
-        let mut t = make_player(2, 30); // abaixo do PROTECTION_LEVEL
-        t.skull = 3;
-        let ac = make_creature(1, CreatureType::Player);
-        let tc = make_creature(2, CreatureType::Player);
-        let r = can_target_creature(&attacker, &ac, &tc, Some(&t), None, None);
-        // Post-sessao 58: blocked. Skull NAO mais bypass.
-        assert!(r.is_err());
-    }
-
-    #[test]
-    fn test_combat_error_clone_copy_eq() {
-        let a = CombatError::CannotAttack;
-        let b = a; // Copy
-        assert_eq!(a, b);
-        let c = a.clone();
-        assert_eq!(a, c);
-    }
-
-    #[test]
-    fn test_guild_war_only_one_side_storage_still_war() {
-        // Apenas B tem storage marking war contra A
-        let mut a = make_player(1, 100);
-        let mut b = make_player(2, 100);
-        a.guild_id = Some(10);
-        b.guild_id = Some(20);
-        b.set_storage(60000 + 10, 1); // B vê A como inimigo
-        assert!(are_players_in_guild_war(&a, &b));
-    }
-
-    // ── Bug #5: are_players_in_guild_war_via_guilds (autoritativo) ───────
-
-    #[test]
-    fn test_via_guilds_uses_active_wars_not_storage() {
-        let mut a = make_player(1, 100);
-        let b = make_player(2, 100);
-        a.guild_id = Some(10);
-        let mut b = b;
-        b.guild_id = Some(20);
-        // SEM storage
-        let mut sys = GuildSystem::default();
-        sys.create_guild(10, "A".into(), 1);
-        sys.create_guild(20, "B".into(), 2);
-        // Sem war ainda
-        assert!(!are_players_in_guild_war_via_guilds(&a, &b, &sys));
-        // Inserir war
-        sys.get_mut(10).unwrap().active_wars.push(20);
-        assert!(are_players_in_guild_war_via_guilds(&a, &b, &sys));
-    }
-
-    #[test]
-    fn test_via_guilds_falls_back_to_storage_compat() {
-        let mut a = make_player(1, 100);
-        let mut b = make_player(2, 100);
-        a.guild_id = Some(10);
-        b.guild_id = Some(20);
-        // GuildSystem sem war, mas storage marcado (compat Lua)
-        let sys = GuildSystem::default();
-        a.set_storage(60000 + 20, 1);
-        assert!(are_players_in_guild_war_via_guilds(&a, &b, &sys));
-    }
-
-    #[test]
-    fn test_via_guilds_same_guild_no_war() {
-        let mut a = make_player(1, 100);
-        let mut b = make_player(2, 100);
-        a.guild_id = Some(10);
-        b.guild_id = Some(10);
-        let mut sys = GuildSystem::default();
-        sys.create_guild(10, "A".into(), 1);
-        // Mesmo guild, mesmo com war marcada para outra guild, retorna false
-        sys.get_mut(10).unwrap().active_wars.push(20);
-        assert!(!are_players_in_guild_war_via_guilds(&a, &b, &sys));
-    }
-
-    #[test]
-    fn test_via_guilds_no_guild_returns_false() {
-        let a = make_player(1, 100);
-        let b = make_player(2, 100);
-        let sys = GuildSystem::default();
-        // Nenhum jogador tem guild
-        assert!(!are_players_in_guild_war_via_guilds(&a, &b, &sys));
+    fn skull_time_only_ends_out_of_a_fight() {
+        let mut world = duel();
+        set_skull(&mut world, KILLER, Skull::Red);
+        world.players.get_mut(&KILLER).expect("killer").skull_time = 10;
+        enter_fight(&mut world, KILLER, false);
+        check_skull_time(&mut world, KILLER, 20);
+        assert_eq!(world.players[&KILLER].skull, Skull::Red as u8);
+        world.remove_condition(KILLER, ConditionType::InFight);
+        check_skull_time(&mut world, KILLER, 1);
+        assert_eq!(world.players[&KILLER].skull, Skull::None as u8);
     }
 }

@@ -172,7 +172,6 @@ pub struct ServerMetrics {
     /// Tempo agregado de process_player_attack por tick.
     pub combat_player_hist: Histogram,
     /// Tempo agregado do path "simple creature attack" (else branch) por tick.
-    pub combat_simple_hist: Histogram,
     /// Numero de candidatos processados por tick (HashSet size).
     pub combat_candidates_hist: Histogram,
 
@@ -247,7 +246,6 @@ impl ServerMetrics {
             combat_snapshot_hist: Histogram::new(),
             combat_monster_hist: Histogram::new(),
             combat_player_hist: Histogram::new(),
-            combat_simple_hist: Histogram::new(),
             combat_candidates_hist: Histogram::new(),
             chase_mode_hist: Histogram::new(),
             autowalk_hist: Histogram::new(),
@@ -275,9 +273,6 @@ impl ServerMetrics {
     }
     pub fn record_combat_player(&self, us: u64) {
         self.combat_player_hist.record(us);
-    }
-    pub fn record_combat_simple(&self, us: u64) {
-        self.combat_simple_hist.record(us);
     }
     pub fn record_combat_candidates(&self, n: u64) {
         self.combat_candidates_hist.record(n);
@@ -529,7 +524,6 @@ impl ServerMetrics {
         tracing::info!(target: "open_tibia_rust::metrics", "[metrics] cb_snap     : {}", self.combat_snapshot_hist.snapshot_ms());
         tracing::info!(target: "open_tibia_rust::metrics", "[metrics] cb_monster  : {}", self.combat_monster_hist.snapshot_ms());
         tracing::info!(target: "open_tibia_rust::metrics", "[metrics] cb_player   : {}", self.combat_player_hist.snapshot_ms());
-        tracing::info!(target: "open_tibia_rust::metrics", "[metrics] cb_simple   : {}", self.combat_simple_hist.snapshot_ms());
         tracing::info!(target: "open_tibia_rust::metrics", "[metrics] cb_cands    : {}", self.combat_candidates_hist.snapshot_ms());
         tracing::info!(target: "open_tibia_rust::metrics", "[metrics] chase_mode  : {}", self.chase_mode_hist.snapshot_ms());
         tracing::info!(target: "open_tibia_rust::metrics", "[metrics] autowalk    : {}", self.autowalk_hist.snapshot_ms());
@@ -600,7 +594,6 @@ impl ServerMetrics {
         self.combat_snapshot_hist.reset();
         self.combat_monster_hist.reset();
         self.combat_player_hist.reset();
-        self.combat_simple_hist.reset();
         self.combat_candidates_hist.reset();
         self.chase_mode_hist.reset();
         self.autowalk_hist.reset();

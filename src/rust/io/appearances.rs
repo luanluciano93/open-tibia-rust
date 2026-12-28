@@ -6,23 +6,42 @@
 
 use anyhow::{Context, Result};
 use prost::Message;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use tracing::info;
+
+use crate::items::item_type::ItemType;
+use crate::protobuf::{Appearance, AppearanceFlags, HookType};
 
 /// Global appearance flags registry — keyed by client item ID.
 pub static APPEARANCE_FLAGS: OnceLock<HashMap<u16, AppearanceItemFlags>> = OnceLock::new();
 
-/// Global map de `clothes.slot` (corpo / body position) do appearances.dat,
-/// indexado por item id. Valores seguem o enum ClothSlot_t do C++:
-/// 1=head, 2=amulet, 3=backpack, 4=armor, 5=right-hand, 6=left-hand, 7=legs,
-/// 8=feet, 9=ring, 10=ammo. Usado por xml.rs para derivar slot_position
-/// quando items.xml nao especifica <attribute key="slotType">.
-///
-/// C++ equivalente: `items.cpp::loadFromProtobuf` linha ~168:
-///   it.slotPosition |= 1 << (appearanceFlags.clothes().slot() - 1);
-pub static APPEARANCE_CLOTHES_SLOT: OnceLock<HashMap<u16, u8>> = OnceLock::new();
+/// Magic effects and distance effects of the client.
+static EFFECTS: OnceLock<[HashSet<u16>; 2]> = OnceLock::new();
+
+/// C++ `Game::isMagicEffectRegistered` and `isDistanceEffectRegistered`.
+/// Without the client data nothing is refused.
+pub fn is_registered_effect(id: u16, distance: bool) -> bool {
+    EFFECTS.get().is_none_or(|effects| effects[usize::from(distance)].contains(&id))
+}
+
+/// C++ `ItemGroup_t`.
+pub const ITEM_GROUP_GROUND: u8 = 1;
+pub const ITEM_GROUP_CONTAINER: u8 = 2;
+const ITEM_GROUP_SPLASH: u8 = 3;
+const ITEM_GROUP_FLUID: u8 = 4;
+
+/// What the furniture is packed in.
+const ITEM_DECORATION_KIT: i32 = 23398;
+
+/// Item types as the client data describes them, until `items.xml` completes them.
+static CLIENT_ITEMS: Mutex<Option<HashMap<u16, ItemType>>> = Mutex::new(None);
+
+/// The types read by [`load_appearances`]; they are handed over once.
+pub(super) fn take_client_items() -> Option<HashMap<u16, ItemType>> {
+    CLIENT_ITEMS.lock().ok()?.take()
+}
 
 /// Minimal item flags from appearances.dat needed for protocol encoding.
 /// Cada flag corresponde a bytes extras que o AddItem precisa escrever.
@@ -42,6 +61,8 @@ pub struct AppearanceItemFlags {
     pub expire_stop: bool,  // needs decay_time u32 + brand_new u8
     pub clock_expire: bool, // needs decay_time u32 + brand_new u8
     pub is_podium: bool,    // show_off_socket — needs outfit+mount+dir+visible
+    /// The look goes to what is below it.
+    pub look_through: bool,
     pub is_wrap_kit: bool,  // wrapkit/decokit — needs unwrap_id u16
     // Tile stack ordering: items with these flags come BEFORE creatures
     pub clip: bool,   // topOrder 1 (borders, edges)
@@ -49,6 +70,8 @@ pub struct AppearanceItemFlags {
     pub top: bool,    // topOrder 3 (above all)
     /// `ItemTypes_t` of the market category, or container (4).
     pub kind: u8,
+    /// Proficiency tree of a weapon, 0 when it has none.
+    pub proficiency_id: u16,
 }
 
 impl AppearanceItemFlags {
@@ -68,21 +91,100 @@ pub fn is_item_on_top(id: u16) -> bool {
     get_appearance_flags(id).map_or(false, |f| f.is_always_on_top())
 }
 
+/// What the client data says of an item (C++ `Items::loadFromProtobuf`).
+fn client_item(id: u16, object: &Appearance, flags: &AppearanceFlags, kind: &AppearanceItemFlags) -> ItemType {
+    let text = |bytes: &Option<Vec<u8>>| {
+        bytes.as_deref().map(String::from_utf8_lossy).unwrap_or_default().into_owned()
+    };
+    let hook = flags.hook.as_ref().map(|hook| hook.direction());
+    let mut it = ItemType::new(id);
+    it.name = text(&object.name);
+    it.description = text(&object.description);
+    it.group = match kind {
+        AppearanceItemFlags { container: true, .. } => ITEM_GROUP_CONTAINER,
+        AppearanceItemFlags { bank: true, .. } => ITEM_GROUP_GROUND,
+        AppearanceItemFlags { fluid_container: true, .. } => ITEM_GROUP_FLUID,
+        AppearanceItemFlags { splash: true, .. } => ITEM_GROUP_SPLASH,
+        _ => 0,
+    };
+    it.xml_kind = kind.kind;
+    // Everything fits in the hands; the clothes have a slot too.
+    it.slot_position = ItemType::SLOTP_HAND;
+    if let Some(slot @ 1..=32) = flags.clothes.as_ref().and_then(|clothes| clothes.slot) {
+        it.slot_position |= 1 << (slot - 1);
+    }
+    if kind.container {
+        it.max_items = 8;
+    }
+    if let Some(bank) = &flags.bank {
+        it.speed = bank.waypoints.unwrap_or(0).min(i16::MAX as u32) as i16;
+    }
+    if let Some(market) = &flags.market {
+        it.ware_id = market.trade_as_object_id.unwrap_or(0) as u16;
+    }
+    if let Some(light) = &flags.light {
+        it.light_level = light.brightness.unwrap_or(0) as u8;
+        it.light_color = light.color.unwrap_or(0) as u8;
+    }
+    let upgrade = flags.upgradeclassification.as_ref();
+    it.upgrade_classification =
+        upgrade.and_then(|upgrade| upgrade.upgrade_classification).unwrap_or(0) as u8;
+    it.is_vertical = hook == Some(HookType::South);
+    it.is_horizontal = hook == Some(HookType::East);
+    it.flags.stackable = kind.stackable;
+    it.flags.container = kind.container;
+    it.flags.fluid = kind.fluid_container;
+    it.flags.splash = kind.splash;
+    it.flags.pickupable = kind.pickupable;
+    it.flags.hangable = kind.hangable;
+    it.flags.corpse = flags.corpse() || flags.player_corpse();
+    it.flags.has_height = flags.height.is_some();
+    it.flags.block_solid = flags.unpass();
+    it.flags.block_projectile = flags.unsight();
+    it.flags.block_path = flags.avoid();
+    it.flags.rotatable = flags.rotate();
+    it.flags.multi_use = flags.multiuse();
+    it.flags.moveable = !flags.unmove();
+    it.flags.readable = flags.write.is_some() || flags.write_once.is_some();
+    it.flags.show_count = true;
+    if flags.wrap() || flags.unwrap() {
+        it.flags.wrapable = true;
+        it.wrapable_to = ITEM_DECORATION_KIT;
+    }
+    it
+}
+
 /// Load appearances from protobuf .dat file.
 pub fn load_appearances(path: &Path) -> Result<usize> {
     let data = std::fs::read(path)
         .with_context(|| format!("Failed to read appearances file: {}", path.display()))?;
 
-    let appearances = crate::protobuf::Appearances::decode(&data[..])
+    let (flags, items) = read_appearances(&data)?;
+    let count = flags.len();
+    let _ = APPEARANCE_FLAGS.set(flags);
+    if let Ok(mut client_items) = CLIENT_ITEMS.lock() {
+        *client_items = Some(items);
+    }
+    Ok(count)
+}
+
+type Appearances = (HashMap<u16, AppearanceItemFlags>, HashMap<u16, ItemType>);
+
+pub(super) fn read_appearances(data: &[u8]) -> Result<Appearances> {
+    let appearances = crate::protobuf::Appearances::decode(data)
         .with_context(|| "Failed to decode appearances protobuf")?;
 
+    let ids = |all: &[Appearance]| all.iter().filter_map(|one| u16::try_from(one.id?).ok()).collect();
+    if !appearances.effect.is_empty() {
+        let _ = EFFECTS.set([ids(&appearances.effect), ids(&appearances.missile)]);
+    }
+
     let mut flags_map = HashMap::new();
-    let mut clothes_slot_map: HashMap<u16, u8> = HashMap::new();
+    let mut items = HashMap::new();
     let mut stackable_count = 0u32;
     let mut container_count = 0u32;
     let mut fluid_count = 0u32;
     let mut splash_count = 0u32;
-    let mut clothes_count = 0u32;
 
     for obj in &appearances.object {
         let id = match obj.id {
@@ -137,10 +239,16 @@ pub fn load_appearances(path: &Path) -> Result<usize> {
             clip: flags.clip.unwrap_or(false),
             bottom: flags.bottom.unwrap_or(false),
             top: flags.top.unwrap_or(false),
+            look_through: flags.ignore_look.unwrap_or(false),
             kind: flags
                 .market
                 .as_ref()
                 .map_or(4 * u8::from(is_container), |market| market.category.unwrap_or(0) as u8),
+            proficiency_id: flags
+                .proficiency
+                .as_ref()
+                .and_then(|proficiency| proficiency.proficiency_id)
+                .unwrap_or(0) as u16,
         };
 
         if item_flags.stackable {
@@ -156,29 +264,17 @@ pub fn load_appearances(path: &Path) -> Result<usize> {
             splash_count += 1;
         }
 
+        items.insert(id, client_item(id, obj, flags, &item_flags));
         flags_map.insert(id, item_flags);
-
-        // Capture clothes.slot (body position) — mapped to slot_position bitmask
-        // later in load_items_xml. Values 1..=10 match C++ ClothSlot_t enum.
-        if let Some(clothes) = &flags.clothes {
-            if let Some(slot) = clothes.slot {
-                if (1..=10).contains(&slot) {
-                    clothes_slot_map.insert(id, slot as u8);
-                    clothes_count += 1;
-                }
-            }
-        }
     }
 
     let count = flags_map.len();
     info!(
-        "Appearances: {} items (stackable={}, containers={}, fluid={}, splash={}, clothes={})",
-        count, stackable_count, container_count, fluid_count, splash_count, clothes_count
+        "Appearances: {} items (stackable={}, containers={}, fluid={}, splash={})",
+        count, stackable_count, container_count, fluid_count, splash_count
     );
 
-    let _ = APPEARANCE_FLAGS.set(flags_map);
-    let _ = APPEARANCE_CLOTHES_SLOT.set(clothes_slot_map);
-    Ok(count)
+    Ok((flags_map, items))
 }
 
 #[cfg(test)]
@@ -569,7 +665,6 @@ mod tests {
         // We don't force-init here (other tests may rely on production data),
         // but we verify the get() API is non-panicking when uninitialized.
         let _maybe = APPEARANCE_FLAGS.get();
-        let _maybe2 = APPEARANCE_CLOTHES_SLOT.get();
     }
 
     #[test]
@@ -591,12 +686,6 @@ mod tests {
         let sz = std::mem::size_of::<AppearanceItemFlags>();
         // 18 bools, allow generous padding up to 32 bytes.
         assert!(sz <= 32, "AppearanceItemFlags too large: {} bytes", sz);
-    }
-
-    #[test]
-    fn test_appearance_flags_align_invariant() {
-        // bool has align 1; struct should also have align 1.
-        assert_eq!(std::mem::align_of::<AppearanceItemFlags>(), 1);
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -669,13 +758,6 @@ mod tests {
         // regardless of whether or not it was initialized.
         let a = APPEARANCE_FLAGS.get();
         let b = APPEARANCE_FLAGS.get();
-        assert_eq!(a.is_some(), b.is_some());
-    }
-
-    #[test]
-    fn test_oncelock_clothes_slot_get_consistent() {
-        let a = APPEARANCE_CLOTHES_SLOT.get();
-        let b = APPEARANCE_CLOTHES_SLOT.get();
         assert_eq!(a.is_some(), b.is_some());
     }
 

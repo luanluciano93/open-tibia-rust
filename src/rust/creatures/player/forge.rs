@@ -1,910 +1,568 @@
-//! Forge system — item fusion, transfer, dust/slivers/cores.
+//! Rules of the exaltation forge: what may be fused or transferred, what it
+//! costs and what comes out.
 //!
-//! Maps to C++ `src/creatures/players/components/player_forge_history.hpp`.
+//! C++ side: `Player::forgeFuseItems`, `Player::forgeTransferItemTier`,
+//! `Player::registerForgeHistoryDescription`, `Player::getForgeItemFromId` and
+//! the item lists of `ProtocolGame::sendOpenForge`.
 
+use crate::creatures::player::carried::visit;
+use crate::creatures::player::Player;
 use crate::enums::item::ForgeAction;
+use crate::items::classification::{tier_prices, TierPrices};
+use crate::items::item::Item;
+use crate::items::item_type::{get_item_type, ItemType};
+use std::collections::BTreeMap;
 
-// ════════════════════════════════════════════════════════════════════════
-// Forge configuration constants
-// ────────────────────────────────────────────────────────────────────────
-// Mirrors values from `configmanager.cpp` in winter-update-2025:
-//   - forgeCostOneSliver  = 20  (FORGE_COST_ONE_SLIVER)
-//   - forgeSliverAmount   = 3   (FORGE_SLIVER_AMOUNT)
-//   - dustToSliverCost    = forgeCostOneSliver * forgeSliverAmount = 60
-//   - sliversGained       = forgeSliverAmount = 3
-//   - forgeCoreCost       = 50  (FORGE_CORE_COST, slivers per core)
-// See `Player::forgeResourceConversion` in player.cpp:11177.
-// ════════════════════════════════════════════════════════════════════════
+/// Only this classification has convergence and goes past its own number.
+const TOP_CLASSIFICATION: u8 = 4;
 
-/// Cost in dust per single sliver (C++ FORGE_COST_ONE_SLIVER, default 20).
-pub const FORGE_COST_ONE_SLIVER: u64 = 20;
-
-/// Number of slivers granted per dust→slivers conversion
-/// (C++ FORGE_SLIVER_AMOUNT, default 3).
-pub const FORGE_SLIVER_AMOUNT: u64 = 3;
-
-/// Total dust consumed per dust→slivers conversion (20 * 3 = 60).
-pub const FORGE_DUST_TO_SLIVERS_COST: u64 = FORGE_COST_ONE_SLIVER * FORGE_SLIVER_AMOUNT;
-
-/// Slivers consumed per slivers→core conversion (C++ FORGE_CORE_COST, default 50).
-pub const FORGE_CORE_COST: u64 = 50;
-
-/// Base success rate for fusion (C++ FORGE_BASE_SUCCESS_RATE, default 50%).
-pub const FORGE_FUSION_BASE_SUCCESS_PCT: u8 = 50;
-
-/// Tier penalty per tier above 1 (C++ implicit `(tier - 1) * 5`).
-pub const FORGE_FUSION_TIER_PENALTY_PCT: u8 = 5;
-
-/// Bonus to fusion success rate from spending one core
-/// (C++ `forge_config.lua` / Lua callbacks adds 15 points when use_core).
-pub const FORGE_FUSION_CORE_BONUS_PCT: u8 = 15;
-
-/// Forge dust/resource tracking.
 #[derive(Debug, Clone, Default)]
 pub struct PlayerForge {
     pub dust: u64,
     pub dust_limit: u64,
-    pub slivers: u64,
-    pub cores: u64,
-    pub history: Vec<ForgeHistoryEntry>,
+    /// Oldest first. Read from the database the first time it is needed.
+    pub history: Option<Vec<ForgeRecord>>,
+    pub window_sent_ms: u64,
 }
 
-/// Forge action history entry (C++ ForgeHistory).
-#[derive(Debug, Clone)]
-pub struct ForgeHistoryEntry {
-    pub id: u32,
+/// A line of the history window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeRecord {
     pub action: ForgeAction,
-    pub timestamp: u64,
     pub description: String,
+    pub created_at: u64,
     pub success: bool,
-    pub tier_from: u8,
-    pub tier_to: u8,
-    pub dust_cost: u64,
-    /// Gold cost of the operation.
-    pub gold_cost: u64,
-    /// Cores spent (for fusion with core).
-    pub cores_cost: u64,
-    /// Bonus level (C++ bonus field).
     pub bonus: u8,
-    /// Whether tier was lost on failure.
-    pub tier_loss: bool,
 }
 
-impl PlayerForge {
-    pub fn add_dust(&mut self, amount: u64) {
-        self.dust = (self.dust + amount).min(self.dust_limit);
-    }
+/// `id -> tier -> count`, in the order the packets send them.
+pub type TierCounts = BTreeMap<u16, BTreeMap<u8, u16>>;
 
-    pub fn remove_dust(&mut self, amount: u64) -> bool {
-        if self.dust >= amount {
-            self.dust -= amount;
-            true
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ForgeLists {
+    pub fusion: Vec<(u16, u8, u16)>,
+    /// One group for each body slot.
+    pub convergence_fusion: Vec<Vec<(u16, u8, u16)>>,
+    /// Donor, its tiers and the items that may receive one of them.
+    pub transfer: Vec<(u16, Vec<(u8, u16)>, Vec<(u16, u16)>)>,
+    pub convergence_transfer: Vec<(Vec<(u16, u8, u16)>, Vec<(u16, u16)>)>,
+}
+
+fn max_config_tier() -> u8 {
+    crate::config::get_unsigned("forgeMaxItemTier").min(u64::from(u8::MAX)) as u8
+}
+
+fn max_tier(classification: u8, config_tier: u8) -> u8 {
+    if classification == TOP_CLASSIFICATION { config_tier } else { classification }
+}
+
+/// Body slot for comparing two items: the weapons are one group, no matter
+/// how many hands they take.
+fn body_slot(it: &ItemType) -> u32 {
+    if it.is_two_handed() { ItemType::SLOTP_HAND } else { it.slot_position }
+}
+
+fn is_forgeable(item: &Item) -> bool {
+    !item.has_imbuements()
+}
+
+/// Whether two items of `tier` may be fused.
+pub fn fusion_allowed(first: &ItemType, second: &ItemType, tier: u8, convergence: bool) -> bool {
+    let classification = first.upgrade_classification;
+    if classification == 0 || tier >= max_tier(classification, max_config_tier()) {
+        return false;
+    }
+    if convergence {
+        classification == TOP_CLASSIFICATION
+            && second.upgrade_classification == TOP_CLASSIFICATION
+            && body_slot(first) == body_slot(second)
+    } else {
+        first.id == second.id
+    }
+}
+
+/// Tier that the receiver gets, when the transfer is allowed.
+pub fn transfer_result(donor: &ItemType, receiver: &ItemType, tier: u8, convergence: bool) -> Option<u8> {
+    let least = if convergence { 1 } else { 2 };
+    if tier < least {
+        return None;
+    }
+    let result = if convergence { tier } else { tier - 1 };
+    let classification = donor.upgrade_classification;
+    let allowed = classification != 0
+        && receiver.upgrade_classification == classification
+        && result <= max_tier(classification, max_config_tier())
+        && if convergence {
+            classification == TOP_CLASSIFICATION
         } else {
-            false
-        }
-    }
-
-    /// Convert dust to slivers using the Canary ratio (C++
-    /// `Player::forgeResourceConversion` with action `DUSTTOSLIVERS`):
-    /// `FORGE_COST_ONE_SLIVER * FORGE_SLIVER_AMOUNT` dust → `FORGE_SLIVER_AMOUNT`
-    /// slivers (defaults: 60 dust → 3 slivers).
-    pub fn convert_dust_to_slivers(&mut self) -> bool {
-        if self.dust >= FORGE_DUST_TO_SLIVERS_COST {
-            self.dust -= FORGE_DUST_TO_SLIVERS_COST;
-            self.slivers += FORGE_SLIVER_AMOUNT;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Convert slivers to a core using the Canary ratio (C++ `FORGE_CORE_COST`,
-    /// default 50 slivers → 1 core).
-    pub fn convert_slivers_to_cores(&mut self) -> bool {
-        if self.slivers >= FORGE_CORE_COST {
-            self.slivers -= FORGE_CORE_COST;
-            self.cores += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Get fusion dust cost for a given tier transition.
-    /// C++ configManager FORGE_FUSION_DUST_COST (100 base) + tier scaling.
-    pub fn fusion_dust_cost(target_tier: u8) -> u64 {
-        match target_tier {
-            1 => 100,
-            2 => 100,
-            3 => 150,
-            4 => 200,
-            5 => 250,
-            6 => 300,
-            7 => 350,
-            8 => 400,
-            9 => 450,
-            10 => 500,
-            _ => 100,
-        }
-    }
-
-    /// Get convergence fusion dust cost (C++ FORGE_CONVERGENCE_FUSION_DUST_COST = 130).
-    pub fn convergence_fusion_dust_cost(target_tier: u8) -> u64 {
-        Self::fusion_dust_cost(target_tier) * 130 / 100
-    }
-
-    /// Get base success rate for fusion (C++ `FORGE_BASE_SUCCESS_RATE`, default 50).
-    /// Real formula: `base - ((target_tier - 1) * tier_penalty) + core_bonus`.
-    /// Constants come from `forge.rs` module-level config (C++ `forge_config.lua`).
-    pub fn fusion_success_rate(target_tier: u8, use_core: bool) -> u16 {
-        let base = FORGE_FUSION_BASE_SUCCESS_PCT as i32;
-        let tier_penalty = (target_tier as i32 - 1) * FORGE_FUSION_TIER_PENALTY_PCT as i32;
-        let core_bonus: i32 = if use_core { FORGE_FUSION_CORE_BONUS_PCT as i32 } else { 0 };
-        (base - tier_penalty + core_bonus).clamp(0, 100) as u16
-    }
-
-    /// Get transfer dust cost (C++ FORGE_TRANSFER_DUST_COST = 100).
-    pub fn transfer_dust_cost() -> u64 {
-        100
-    }
-
-    /// Gold cost for fusion by tier (C++ itemClassification tiers convergenceFusionPrice).
-    /// Approximation based on common OT server values.
-    pub fn fusion_gold_cost(target_tier: u8) -> u64 {
-        match target_tier {
-            1 => 10_000,
-            2 => 50_000,
-            3 => 100_000,
-            4 => 250_000,
-            5 => 500_000,
-            6 => 1_000_000,
-            7 => 2_000_000,
-            8 => 5_000_000,
-            9 => 10_000_000,
-            10 => 20_000_000,
-            _ => 100_000,
-        }
-    }
-
-    /// Gold cost for transfer (C++ convergenceTransferPrice — flat 500k).
-    pub fn transfer_gold_cost() -> u64 {
-        500_000
-    }
-
-    /// Attempt a fusion. Returns (success, new_tier, gold_cost).
-    /// The caller must deduct gold_cost from the player's bank balance.
-    pub fn attempt_fusion(
-        &mut self,
-        item_tier: u8,
-        use_core: bool,
-        convergence: bool,
-    ) -> Option<(bool, u8, u64)> {
-        let target_tier = item_tier + 1;
-        if target_tier > 10 {
-            return None;
-        }
-
-        let dust_cost = if convergence {
-            Self::convergence_fusion_dust_cost(target_tier)
-        } else {
-            Self::fusion_dust_cost(target_tier)
+            body_slot(donor) == body_slot(receiver)
         };
+    allowed.then_some(result)
+}
 
-        if self.dust < dust_cost {
-            return None;
-        }
-
-        if use_core && self.cores == 0 {
-            return None;
-        }
-
-        let gold_cost = Self::fusion_gold_cost(target_tier);
-
-        self.dust -= dust_cost;
-        if use_core {
-            self.cores -= 1;
-        }
-
-        let success_rate = Self::fusion_success_rate(target_tier, use_core);
-        let roll = crate::creatures::player::forge::simple_random(100);
-        let success = roll < success_rate;
-
-        let result_tier = if success {
-            target_tier
-        } else if convergence {
-            item_tier // convergence prevents tier loss
-        } else {
-            item_tier.saturating_sub(1) // tier loss on failure
-        };
-
-        let next_id = self.history.len() as u32 + 1;
-        self.history.push(ForgeHistoryEntry {
-            id: next_id,
-            action: ForgeAction::Fusion,
-            timestamp: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs(),
-            description: format!(
-                "Fusion tier {} → {} ({})",
-                item_tier,
-                result_tier,
-                if success { "success" } else { "failed" }
-            ),
-            success,
-            tier_from: item_tier,
-            tier_to: result_tier,
-            dust_cost,
-            gold_cost,
-            cores_cost: if use_core { 1 } else { 0 },
-            bonus: 0,
-            tier_loss: !success && !convergence && result_tier < item_tier,
-        });
-
-        Some((success, result_tier, gold_cost))
+/// C++ `forgeBonus`, for a number from 0 to 10000.
+pub fn bonus_for(number: u32) -> u8 {
+    match number {
+        ..7400 => 0,
+        // Dust, cores and gold not consumed.
+        ..9000 => 1,
+        ..9500 => 2,
+        ..9525 => 3,
+        // Second item kept with a tier less, the same or one more.
+        ..9550 => 4,
+        ..9950 => 5,
+        ..9975 => 6,
+        // Two tiers at once.
+        _ => 7,
     }
+}
 
-    /// Attempt a tier transfer from one item to another. Returns (success, tier, gold_cost).
-    pub fn attempt_transfer(&mut self, from_tier: u8) -> Option<(bool, u8, u64)> {
-        let dust_cost = Self::transfer_dust_cost();
-        if self.dust < dust_cost || from_tier == 0 {
-            return None;
-        }
-        self.dust -= dust_cost;
-        let gold_cost = Self::transfer_gold_cost();
+/// What the dice decided about a fusion.
+#[derive(Debug, Clone, Copy)]
+pub struct FusionRoll {
+    pub success: bool,
+    /// Only matters without success.
+    pub tier_lost: bool,
+    pub bonus: u8,
+}
 
-        let next_id = self.history.len() as u32 + 1;
-        self.history.push(ForgeHistoryEntry {
-            id: next_id,
-            action: ForgeAction::Transfer,
-            timestamp: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs(),
-            description: format!("Transfer tier {}", from_tier),
+/// Outcome of a fusion: what comes back in the chest and what it costs.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Fusion {
+    /// Tier of the first item and, if it was not consumed, of the second.
+    pub first_tier: u8,
+    pub second_tier: Option<u8>,
+    pub dust: u64,
+    pub cores: u8,
+    pub gold: u64,
+    pub success: bool,
+    pub bonus: u8,
+}
+
+pub fn resolve_fusion(
+    tier: u8,
+    classification: u8,
+    convergence: bool,
+    roll: FusionRoll,
+    dust: u64,
+    cores: u8,
+    prices: TierPrices,
+) -> Fusion {
+    if convergence {
+        return Fusion {
+            first_tier: tier + 1,
+            second_tier: None,
+            dust,
+            cores: 0,
+            gold: prices.convergence_fusion,
             success: true,
-            tier_from: from_tier,
-            tier_to: from_tier,
-            dust_cost,
-            gold_cost,
-            cores_cost: 0,
             bonus: 0,
-            tier_loss: false,
-        });
-
-        Some((true, from_tier, gold_cost))
+        };
+    }
+    if !roll.success {
+        return Fusion {
+            first_tier: tier,
+            second_tier: if roll.tier_lost { tier.checked_sub(1) } else { Some(tier) },
+            dust,
+            cores,
+            gold: prices.regular,
+            success: false,
+            bonus: if roll.tier_lost { 0 } else { 8 },
+        };
+    }
+    let bonus = roll.bonus;
+    let two_tiers = bonus == 7 && tier + 2 <= classification;
+    Fusion {
+        first_tier: if two_tiers { tier + 2 } else { tier + 1 },
+        second_tier: match bonus {
+            4 => Some(tier.saturating_sub(1)),
+            5 => Some(tier),
+            6 => Some(tier + 1),
+            _ => None,
+        },
+        dust: if bonus == 1 { 0 } else { dust },
+        cores: if bonus == 2 { 0 } else { cores },
+        gold: if bonus == 3 { 0 } else { prices.regular },
+        success: true,
+        bonus,
     }
 }
 
-/// Simple random 0..max (non-crypto, adequate for game forge).
-fn simple_random(max: u16) -> u16 {
-    let seed = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .subsec_nanos();
-    (seed % max as u32) as u16
+/// C++ `formatPrice` with a space: 25000 is "25 k", 8000000 is "8 kk".
+fn format_price(price: u64) -> String {
+    let digits: String = price.to_string().chars().rev().collect();
+    let short: String = digits.replace("000", "k").chars().rev().collect();
+    short.replacen('k', " k", 1)
 }
 
-// ════════════════════════════════════════════════════════════════════════
-// Unit tests — sessao 35d
-// ════════════════════════════════════════════════════════════════════════
+fn partners(kind: &str, it: &ItemType, tier: u8) -> String {
+    let item = format!("{} {}, tier {tier}", it.article, it.name);
+    format!("{kind} partners:<ul> <li>First item: {item}</li><li>Second item: {item}</li></ul><br>")
+}
+
+fn outcome(success: bool, convergence: bool) -> String {
+    let result = if success { "Successful" } else { "Unsuccessful" };
+    format!("{result}{} <br><br>", if convergence { " (convergence)" } else { "" })
+}
+
+pub fn describe_fusion(it: &ItemType, tier: u8, convergence: bool, fusion: &Fusion) -> String {
+    let first = if fusion.success { "tier + 1" } else { "unchanged" };
+    // A bonus that keeps the second item is not told here either.
+    let second = match fusion {
+        _ if fusion.bonus == 8 => "unchanged",
+        _ if fusion.success || tier == 0 => "consumed",
+        _ => "tier - 1",
+    };
+    format!(
+        "{}{}Result:<ul> <li>First item: {first}</li><li>Second item: {second}</li></ul><br>\
+         Invested:<ul><li>{} cores</li><li>{} dust</li><li>{} gold</li></ul>",
+        outcome(fusion.success, convergence),
+        partners("Fusion", it, tier),
+        fusion.cores,
+        fusion.dust,
+        format_price(fusion.gold),
+    )
+}
+
+/// The client text of Crystal, which only tells the donor and has the cores
+/// and the dust fixed.
+pub fn describe_transfer(donor: &ItemType, tier: u8, convergence: bool, gold: u64) -> String {
+    let item = format!("{} {}, tier {tier}", donor.article, donor.name);
+    let second = format!("{} {}, {tier}", donor.article, donor.name);
+    format!(
+        "{}{}Result:<ul> <li>First item: {item}</li><li>Second item: {second}</li></ul><br>\
+         Invested:<ul><li>1 cores</li><li>100 dust</li><li>{} gold</li></ul>",
+        outcome(true, convergence),
+        partners("Transfer", donor, tier),
+        format_price(gold),
+    )
+}
+
+fn count_item(map: &mut TierCounts, item: &Item) {
+    let count = map.entry(item.type_id).or_default().entry(item.tier).or_default();
+    *count = count.saturating_add(item.count.max(1));
+}
+
+fn flatten(map: &TierCounts, keep: impl Fn(u8, u16) -> bool) -> Vec<(u16, u8, u16)> {
+    map.iter()
+        .flat_map(|(&id, tiers)| tiers.iter().map(move |(&tier, &count)| (id, tier, count)))
+        .filter(|&(_, tier, count)| keep(tier, count))
+        .collect()
+}
+
+impl Player {
+    /// Items inside the containers; what the player wears never goes in the
+    /// forge.
+    fn visit_unequipped(&self, visitor: &mut impl FnMut(&Item)) {
+        for item in self.inventory.iter().skip(1).flatten() {
+            if let Some(container) = &item.container {
+                visit(container.items.iter(), visitor);
+            }
+        }
+    }
+
+    pub fn forge_item_count(&self, item_id: u16, tier: u8) -> u32 {
+        let mut count = 0;
+        self.visit_unequipped(&mut |item| {
+            count += u32::from(item.type_id == item_id && item.tier == tier && is_forgeable(item));
+        });
+        count
+    }
+
+    /// Both items of a fusion, or none when one is missing.
+    pub fn has_fusion_items(&self, first: u16, second: u16, tier: u8) -> bool {
+        let needed = if first == second { 2 } else { 1 };
+        self.forge_item_count(first, tier) >= needed && self.forge_item_count(second, tier) >= 1
+    }
+
+    pub fn take_forge_item(&mut self, item_id: u16, tier: u8) -> bool {
+        fn take(items: &mut Vec<Item>, matches: &impl Fn(&Item) -> bool) -> bool {
+            if let Some(index) = items.iter().position(matches) {
+                items.remove(index);
+                return true;
+            }
+            let mut containers = items.iter_mut().filter_map(|item| item.container.as_deref_mut());
+            containers.any(|container| take(&mut container.items, matches))
+        }
+        let matches = |item: &Item| item.type_id == item_id && item.tier == tier && is_forgeable(item);
+        self.change_held(|player| {
+            let mut worn = player.inventory.iter_mut().skip(1).flatten();
+            worn.any(|item| {
+                let container = item.container.as_deref_mut();
+                container.is_some_and(|container| take(&mut container.items, &matches))
+            })
+        })
+    }
+
+    /// Units carried and in the stash.
+    pub fn owned_count(&self, item_id: u16) -> u32 {
+        self.carried_item_count(item_id).saturating_add(self.get_stash_item_count(item_id))
+    }
+
+    /// C++ `Player::removeItemCountById`: carried first, the stash after.
+    pub fn remove_owned(&mut self, item_id: u16, amount: u32) -> bool {
+        if self.owned_count(item_id) < amount {
+            return false;
+        }
+        let carried = self.carried_item_count(item_id).min(amount);
+        self.remove_carried_items(item_id, carried)
+            && (carried == amount || self.withdraw_item(item_id, amount - carried))
+    }
+
+    /// Lists of the forge window (C++ `ProtocolGame::sendOpenForge`).
+    pub fn forge_lists(&self) -> ForgeLists {
+        let config_tier = max_config_tier();
+        let mut fusion = TierCounts::new();
+        let mut donors = TierCounts::new();
+        let mut receivers = TierCounts::new();
+        let mut by_slot: BTreeMap<u32, TierCounts> = BTreeMap::new();
+        let mut top = TierCounts::new();
+        self.visit_unequipped(&mut |item| {
+            let Some(it) = get_item_type(item.type_id).filter(|_| is_forgeable(item)) else { return };
+            let classification = it.upgrade_classification;
+            if classification == 0 {
+                return;
+            }
+            let max = max_tier(classification, config_tier);
+            if item.tier < max {
+                count_item(&mut fusion, item);
+            }
+            if classification < TOP_CLASSIFICATION && item.tier > max {
+                return;
+            }
+            match item.tier {
+                0 => count_item(&mut receivers, item),
+                1 => {}
+                _ => count_item(&mut donors, item),
+            }
+            if classification == TOP_CLASSIFICATION {
+                count_item(by_slot.entry(body_slot(it)).or_default(), item);
+                count_item(&mut top, item);
+            }
+        });
+
+        let transfer = donors.iter().filter_map(|(&donor_id, tiers)| {
+            let donor = get_item_type(donor_id)?;
+            let accepts = |id: u16| {
+                get_item_type(id).is_some_and(|it| {
+                    it.upgrade_classification == donor.upgrade_classification && body_slot(it) == body_slot(donor)
+                })
+            };
+            let receivers = flatten(&receivers, |_, _| true);
+            let receivers = receivers.into_iter().filter(|&(id, _, _)| accepts(id));
+            Some((
+                donor_id,
+                tiers.iter().map(|(&tier, &count)| (tier, count)).collect(),
+                receivers.map(|(id, _, count)| (id, count)).collect(),
+            ))
+        });
+        let convergence_transfer = (!top.is_empty()).then(|| {
+            let receivers = flatten(&top, |tier, _| tier == 0);
+            (
+                flatten(&top, |tier, _| tier >= 1),
+                receivers.into_iter().map(|(id, _, count)| (id, count)).collect(),
+            )
+        });
+        ForgeLists {
+            transfer: transfer.collect(),
+            fusion: flatten(&fusion, |_, count| count >= 2),
+            convergence_fusion: by_slot
+                .values()
+                .map(|items| flatten(items, |tier, _| tier < config_tier))
+                .filter(|group| !group.is_empty())
+                .collect(),
+            convergence_transfer: convergence_transfer.into_iter().collect(),
+        }
+    }
+}
+
+/// Price of reaching `tier` with an item of this type.
+pub fn prices_for(it: &ItemType, tier: u8) -> Option<TierPrices> {
+    tier_prices(it.upgrade_classification, tier)
+}
+
+/// Entries of a page of the history, newest first, with the page (from 0) and
+/// the number of pages. The page the client asks for may not exist.
+pub fn history_page(history: &[ForgeRecord], page: u8) -> (u16, u16, Vec<&ForgeRecord>) {
+    const PER_PAGE: usize = 9;
+    let last = history.len().div_ceil(PER_PAGE).clamp(1, usize::from(u16::MAX));
+    let page = usize::from(page).min(last - 1);
+    let records = history.iter().rev().skip(page * PER_PAGE).take(PER_PAGE).collect();
+    (page as u16, last as u16, records)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::items::item_type::use_item_types;
 
-    #[test]
-    fn test_dust_add_clamped_to_limit() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100;
-        f.add_dust(60);
-        assert_eq!(f.dust, 60);
-        f.add_dust(80); // would be 140 → clamped to 100
-        assert_eq!(f.dust, 100);
-    }
+    const BACKPACK: u16 = 2854;
+    const SWORD: u16 = 100;
+    const AXE: u16 = 101;
+    const HELMET: u16 = 102;
+    const OLD_HELMET: u16 = 103;
 
-    #[test]
-    fn test_dust_remove_returns_false_when_insufficient() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100;
-        f.add_dust(50);
-        assert!(!f.remove_dust(75));
-        assert_eq!(f.dust, 50);
-        assert!(f.remove_dust(50));
-        assert_eq!(f.dust, 0);
-    }
-
-    #[test]
-    fn test_convert_dust_to_slivers_canary_ratio_60_to_3() {
-        // Canary defaults: 20 (FORGE_COST_ONE_SLIVER) * 3 (FORGE_SLIVER_AMOUNT)
-        // = 60 dust consumed → 3 slivers gained.
-        let mut f = PlayerForge::default();
-        f.dust_limit = 1000;
-        f.add_dust(150);
-        assert!(f.convert_dust_to_slivers());
-        assert_eq!(f.dust, 150 - FORGE_DUST_TO_SLIVERS_COST);
-        assert_eq!(f.slivers, FORGE_SLIVER_AMOUNT);
-        assert!(f.convert_dust_to_slivers());
-        assert_eq!(f.slivers, FORGE_SLIVER_AMOUNT * 2);
-        // Insufficient dust now (150 - 120 = 30 < 60).
-        assert!(!f.convert_dust_to_slivers());
-    }
-
-    #[test]
-    fn test_convert_slivers_to_cores_50_to_1() {
-        let mut f = PlayerForge::default();
-        f.slivers = 100;
-        assert!(f.convert_slivers_to_cores());
-        assert_eq!(f.slivers, 100 - FORGE_CORE_COST);
-        assert_eq!(f.cores, 1);
-        assert!(f.convert_slivers_to_cores());
-        assert_eq!(f.cores, 2);
-        assert_eq!(f.slivers, 0);
-        // Insufficient
-        assert!(!f.convert_slivers_to_cores());
-    }
-
-    #[test]
-    fn test_forge_constants_match_canary_defaults() {
-        assert_eq!(FORGE_COST_ONE_SLIVER, 20);
-        assert_eq!(FORGE_SLIVER_AMOUNT, 3);
-        assert_eq!(FORGE_DUST_TO_SLIVERS_COST, 60);
-        assert_eq!(FORGE_CORE_COST, 50);
-        assert_eq!(FORGE_FUSION_BASE_SUCCESS_PCT, 50);
-        assert_eq!(FORGE_FUSION_TIER_PENALTY_PCT, 5);
-        assert_eq!(FORGE_FUSION_CORE_BONUS_PCT, 15);
-    }
-
-    #[test]
-    fn test_fusion_dust_cost_table() {
-        assert_eq!(PlayerForge::fusion_dust_cost(1), 100);
-        assert_eq!(PlayerForge::fusion_dust_cost(5), 250);
-        assert_eq!(PlayerForge::fusion_dust_cost(10), 500);
-        // Past max returns default 100
-        assert_eq!(PlayerForge::fusion_dust_cost(99), 100);
-    }
-
-    #[test]
-    fn test_convergence_fusion_costs_30pct_more() {
-        let base = PlayerForge::fusion_dust_cost(5);
-        let conv = PlayerForge::convergence_fusion_dust_cost(5);
-        assert_eq!(conv, base * 130 / 100);
-    }
-
-    #[test]
-    fn test_fusion_success_rate_clamped_and_core_bonus() {
-        // tier=1 → 50 - 0 = 50, no core
-        assert_eq!(PlayerForge::fusion_success_rate(1, false), 50);
-        // tier=1 + core → 65
-        assert_eq!(PlayerForge::fusion_success_rate(1, true), 65);
-        // High tier becomes very low
-        let high = PlayerForge::fusion_success_rate(11, false);
-        assert!(high <= 5);
-        // tier=10 + core: 50 - 45 + 15 = 20
-        assert_eq!(PlayerForge::fusion_success_rate(10, true), 20);
-    }
-
-    #[test]
-    fn test_transfer_dust_cost_constant() {
-        assert_eq!(PlayerForge::transfer_dust_cost(), 100);
-    }
-
-    #[test]
-    fn test_fusion_gold_cost_table() {
-        assert_eq!(PlayerForge::fusion_gold_cost(1), 10_000);
-        assert_eq!(PlayerForge::fusion_gold_cost(5), 500_000);
-        assert_eq!(PlayerForge::fusion_gold_cost(10), 20_000_000);
-        assert_eq!(PlayerForge::fusion_gold_cost(99), 100_000);
-    }
-
-    #[test]
-    fn test_transfer_gold_cost_constant() {
-        assert_eq!(PlayerForge::transfer_gold_cost(), 500_000);
-    }
-
-    #[test]
-    fn test_attempt_fusion_insufficient_dust_returns_none() {
-        let mut f = PlayerForge::default();
-        // No dust → can't fuse
-        assert!(f.attempt_fusion(1, false, false).is_none());
-    }
-
-    #[test]
-    fn test_attempt_fusion_max_tier_returns_none() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 10000;
-        f.add_dust(5000);
-        // Cannot fuse from tier 10 (target = 11)
-        assert!(f.attempt_fusion(10, false, false).is_none());
-    }
-
-    #[test]
-    fn test_attempt_fusion_with_core_consumes_one() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 10000;
-        f.add_dust(5000);
-        f.cores = 2;
-        let result = f.attempt_fusion(1, true, false);
-        assert!(result.is_some());
-        assert_eq!(f.cores, 1);
-        assert!(!f.history.is_empty());
-    }
-
-    #[test]
-    fn test_attempt_fusion_no_core_when_required() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 10000;
-        f.add_dust(5000);
-        f.cores = 0;
-        // use_core=true but cores=0 → None
-        assert!(f.attempt_fusion(1, true, false).is_none());
-    }
-
-    #[test]
-    fn test_attempt_transfer_no_dust_returns_none() {
-        let mut f = PlayerForge::default();
-        assert!(f.attempt_transfer(1).is_none());
-    }
-
-    #[test]
-    fn test_attempt_transfer_tier_zero_returns_none() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 1000;
-        f.add_dust(500);
-        // from_tier=0 rejected
-        assert!(f.attempt_transfer(0).is_none());
-    }
-
-    #[test]
-    fn test_attempt_transfer_records_history() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 1000;
-        f.add_dust(200);
-        let prev = f.history.len();
-        let r = f.attempt_transfer(5).expect("transfer should succeed");
-        assert!(r.0); // success
-        assert_eq!(r.1, 5); // tier preserved
-        assert_eq!(r.2, PlayerForge::transfer_gold_cost());
-        assert_eq!(f.history.len(), prev + 1);
-        assert_eq!(f.dust, 100); // 200 - 100
-    }
-
-    #[test]
-    fn test_simple_random_in_range() {
-        for _ in 0..10 {
-            assert!(simple_random(100) < 100);
-        }
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // Fase 9m — testes adicionais
-    // ════════════════════════════════════════════════════════════════════════
-
-    #[test]
-    fn test_player_forge_default_zero_state() {
-        let f = PlayerForge::default();
-        assert_eq!(f.dust, 0);
-        assert_eq!(f.dust_limit, 0);
-        assert_eq!(f.slivers, 0);
-        assert_eq!(f.cores, 0);
-        assert!(f.history.is_empty());
-    }
-
-    #[test]
-    fn test_add_dust_stops_at_limit_when_already_full() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100;
-        f.add_dust(100);
-        assert_eq!(f.dust, 100);
-        // Already at limit.
-        f.add_dust(50);
-        assert_eq!(f.dust, 100);
-    }
-
-    #[test]
-    fn test_add_dust_when_limit_zero_is_clamped_to_zero() {
-        let mut f = PlayerForge::default();
-        // dust_limit = 0 → adding any dust is clamped.
-        f.add_dust(50);
-        assert_eq!(f.dust, 0);
-    }
-
-    #[test]
-    fn test_remove_dust_zero_amount_succeeds() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100;
-        f.add_dust(50);
-        // Removing 0 always succeeds.
-        assert!(f.remove_dust(0));
-        assert_eq!(f.dust, 50);
-    }
-
-    #[test]
-    fn test_remove_dust_exact_match() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100;
-        f.add_dust(75);
-        assert!(f.remove_dust(75));
-        assert_eq!(f.dust, 0);
-    }
-
-    #[test]
-    fn test_convert_dust_to_slivers_zero_dust_fails() {
-        let mut f = PlayerForge::default();
-        assert!(!f.convert_dust_to_slivers());
-    }
-
-    #[test]
-    fn test_convert_dust_to_slivers_repeated_use_consumes_dust() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 1000;
-        // With 60 dust per conversion granting 3 slivers, 200 dust allows
-        // exactly 3 conversions (3 * 60 = 180), leaving 20 dust insufficient.
-        f.add_dust(200);
-        assert!(f.convert_dust_to_slivers());
-        assert!(f.convert_dust_to_slivers());
-        assert!(f.convert_dust_to_slivers());
-        assert!(!f.convert_dust_to_slivers());
-        assert_eq!(f.slivers, FORGE_SLIVER_AMOUNT * 3);
-        assert_eq!(f.dust, 200 - FORGE_DUST_TO_SLIVERS_COST * 3);
-    }
-
-    #[test]
-    fn test_convert_slivers_to_cores_zero_slivers_fails() {
-        let mut f = PlayerForge::default();
-        assert!(!f.convert_slivers_to_cores());
-    }
-
-    #[test]
-    fn test_convert_slivers_to_cores_exact_cost_makes_one() {
-        let mut f = PlayerForge::default();
-        f.slivers = FORGE_CORE_COST;
-        assert!(f.convert_slivers_to_cores());
-        assert_eq!(f.slivers, 0);
-        assert_eq!(f.cores, 1);
-    }
-
-    #[test]
-    fn test_fusion_dust_cost_min_is_100() {
-        for tier in 1..=10 {
-            assert!(PlayerForge::fusion_dust_cost(tier) >= 100);
-        }
-    }
-
-    #[test]
-    fn test_fusion_dust_cost_per_tier_strictly_monotonic_after_tier_2() {
-        let mut prev = PlayerForge::fusion_dust_cost(2);
-        for tier in 3..=10 {
-            let curr = PlayerForge::fusion_dust_cost(tier);
-            assert!(curr > prev, "tier {} not strictly greater", tier);
-            prev = curr;
-        }
-    }
-
-    #[test]
-    fn test_convergence_multiplier_consistent() {
-        for tier in 1..=10 {
-            let base = PlayerForge::fusion_dust_cost(tier);
-            let conv = PlayerForge::convergence_fusion_dust_cost(tier);
-            assert_eq!(conv, base * 130 / 100);
-        }
-    }
-
-    #[test]
-    fn test_fusion_success_rate_decreases_with_tier() {
-        let r1 = PlayerForge::fusion_success_rate(1, false);
-        let r5 = PlayerForge::fusion_success_rate(5, false);
-        let r10 = PlayerForge::fusion_success_rate(10, false);
-        assert!(r1 > r5);
-        assert!(r5 > r10);
-    }
-
-    #[test]
-    fn test_fusion_success_rate_max_clamp() {
-        // Adding core to tier 1: 50 + 15 = 65, never above 100.
-        let r = PlayerForge::fusion_success_rate(1, true);
-        assert!(r <= 100);
-    }
-
-    #[test]
-    fn test_fusion_success_rate_min_clamp_zero() {
-        // High tier without core: should not go negative.
-        let r = PlayerForge::fusion_success_rate(99, false);
-        assert_eq!(r, 0);
-    }
-
-    #[test]
-    fn test_fusion_success_rate_with_core_always_higher_or_equal() {
-        for tier in 1..=10u8 {
-            let no_core = PlayerForge::fusion_success_rate(tier, false);
-            let with_core = PlayerForge::fusion_success_rate(tier, true);
-            assert!(with_core >= no_core, "tier {} core not better", tier);
-        }
-    }
-
-    #[test]
-    fn test_attempt_fusion_consumes_dust() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 10000;
-        f.add_dust(1000);
-        let r = f.attempt_fusion(2, false, false);
-        assert!(r.is_some());
-        assert!(f.dust < 1000);
-    }
-
-    #[test]
-    fn test_attempt_fusion_records_history_with_tier_info() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 10000;
-        f.add_dust(5000);
-        f.attempt_fusion(3, false, false);
-        let h = f.history.last().unwrap();
-        assert_eq!(h.action, ForgeAction::Fusion);
-        assert_eq!(h.tier_from, 3);
-        assert!(h.dust_cost > 0);
-        // Description contains "Fusion".
-        assert!(h.description.contains("Fusion"));
-    }
-
-    #[test]
-    fn test_attempt_fusion_convergence_does_not_lose_tier() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100000;
-        f.add_dust(50000);
-        // High tier with no core; success unlikely.
-        // Convergence flag prevents tier loss on failure.
-        let r = f.attempt_fusion(5, false, true);
-        if let Some((success, tier, _)) = r {
-            if !success {
-                // On failure with convergence, tier preserved.
-                assert_eq!(tier, 5);
-            }
-        }
-    }
-
-    #[test]
-    fn test_attempt_transfer_consumes_dust_and_returns_gold_cost() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 1000;
-        f.add_dust(200);
-        let (success, tier, gold) = f.attempt_transfer(5).unwrap();
-        assert!(success);
-        assert_eq!(tier, 5);
-        assert_eq!(gold, PlayerForge::transfer_gold_cost());
-        assert_eq!(f.dust, 100);
-    }
-
-    #[test]
-    fn test_attempt_transfer_max_tier_works() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 1000;
-        f.add_dust(200);
-        // Max tier 10 — transfer preserves tier.
-        let (_, tier, _) = f.attempt_transfer(10).unwrap();
-        assert_eq!(tier, 10);
-    }
-
-    #[test]
-    fn test_attempt_transfer_history_action_is_transfer() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 1000;
-        f.add_dust(200);
-        f.attempt_transfer(7);
-        let h = f.history.last().unwrap();
-        assert_eq!(h.action, ForgeAction::Transfer);
-        assert!(h.success);
-        assert!(!h.tier_loss);
-    }
-
-    #[test]
-    fn test_history_id_increments_per_action() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100000;
-        f.add_dust(5000);
-        f.attempt_transfer(1);
-        f.attempt_transfer(2);
-        f.attempt_transfer(3);
-        assert_eq!(f.history[0].id, 1);
-        assert_eq!(f.history[1].id, 2);
-        assert_eq!(f.history[2].id, 3);
-    }
-
-    #[test]
-    fn test_fusion_gold_cost_monotonic_increasing() {
-        let mut prev = PlayerForge::fusion_gold_cost(1);
-        for tier in 2..=10 {
-            let curr = PlayerForge::fusion_gold_cost(tier);
-            assert!(curr > prev, "fusion_gold_cost not monotonic at tier {}", tier);
-            prev = curr;
-        }
-    }
-
-    #[test]
-    fn test_player_forge_clone_independent() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 1000;
-        f.add_dust(500);
-        let mut cloned = f.clone();
-        cloned.add_dust(200);
-        assert_eq!(f.dust, 500);
-        assert_eq!(cloned.dust, 700);
-    }
-
-    #[test]
-    fn test_forge_history_entry_clone() {
-        let entry = ForgeHistoryEntry {
-            id: 42,
-            action: ForgeAction::Fusion,
-            timestamp: 1000,
-            description: "test".into(),
-            success: true,
-            tier_from: 3,
-            tier_to: 4,
-            dust_cost: 200,
-            gold_cost: 50000,
-            cores_cost: 1,
-            bonus: 5,
-            tier_loss: false,
+    fn load_items() {
+        let forgeable = |id, classification, slot_position| ItemType {
+            id,
+            upgrade_classification: classification,
+            slot_position,
+            article: "a".into(),
+            name: format!("item {id}"),
+            ..ItemType::default()
         };
-        let cloned = entry.clone();
-        assert_eq!(cloned.id, entry.id);
-        assert_eq!(cloned.tier_from, entry.tier_from);
-        assert_eq!(cloned.tier_to, entry.tier_to);
-        assert_eq!(cloned.description, entry.description);
+        let mut backpack = forgeable(BACKPACK, 0, ItemType::SLOTP_BACKPACK);
+        backpack.flags.container = true;
+        backpack.max_items = 20;
+        use_item_types([
+            backpack,
+            forgeable(SWORD, 4, ItemType::SLOTP_HAND),
+            forgeable(AXE, 4, ItemType::SLOTP_TWO_HAND | ItemType::SLOTP_HAND),
+            forgeable(HELMET, 4, ItemType::SLOTP_HEAD | ItemType::SLOTP_HAND),
+            forgeable(OLD_HELMET, 2, ItemType::SLOTP_HEAD | ItemType::SLOTP_HAND),
+        ]);
     }
 
-    #[test]
-    fn test_attempt_fusion_zero_dust_no_history_added() {
-        let mut f = PlayerForge::default();
-        let pre = f.history.len();
-        let r = f.attempt_fusion(1, false, false);
-        assert!(r.is_none());
-        assert_eq!(f.history.len(), pre);
+    fn item(id: u16) -> &'static ItemType {
+        get_item_type(id).unwrap()
     }
 
-    #[test]
-    fn test_attempt_transfer_consumes_only_transfer_dust_cost() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 1000;
-        f.add_dust(150);
-        f.attempt_transfer(2);
-        // 150 - 100 = 50.
-        assert_eq!(f.dust, 50);
-    }
-
-    #[test]
-    fn test_fusion_gold_cost_default_for_tier_above_10() {
-        assert_eq!(PlayerForge::fusion_gold_cost(11), 100_000);
-        assert_eq!(PlayerForge::fusion_gold_cost(255), 100_000);
-    }
-
-    #[test]
-    fn test_convergence_fusion_dust_cost_more_than_base() {
-        for tier in 1..=10 {
-            let base = PlayerForge::fusion_dust_cost(tier);
-            let conv = PlayerForge::convergence_fusion_dust_cost(tier);
-            assert!(conv >= base, "convergence < base at tier {}", tier);
+    fn player_with(items: &[(u16, u8)]) -> Player {
+        load_items();
+        let mut player = Player::new(1, 1);
+        let mut backpack = Item::from_type_with_id(0, BACKPACK, 1);
+        for &(id, tier) in items {
+            let mut item = Item::from_type_with_id(0, id, 1);
+            item.tier = tier;
+            backpack.ensure_container().unwrap().items.push(item);
         }
+        player.inventory[3] = Some(backpack);
+        player
     }
 
     #[test]
-    fn test_attempt_fusion_with_zero_cores_use_core_returns_none() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 1000;
-        f.add_dust(500);
-        f.cores = 0;
-        let r = f.attempt_fusion(2, true, false);
-        assert!(r.is_none());
-        // No dust consumed.
-        assert_eq!(f.dust, 500);
+    fn fusion_follows_the_lists_of_the_window() {
+        load_items();
+        assert!(fusion_allowed(item(SWORD), item(SWORD), 9, false));
+        assert!(!fusion_allowed(item(SWORD), item(SWORD), 10, false), "the highest tier");
+        assert!(!fusion_allowed(item(OLD_HELMET), item(OLD_HELMET), 2, false), "limit of its class");
+        assert!(!fusion_allowed(item(BACKPACK), item(BACKPACK), 0, false));
+        assert!(!fusion_allowed(item(SWORD), item(AXE), 1, false), "different items");
+        assert!(fusion_allowed(item(SWORD), item(AXE), 1, true), "both are weapons");
+        assert!(!fusion_allowed(item(SWORD), item(HELMET), 1, true));
+        assert!(!fusion_allowed(item(HELMET), item(OLD_HELMET), 1, true));
     }
 
     #[test]
-    fn test_attempt_fusion_partial_dust_returns_none() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 1000;
-        f.add_dust(50); // not enough for cost 100
-        let r = f.attempt_fusion(1, false, false);
-        assert!(r.is_none());
+    fn transfer_needs_a_tier_to_give() {
+        load_items();
+        assert_eq!(transfer_result(item(SWORD), item(AXE), 1, false), None);
+        assert_eq!(transfer_result(item(SWORD), item(AXE), 5, false), Some(4));
+        assert_eq!(transfer_result(item(SWORD), item(HELMET), 5, false), None);
+        assert_eq!(transfer_result(item(SWORD), item(HELMET), 5, true), Some(5));
+        assert_eq!(transfer_result(item(HELMET), item(OLD_HELMET), 5, true), None);
+        assert_eq!(transfer_result(item(OLD_HELMET), item(OLD_HELMET), 4, false), None);
+    }
+
+    const PRICES: TierPrices =
+        TierPrices { cores: 1, regular: 8_000_000, convergence_fusion: 55_000_000, convergence_transfer: 0 };
+
+    fn fuse(tier: u8, success: bool, tier_lost: bool, bonus: u8) -> Fusion {
+        resolve_fusion(tier, 4, false, FusionRoll { success, tier_lost, bonus }, 100, 2, PRICES)
     }
 
     #[test]
-    fn test_attempt_fusion_dust_cost_higher_with_convergence() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100000;
-        f.add_dust(50000);
-        let dust_pre = f.dust;
-        f.attempt_fusion(3, false, true); // convergence
-        let drop_conv = dust_pre - f.dust;
-
-        // Reset and try non-convergence with same params.
-        let mut f2 = PlayerForge::default();
-        f2.dust_limit = 100000;
-        f2.add_dust(50000);
-        let dust_pre2 = f2.dust;
-        f2.attempt_fusion(3, false, false);
-        let drop_normal = dust_pre2 - f2.dust;
-
-        // Convergence costs strictly more.
-        assert!(drop_conv > drop_normal);
+    fn a_success_consumes_the_second_item() {
+        let fusion = fuse(1, true, true, 0);
+        assert_eq!((fusion.first_tier, fusion.second_tier), (2, None));
+        assert_eq!((fusion.dust, fusion.cores, fusion.gold), (100, 2, 8_000_000));
     }
 
     #[test]
-    fn test_player_forge_history_grows_correctly() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100000;
-        f.add_dust(10000);
-        for i in 1..=5u8 {
-            f.attempt_transfer(i);
-        }
-        assert_eq!(f.history.len(), 5);
+    fn bonuses_spare_costs_or_the_second_item() {
+        assert_eq!(fuse(1, true, true, 1).dust, 0);
+        assert_eq!(fuse(1, true, true, 2).cores, 0);
+        assert_eq!(fuse(1, true, true, 3).gold, 0);
+        assert_eq!(fuse(0, true, true, 4).second_tier, Some(0));
+        assert_eq!(fuse(2, true, true, 4).second_tier, Some(1));
+        assert_eq!(fuse(2, true, true, 5).second_tier, Some(2));
+        assert_eq!(fuse(2, true, true, 6).second_tier, Some(3));
+        assert_eq!(fuse(2, true, true, 7).first_tier, 4);
+        assert_eq!(fuse(3, true, true, 7).first_tier, 4, "never past the classification");
+        assert_eq!([0, 7400, 9000, 9500, 9525, 9550, 9950, 9975, 10_000].map(bonus_for), [0, 1, 2, 3, 4, 5, 6, 7, 7]);
     }
 
     #[test]
-    fn test_simple_random_low_max_returns_zero() {
-        // simple_random(1) → seed % 1 = 0 always.
-        for _ in 0..5 {
-            assert_eq!(simple_random(1), 0);
-        }
+    fn a_failure_may_cost_a_tier() {
+        assert_eq!(fuse(2, false, true, 6).second_tier, Some(1));
+        assert_eq!(fuse(0, false, true, 0).second_tier, None);
+        let kept = fuse(2, false, false, 0);
+        assert_eq!((kept.first_tier, kept.second_tier, kept.bonus), (2, Some(2), 8));
+        assert_eq!((kept.dust, kept.cores, kept.gold), (100, 2, 8_000_000));
     }
 
     #[test]
-    fn test_attempt_fusion_at_tier_9_targets_10() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100000;
-        f.add_dust(50000);
-        // tier 9 → target tier 10, allowed.
-        let r = f.attempt_fusion(9, false, false);
-        assert!(r.is_some());
+    fn convergence_always_works() {
+        let roll = FusionRoll { success: false, tier_lost: true, bonus: 5 };
+        let fusion = resolve_fusion(3, 4, true, roll, 130, 0, PRICES);
+        assert_eq!((fusion.first_tier, fusion.second_tier, fusion.gold), (4, None, 55_000_000));
+        assert!(fusion.success);
     }
 
     #[test]
-    fn test_transfer_dust_cost_constant_across_calls() {
-        // Should be deterministic constant.
-        for _ in 0..3 {
-            assert_eq!(PlayerForge::transfer_dust_cost(), 100);
-        }
+    fn takes_only_loose_items_of_the_tier() {
+        let mut player = player_with(&[(SWORD, 1), (SWORD, 0)]);
+        player.inventory[6] = Some(Item::from_type_with_id(0, SWORD, 1));
+        assert_eq!(player.forge_item_count(SWORD, 0), 1, "the one in the hand does not count");
+        assert!(!player.has_fusion_items(SWORD, SWORD, 0));
+        assert!(player.take_forge_item(SWORD, 1));
+        assert!(!player.take_forge_item(SWORD, 1));
+        assert!(player.inventory[6].is_some());
     }
 
     #[test]
-    fn test_transfer_gold_cost_constant_across_calls() {
-        for _ in 0..3 {
-            assert_eq!(PlayerForge::transfer_gold_cost(), 500_000);
-        }
+    fn lists_of_the_window() {
+        let player = player_with(&[(SWORD, 0), (SWORD, 0), (AXE, 3), (HELMET, 10), (OLD_HELMET, 0)]);
+        let lists = player.forge_lists();
+        assert_eq!(lists.fusion, [(SWORD, 0, 2)]);
+        assert_eq!(lists.convergence_fusion, [vec![(SWORD, 0, 2), (AXE, 3, 1)]]);
+        assert_eq!(
+            lists.transfer,
+            [(AXE, vec![(3, 1)], vec![(SWORD, 2)]), (HELMET, vec![(10, 1)], vec![])]
+        );
+        let convergence = (vec![(AXE, 3, 1), (HELMET, 10, 1)], vec![(SWORD, 2)]);
+        assert_eq!(lists.convergence_transfer, [convergence]);
+        assert_eq!(player_with(&[]).forge_lists(), ForgeLists::default());
     }
 
     #[test]
-    fn test_attempt_fusion_returns_target_or_lower_tier() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100000;
-        f.add_dust(50000);
-        for source_tier in 1..10u8 {
-            f.dust_limit = 100000;
-            f.dust = 50000;
-            if let Some((success, result_tier, _)) = f.attempt_fusion(source_tier, false, false) {
-                if success {
-                    assert_eq!(result_tier, source_tier + 1);
-                } else {
-                    // Failure non-convergence: tier loss possible, result <= source.
-                    assert!(result_tier <= source_tier);
-                }
-            }
-        }
+    fn history_pages_stay_in_range() {
+        let record = |at| ForgeRecord {
+            action: ForgeAction::Fusion,
+            description: String::new(),
+            created_at: at,
+            success: true,
+            bonus: 0,
+        };
+        let history: Vec<_> = (0..20).map(record).collect();
+        let (page, last, records) = history_page(&history, 0);
+        assert_eq!((page, last, records.len(), records[0].created_at), (0, 3, 9, 19));
+        let (page, _, records) = history_page(&history, 255);
+        assert_eq!((page, records.len(), records[1].created_at), (2, 2, 0));
+        assert_eq!(history_page(&[], 7), (0, 1, vec![]));
     }
 
     #[test]
-    fn test_dust_remove_overshoot_no_underflow() {
-        let mut f = PlayerForge::default();
-        f.dust_limit = 100;
-        f.add_dust(10);
-        // 10 dust, tries to remove 100 → false, dust unchanged.
-        assert!(!f.remove_dust(100));
-        assert_eq!(f.dust, 10);
-    }
-
-    #[test]
-    fn test_fusion_dust_cost_default_branch() {
-        // Tier above 10 hits default branch (returns 100).
-        assert_eq!(PlayerForge::fusion_dust_cost(50), 100);
-        assert_eq!(PlayerForge::fusion_dust_cost(0), 100);
+    fn descriptions_are_the_ones_of_the_client() {
+        load_items();
+        assert_eq!([0, 25_000, 8_000_000, 1_500].map(format_price), ["0", "25 k", "8 kk", "1500"]);
+        let text = describe_fusion(item(SWORD), 1, false, &fuse(1, false, true, 0));
+        assert_eq!(
+            text,
+            "Unsuccessful <br><br>Fusion partners:<ul> <li>First item: a item 100, tier 1</li>\
+             <li>Second item: a item 100, tier 1</li></ul><br>Result:<ul> <li>First item: unchanged</li>\
+             <li>Second item: tier - 1</li></ul><br>Invested:<ul><li>2 cores</li><li>100 dust</li>\
+             <li>8 kk gold</li></ul>"
+        );
     }
 }

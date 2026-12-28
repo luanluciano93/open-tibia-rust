@@ -10,25 +10,6 @@ use crate::game::condition_system::{Condition, ConditionType};
 use crate::items::abilities::COMBAT_COUNT;
 use crate::utils::definitions::{CreatureId, Direction, LightInfo, Outfit, Position};
 
-/// Estimate total damage of a DOT condition (C++ Condition::getTotalDamage()).
-/// Conservative formula: number_of_ticks * |damage_per_tick|. Handles
-/// `tick_interval == 0` (single-shot, returns |param|) and
-/// `ticks_remaining == u32::MAX` (persistent — treated as i64::MAX).
-fn condition_total_damage(c: &Condition) -> i64 {
-    if c.ticks_remaining == u32::MAX {
-        return i64::MAX;
-    }
-    let per_tick = (c.param as i64).unsigned_abs() as i64;
-    if per_tick == 0 {
-        return 0;
-    }
-    if c.tick_interval == 0 {
-        return per_tick;
-    }
-    let ticks = (c.ticks_remaining as i64) / (c.tick_interval as i64);
-    ticks.saturating_mul(per_tick)
-}
-
 /// Simple uniform random in range [min, max] (inclusive).
 /// Uses std::time nanoseconds as seed — adequate for game combat randomness.
 fn uniform_random(min: i32, max: i32) -> i32 {
@@ -96,8 +77,6 @@ pub struct Creature {
     pub max_mana_shield: u32, // maximum shield capacity
 
     // Sorcerer crippling stances (15.25): tick until which they last
-    pub sap_strength_until: u64,    // deals 10% less damage
-    pub expose_weakness_until: u64, // takes 8% more elemental damage
 
     // Damage tracking — maps attacker_id → total damage dealt (for loot rights & exp sharing)
     pub damage_map: std::collections::HashMap<CreatureId, (i64, u64)>, // (total_damage, last_tick)
@@ -163,6 +142,14 @@ pub struct Creature {
 
     // ── Charm system (C++ creature.hpp) ──
     pub charm_chance_modifier: i8,
+
+    /// Whether it was ever somebody's summon (C++ `hasBeenSummoned`).
+    pub summoned: bool,
+    /// Speed given by scripts, on top of the one of the conditions.
+    pub speed_change: i32,
+    /// Effects and shader that only OTClient draws.
+    pub attached_effects: Vec<u16>,
+    pub shader: String,
 }
 
 impl Creature {
@@ -207,8 +194,6 @@ impl Creature {
             armor: 0,
             mana_shield: 0,
             max_mana_shield: 0,
-            sap_strength_until: 0,
-            expose_weakness_until: 0,
             damage_map: std::collections::HashMap::new(),
             default_outfit: Outfit::default(),
             icons: Vec::new(),
@@ -233,6 +218,10 @@ impl Creature {
             health_hidden: false,
             var_buffs: [100, 100, 100], // 100% = no modification
             charm_chance_modifier: 0,
+            summoned: false,
+            speed_change: 0,
+            attached_effects: Vec::new(),
+            shader: String::new(),
         }
     }
 
@@ -305,108 +294,6 @@ impl Creature {
         self.has_active_condition(ConditionType::InFight)
     }
 
-    pub fn add_condition(&mut self, condition: LegacyConditionType) {
-        if let Some(condition_type) = ConditionType::from_legacy(condition) {
-            self.upsert_condition(Condition::new(condition_type, 1, 1, 0));
-        }
-    }
-
-    pub fn upsert_condition(&mut self, condition: Condition) {
-        // C++ Condition::updateCondition (condition.cpp:531-545): rejeita
-        // nova condition se existente tem MAIS duracao remaining (i.e.
-        // endTime > now + addCondition.getTicks()). Para DOTs (Poison/
-        // Fire/Energy/Bleeding), C++ tambem compara getTotalDamage() para
-        // que um DOT MAIS FORTE com duracao MENOR ainda vença um DOT
-        // mais longo porem fraco.
-        //
-        // Persistent conditions (ticks_remaining == u32::MAX, equiv C++
-        // ticks=-1) sempre vencem nova non-persistent.
-        if let Some(existing) = self
-            .conditions
-            .iter()
-            .find(|c| c.condition_type == condition.condition_type)
-        {
-            if existing.ticks_remaining == u32::MAX {
-                return; // persistent existente — manter
-            }
-
-            let is_dot = matches!(
-                condition.condition_type,
-                ConditionType::Poison
-                    | ConditionType::Fire
-                    | ConditionType::Energy
-                    | ConditionType::Bleeding
-            );
-
-            if is_dot {
-                // Para DOTs, comparar dano total (param e tipicamente o
-                // dano-por-tick negativo; usamos abs).
-                // Se o NOVO tem dano total >= existente, ele vence
-                // independentemente da duracao.
-                let existing_total = condition_total_damage(existing);
-                let new_total = condition_total_damage(&condition);
-                if new_total < existing_total
-                    && condition.ticks_remaining < u32::MAX
-                    && existing.ticks_remaining > condition.ticks_remaining
-                {
-                    return; // existente e mais forte E mais longo — manter
-                }
-                if new_total < existing_total
-                    && condition.ticks_remaining >= existing.ticks_remaining
-                {
-                    // novo tem menos dano total mas mais duracao — manter
-                    // existente (matches C++ behavior: stronger DOT wins)
-                    return;
-                }
-                // caso contrario, novo vence (mais dano total OU mesma
-                // forca + mais duracao).
-            } else if condition.ticks_remaining < u32::MAX
-                && existing.ticks_remaining > condition.ticks_remaining
-            {
-                return; // existente tem mais tempo — manter
-            }
-        }
-        self.remove_active_condition(condition.condition_type);
-        self.conditions.push(condition);
-    }
-
-    pub fn remove_condition(&mut self, condition: LegacyConditionType) {
-        if let Some(condition_type) = ConditionType::from_legacy(condition) {
-            self.remove_active_condition(condition_type);
-        }
-    }
-
-    pub fn remove_active_condition(&mut self, condition: ConditionType) -> bool {
-        let before = self.conditions.len();
-        self.conditions
-            .retain(|active| active.condition_type != condition);
-        self.conditions.len() != before
-    }
-
-    /// Sub-id aware lookup. `sub_id == 0` means "any" (matches C++
-    /// `Creature::getCondition` semantics where 0 is the sentinel for unset).
-    pub fn has_condition_subid(&self, condition: LegacyConditionType, sub_id: u32) -> bool {
-        let Some(ct) = ConditionType::from_legacy(condition) else {
-            return false;
-        };
-        self.conditions.iter().any(|active| {
-            active.condition_type == ct && (sub_id == 0 || active.sub_id == sub_id)
-        })
-    }
-
-    /// Sub-id aware removal. `sub_id == 0` removes ALL conditions of the given
-    /// type (legacy behaviour). Non-zero removes only the matching sub_id row.
-    pub fn remove_condition_subid(&mut self, condition: LegacyConditionType, sub_id: u32) -> bool {
-        let Some(ct) = ConditionType::from_legacy(condition) else {
-            return false;
-        };
-        let before = self.conditions.len();
-        self.conditions.retain(|active| {
-            !(active.condition_type == ct && (sub_id == 0 || active.sub_id == sub_id))
-        });
-        self.conditions.len() != before
-    }
-
     /// Calculate step duration based on speed using real C++ logarithmic formula.
     /// Delegates to `movement::calculate_step_duration` for the correct Canary formula:
     ///   calculatedStepSpeed = floor(speedA * ln(speed + speedB) + speedC + 0.5)
@@ -431,6 +318,11 @@ impl Creature {
         let entry = self.damage_map.entry(attacker_id).or_insert((0, 0));
         entry.0 += damage;
         entry.1 = tick;
+    }
+
+    /// Same, at the present time (unix ms).
+    pub fn record_damage(&mut self, attacker_id: CreatureId, damage: i64) {
+        self.add_damage_points(attacker_id, damage, crate::game::death::now_ms());
     }
 
     /// Get the attacker who dealt the most damage (loot rights holder).
@@ -899,29 +791,6 @@ impl Creature {
         }
     }
 
-    /// Execute (tick) all active conditions, removing expired ones.
-    /// Returns list of conditions that expired this tick.
-    /// Maps to C++ Creature::executeConditions(interval).
-    pub fn execute_conditions(&mut self, interval_ms: u32) -> Vec<ConditionType> {
-        let mut expired = Vec::new();
-        for condition in &mut self.conditions {
-            if condition.ticks_remaining > 0 {
-                condition.ticks_remaining = condition.ticks_remaining.saturating_sub(interval_ms);
-            }
-        }
-        // Collect expired
-        self.conditions.retain(|c| {
-            if c.ticks_remaining == 0 && c.condition_type != ConditionType::InFight {
-                // InFight never auto-expires from tick (removed by game logic)
-                expired.push(c.condition_type);
-                false
-            } else {
-                true
-            }
-        });
-        expired
-    }
-
     // ═══════════════════════════════════════════════════════════════
     // State flags (C++ creature.hpp getters/setters)
     // ═══════════════════════════════════════════════════════════════
@@ -1042,6 +911,15 @@ impl Creature {
         let ratio = (self.health as f64 / self.health_max as f64) * 100.0;
         let pct = ratio.ceil() as i64;
         pct.clamp(0, 100) as u8
+    }
+
+    /// Health bar on the clients: an empty one hides the health.
+    pub fn shown_health_percent(&self) -> u8 {
+        if self.health_hidden {
+            0
+        } else {
+            self.health_percent()
+        }
     }
 }
 
@@ -1203,97 +1081,6 @@ mod tests {
         ] {
             assert_eq!(c.step_duration(150, Some(d)), base * 3, "{:?}", d);
         }
-    }
-
-    #[test]
-    fn test_upsert_condition_weaker_rejected() {
-        // Sessao 61 iter 17: nova condition mais curta NAO substitui existente
-        // mais longa (C++ Condition::updateCondition).
-        use crate::game::condition_system::{Condition, ConditionType};
-        let mut c = make_creature(CreatureType::Player);
-        // Strong poison: 600 ticks
-        c.upsert_condition(Condition::new(ConditionType::Poison, 600, 60, -10));
-        // Weak monster bite poison: 100 ticks — deve ser rejeitada
-        c.upsert_condition(Condition::new(ConditionType::Poison, 100, 60, -2));
-        let active = c
-            .conditions
-            .iter()
-            .find(|x| x.condition_type == ConditionType::Poison)
-            .expect("must keep stronger");
-        assert_eq!(active.ticks_remaining, 600);
-        assert_eq!(active.param, -10);
-    }
-
-    #[test]
-    fn test_upsert_condition_stronger_replaces() {
-        // Nova condition mais longa SUBSTITUI a existente.
-        use crate::game::condition_system::{Condition, ConditionType};
-        let mut c = make_creature(CreatureType::Player);
-        c.upsert_condition(Condition::new(ConditionType::Poison, 100, 60, -2));
-        c.upsert_condition(Condition::new(ConditionType::Poison, 600, 60, -10));
-        let active = c
-            .conditions
-            .iter()
-            .find(|x| x.condition_type == ConditionType::Poison)
-            .expect("must replace with longer");
-        assert_eq!(active.ticks_remaining, 600);
-    }
-
-    #[test]
-    fn test_upsert_condition_persistent_blocks_replace() {
-        // ticks_remaining == u32::MAX (persistent) NAO e substituido.
-        use crate::game::condition_system::{Condition, ConditionType};
-        let mut c = make_creature(CreatureType::Player);
-        let mut persistent = Condition::new(ConditionType::Regeneration, 0, 60, 5);
-        persistent.ticks_remaining = u32::MAX;
-        c.upsert_condition(persistent);
-        c.upsert_condition(Condition::new(ConditionType::Regeneration, 1000, 60, 3));
-        let active = c
-            .conditions
-            .iter()
-            .find(|x| x.condition_type == ConditionType::Regeneration)
-            .expect("persistent must remain");
-        assert_eq!(active.ticks_remaining, u32::MAX);
-        assert_eq!(active.param, 5);
-    }
-
-    #[test]
-    fn test_condition_add_has_remove() {
-        let mut c = make_creature(CreatureType::Player);
-        assert!(!c.has_condition(LegacyConditionType::Poison));
-        c.add_condition(LegacyConditionType::Poison);
-        assert!(c.has_condition(LegacyConditionType::Poison));
-        c.remove_condition(LegacyConditionType::Poison);
-        assert!(!c.has_condition(LegacyConditionType::Poison));
-    }
-
-    #[test]
-    fn test_condition_multiple() {
-        let mut c = make_creature(CreatureType::Player);
-        c.add_condition(LegacyConditionType::Haste);
-        c.add_condition(LegacyConditionType::InFight);
-        assert!(c.has_condition(LegacyConditionType::Haste));
-        assert!(c.has_condition(LegacyConditionType::InFight));
-        assert!(!c.has_condition(LegacyConditionType::Poison));
-    }
-
-    #[test]
-    fn test_remove_nonexistent_condition() {
-        let mut c = make_creature(CreatureType::Player);
-        // Remove de condicao que nao existe nao deve dar panic
-        c.remove_condition(LegacyConditionType::Fire);
-        assert!(!c.has_condition(LegacyConditionType::Fire));
-    }
-
-    #[test]
-    fn test_add_condition_duplicate() {
-        let mut c = make_creature(CreatureType::Player);
-        c.add_condition(LegacyConditionType::Poison);
-        c.add_condition(LegacyConditionType::Poison); // duplicata
-        assert_eq!(c.conditions.len(), 1);
-        assert!(c.has_condition(LegacyConditionType::Poison));
-        c.remove_condition(LegacyConditionType::Poison);
-        assert!(!c.has_condition(LegacyConditionType::Poison));
     }
 
     // ─── Fase 9n — additional coverage ───
@@ -1630,14 +1417,6 @@ mod tests {
     }
 
     #[test]
-    fn test_is_invisible_via_condition() {
-        let mut c = make_creature(CreatureType::Player);
-        assert!(!c.is_invisible());
-        c.upsert_condition(Condition::new(ConditionType::Invisible, 1, 1, 0));
-        assert!(c.is_invisible());
-    }
-
-    #[test]
     fn test_step_duration_clamped_to_zero_when_speed_zero() {
         let mut c = make_creature(CreatureType::Player);
         c.speed = 0;
@@ -1785,28 +1564,6 @@ mod tests {
         assert!(!c.needs_path_recalc());
         c.on_think(600); // total 2100 — should recalc
         assert!(c.needs_path_recalc());
-    }
-
-    #[test]
-    fn test_execute_conditions_decrements_and_expires() {
-        // Condition::new(condition_type, ticks_remaining, tick_interval, param).
-        let mut c = make_creature(CreatureType::Player);
-        c.upsert_condition(Condition::new(ConditionType::Poison, 1500, 1000, 0));
-        let expired = c.execute_conditions(1000);
-        assert!(expired.is_empty());
-        let expired = c.execute_conditions(600); // total 1600 -> ticks_remaining saturates to 0 -> expired
-        assert!(expired.contains(&ConditionType::Poison));
-        assert!(!c.has_active_condition(ConditionType::Poison));
-    }
-
-    #[test]
-    fn test_execute_conditions_in_fight_never_auto_expires() {
-        let mut c = make_creature(CreatureType::Player);
-        c.upsert_condition(Condition::new(ConditionType::InFight, 100, 100, 0));
-        let expired = c.execute_conditions(500);
-        // 100 - 500 saturates to 0, but InFight's expiry path does NOT remove.
-        assert!(expired.is_empty());
-        assert!(c.has_active_condition(ConditionType::InFight));
     }
 
     #[test]
@@ -2090,86 +1847,6 @@ mod tests {
         let mut c = make_creature(CreatureType::Player);
         let returned = c.cleanup_summons();
         assert!(returned.is_empty());
-    }
-
-    #[test]
-    fn test_upsert_condition_dot_stronger_short_replaces_weak_long() {
-        // Audit fix: stronger DOT (more total damage) wins even with shorter
-        // duration. Existing: 10 ticks @ 5/tick @ interval=1 = 50 dmg.
-        // New: 5 ticks @ 100/tick @ interval=1 = 500 dmg → must replace.
-        let mut c = make_creature(CreatureType::Monster);
-        c.upsert_condition(Condition::new(ConditionType::Poison, 10, 1, -5));
-        c.upsert_condition(Condition::new(ConditionType::Poison, 5, 1, -100));
-        let active = c
-            .conditions
-            .iter()
-            .find(|x| x.condition_type == ConditionType::Poison)
-            .expect("strong DOT must win");
-        assert_eq!(active.ticks_remaining, 5);
-        assert_eq!(active.param, -100);
-    }
-
-    #[test]
-    fn test_upsert_condition_dot_weak_short_rejected() {
-        // Existing: 10 ticks @ 100/tick = 1000 dmg.
-        // New: 5 ticks @ 5/tick = 25 dmg — must be rejected (weaker total
-        // damage AND shorter).
-        let mut c = make_creature(CreatureType::Monster);
-        c.upsert_condition(Condition::new(ConditionType::Fire, 10, 1, -100));
-        c.upsert_condition(Condition::new(ConditionType::Fire, 5, 1, -5));
-        let active = c
-            .conditions
-            .iter()
-            .find(|x| x.condition_type == ConditionType::Fire)
-            .expect("strong DOT must remain");
-        assert_eq!(active.ticks_remaining, 10);
-        assert_eq!(active.param, -100);
-    }
-
-    #[test]
-    fn test_upsert_condition_dot_weak_long_rejected() {
-        // Existing: 10 ticks @ 100/tick = 1000 dmg.
-        // New: 100 ticks @ 1/tick = 100 dmg — even with way more duration,
-        // total damage is lower → reject (matches C++ stronger-wins).
-        let mut c = make_creature(CreatureType::Monster);
-        c.upsert_condition(Condition::new(ConditionType::Energy, 10, 1, -100));
-        c.upsert_condition(Condition::new(ConditionType::Energy, 100, 1, -1));
-        let active = c
-            .conditions
-            .iter()
-            .find(|x| x.condition_type == ConditionType::Energy)
-            .expect("strong existing must remain");
-        assert_eq!(active.ticks_remaining, 10);
-        assert_eq!(active.param, -100);
-    }
-
-    #[test]
-    fn test_upsert_condition_dot_equal_strength_longer_replaces() {
-        // Same per-tick damage, longer duration → new wins (more total dmg).
-        let mut c = make_creature(CreatureType::Monster);
-        c.upsert_condition(Condition::new(ConditionType::Bleeding, 10, 1, -5));
-        c.upsert_condition(Condition::new(ConditionType::Bleeding, 20, 1, -5));
-        let active = c
-            .conditions
-            .iter()
-            .find(|x| x.condition_type == ConditionType::Bleeding)
-            .expect("longer must win");
-        assert_eq!(active.ticks_remaining, 20);
-    }
-
-    #[test]
-    fn test_upsert_condition_non_dot_keeps_duration_only_logic() {
-        // Non-DOT (Haste): pure duration check still applies.
-        let mut c = make_creature(CreatureType::Player);
-        c.upsert_condition(Condition::new(ConditionType::Haste, 1000, 1000, 50));
-        c.upsert_condition(Condition::new(ConditionType::Haste, 100, 1000, 100));
-        let active = c
-            .conditions
-            .iter()
-            .find(|x| x.condition_type == ConditionType::Haste)
-            .expect("longer haste keeps");
-        assert_eq!(active.ticks_remaining, 1000);
-        assert_eq!(active.param, 50);
     }
 
     #[test]

@@ -3,24 +3,24 @@
 Servidor Open Tibia em Rust. **Base C++ de referencia: [Crystal Server](https://github.com/zimbadev/crystalserver)** (protocolo 15.30).
 O codigo foi portado do Canary (15.24), usa o protocolo 15.30 e esta sendo levado para o Crystal: ver
 [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
-**200.843 LOC Rust, 176 arquivos, 5.489 scripts Lua.**
+**187.020 LOC Rust, 297 arquivos, 5.529 scripts Lua.**
 
 ---
 
-## Estado Atual (05/2026)
+## Estado Atual (12/2026)
 
-**Beta: codigo completo, validacao operacional pendente.** Codigo limpo, testado, byte-a-byte compativel com C++ Canary quando era 15.24; o 15.30 ainda nao foi validado contra o Crystal nem com o client oficial. Sessoes recentes (15-17/05) focaram em hardening de estabilidade pos-soak (lua_mem leak, creature accumulation, SIGABRT em pairs).
+**Beta: codigo completo, validacao operacional pendente.** Codigo limpo, testado, byte-a-byte compativel com C++ Canary quando era 15.24; o 15.30 ainda nao foi validado contra o Crystal nem com o client oficial. Etapas 1 a 7 do porte para o Crystal feitas; faltam o datapack (8) e a validacao (9).
 
 | Metrica | Valor |
 |---------|-------|
 | Build | `cargo build --release` — 0 warnings |
-| Unit tests | **5675 PASS / 0 FAIL** |
-| Lua bindings | **100%** (2659/2659) |
-| Cross-val byte-a-byte vs C++ Canary | **100%** (404/404 MATCH, 0 DIVERGE) |
+| Testes | **4.197 PASS / 0 FAIL** |
+| Metodos Lua do Crystal | 1.389 de 1.390 |
+| Cross-val byte-a-byte vs C++ Canary | 404/404 no 15.24; o 15.30 falta (etapa 9) |
 | C2S packets | 106/106 |
 | S2C variants | 70/70 |
 | `unimplemented!()` no codigo | 0 |
-| TODOs/FIXMEs residuais em codigo | 16 (contextuais, nenhum bloqueante) |
+| TODOs/FIXMEs residuais em codigo | 8 (nenhum bloqueante) |
 
 **Operacional: validacao em curso.** Concluido:
 - Docker multi-stage + docker-compose (deploy/server/, deploy/docker-compose.yml)
@@ -32,7 +32,7 @@ O codigo foi portado do Canary (15.24), usa o protocolo 15.30 e esta sendo levad
 **Faltam:**
 - Soak 24h+ continuo apos hardening v14 (validar fixes de 15-17/05)
 - Stress 300+ bots concorrentes em ambiente de producao real
-- Migration test de DB Canary C++ existente
+- Migrar uma copia do banco de um servidor real (a migracao foi testada com dados criados para isso)
 - Pre-launch sign-off (`docs/launch_checklist.md`)
 
 **Roadmap detalhado: [plan.md](plan.md).**
@@ -93,7 +93,7 @@ src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
 ```bash
 cargo build --release
 RUST_LOG=info cargo run --release -- --config config.lua
-cargo test --release    # 5675 tests
+cargo test --release    # 4.197 testes
 ```
 
 ## Estrutura
@@ -108,7 +108,7 @@ open-tibia-rust/
 ├── Cargo.toml/lock        — build Rust
 ├── config.lua(.dist)      — configuracao do servidor
 ├── schema.sql             — schema MySQL (muda so junto com data/migrations/)
-├── data/                  — datapack Lua (5.462 scripts)
+├── data/                  — datapack principal
 ├── data-otservbr-global/  — datapack global
 ├── deploy/
 │   ├── server/            — Dockerfile multi-stage do engine Rust
@@ -122,7 +122,7 @@ open-tibia-rust/
 │   └── test_harness/      — replay harness vs C++ Canary
 └── src/
     ├── config/            — 2 arquivos C++ (include_str! no compile)
-    └── rust/              — 157 arquivos, 192.198 linhas
+    └── rust/              — 297 arquivos, 187.020 linhas
 ```
 
 ### Deploy auxiliar (Docker)
@@ -143,22 +143,22 @@ network do NexusAAC (`NEXUS_NETWORK`) para alcancar `mariadb` por DNS interno.
 
 | Modulo | LOC | Funcao Principal |
 |--------|----:|-----------------|
-| `lua/` | 59.528 | VM Lua, 2659 bindings, eventos, refs, macros |
-| `game/` | 50.748 | GameWorld, handlers C2S, combate, AI, NPC, houses, items |
-| `server/` | 25.939 | TCP, parse C2S (106), send S2C (70), game_loop |
-| `creatures/` | 20.127 | Player, Monster, NPC, Wheel, Bestiary, Forge, Prey |
-| `io/` | 8.173 | OTBM, XML, appearances.dat, spawns, prescan |
-| `items/` | 6.977 | Item, Container, ItemType |
-| `database/` | 4.291 | 114 queries async, 24 tabelas MySQL |
-| `world/` | 4.180 | Map, Tile, A* pathfinding, Houses |
+| `lua/` | 41.776 | VM Lua, classes dos scripts, eventos |
+| `game/` | 59.689 | `GameWorld` e um arquivo por sistema do jogo |
+| `server/` | 25.300 | TCP, login, status, parse C2S (106), send S2C (70) |
+| `creatures/` | 20.614 | Player, Monster, NPC, Roda, Bestiario, forja, prey |
+| `items/` | 8.018 | Item, Container, ItemType, itens em bytes |
+| `io/` | 7.666 | OTBM, XML, appearances.dat, spawns |
+| `database/` | 7.544 | Consultas async, migracoes, gravacao do progresso, copia do banco |
+| `world/` | 4.819 | Map, Tile, itens do chao, A* pathfinding, Houses |
 | `network/` | 2.131 | OutputMessage, NetworkMessage buffers |
-| `enums/` | 1.506 | 881 enums (combat, creature, item, player) |
-| `utils/` | 1.431 | Position, Direction, constants |
+| `enums/` | 1.600 | Enums (combat, creature, item, player) |
+| `utils/` | 1.442 | Position, Direction, constants |
 | `crypto/` | 1.370 | XTEA, RSA, SHA1, Argon2id PHC |
+| `config/` | 1.311 | config.lua parser |
 | `protobuf/` | 1.205 | appearances.dat structs |
-| `config/` | 1.129 | config.lua parser |
-| `metrics/` | 1.104 | ServerMetrics + histograma + Prometheus exporter |
-| `combat/` | 985 | CombatDamage, CombatArea, formulas |
+| `metrics/` | 1.098 | ServerMetrics + histograma + Prometheus exporter |
+| `combat/` | 250 | Areas e sorteios do combate |
 
 ## Protocolo de Rede
 

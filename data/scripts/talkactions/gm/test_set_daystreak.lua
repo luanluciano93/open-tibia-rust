@@ -14,10 +14,7 @@
 -- so case 31 (shrine_collect_items) can be recorded repeatedly without
 -- waiting 24h between runs.
 --
--- Backed entirely by `Player.setDayStreak` / `Player.setStreakLevel` /
--- `Player.setNextRewardTime` defined in `data/libs/functions/player.lua` —
--- both the Canary C++ datapack and the canary-rust datapack ship this
--- library file verbatim, so the talkaction is portable.
+-- The storage keys are the ones of `data/XML/dailyrewards.xml`.
 
 local testSetDayStreak = TalkAction("/test_set_daystreak")
 
@@ -40,9 +37,10 @@ function testSetDayStreak.onSay(player, words, param)
 		streak = 6
 	end
 
-	player:setDayStreak(streak)
-	player:setStreakLevel(streak)
-	player:setNextRewardTime(0)
+	player:setStorageValue(14897, streak)
+	player:kv():scoped("daily-reward"):set("streak", streak)
+	player:setStorageValue(14899, 0)
+	player:setDailyReward(DAILY_REWARD_NOTCOLLECTED)
 
 	return true
 end

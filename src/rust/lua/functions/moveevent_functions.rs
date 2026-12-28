@@ -2,7 +2,13 @@
 //!
 //! Maps to C++ `src/lua/functions/events/move_event_functions.cpp`.
 
+use std::sync::Arc;
+
 use mlua::prelude::*;
+
+use super::item_methods::unsigned;
+use crate::items::item_script::{register_equip, slots_by_name, ItemScript};
+use crate::lua::event_index;
 
 /// Accumulator-style filter setter (mirrors C++ `MoveEvent::setItemId/setActionId/
 /// setUniqueId` and Action's `set_filter_values`). Successive calls append to
@@ -74,14 +80,6 @@ fn set_filter_from_args(
 }
 
 pub fn register_moveevent(lua: &Lua) -> LuaResult<()> {
-    let registered_moveevents: LuaTable = lua.create_table()?;
-    lua.set_named_registry_value("__registered_moveevents", registered_moveevents)?;
-
-    // Indexed registry: { [event_type] = { [i] = event_table } }
-    // Used by dispatch_moveevent*() to avoid scanning every MoveEvent.
-    let moveevents_by_type: LuaTable = lua.create_table()?;
-    lua.set_named_registry_value("__moveevents_by_type", moveevents_by_type)?;
-
     let mt = lua.create_table()?;
 
     mt.set(
@@ -161,14 +159,23 @@ pub fn register_moveevent(lua: &Lua) -> LuaResult<()> {
     )?;
     mt.set(
         "position",
-        lua.create_function(|_, (this, pos): (LuaTable, LuaValue)| {
-            this.set("_position", pos)?;
-            Ok(this)
+        lua.create_function(|lua, (this, values): (LuaTable, LuaVariadic<LuaValue>)| {
+            event_index::add_positions(lua, &this, &values)?;
+            Ok(true)
         })?,
     )?;
     mt.set(
         "vocation",
-        lua.create_function(|_, (this, name): (LuaTable, String)| {
+        lua.create_function(|lua, (this, name): (LuaTable, String)| {
+            let names = match this.get::<Option<LuaTable>>("_vocations")? {
+                Some(names) => names,
+                None => {
+                    let names = lua.create_table()?;
+                    this.set("_vocations", &names)?;
+                    names
+                }
+            };
+            names.push(name.as_str())?;
             this.set("_vocation", name)?;
             Ok(this)
         })?,
@@ -224,27 +231,11 @@ pub fn register_moveevent(lua: &Lua) -> LuaResult<()> {
     mt.set(
         "register",
         lua.create_function(|lua, this: LuaTable| {
-            // Legacy flat list.
-            let moveevents: LuaTable = lua.named_registry_value("__registered_moveevents")?;
-            let len = moveevents.len()? + 1;
-            moveevents.set(len, this.clone())?;
-
-            // Indexed bucket by _event_type.
-            if let Ok(event_type) = this.get::<String>("_event_type") {
-                let by_type: LuaTable =
-                    lua.named_registry_value("__moveevents_by_type")?;
-                let bucket: LuaTable = match by_type.get::<LuaValue>(event_type.as_str())? {
-                    LuaValue::Table(t) => t,
-                    _ => {
-                        let t = lua.create_table()?;
-                        by_type.set(event_type.as_str(), t.clone())?;
-                        t
-                    }
-                };
-                let blen = bucket.len()? + 1;
-                bucket.set(blen, this)?;
+            store_requirements(&this)?;
+            match this.get::<Option<String>>("_event_type")? {
+                Some(moment) => event_index::register(lua, &moment, &this),
+                None => Ok(true),
             }
-            Ok(true)
         })?,
     )?;
     mt.set("__index", mt.clone())?;
@@ -274,6 +265,31 @@ pub fn register_moveevent(lua: &Lua) -> LuaResult<()> {
 // Tests — MoveEvent class binding (mlua VM isolada)
 // ════════════════════════════════════════════════════════════════════════════════
 
+/// What an equip event asks of who wears its items.
+fn store_requirements(event: &LuaTable) -> LuaResult<()> {
+    if event.get::<Option<String>>("_event_type")?.as_deref() != Some("equip") {
+        return Ok(());
+    }
+    let mut script = ItemScript { equips: true, slots: u32::MAX, ..ItemScript::default() };
+    if let Some(name) = event.get::<Option<String>>("_slot")? {
+        match slots_by_name(&name) {
+            Some(slots) => script.slots = slots,
+            None => tracing::warn!("MoveEvent: unknown slot type {name}"),
+        }
+    }
+    script.level = unsigned(&event.get("_level")?, u64::from(u32::MAX)) as u32;
+    script.magic_level = unsigned(&event.get("_magic_level")?, u64::from(u32::MAX)) as u32;
+    script.premium = event.get("_premium")?;
+    script.vocations = event.get::<Option<Vec<String>>>("_vocations")?.unwrap_or_default();
+    let mut items: Vec<u16> = event.get::<Option<Vec<u16>>>("_item_ids")?.unwrap_or_default();
+    if items.is_empty() {
+        items.extend(event.get::<Option<u16>>("_item_id")?);
+    }
+    let script = Arc::new(script);
+    items.into_iter().for_each(|id| register_equip(id, script.clone()));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,6 +302,42 @@ mod tests {
             .unwrap();
         register_moveevent(&lua).expect("register_moveevent");
         lua
+    }
+
+    #[test]
+    fn an_equip_event_leaves_what_it_asks_with_its_items() {
+        use crate::items::item_script::equip_allows;
+        use crate::items::item_type::ItemType;
+
+        fresh_lua()
+            .load(
+                r#"
+                local event = MoveEvent()
+                event:type("equip")
+                event:slot("ring")
+                event:id(64001, 64002)
+                event:level(100)
+                event:magicLevel(5)
+                event:premium(true)
+                event:vocation("Knight", true)
+                event:vocation("Elite Knight")
+                event:onEquip(function() return true end)
+                event:register()
+                "#,
+            )
+            .exec()
+            .unwrap();
+        for id in [64001, 64002] {
+            let it = ItemType::new(id);
+            assert!(equip_allows(&it, 9, |script| {
+                script.level == 100
+                    && script.magic_level == 5
+                    && script.premium
+                    && script.vocations == ["Knight", "Elite Knight"]
+            }));
+            assert!(!equip_allows(&it, 9, |_| false));
+            assert!(equip_allows(&it, 2, |_| false), "another slot");
+        }
     }
 
     // ── set_filter_values direct calls ──────────────────────────────────────
@@ -399,22 +451,6 @@ mod tests {
             .eval()
             .unwrap();
         assert!(v);
-    }
-
-    #[test]
-    fn registered_moveevents_exists_as_empty_table() {
-        let lua = fresh_lua();
-        // Use a Rust query of the named registry value.
-        let t: LuaTable = lua.named_registry_value("__registered_moveevents").unwrap();
-        assert_eq!(t.len().unwrap(), 0);
-    }
-
-    #[test]
-    fn moveevents_by_type_exists_as_empty_table() {
-        let lua = fresh_lua();
-        let t: LuaTable = lua.named_registry_value("__moveevents_by_type").unwrap();
-        // Empty table => no buckets yet
-        assert!(t.pairs::<String, LuaValue>().count() == 0);
     }
 
     // ── MoveEvent() __call constructor ──────────────────────────────────────
@@ -655,28 +691,6 @@ mod tests {
 
     // ── position setter ─────────────────────────────────────────────────────
 
-    #[test]
-    fn position_setter_stores_table() {
-        let lua = fresh_lua();
-        let v: i64 = lua
-            .load(
-                "local m = MoveEvent(); m:position({x=100, y=200, z=7}); return m._position.x",
-            )
-            .eval()
-            .unwrap();
-        assert_eq!(v, 100);
-    }
-
-    #[test]
-    fn position_setter_stores_nil_when_passed_nil() {
-        let lua = fresh_lua();
-        let v: bool = lua
-            .load("local m = MoveEvent(); m:position(nil); return m._position == nil")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
     // ── vocation setter ─────────────────────────────────────────────────────
 
     #[test]
@@ -813,85 +827,15 @@ mod tests {
     // ── register() inserts into legacy + indexed buckets ────────────────────
 
     #[test]
-    fn register_appends_to_registered_moveevents() {
-        let lua = fresh_lua();
-        lua.load(
-            "local m = MoveEvent(); m:onEquip(function() end); m:register()",
-        )
-        .exec()
-        .unwrap();
-        let t: LuaTable = lua.named_registry_value("__registered_moveevents").unwrap();
-        assert_eq!(t.len().unwrap(), 1);
-    }
-
-    #[test]
     fn register_returns_true() {
         let lua = fresh_lua();
         let v: bool = lua
             .load(
-                "local m = MoveEvent(); m:onEquip(function() end); return m:register()",
+                "local m = MoveEvent(); m:onEquip(function() end); m:id(100); return m:register()",
             )
             .eval()
             .unwrap();
         assert!(v);
-    }
-
-    #[test]
-    fn register_creates_indexed_bucket_by_event_type() {
-        let lua = fresh_lua();
-        lua.load(
-            "local m = MoveEvent(); m:onStepIn(function() end); m:register()",
-        )
-        .exec()
-        .unwrap();
-        let by_type: LuaTable = lua.named_registry_value("__moveevents_by_type").unwrap();
-        let bucket: LuaTable = by_type.get("stepin").unwrap();
-        assert_eq!(bucket.len().unwrap(), 1);
-    }
-
-    #[test]
-    fn register_two_events_same_type_share_bucket() {
-        let lua = fresh_lua();
-        lua.load(
-            "local a = MoveEvent(); a:onStepIn(function() end); a:register(); \
-             local b = MoveEvent(); b:onStepIn(function() end); b:register()",
-        )
-        .exec()
-        .unwrap();
-        let by_type: LuaTable = lua.named_registry_value("__moveevents_by_type").unwrap();
-        let bucket: LuaTable = by_type.get("stepin").unwrap();
-        assert_eq!(bucket.len().unwrap(), 2);
-    }
-
-    #[test]
-    fn register_two_different_types_create_two_buckets() {
-        let lua = fresh_lua();
-        lua.load(
-            "local a = MoveEvent(); a:onEquip(function() end); a:register(); \
-             local b = MoveEvent(); b:onStepIn(function() end); b:register()",
-        )
-        .exec()
-        .unwrap();
-        let by_type: LuaTable = lua.named_registry_value("__moveevents_by_type").unwrap();
-        let eq: LuaTable = by_type.get("equip").unwrap();
-        let st: LuaTable = by_type.get("stepin").unwrap();
-        assert_eq!(eq.len().unwrap(), 1);
-        assert_eq!(st.len().unwrap(), 1);
-    }
-
-    #[test]
-    fn register_without_event_type_still_appends_legacy() {
-        let lua = fresh_lua();
-        // No on*() called -> _event_type is nil. register() should still add
-        // to legacy list but skip the indexed bucket.
-        lua.load("local m = MoveEvent(); m:register()")
-            .exec()
-            .unwrap();
-        let t: LuaTable = lua.named_registry_value("__registered_moveevents").unwrap();
-        assert_eq!(t.len().unwrap(), 1);
-        let by_type: LuaTable = lua.named_registry_value("__moveevents_by_type").unwrap();
-        // No buckets created
-        assert_eq!(by_type.pairs::<String, LuaValue>().count(), 0);
     }
 
     // ── Setter chaining (fluent) ────────────────────────────────────────────

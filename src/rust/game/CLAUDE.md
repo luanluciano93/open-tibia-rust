@@ -2,40 +2,100 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Hub central da logica de jogo. **50.748 LOC, 24 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
+Hub central da logica de jogo. **59.689 LOC, 97 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
 
 ## Arquivos
 
+Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
+
+### Mundo e tempo
+
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `game.rs` | 15.992 | `GameWorld`: state central + handlers C2S; `PlayerToWorldMessage` consumer | `game/game.cpp` |
-| `combat_system.rs` | 5.267 | Calculo de dano, PvP, leech, crit, charm procs, prey, AoE | `creatures/combat/combat.cpp` |
-| `item_system.rs` | 4.316 | Use, equip, food, runes, containers, mailbox, quick loot | `items/item.cpp` + `items/functions/` |
-| `market.rs` | 667 | Market: ofertas, historico, inbox, limites | `io/iomarket.cpp` + `game/game.cpp` |
-| `stash.rs` | 295 | Stash: guardar, retirar, reenviar as janelas do inventario | `game/game.cpp` + `player.cpp` |
-| `socials.rs` | 557 | Janela social: amigos, convites, bloqueios, perfil, distintivos | `protocolgame_socials.cpp` |
-| `world_clock.rs` | 221 | Hora e luz do mundo | `game/game.cpp` (`updateWorldTime`, `checkLight`) |
-| `spell_registry.rs` | 3.625 | 816 spells, cooldowns, group exhaustion | `creatures/combat/spells.cpp` |
-| `advanced_systems.rs` | 2.654 | Cyclopedia, bestiary, bosstiary, task hunting | `io/iobestiary.cpp` + `io_bosstiary` + `iocyclopedia` |
-| `house_system.rs` | 2.324 | Houses: load, doors, access lists, rent, beds, transfer, store | `map/house/house.cpp` |
-| `npc_system.rs` | 1.987 | NPC dialogue dispatch, shop, travel, blessings, walkback | `creatures/npcs/npc.cpp` |
-| `condition_system.rs` | 1.752 | 37 tipos de condition, DOT, speed, soul regen | `creatures/combat/condition.cpp` |
-| `tick.rs` | 1.580 | Tick loop 50ms: decay, conditions, monster think, save bursts, orphan despawn | `game/scheduling/` |
-| `monster_ai.rs` | 1.478 | IA: target, spells, pathfinding, voices, summons | `creatures/monsters/monster.cpp` |
-| `decay_system.rs` | 1.389 | 4-bucket decay, transform, timer | `items/decay/` |
-| `imbuement_system.rs` | 1.347 | Imbuement registry + combat integration | `creatures/players/imbuements/` |
-| `combat_validation.rs` | 1.154 | PvP rules, skull, party, guild, secure mode, PZ bypass | (em combat.cpp) |
-| `kv_store.rs` | 1.055 | Key-value persistente para Lua scripts | `kv/` |
-| `guild_system.rs` | 954 | Guild CRUD, members, ranks, MOTD, war | `io/ioguild.cpp` |
-| `spatial_index.rs` | 883 | Grid 16x16 para spectators (ver `combat_active`) | `map/map.cpp` spectators |
-| `combat_formulas.rs` | 789 | Formulas attack/defense por vocacao | (em player.cpp) |
-| `scheduler.rs` | 727 | Event scheduler, addEvent callbacks, `catch_unwind` em callbacks | `game/scheduling/` |
-| `movement.rs` | 681 | Walk, teleport, floor change | `game/movement/` |
-| `bank_system.rs` | 576 | Deposit, withdraw, transfer, gold_to_inventory | `game/bank/` |
-| `chat_constants.rs` | 71 | Channel IDs + TalkType const block | `creatures/interactions/chat.hpp` |
-| `condition.rs` | 62 | Condition struct base helper | (em condition.hpp) |
-| `team_finder.rs` | 52 | Team finder (struct completo) | `team_finder` |
-| `mod.rs` | 33 | re-exports | — |
+| `game.rs` | 8.723 | `GameWorld`: estado do mundo e handlers dos pacotes | `game/game.cpp` |
+| `tick.rs` | 1.189 | Tick de 50 ms: decay, condicoes, monstros, gravacao, GC do Lua | `game/scheduling/` |
+| `scheduler.rs` | 727 | Eventos com hora marcada e `addEvent` | `game/scheduling/` |
+| `spatial_index.rs` | 883 | Criaturas por chunk, para achar quem ve o que | `map/map.cpp` (spectators) |
+| `world_clock.rs` | 226 | Hora e luz do mundo | `game/game.cpp` (`updateWorldTime`, `checkLight`) |
+| `game_state.rs` | 274 | Estado do servidor, sinais do sistema, recorde de jogadores e o que a consulta de status responde | `game/game.cpp` (`setGameState`) |
+| `events_scheduler.rs` | 536 | Eventos de `events.json`: taxas e scripts | `game/scheduling/events_scheduler.cpp` |
+| `map_load.rs` | 164 | `Game.loadMap` com o servidor no ar | `map/map.cpp` + `io/iomap.cpp` |
+| `raids.rs` | 491 | Raids de `raids.xml` | `lua/creature/raids.cpp` |
+| `kv_store.rs` | 891 | Chave e valor persistente | `kv/` |
+| `return_message.rs`, `chat_constants.rs` | 172 | Textos dos `RETURNVALUE_*`; canais e tipos de fala | `utils/tools.cpp` |
+
+### Combate
+
+| Arquivo | LOC | Funcao | Equivalente C++ |
+|---------|----:|--------|-----------------|
+| `hit.rs` | 2.410 | Um golpe, do valor sorteado ao dano: bloqueio, absorcao, critico, ganho de vida e mana, reflexo, charms | `game/game.cpp` (`combatChangeHealth`) + `combat.cpp` |
+| `weapon_attack.rs` | 1.088 | Golpe com a arma: municao, cargas, quebra, cadeia | `items/weapons/weapons.cpp` |
+| `cast.rs` | 1.130 | Um `Combat` no mapa: area, alvos, campos, cadeia | `creatures/combat/combat.cpp` |
+| `spell_cast.rs`, `spell_registry.rs` | 1.657 | Requisitos e custo de magias e runas; registro feito pelos scripts | `creatures/combat/spells.cpp` |
+| `use_target.rs` | 581 | Itens usados em algo: runas, pocoes, ferramentas | `game/game.cpp` (`playerUseItemEx`) |
+| `combat_system.rs` | 216 | Quem ataca neste tick e a limpeza depois de uma morte | `creature.cpp` (`onThink`) |
+| `combat_validation.rs` | 767 | Quem pode atacar quem, caveiras, zona de protecao | `combat.cpp` (`canDoCombat`) + `player.cpp` |
+| `condition_system.rs`, `condition_attributes.rs`, `condition_blob.rs` | 2.068 | Condicoes: efeito, bonus e a coluna `players.conditions` | `creatures/combat/condition.cpp` |
+| `magic_field.rs` | 160 | Campos no chao | `items/tile.cpp` + `combat.cpp` |
+| `monk.rs`, `stance_system.rs`, `tier_triggers.rs` | 626 | Harmonia e virtudes; posturas; Momentum e Transcendence | `player.cpp` |
+| `analyzers.rs` | 77 | Analisadores de dano do client | `protocolgame.cpp` |
+
+### Monstros
+
+| Arquivo | LOC | Funcao | Equivalente C++ |
+|---------|----:|--------|-----------------|
+| `monster_ai.rs` | 1.505 | Alvo, movimento, fuga, vozes, respawn | `creatures/monsters/monster.cpp` |
+| `monster_attack.rs` | 342 | Ataques, defesas e invocacoes | `monster.cpp` |
+| `monster_targets.rs`, `summons.rs` | 367 | Alvos e amigos; invocacoes que ficam para tras | `monster.cpp` |
+| `monster_creation.rs`, `spawn_kinds.rs` | 244 | Criar monstros; qual nasce em cada ponto | `game.cpp` + `spawn_monster.cpp` |
+| `monster_death.rs`, `death.rs` | 547 | Corpo e loot; quem ganha o que | `monster.cpp` + `creature.cpp` |
+| `forge_monsters.rs`, `echo_warden.rs` | 614 | Influenced, fiendish e Echo Wardens | `game.cpp` + `monster.cpp` |
+| `soul_seals.rs` | 101 | Lutas no soulpit pagas com soul seals | `player.cpp` |
+| `creature_control.rs` | 587 | O que os scripts mandam a criatura fazer | `creatures/creature.cpp` |
+
+### Jogador
+
+| Arquivo | LOC | Funcao | Equivalente C++ |
+|---------|----:|--------|-----------------|
+| `session.rs`, `offline_players.rs` | 386 | Saida, ping, inatividade; personagens usados por scripts sem estar no jogo | `protocolgame.cpp` + `player.cpp` |
+| `player_save.rs` | 372 | Gravacao: o jogador inteiro em uma transacao | `save_manager.cpp` + `iologindata_save_player.cpp` |
+| `player_death.rs` | 380 | Morte: penalidade, itens perdidos, corpo | `player.cpp` (`death`) |
+| `player_moves.rs`, `movement.rs`, `steps.rs` | 1.440 | Zona, montaria e alvo a cada passo; andar e mudar de andar; scripts dos tiles | `player.cpp` + `lua/creature/movement.cpp` |
+| `push.rs` | 377 | Empurrar criaturas | `game.cpp` (`playerMoveCreature`) |
+| `player_progress.rs`, `rates.rs` | 809 | Experiencia, skill, regeneracao e taxas | `player.cpp` + `vocation.cpp` |
+| `equipment.rs`, `carrying.rs` | 604 | Vestir e tirar; mudancas no que o jogador carrega, com os avisos ao client | `player.cpp` + `movement.cpp` |
+| `outfit.rs`, `look.rs` | 741 | Roupas e montarias; olhar e inspecionar | `game.cpp` + `protocolgame.cpp` |
+| `bestiary.rs`, `bosstiary.rs` | 1.083 | Bestiario, rastreador e charms; chefes | `io/iobestiary.cpp` + `io_bosstiary.cpp` |
+| `prey.rs`, `task_board.rs` | 1.316 | Prey; quadro de tarefas (bounty, semanais e loja) | `io/ioprey.cpp`, `iobountytasks.cpp`, `ioweeklytasks.cpp` |
+| `wheel_atelier.rs`, `weapon_proficiency.rs` | 737 | Pacotes da Roda do Destino e da proficiencia | `protocolgame.cpp` |
+| `daily_reward.rs`, `rewards.rs` | 1.469 | Recompensa diaria e descanso; bau de recompensa | `daily_reward/` + `items/containers/rewards/` |
+| `highscores.rs`, `discovery.rs` | 422 | Janela de highscores; doacoes do mapa da Cyclopedia | `game.cpp` |
+
+### Itens e economia
+
+| Arquivo | LOC | Funcao | Equivalente C++ |
+|---------|----:|--------|-----------------|
+| `item_system.rs` | 4.030 | Inventario, containers, usar e mover itens | `game/game.cpp` + `items/` |
+| `container_windows.rs`, `ground_containers.rs` | 732 | Janelas com paginas; containers no chao | `protocolgame.cpp` + `game.cpp` |
+| `floor_takers.rs` | 347 | O que cai no teleporte, na lixeira, na agua ou no correio | `items/tile.cpp` + `trashholder.cpp`, `mailbox.cpp` |
+| `store_items.rs`, `wrapping.rs` | 612 | Itens da loja e com dono; embrulhar moveis | `game/game.cpp` |
+| `decay_system.rs` | 1.445 | Itens que se transformam com o tempo | `items/decay/` |
+| `imbuing.rs`, `imbuement_system.rs` | 2.015 | Janela de encantamento, pergaminhos, rastreador e gasto; registro do XML | `creatures/players/imbuements/` |
+| `quick_loot.rs`, `stash.rs` | 1.255 | Quick loot e auto loot; stash | `game/game.cpp` + `player.cpp` |
+| `trade.rs`, `npc_shop.rs`, `market.rs`, `web_orders.rs` | 2.473 | Troca; lojas de NPC; mercado; pedidos do site | `game.cpp` + `io/iomarket.cpp` |
+| `forge.rs` | 519 | Forja: fusao, transferencia, conversao, historico | `player.cpp` + `game.cpp` |
+| `coins.rs`, `item_prices.rs` | 237 | Moedas da conta; quanto vale cada item | `account.cpp` + `game.cpp` |
+
+### NPCs, casas e grupos
+
+| Arquivo | LOC | Funcao | Equivalente C++ |
+|---------|----:|--------|-----------------|
+| `npc_events.rs` | 483 | O que acontece perto do NPC e chega ao script dele | `creatures/npcs/npc.cpp` |
+| `house_system.rs`, `house_ownership.rs`, `house_auction.rs` | 2.716 | Portas e listas; dono, aluguel e gravacao; leilao | `map/house/house.cpp` + `game.cpp` |
+| `beds.rs`, `special_tiles.rs` | 581 | Camas e treino offline; tiles so para premium | `items/bed.cpp` + `items/tile.cpp` |
+| `guild_system.rs`, `guild_management.rs` | 1.179 | Guildas em memoria; `Game.*Guild*` | `io/ioguild.cpp` + `game.cpp` |
+| `party.rs`, `party_list.rs`, `party_share.rs`, `party_analyzer.rs` | 862 | Convites e lideranca; vida dos companheiros; experiencia dividida; analisador | `grouping/party.cpp` |
+| `socials.rs`, `team_finder.rs` | 598 | Amigos, bloqueios e perfil; busca de equipe | `protocolgame_socials.cpp` + `team_finder.hpp` |
 
 ## Fluxo C2S
 
@@ -49,29 +109,35 @@ parse.rs (server/) -> PlayerToWorldMessage -> game_loop.rs dispatcher
 
 ## Invariantes
 
-1. **`game.rs` e o hub central**. Todos C2S de mutacao passam por `handle_world_message`. NAO criar arquivo novo sem necessidade — adicionar ao sistema existente.
+1. **`game.rs` e o hub central**. Todos C2S de mutacao passam por `handle_world_message`. `game.rs` so recebe e encaminha: a regra vai no arquivo do sistema, e so um sistema novo ganha arquivo novo.
 2. **`PlayerToWorldMessage` -> `Option<OutputMessage>`** e o contrato. Side effects via `broadcast_*` ou `send_*` helpers; nunca tocar conexoes diretamente.
 3. **DB access**: usar `Self::db_context()` para pool + tokio handle. Autosave usa `tokio::spawn` fire-and-forget (NAO bloquear o tick thread).
-4. **`combat_active: HashSet`** em `combat_system` e o spatial culling de combate. `handle_death` deve manter o set sincronizado — qualquer remocao de creature sem atualizar o set vaza CPU.
+4. **`combat_active: HashSet`** (em `GameWorld`) diz quem precisa ser visto no tick de combate. Qualquer remocao de criatura sem atualizar o set vaza CPU.
 5. **`Creature::on_target_disappeared`** e o unico lugar para limpar `attack_target` / `follow_target` apos morte. Nao duplicar.
-6. **AoE leech**: `AoeAffectedGuard` (thread-local, RAII) e instalado em `execute_monster_spell` antes do loop sobre `affected`. Leech formula em `handle_attack` le `current_affected_targets()` — espelha C++ `Game::calculateLeechAmount`.
+6. **Todo dano e toda cura passam por `hit.rs`**. Alvos do mesmo golpe dividem o ganho de vida e mana (`Hit::affected`, C++ `calculateLeechAmount`).
 7. **Teleport**: snapshot da creature via `.cloned()` antes de chamar `send_creature_appears_in_range_to`. Doc-comment em `teleport_player` localiza a invariante.
 8. **Market/Bank overflow**: `price * amount` sempre via `checked_mul` em u128 com bound `<= u64::MAX`. Re-le balance sincrono antes de debitar; aborta sem mutar em saldo insuficiente. Pre-flight count em sell path antes de qualquer remocao/fee.
 9. **Floor change**: `check_floor_change` usa i32 intermediates + bounds uniformes; destination clamp final detecta wrap negativo e retorna `None`.
 10. **Slots**: validacao `(1..=10)` (CONST_SLOT_FIRST..=CONST_SLOT_LAST). Nao confiar em "slot 0".
 11. **Browse field cid**: counter sequencial `next_browse_cid: u8` (1..=255 com wrap, 0 reservado). Nao usar hash do position.
 12. **Spell cooldown wheel bonus**: `raw_cd.saturating_sub(bonus).max(raw_cd / 2)` — defeats underflow se bonus > raw.
-13. **Module dispatch (Lua)**: 0xD3 routing entre SetOutfit (typed) e ModuleRecvbyte e gated por `lua::event_dispatch::is_module_recvbyte_registered(opcode)`.
-14. **Imbuement display**: tier prefix (`Basic/Intricate/Powerful`) + name. Lookup via `get_imbuement_definition(id)`. Icon vem do `Imbuement::icon` campo.
+13. **Module dispatch (Lua)**: 0xD3 e 0x76 routing entre SetOutfit (typed) e ModuleRecvbyte e gated por `lua::event_dispatch::is_module_recvbyte_registered(opcode)`. Em 0xD3 o modulo de hireling recebe primeiro e, se nao ler nada, `outfit::receive` aplica a troca normal (C++ `parseSetOutfit`).
+14. **Encantamentos** de um item: `Item::active_imbuements()`; do personagem: `Player::worn_imbuements()`. Nome com tier em `Imbuement::full_name()`. Item nao muda de lugar com a janela aberta (`Player::imbuing`).
 15. **Orphan monster idle-despawn (commit `3ef567ef`, 16/05)**: `tick.rs` agora limpa monstros orfaos apos timeout para evitar acumulacao ilimitada sob carga.
 16. **SIGABRT em handler Lua (commit `e96851a2`, 14/05)**: SEMPRE snapshot de `pairs()` em tabela Lua antes de invocar handler — handler pode mutar a tabela durante iteracao.
 
-## Submodule structure
+17. **Respawn**: so volta o monstro com `from_spawn` e sem dono. O que script ou raid cria nasce com `from_spawn = false`.
+18. **Conteudo de tile**: quem muda os itens de um tile chama `ground_containers::refresh_windows`. O corpo fica em `world.items` enquanto os callbacks de loot rodam, e so depois vai para o tile.
 
-- `combat_system.rs` e `condition_system.rs` sao independentes mas se comunicam via `Condition::params` (`SoulRegen`, DOT). Nao mover params para `condition.rs`.
-- `spell_registry.rs` e `combat_system.rs` compartilham `CombatDamage` (definido em `crate::combat`).
-- `item_system.rs` consume `decay_system.rs` (`decay_idx` snapshot before remove — race com move concurrent).
-- `tick.rs` orquestra: decay buckets, condition processing, monster think, save bursts, Lua GC periodico (10 min).
+19. **Item carregado tem id 0** ate algo precisar dele (troca, encantamento): use `world.next_item_id()`. Ache o item pelo caminho (`Player::held_path`), nao pelo id.
+20. **Quem muda o que o jogador carrega** usa `GameWorld::change_carried`: ela atualiza janelas, inventario, peso e dinheiro.
+
+## Dependencias entre os arquivos
+
+- Magia, arma, runa e monstro montam um `Hit` ou um `cast` e entregam a `hit.rs`/`cast.rs`. Nenhum outro arquivo tira vida.
+- `spell_cast.rs` confere e cobra; `cast.rs` aplica no mapa; `condition_system.rs` cuida do que dura.
+- `tick.rs` orquestra: decay, condicoes, monstros, gravacao periodica e GC do Lua (10 min).
+- Regra que so depende do jogador fica em `creatures/player/`; o que precisa do mundo ou do client fica aqui.
 
 ## Regras
 

@@ -103,23 +103,13 @@ pub struct PlayerRow {
     pub lookfamiliarstype: i32,     // int(11)
     pub randomize_mount: i8,        // tinyint(1)
     pub prey_wildcard: i32,         // int(11)
-    pub task_points: i32,           // int(11)
+    pub task_points: u64,           // bigint(21)
     pub boss_points: i32,           // int(11)
     pub forge_dusts: u64,           // bigint(20) UNSIGNED
     pub forge_dust_level: u64,      // bigint(20) UNSIGNED
     pub weapon_proficiencies: Vec<u8>, // mediumblob
     pub isreward: i8,               // tinyint(1)
     pub save: u8,                   // tinyint(1) — 0 disables full save (sample chars)
-}
-
-/// Persisted active condition stored in `players.conditions`.
-#[derive(Debug, Clone)]
-pub struct PlayerConditionState {
-    pub condition_type: u8,
-    pub ticks_remaining: u32,
-    pub tick_interval: u32,
-    pub damage_per_tick: i32,
-    pub ticks_until_next: u32,
 }
 
 /// Character list entry (for login protocol).
@@ -214,6 +204,9 @@ pub struct HouseRow {
     pub bid_end_date: i32,    // int(11)
     pub state: u16,           // smallint(5) UNSIGNED
     pub transfer_status: i8,  // tinyint(1)
+    /// From `players`; missing when the owner no longer exists.
+    pub owner_name: Option<String>,
+    pub owner_account: Option<u32>,
 }
 
 /// House access list row from `house_lists`.

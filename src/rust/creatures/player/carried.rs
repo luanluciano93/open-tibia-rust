@@ -1,19 +1,24 @@
 //! What the player carries: item counts, money and the balances the client
 //! shows (0xEE). Containers inside containers count too.
 
-use crate::creatures::player::Player;
-use crate::enums::network::Resource;
-use crate::items::item::Item;
+use std::collections::BTreeMap;
 
-const ITEM_GOLD_COIN: u16 = 3031;
-const ITEM_PLATINUM_COIN: u16 = 3035;
-const ITEM_CRYSTAL_COIN: u16 = 3043;
+use crate::creatures::player::Player;
+use crate::enums::item::ItemAttribute;
+use crate::enums::network::Resource;
+use crate::items::container::Container;
+use crate::items::item::Item;
+use crate::items::item_type::get_item_type;
+
+pub(crate) const ITEM_GOLD_COIN: u16 = 3031;
+pub(crate) const ITEM_PLATINUM_COIN: u16 = 3035;
+pub(crate) const ITEM_CRYSTAL_COIN: u16 = 3043;
 const ITEM_FORGE_SLIVER: u16 = 37109;
 const ITEM_FORGE_CORE: u16 = 37110;
-const ITEM_LESSER_FRAGMENT: u16 = 46625;
-const ITEM_GREATER_FRAGMENT: u16 = 46626;
-/// Task hunting points live in a storage (see `advanced_systems`).
-const STORAGE_TASK_HUNTING_POINTS: i32 = 530_100;
+/// The loot pouch.
+pub(crate) const GOLD_POUCH: u16 = 23721;
+pub(super) const ITEM_LESSER_FRAGMENT: u16 = 46625;
+pub(super) const ITEM_GREATER_FRAGMENT: u16 = 46626;
 
 fn coin_value(item_id: u16) -> u64 {
     match item_id {
@@ -24,7 +29,7 @@ fn coin_value(item_id: u16) -> u64 {
     }
 }
 
-fn visit<'a>(items: impl Iterator<Item = &'a Item>, visitor: &mut impl FnMut(&Item)) {
+pub(crate) fn visit<'a>(items: impl Iterator<Item = &'a Item>, visitor: &mut impl FnMut(&Item)) {
     for item in items {
         visitor(item);
         if let Some(container) = &item.container {
@@ -33,8 +38,42 @@ fn visit<'a>(items: impl Iterator<Item = &'a Item>, visitor: &mut impl FnMut(&It
     }
 }
 
+/// C++ `Item::hasMarketAttributes`: as good as new and bound to nobody.
+pub(crate) fn has_market_attributes(item: &Item) -> bool {
+    let Some(it) = get_item_type(item.type_id) else { return false };
+    let full_duration = [0, i64::from(it.decay_time) * 1000];
+    (item.charges == 0 || item.charges == it.charges)
+        && full_duration.contains(&i64::from(item.duration))
+        && !item.has_imbuements()
+        && item.get_attribute_int(ItemAttribute::Store).unwrap_or(0) <= 0
+        && item.get_owner_id() == 0
+}
+
+/// Where the container of an open window is.
+#[derive(Clone, Copy)]
+enum Place {
+    Slot(u8),
+    /// In the container of another window, at this index.
+    Inside(u8, usize),
+    /// In a container without a window.
+    Closed,
+}
+
+fn collect_marked(container: &mut Container, place: Place, found: &mut Vec<(u8, Place, Vec<Item>)>) {
+    let cid = container.parent_cid.take();
+    for (index, item) in container.items.iter_mut().enumerate() {
+        if let Some(inner) = item.container.as_mut() {
+            let place = cid.map_or(Place::Closed, |cid| Place::Inside(cid, index));
+            collect_marked(inner, place, found);
+        }
+    }
+    if let Some(cid) = cid {
+        found.push((cid, place, container.items.clone()));
+    }
+}
+
 /// Take up to `missing` units of `item_id` out of `item`; true when it is used up.
-fn take_from(item: &mut Item, item_id: u16, missing: &mut u32) -> bool {
+pub(crate) fn take_from(item: &mut Item, item_id: u16, missing: &mut u32) -> bool {
     if *missing == 0 {
         return false;
     }
@@ -54,8 +93,34 @@ fn take_from(item: &mut Item, item_id: u16, missing: &mut u32) -> bool {
     false
 }
 
+fn fill_stacks(item: &mut Item, item_id: u16, stack: u32, left: &mut u32) {
+    if item.type_id == item_id {
+        let units = stack.saturating_sub(u32::from(item.count)).min(*left);
+        item.count += units as u16;
+        *left -= units;
+    }
+    if let Some(container) = &mut item.container {
+        for inner in &mut container.items {
+            fill_stacks(inner, item_id, stack, left);
+        }
+    }
+}
+
+/// New stacks go at the end: the open windows find their container by order.
+fn fill_free_slots(item: &mut Item, item_id: u16, stack: u32, left: &mut u32) {
+    let Some(container) = &mut item.container else { return };
+    while *left > 0 && container.items.len() < usize::from(container.max_size) {
+        let units = (*left).min(stack);
+        container.items.push(Item::from_type(item_id, units as u16));
+        *left -= units;
+    }
+    for inner in &mut container.items {
+        fill_free_slots(inner, item_id, stack, left);
+    }
+}
+
 impl Player {
-    fn visit_carried(&self, mut visitor: impl FnMut(&Item)) {
+    pub(crate) fn visit_carried(&self, mut visitor: impl FnMut(&Item)) {
         visit(self.inventory.iter().flatten(), &mut visitor);
     }
 
@@ -70,6 +135,16 @@ impl Player {
         count
     }
 
+    /// C++ `Player::getInventoryItemsId`: how many of each item and tier.
+    pub fn carried_by_tier(&self) -> BTreeMap<(u16, u8), u32> {
+        let mut counts = BTreeMap::new();
+        self.visit_carried(|item| {
+            let count = counts.entry((item.type_id, item.tier)).or_insert(0u32);
+            *count = count.saturating_add(u32::from(item.count.max(1)));
+        });
+        counts
+    }
+
     /// C++ `Player::getMoney`: the coins, without the bank.
     pub fn carried_money(&self) -> u64 {
         let mut money = 0u64;
@@ -79,7 +154,8 @@ impl Player {
         money
     }
 
-    /// Open windows of the inventory, the ones closest to it first.
+    /// Open windows of the inventory, the ones closest to it first. Of two
+    /// windows of the same container only the first counts.
     pub(super) fn held_windows(&self) -> Vec<u8> {
         let mut windows: Vec<(usize, u8)> = Vec::new();
         for &cid in self.open_containers.keys() {
@@ -97,70 +173,75 @@ impl Player {
             }
         }
         windows.sort_unstable();
+        let mut seen = std::collections::HashSet::new();
+        windows.retain(|(_, cid)| {
+            let window = &self.open_containers[cid];
+            seen.insert((window.inventory_slot, window.parent_cid, window.parent_index))
+        });
         windows.into_iter().map(|(_, cid)| cid).collect()
     }
 
+    fn window_owner(&mut self, cid: u8) -> Option<&mut Item> {
+        let window = self.open_containers.get(&cid)?;
+        match (window.inventory_slot, window.parent_cid, window.parent_index) {
+            (Some(slot), _, _) => self.inventory.get_mut(usize::from(slot))?.as_mut(),
+            (None, Some(parent), Some(index)) => {
+                self.open_containers.get_mut(&parent)?.items.get_mut(index)
+            }
+            _ => None,
+        }
+    }
+
     /// An open window is a copy of its container. Write what changed in the
-    /// windows back to the inventory.
-    pub(super) fn store_open_windows(&mut self) {
+    /// windows back to the inventory, and mark each container with its window
+    /// so that [`Self::reload_open_windows`] finds it wherever it goes.
+    pub(crate) fn store_open_windows(&mut self) {
         for cid in self.held_windows().into_iter().rev() {
-            let window = &self.open_containers[&cid];
-            let items = window.items.clone();
-            let owner = match (window.inventory_slot, window.parent_cid, window.parent_index) {
-                (Some(slot), _, _) => self.inventory.get_mut(usize::from(slot)).and_then(Option::as_mut),
-                (None, Some(parent), Some(index)) => self
-                    .open_containers
-                    .get_mut(&parent)
-                    .and_then(|parent| parent.items.get_mut(index)),
-                _ => None,
-            };
-            if let Some(container) = owner.and_then(|item| item.container.as_mut()) {
+            let items = self.open_containers[&cid].items.clone();
+            if let Some(container) = self.window_owner(cid).and_then(|item| item.container.as_mut()) {
                 container.items = items;
+                container.parent_cid = Some(cid);
             }
         }
     }
 
-    /// The other way round, after the inventory changed. Only loose items may
-    /// have come or gone: the containers inside a container keep their order.
-    pub(super) fn reload_open_windows(&mut self) {
-        let before = self.open_containers.clone();
-        for cid in self.held_windows() {
-            let window = &before[&cid];
-            let mut index = window.parent_index;
-            let owner = match (window.inventory_slot, window.parent_cid, window.parent_index) {
-                (Some(slot), _, _) => self.inventory.get(usize::from(slot)).and_then(Option::as_ref),
-                (None, Some(parent), Some(old_index)) => {
-                    let order = before[&parent]
-                        .items
-                        .iter()
-                        .take(old_index)
-                        .filter(|item| item.container.is_some())
-                        .count();
-                    let found = self.open_containers[&parent]
-                        .items
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, item)| item.container.is_some())
-                        .nth(order);
-                    index = found.map(|(index, _)| index);
-                    found.map(|(_, item)| item)
-                }
-                _ => None,
-            };
-            let items = owner.and_then(|item| item.container.as_ref()).map(|c| c.items.clone());
-            if let (Some(items), Some(window)) = (items, self.open_containers.get_mut(&cid)) {
-                window.items = items;
-                window.parent_index = index;
+    /// The other way round, after the inventory changed. The windows of the
+    /// containers that are gone go to `lost_windows`.
+    pub(crate) fn reload_open_windows(&mut self) {
+        let mut found = Vec::new();
+        for (slot, item) in self.inventory.iter_mut().enumerate() {
+            if let Some(container) = item.as_mut().and_then(|item| item.container.as_mut()) {
+                collect_marked(container, Place::Slot(slot as u8), &mut found);
             }
         }
+        let mut lost = self.held_windows();
+        for (cid, place, items) in found {
+            let Some(window) = self.open_containers.get_mut(&cid) else { continue };
+            (window.inventory_slot, window.parent_cid, window.parent_index) = match place {
+                Place::Slot(slot) => (Some(slot), None, None),
+                Place::Inside(parent, index) => (None, Some(parent), Some(index)),
+                Place::Closed => continue,
+            };
+            window.items = items;
+            lost.retain(|&other| other != cid);
+        }
+        for cid in lost {
+            self.open_containers.remove(&cid);
+            self.lost_windows.push(cid);
+        }
+    }
+
+    /// Run `change` on the inventory with the open windows in step.
+    pub(crate) fn change_held<R>(&mut self, change: impl FnOnce(&mut Self) -> R) -> R {
+        self.store_open_windows();
+        let result = change(self);
+        self.reload_open_windows();
+        result
     }
 
     /// Remove `count` units, or nothing at all when there are not enough.
     pub fn remove_carried_items(&mut self, item_id: u16, count: u32) -> bool {
-        self.store_open_windows();
-        let removed = self.take_carried(item_id, count);
-        self.reload_open_windows();
-        removed
+        self.change_held(|player| player.take_carried(item_id, count))
     }
 
     fn take_carried(&mut self, item_id: u16, count: u32) -> bool {
@@ -179,14 +260,35 @@ impl Player {
         true
     }
 
+    /// Put `count` units in the stacks and containers the player carries, or
+    /// nothing at all when there is no room.
+    pub fn add_carried_items(&mut self, item_id: u16, count: u32) -> bool {
+        self.store_open_windows();
+        let stack = crate::items::item_type::get_item_type(item_id)
+            .filter(|it| it.is_stackable())
+            .map_or(1, |it| u32::from(it.max_stack_size().max(1)));
+        let mut stored = self.inventory.clone();
+        let mut left = count;
+        if stack > 1 {
+            for item in stored.iter_mut().flatten() {
+                fill_stacks(item, item_id, stack, &mut left);
+            }
+        }
+        for item in stored.iter_mut().flatten() {
+            fill_free_slots(item, item_id, stack, &mut left);
+        }
+        if left == 0 {
+            self.inventory = stored;
+        }
+        self.reload_open_windows();
+        left == 0
+    }
+
     /// Pay with the carried coins first and the bank for the rest (C++
     /// `Game::removeMoney` with `useBalance`). Nothing is taken when the player
     /// does not have it all.
     pub fn pay_with_bank(&mut self, amount: u64) -> bool {
-        self.store_open_windows();
-        let paid = self.pay(amount);
-        self.reload_open_windows();
-        paid
+        self.change_held(|player| player.pay(amount))
     }
 
     fn pay(&mut self, amount: u64) -> bool {
@@ -211,7 +313,8 @@ impl Player {
             self.take_carried(coin, coins as u32);
             let paid = coins * value;
             if paid >= due {
-                crate::game::bank_system::gold_to_inventory(self, paid - due);
+                let left = self.place_money(paid - due);
+                self.floor_drops.extend(left);
                 break;
             }
             due -= paid;
@@ -227,24 +330,22 @@ impl Player {
         match resource {
             Resource::Bank => self.balance,
             Resource::InventoryMoney => self.carried_money(),
-            Resource::PreyCards => self.prey_wildcard.max(0) as u64,
-            Resource::TaskHunting => self.get_storage(STORAGE_TASK_HUNTING_POINTS).max(0) as u64,
+            Resource::PreyCards => u64::from(self.prey_cards),
+            Resource::TaskHunting => self.task_points,
             Resource::ForgeDust => self.forge.dust,
-            // The forge keeps its own counters besides the items.
-            Resource::ForgeSliver => self.forge.slivers + item(ITEM_FORGE_SLIVER),
-            Resource::ForgeCores => self.forge.cores + item(ITEM_FORGE_CORE),
+            Resource::ForgeSliver => item_and_stash(ITEM_FORGE_SLIVER),
+            Resource::ForgeCores => item_and_stash(ITEM_FORGE_CORE),
             Resource::LunarAscensionOrbs => {
                 item(super::systems::proficiency_shape::ITEM_LUNAR_ASCENSION_ORB)
             }
             Resource::LesserFragment => item_and_stash(ITEM_LESSER_FRAGMENT),
             Resource::GreaterFragment => item_and_stash(ITEM_GREATER_FRAGMENT),
-            Resource::BountyPoints => self.bounty_points,
+            Resource::BountyPoints => u64::from(self.bounty_tasks.points),
             Resource::SoulSealsPoints => self.soulseal_points,
-            Resource::GuildBank
-            | Resource::NpcTradeCurrency
-            | Resource::LesserGems
-            | Resource::RegularGems
-            | Resource::GreaterGems => 0,
+            Resource::LesserGems => self.wheel_gem_id(0).map_or(0, item),
+            Resource::RegularGems => self.wheel_gem_id(1).map_or(0, item),
+            Resource::GreaterGems => self.wheel_gem_id(2).map_or(0, item),
+            Resource::GuildBank | Resource::NpcTradeCurrency => 0,
         }
     }
 }
@@ -252,9 +353,13 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::items::container::Container;
 
     fn player_with(items: &[(u16, u16)]) -> Player {
+        crate::items::item_type::use_item_types([3031, 3035, 3043].map(|id| {
+            let mut coin = crate::items::item_type::ItemType { id, ..Default::default() };
+            (coin.flags.pickupable, coin.flags.stackable) = (true, true);
+            coin
+        }));
         let mut player = Player::new(1, 1);
         let mut backpack = Item::new(2854, 1);
         let mut container = Container::new(2854, 20);

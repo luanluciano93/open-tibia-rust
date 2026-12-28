@@ -544,6 +544,12 @@ function Player:onGainExperience(target, exp, rawExp)
 		self:addCondition(soulCondition)
 	end
 
+	-- Forge Stack Bonus
+	local stack = target:getForgeStack()
+	if stack >= 1 and stack <= 15 then
+		exp = exp * (1 + math.min(stack * 10, 150) / 100)
+	end
+
 	-- Apply XP Boost (Store or Daily Reward)
 	useStaminaXpBoost(self)
 

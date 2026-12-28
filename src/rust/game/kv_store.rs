@@ -142,8 +142,10 @@ pub fn remove(key: &str) -> Option<KvValue> {
             .map(|entry| entry.value)
     };
 
-    // Tombstone: sempre enfileira o delete (idempotente).
-    persist_delete(key.to_string());
+    // O cache tem todas as linhas do banco: sem a chave nele nao ha o que apagar.
+    if removed.is_some() {
+        persist_delete(key.to_string());
+    }
 
     removed
 }

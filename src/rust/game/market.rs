@@ -5,7 +5,7 @@
 //! goes to players who are offline, and only then touches the players online.
 
 use crate::creatures::player::player::{ActionDelay, Player};
-use crate::database::queries::{self, MarketOfferRow, MARKET_OFFER_DURATION};
+use crate::database::queries::{self, market_offer_duration, MarketOfferRow};
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
 use crate::items::item::Item;
 use crate::items::item_type::{get_item_type, ItemType};
@@ -41,7 +41,7 @@ fn has_tier(item_id: u16) -> bool {
 }
 
 fn expires_at(offer: &MarketOfferRow) -> u32 {
-    (offer.created + MARKET_OFFER_DURATION) as u32
+    (offer.created + market_offer_duration()) as u32
 }
 
 fn valid_amount(it: &ItemType, amount: u16) -> bool {
@@ -55,7 +55,7 @@ fn offer_fee(total_price: u64) -> u64 {
 }
 
 /// The items of an offer, split into stacks.
-fn market_items(item_id: u16, amount: u16, tier: u8) -> Vec<Item> {
+pub(crate) fn market_items(item_id: u16, amount: u16, tier: u8) -> Vec<Item> {
     let Some(it) = get_item_type(item_id) else {
         return Vec::new();
     };
@@ -135,7 +135,7 @@ impl Player {
             let count = found.entry((item.type_id, item.tier)).or_default();
             *count = count.saturating_add(u32::from(item.count.max(1)));
         };
-        visit_marketable(&self.depot_items, &mut add);
+        self.depot().for_each(|items| visit_marketable(items, &mut add));
         visit_marketable(&self.depot_inbox.items, &mut add);
         for (&item_id, &amount) in &self.stash_items {
             if get_item_type(item_id).is_some_and(|it| it.ware_id != 0) {
@@ -162,7 +162,7 @@ impl Player {
                 missing -= from_stash;
             }
         }
-        take_marketable(&mut self.depot_items, item_id, tier, &mut missing);
+        self.depot_mut().for_each(|items| take_marketable(items, item_id, tier, &mut missing));
         take_marketable(&mut self.depot_inbox.items, item_id, tier, &mut missing);
         missing == 0
     }
@@ -190,7 +190,7 @@ impl GameWorld {
         self.players.get(&player_id).filter(|player| player.in_market)
     }
 
-    fn online_creature(&self, guid: u32) -> Option<CreatureId> {
+    pub(crate) fn online_creature(&self, guid: u32) -> Option<CreatureId> {
         self.guid_to_cid.get(&guid).copied().filter(|id| self.players.contains_key(id))
     }
 
@@ -395,9 +395,9 @@ impl GameWorld {
             self.market_message(player_id, PROCESSING_ERROR);
             return;
         }
+        // Both were checked above and nothing ran in between.
+        self.charge(player_id, cost);
         if let Some(player) = self.players.get_mut(&player_id) {
-            // Both were checked above and nothing ran in between.
-            player.pay_with_bank(cost);
             if is_sell {
                 player.take_locker_items(item_id, tier, amount);
             }
@@ -576,9 +576,11 @@ impl GameWorld {
             }
         }
 
+        if offer.sale {
+            self.charge(player_id, total_price);
+        }
         if let Some(player) = self.players.get_mut(&player_id) {
             if offer.sale {
-                player.pay_with_bank(total_price);
                 player.depot_inbox.items.extend(items.iter().cloned());
             } else {
                 player.take_locker_items(offer.item_type, offer.tier, amount);
@@ -639,7 +641,7 @@ impl GameWorld {
     pub fn cleanup_expired_market_offers(&mut self) {
         let Some((pool, handle)) = Self::db_context() else { return };
         let now = crate::game::kv_store::now_seconds();
-        let limit = now.saturating_sub(MARKET_OFFER_DURATION);
+        let limit = now.saturating_sub(market_offer_duration());
         let expired = match handle.block_on(queries::load_expired_market_offers(pool, limit)) {
             Ok(offers) => offers,
             Err(e) => return warn!("Failed to query expired offers: {e}"),

@@ -97,6 +97,9 @@ pub fn return_value_message(rv: &ReturnValue) -> &'static str {
         ReturnValue::PlayerIsPzLocked => {
             "You can not enter a protection zone after attacking another player."
         }
+        ReturnValue::PzLockedLeavePvpZone | ReturnValue::PzLockedEnterPvpZone => {
+            crate::game::return_message::return_message(rv.code() as u16)
+        }
         ReturnValue::PlayerIsNotInvited => "You are not invited.",
         ReturnValue::CanNotThrow => "You cannot throw there.",
         ReturnValue::NotMovable => "You cannot move this object.",
@@ -108,6 +111,7 @@ pub fn return_value_message(rv: &ReturnValue) -> &'static str {
             "This action is not permitted in a protection zone."
         }
         ReturnValue::DepotIsFull => "You cannot put more items in your depot.",
+        ReturnValue::NeedExchange => "There is not enough room.",
         _ => "Sorry, not possible.",
     }
 }
@@ -298,7 +302,7 @@ pub fn get_ground_speed(map: &Map, pos: &Position) -> u16 {
     map.get_tile(pos)
         .and_then(|tile| {
             tile.ground.and_then(|ground_id| {
-                get_item_type(ground_id as u16).map(|it| it.speed.max(0) as u16)
+                get_item_type(ground_id as u16).map(|it| it.speed.max(0) as u16).filter(|&speed| speed > 0)
             })
         })
         .unwrap_or(150)

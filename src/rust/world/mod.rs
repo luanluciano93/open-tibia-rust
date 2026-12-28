@@ -4,6 +4,7 @@
 //! and spectator visibility management.
 //! Maps to C++ `src/map/`.
 
+pub mod ground_items;
 pub mod house;
 pub mod map;
 pub mod pathfinding;

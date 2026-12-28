@@ -6,6 +6,8 @@
 
 use mlua::prelude::*;
 
+use crate::lua::event_index;
+
 fn set_filter_values(
     lua: &Lua,
     this: LuaTable,
@@ -74,9 +76,50 @@ fn set_filter_from_args(
     set_filter_values(lua, this, singular_key, plural_key, values)
 }
 
+const ITEMS_TO_CREATE: &str = "__items_of_actions";
+
+/// `action:position(position, item)` puts the item there when the server starts.
+fn create_there(lua: &Lua, position: &LuaValue, item: &LuaValue) -> LuaResult<()> {
+    let id = match item {
+        LuaValue::String(name) => crate::items::item_type::get_item_id_by_name(&name.to_str()?),
+        other => u16::from_lua(other.clone(), lua).ok(),
+    };
+    let known = id.filter(|id| crate::items::item_type::get_item_type(*id).is_some());
+    let Some(id) = known else {
+        return Err(LuaError::runtime(format!("Not found item: {item:?}")));
+    };
+    let list = match lua.named_registry_value::<Option<LuaTable>>(ITEMS_TO_CREATE)? {
+        Some(list) => list,
+        None => lua.create_table()?,
+    };
+    list.raw_push(lua.create_sequence_from([position.clone(), LuaValue::Integer(id.into())])?)?;
+    lua.set_named_registry_value(ITEMS_TO_CREATE, list)
+}
+
+/// Put the items the actions asked for on the map (C++ `createLuaItemsOnMap`).
+pub(crate) fn create_items(lua: &Lua, world: &mut crate::game::game::GameWorld) -> LuaResult<()> {
+    let Some(list) = lua.named_registry_value::<Option<LuaTable>>(ITEMS_TO_CREATE)? else {
+        return Ok(());
+    };
+    for entry in list.sequence_values::<LuaTable>() {
+        let entry = entry?;
+        let position = super::position_functions::position_from_value(&entry.raw_get(1)?)?;
+        let id: u16 = entry.raw_get(2)?;
+        let there = world.map.read().get_tile(&position).map(|tile| {
+            tile.ground == Some(id.into()) || tile.items.iter().any(|item| item.type_id == id)
+        });
+        match there {
+            Some(false) => {
+                world.drop_created_item(position, id);
+            }
+            Some(true) => tracing::warn!("Action item {id} already exists at {position:?}"),
+            None => tracing::warn!("Action item {id}: there is no tile at {position:?}"),
+        }
+    }
+    Ok(())
+}
+
 pub fn register_action(lua: &Lua) -> LuaResult<()> {
-    let registered_actions: LuaTable = lua.create_table()?;
-    lua.set_named_registry_value("__registered_actions", registered_actions)?;
 
     let mt = lua.create_table()?;
 
@@ -147,9 +190,15 @@ pub fn register_action(lua: &Lua) -> LuaResult<()> {
     )?;
     mt.set(
         "position",
-        lua.create_function(|_, (this, pos): (LuaTable, LuaValue)| {
-            this.set("_position", pos)?;
-            Ok(this)
+        lua.create_function(|lua, (this, values): (LuaTable, LuaVariadic<LuaValue>)| {
+            let Some((position, item)) = values.split_first() else {
+                return Err(LuaError::runtime("position expected"));
+            };
+            event_index::add_positions(lua, &this, std::slice::from_ref(position))?;
+            if let Some(item) = item.first().filter(|item| !item.is_nil()) {
+                create_there(lua, position, item)?;
+            }
+            Ok(true)
         })?,
     )?;
     mt.set(
@@ -163,74 +212,15 @@ pub fn register_action(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // ── Boss Lever / Encounter / Zone-related defaults ──────────────────
-    // These methods are typically defined in Lua (data/libs/functions/boss_lever.lua,
-    // encounters.lua) and added to the Action metatable at runtime. We provide
-    // native defaults so they return non-nil even before those libs are loaded.
-    mt.set(
-        "getZone",
-        lua.create_function(|_, (this,): (LuaTable,)| -> LuaResult<LuaTable> { Ok(this) })?,
-    )?;
-    mt.set(
-        "checkPositions",
-        lua.create_function(|_, (_this,): (LuaTable,)| Ok(true))?,
-    )?;
-    mt.set(
-        "getInfoPositions",
-        lua.create_function(|lua, (_this,): (LuaTable,)| lua.create_table())?,
-    )?;
-    mt.set(
-        "setPositions",
-        lua.create_function(|_, (this, _v): (LuaTable, LuaValue)| Ok(this))?,
-    )?;
-    mt.set(
-        "setCondition",
-        lua.create_function(|_, (this, _v): (LuaTable, LuaValue)| Ok(this))?,
-    )?;
-    mt.set(
-        "checkConditions",
-        lua.create_function(|_, (_this,): (LuaTable,)| Ok(true))?,
-    )?;
-    mt.set(
-        "teleportPlayers",
-        lua.create_function(|_, (this,): (LuaTable,)| Ok(this))?,
-    )?;
-    mt.set(
-        "transform",
-        lua.create_function(|_, (this,): (LuaTable,)| Ok(this))?,
-    )?;
-    mt.set(
-        "kvScope",
-        lua.create_function(|_, (this,): (LuaTable,)| -> LuaResult<LuaTable> { Ok(this) })?,
-    )?;
-    mt.set(
-        "lastEncounterTime",
-        lua.create_function(|_, (_this,): (LuaTable,)| Ok(0u64))?,
-    )?;
-    mt.set(
-        "setLastEncounterTime",
-        lua.create_function(|_, (this, _v): (LuaTable, LuaValue)| Ok(this))?,
-    )?;
-    mt.set(
-        "getPlayers",
-        lua.create_function(|lua, (_this,): (LuaTable,)| lua.create_table())?,
-    )?;
-    mt.set(
-        "executeOnPlayers",
-        lua.create_function(|_, (this, _args): (LuaTable, LuaMultiValue)| Ok(this))?,
-    )?;
-    mt.set(
-        "setCooldownAllPlayers",
-        lua.create_function(|_, (this, _args): (LuaTable, LuaMultiValue)| Ok(this))?,
-    )?;
-
     mt.set(
         "register",
         lua.create_function(|lua, this: LuaTable| {
-            let actions: LuaTable = lua.named_registry_value("__registered_actions")?;
-            let len = actions.len()? + 1;
-            actions.set(len, this)?;
-            Ok(true)
+            let has_script = this.raw_get::<Option<LuaFunction>>("_handler")?.is_some();
+            // One without an id is told in the log and does not fail the script.
+            if has_script {
+                event_index::register(lua, event_index::USE, &this)?;
+            }
+            Ok(has_script)
         })?,
     )?;
     mt.set("__index", mt.clone())?;
@@ -575,32 +565,6 @@ mod tests {
 
     // ── position ──────────────────────────────────────────────────
 
-    #[test]
-    fn action_position_persists_table() {
-        let lua = create_lua_state().unwrap();
-        let v: i64 = lua
-            .load(
-                r#"
-                local a = Action()
-                a:position({x = 100, y = 200, z = 7})
-                return a._position.x
-            "#,
-            )
-            .eval()
-            .unwrap();
-        assert_eq!(v, 100);
-    }
-
-    #[test]
-    fn action_position_returns_self() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:position({x=1,y=2,z=3}) == a")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
     // ── onUse ─────────────────────────────────────────────────────
 
     #[test]
@@ -656,188 +620,7 @@ mod tests {
 
     // ── Boss lever / encounter defaults ──────────────────────────────
 
-    #[test]
-    fn action_get_zone_returns_self() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:getZone() == a")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_check_positions_returns_true() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:checkPositions()")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_get_info_positions_returns_table() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return type(a:getInfoPositions()) == 'table'")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_set_positions_returns_self() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:setPositions({}) == a")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_set_condition_returns_self() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:setCondition({}) == a")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_check_conditions_returns_true() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:checkConditions()")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_teleport_players_returns_self() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:teleportPlayers() == a")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_transform_returns_self() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:transform() == a")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_kv_scope_returns_self() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:kvScope() == a")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_last_encounter_time_returns_zero() {
-        let lua = create_lua_state().unwrap();
-        let v: i64 = lua
-            .load("local a = Action(); return a:lastEncounterTime()")
-            .eval()
-            .unwrap();
-        assert_eq!(v, 0);
-    }
-
-    #[test]
-    fn action_set_last_encounter_time_returns_self() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:setLastEncounterTime(42) == a")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_get_players_returns_table() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return type(a:getPlayers()) == 'table'")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_get_players_returns_empty_table() {
-        let lua = create_lua_state().unwrap();
-        let v: i64 = lua
-            .load("local a = Action(); return #a:getPlayers()")
-            .eval()
-            .unwrap();
-        assert_eq!(v, 0);
-    }
-
-    #[test]
-    fn action_execute_on_players_returns_self() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:executeOnPlayers(function() end) == a")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_set_cooldown_all_players_returns_self() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:setCooldownAllPlayers(60000) == a")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
     // ── register ──────────────────────────────────────────────────
-
-    #[test]
-    fn action_register_returns_true() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:register()")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_register_persists_in_registry() {
-        let lua = create_lua_state().unwrap();
-        // Use the helper exposed via Lua: registry is set via named_registry_value.
-        // Register two actions and assert both are stored.
-        let count: i64 = lua
-            .load(
-                r#"
-                Action():itemId(1):register()
-                Action():itemId(2):register()
-                return #debug.getregistry()  -- hard to inspect; use indirect length below
-            "#,
-            )
-            .eval()
-            .unwrap_or(0);
-        // The above is best-effort; we instead verify via Rust side that registry exists.
-        let _ = count;
-        let actions: LuaTable = lua.named_registry_value("__registered_actions").unwrap();
-        assert!(actions.len().unwrap() >= 2);
-    }
 
     #[test]
     fn action_method_chaining_works() {
@@ -885,38 +668,6 @@ mod tests {
                 a:aid(11)
                 a:uid(22)
                 return a._action_id == 11 and a._unique_id == 22
-            "#,
-            )
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_register_increments_count() {
-        let lua = create_lua_state().unwrap();
-        let before: usize = {
-            let r: LuaTable = lua.named_registry_value("__registered_actions").unwrap();
-            r.len().unwrap() as usize
-        };
-        lua.load("Action():itemId(1):register()").exec().unwrap();
-        let after: usize = {
-            let r: LuaTable = lua.named_registry_value("__registered_actions").unwrap();
-            r.len().unwrap() as usize
-        };
-        assert_eq!(after, before + 1);
-    }
-
-    #[test]
-    fn action_position_with_userdata_value_persists() {
-        // position accepts any LuaValue (Position userdata, table, etc.).
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load(
-                r#"
-                local a = Action()
-                a:position(Position(10, 20, 7))
-                return a._position ~= nil
             "#,
             )
             .eval()
@@ -978,16 +729,6 @@ mod tests {
     }
 
     #[test]
-    fn action_get_zone_returns_table_type() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return type(a:getZone()) == 'table'")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
     fn action_multiple_actions_independent_filters() {
         let lua = create_lua_state().unwrap();
         let v: bool = lua
@@ -1010,16 +751,6 @@ mod tests {
         let lua = create_lua_state().unwrap();
         let v: bool = lua
             .load("return type(Action(1, 'foo', true)) == 'table'")
-            .eval()
-            .unwrap();
-        assert!(v);
-    }
-
-    #[test]
-    fn action_register_without_filters_still_works() {
-        let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("return Action():register()")
             .eval()
             .unwrap();
         assert!(v);
@@ -1081,46 +812,6 @@ mod tests {
     }
 
     #[test]
-    fn action_multiple_register_calls_all_persisted() {
-        let lua = create_lua_state().unwrap();
-        let before: i64 = {
-            let r: LuaTable = lua.named_registry_value("__registered_actions").unwrap();
-            r.len().unwrap()
-        };
-        lua.load(
-            r#"
-            for i = 1, 5 do
-                Action():itemId(i):register()
-            end
-        "#,
-        )
-        .exec()
-        .unwrap();
-        let after: i64 = {
-            let r: LuaTable = lua.named_registry_value("__registered_actions").unwrap();
-            r.len().unwrap()
-        };
-        assert_eq!(after, before + 5);
-    }
-
-    #[test]
-    fn action_position_overwrites_previous_value() {
-        let lua = create_lua_state().unwrap();
-        let v: i64 = lua
-            .load(
-                r#"
-                local a = Action()
-                a:position({x = 1, y = 1, z = 1})
-                a:position({x = 99, y = 99, z = 7})
-                return a._position.x
-            "#,
-            )
-            .eval()
-            .unwrap();
-        assert_eq!(v, 99);
-    }
-
-    #[test]
     fn action_on_use_overwrites_previous_handler() {
         let lua = create_lua_state().unwrap();
         let v: bool = lua
@@ -1139,14 +830,25 @@ mod tests {
         assert!(v);
     }
 
+
     #[test]
-    fn action_get_zone_returns_same_table_identity() {
-        // getZone returns self.
+    fn only_an_action_with_a_script_registers() {
         let lua = create_lua_state().unwrap();
-        let v: bool = lua
-            .load("local a = Action(); return a:getZone() == a")
+        let answers: (bool, bool, bool) = lua
+            .load(
+                r#"
+                local function make(use)
+                    local action = Action()
+                    if use then action:onUse(function() return true end) end
+                    return action
+                end
+                local with_id = make(true)
+                with_id:id(100)
+                return make(false):register(), make(true):register(), with_id:register()
+                "#,
+            )
             .eval()
             .unwrap();
-        assert!(v);
+        assert_eq!(answers, (false, true, true));
     }
 }

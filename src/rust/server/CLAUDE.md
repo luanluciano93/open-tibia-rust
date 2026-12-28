@@ -2,25 +2,24 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Camada TCP, parse C2S (106 opcodes), build S2C (70 variants), dispatch para `GameWorld`. **25.939 LOC, 13 arquivos**.
+Camada TCP, parse C2S (106 opcodes), build S2C (70 variants), dispatch para `GameWorld`. **25.300 LOC, 16 arquivos**.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `connection.rs` | 1.533 | Conexao TCP por player, read/write buffers, rate limiter, XTEA, sequence counter, ThrottlePolicy | `server/network/connection/connection.cpp` |
-| `tcp_listener.rs` | 210 | Accept loop, TCP_NODELAY, backoff em erros | (em main C++) |
-| `mod.rs` | 8 | re-exports | — |
-| `protocol/mod.rs` | 26 | re-exports | — |
-| `protocol/game_loop.rs` | 4.104 | Dispatch C2S->GameWorld + handlers locais (que nao precisam world state) | `protocolgame.cpp` (dispatch) + `game.cpp` (handlers) |
-| `protocol/login.rs` | 431 | Login HTTP (porta 80, Znote AAC), SHA1 + Argon2, character list | `server/network/protocol/protocollogin.cpp` |
-| `protocol/status.rs` | 434 | Status protocol (porta 7171, server info) | `server/network/protocol/protocolstatus.cpp` |
-| `protocol/game.rs` | 406 | ProtocolGame setup glue | `protocolgame.cpp` (setup) |
-| `protocol/protocolgame/send.rs` | 10.883 | S2C builder — 70 variants, 228+ funcs | `protocolgame.cpp` (send section) |
-| `protocol/protocolgame/parse.rs` | 5.528 | C2S parser — 106 opcodes | `protocolgame.cpp` (parse section) |
-| `protocol/protocolgame/opcodes.rs` | 1.739 | C2S/S2C opcode enums | (macros em C++) |
-| `protocol/protocolgame/view_context.rs` | 542 | `PlayerViewContext` + `WorldType` (viewer state snapshot) | (inline `player->...` em C++) |
-| `protocol/protocolgame/mod.rs` | 95 | re-exports | — |
+| `connection.rs` | 1.578 | Conexao TCP: buffers, XTEA, contador de sequencia, limite de pacotes | `server/network/connection/connection.cpp` |
+| `tcp_listener.rs` | 210 | Accept loop, `TCP_NODELAY`, espera apos erro | `server/server.cpp` |
+| `protocol/game.rs` | 413 | Login no jogo: desafio, senha ou sessao do site, banimentos | `protocolgame.cpp` (`onRecvFirstMessage`, `login`) |
+| `protocol/character_load.rs` | 389 | O personagem como o banco o tem, para o login e para scripts | `io/functions/iologindata_load_player.cpp` |
+| `protocol/game_loop.rs` | 3.176 | Loop de um jogador: entrada, pacotes para o `GameWorld`, saida | `protocolgame.cpp` (`parsePacket`) |
+| `protocol/login.rs` | 431 | Login e lista de personagens | `protocollogin.cpp` |
+| `protocol/status.rs` | 428 | Consulta de status (7171) | `protocolstatus.cpp` |
+| `protocol/protocolgame/parse.rs` | 5.711 | Pacotes do client | `protocolgame.cpp` (`parse*`) |
+| `protocol/protocolgame/send.rs` | 10.267 | Pacotes para o client | `protocolgame.cpp` (`send*`) |
+| `protocol/protocolgame/task_board.rs`, `protocol/protocolgame/skills.rs` | 338 | Janelas do quadro de tarefas (0x5B) e de skills (0xA1) | `protocolgame.cpp` |
+| `protocol/protocolgame/opcodes.rs` | 1.745 | Opcodes | — |
+| `protocol/protocolgame/view_context.rs` | 482 | `PlayerViewContext`: o que muda conforme quem ve | (`player->...` no C++) |
 
 ## Fluxo de Dados
 
@@ -45,7 +44,7 @@ Client -> TCP (7173) -> connection.rs read
 | Compressao | zlib raw (window bits -15), threshold >= 128 bytes |
 | Checksum | Adler32 (login), sequence counter (game) |
 | `addDouble` | `precision(u8) + ((value * 10^precision) + 0x7FFFFFFF) as u32` |
-| Rate limit | `MAX_PACKETS_PER_SECOND = 100`, formula `time_passed = max(1, (elapsed + 1))` (paridade C++) |
+| Limite de pacotes | 500 por segundo, em janela de 5 s: acima disso o pacote e descartado, e acima de 750 a conexao cai |
 
 ## C2S e S2C
 
@@ -66,7 +65,7 @@ Helpers com residuos: `add_creature` light/OTCR shader, `send_creature_icon` aug
 
 ## Listener hardening
 
-- `connection.rs::build_pool_options()` (em `database/`) configura pool: max 50, acquire 10s, idle 10min, lifetime 30min, `test_before_acquire(true)`.
+- `connection.rs::build_pool_options()` (em `database/`) configura pool: max 150 (ou `mysqlPoolSize`), acquire 10s, idle 10min, lifetime 30min, `test_before_acquire(true)`.
 - TCP `accept` -> `set_nodelay(true)`, 100ms backoff em accept errors (defesa EMFILE spin loop).
 - Spawn task: `conn.close().await` envia `shutdown(SD_BOTH)` explicito (fix Windows CLOSE_WAIT accumulation).
 - `game_loop.rs` Unregister reply: `tokio::time::timeout(10s, save_rx)` (era await ilimitado).
@@ -75,7 +74,7 @@ Helpers com residuos: `add_creature` light/OTCR shader, `send_creature_icon` aug
 
 ## Module routing (Lua)
 
-Opcodes que conflitam com handlers tipados (ex: 0xD3 SetOutfit vs hireling_module) sao gated por `lua::event_dispatch::is_module_recvbyte_registered(opcode)` antes de parsear. Quando modulo Lua registrou via `modules.xml`, o opcode emite `ModuleRecvbyte { opcode, raw_data }` em vez do variant tipado. Mirrors C++ `g_modules().getEventByRecvbyte(opcode, false)`.
+Opcodes que conflitam com handlers tipados (ex: 0xD3 SetOutfit vs hireling_module) sao gated por `lua::event_dispatch::is_module_recvbyte_registered(opcode)` antes de parsear. Quando modulo Lua registrou via `modules.xml`, o opcode emite `ModuleRecvbyte { opcode, raw_data }` em vez do variant tipado. Mirrors C++ `g_modules().getEventByRecvbyte(opcode, false)`. 0xCA e o painel de restricoes de exiva (`creatures/player/exiva.rs`), nos dois sentidos.
 
 Implementacao via `MODULE_RECVBYTE_OPCODES: Mutex<Option<HashSet<u8>>>` em `lua/event_dispatch.rs` — helper sincrono `is_module_recvbyte_registered` consultado da parse layer sem precisar acesso ao Lua state.
 
@@ -85,10 +84,12 @@ Implementacao via `MODULE_RECVBYTE_OPCODES: Mutex<Option<HashSet<u8>>>` em `lua/
 2. **Protocolo mais recente apenas** — ignorar `oldProtocol`.
 3. **Game port = 7173** (nao 7172).
 4. **Sequence counter por conexao** apos login — qualquer reset corrompe o stream do client.
-5. **Rate limiter formula = paridade C++**: `time_passed = max(1, (elapsed + 1))`. Mudar formula derruba andar rapido.
+5. **Limite de pacotes** e nosso, nao o `maxPacketsPerSecond` do Crystal (25): com ele, andar rapido derrubava jogadores.
 6. **C2S handlers**: condicionais baseados em `remaining()` ou `upgradeClassification > 0` — clients de versoes diferentes do mesmo protocolo enviam tier byte ou nao.
 7. **`view_context` centraliza viewer state** — nao consultar `world.players[viewer]` inline em helpers `send_*`. Refatorar para usar `PlayerViewContext` quando adicionar branch novo.
-8. **`PlayerToWorldMessage`** e o unico canal C2S->game. Handlers locais em `game_loop.rs` sao para opcodes que nao mutam world state.
+8. **Quem entra no jogo passa por `finalize_login`**: IP banido, senha (ou sessao, com `authType = "session"`), nome bloqueado, conta
+   banida e personagem travado, nesta ordem. O IP guarda o primeiro octeto no byte mais baixo, como no C++.
+9. **`PlayerToWorldMessage`** e o unico canal C2S->game. Handlers locais em `game_loop.rs` sao para opcodes que nao mutam world state.
 
 ## Regras
 
