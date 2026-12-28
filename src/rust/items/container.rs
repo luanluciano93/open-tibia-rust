@@ -3,6 +3,8 @@
 //! A container is an item that holds other items (backpacks, chests, corpses).
 //! Maps to C++ `src/items/containers/container.hpp`.
 
+use crate::creatures::player::carried::GOLD_POUCH;
+use crate::creatures::player::Player;
 use crate::items::item::Item;
 use crate::utils::constants::{MAX_CONTAINER_DEPTH, MAX_CONTAINER_SIZE};
 use crate::utils::definitions::ItemId;
@@ -59,6 +61,9 @@ pub enum ItemError {
     TooFarAway,
     #[error("item does not fit in this slot")]
     InvalidSlotPosition,
+    /// The `RETURNVALUE_*` of what the player cannot wear.
+    #[error("item cannot be worn: {0}")]
+    NotWearable(u16),
     #[error("not enough free capacity")]
     CapacityExceeded,
     #[error("open container not found")]
@@ -73,6 +78,18 @@ pub enum ItemError {
     InvalidTarget,
     #[error("not possible")]
     NotPossible,
+    #[error("item was not bought in the store")]
+    NotBoughtInStore,
+    #[error("item cannot be moved there")]
+    CannotBeMovedThere,
+    #[error("item belongs to somebody else")]
+    NotYours,
+    #[error("the gold pouch only takes coins")]
+    CannotBeMovedToPouch,
+    #[error("the depot is full")]
+    DepotFull,
+    #[error("item cannot leave the house")]
+    BoundToHouse,
 }
 
 /// Container metadata plus runtime contents.
@@ -83,6 +100,8 @@ pub struct Container {
     pub items: Vec<Item>,
     /// Root position on the ground. Propagated to nested open containers from the same root.
     pub position: Option<crate::utils::definitions::Position>,
+    /// Which item of that tile the root is (`TileItem::slot`).
+    pub ground_slot: u8,
     /// Root inventory slot when the container belongs directly to the player.
     pub inventory_slot: Option<u8>,
     /// Parent open-container id when this is a nested container window.
@@ -93,6 +112,12 @@ pub struct Container {
     pub depth: u8,
     /// Whether this container ultimately belongs to the player inventory.
     pub held_by_player: bool,
+    /// First item of the page on screen.
+    pub first_index: u16,
+    /// Category that the store inbox is filtered by, see `store_category`.
+    pub category: Option<u8>,
+    /// The reward this window shows, see `game/rewards.rs`.
+    pub reward: Option<i64>,
 }
 
 impl Container {
@@ -111,11 +136,15 @@ impl Container {
             max_size: clamped,
             items: Vec::new(),
             position: None,
+            ground_slot: 0,
             inventory_slot: None,
             parent_cid: None,
             parent_index: None,
             depth: 1,
             held_by_player: false,
+            first_index: 0,
+            category: None,
+            reward: None,
         }
     }
 
@@ -128,7 +157,18 @@ impl Container {
     }
 
     pub fn is_full(&self) -> bool {
-        self.items.len() >= self.max_size as usize
+        self.items.len() >= self.limit()
+    }
+
+    /// How many items fit. The paged containers of the player have a limit of
+    /// their own, beyond what a page shows.
+    pub fn limit(&self) -> usize {
+        let key = match self.item_id as u16 {
+            Player::STORE_INBOX_ITEM_ID => "storeInboxMaxLimit",
+            GOLD_POUCH => "lootPouchMaxLimit",
+            _ => return usize::from(self.max_size),
+        };
+        usize::from(self.max_size).max(crate::config::get_unsigned(key) as usize)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -153,8 +193,8 @@ impl Container {
             // mutava merge parcial e depois retornava Err, deixando o caller
             // (bank withdraw, quick loot, trade) re-tentar com clone full →
             // duplicacao real de gold/loot. (sessao 61 audit, agente paralelo
-            // achou em bank_system.rs:168 e game.rs:4836/4845.)
-            let free_slots = (self.max_size as usize).saturating_sub(self.items.len());
+            // achou em game.rs:4836/4845.)
+            let free_slots = self.limit().saturating_sub(self.items.len());
             if free_slots == 0 {
                 let existing_room: u32 = self
                     .items
@@ -268,9 +308,7 @@ impl Container {
     }
 
     pub fn free_slots(&self) -> u8 {
-        self.max_size
-            .saturating_sub(self.items.len() as u16)
-            .min(u8::MAX as u16) as u8
+        self.limit().saturating_sub(self.items.len()).min(usize::from(u8::MAX)) as u8
     }
 
     pub fn get_item_by_index(&self, index: usize) -> Option<&Item> {

@@ -28,6 +28,25 @@ static NEXT_EVENT_ID: AtomicU64 = AtomicU64::new(1);
 pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
     let globals = lua.globals();
 
+    // isInWar(player, target): each guild has the other in an active war.
+    globals.set(
+        "isInWar",
+        lua.create_function(|_, (player, target): (LuaValue, LuaValue)| {
+            use super::combat_functions::extract_creature_id;
+            let (Some(player), Some(target)) = (extract_creature_id(&player), extract_creature_id(&target)) else {
+                return Ok(false);
+            };
+            Ok(crate::lua::world_bridge::with_world(|w| {
+                let guild_of = |id| w.players.get(&id).and_then(|p| p.guild_id);
+                match (guild_of(player), guild_of(target)) {
+                    (Some(a), Some(b)) => w.guild_system.are_guilds_at_war(a, b),
+                    _ => false,
+                }
+            })
+            .unwrap_or(false))
+        })?,
+    )?;
+
     // ── Event scheduling ────────────────────────────────────────
     // Criar registry table para scheduled events
     if lua
@@ -135,7 +154,9 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
 
     globals.set(
         "stopEvent",
-        lua.create_function(|lua, event_id: u64| {
+        lua.create_function(|lua, event_id: Option<u64>| {
+            // The NPC library stops events that it never started.
+            let Some(event_id) = event_id else { return Ok(false) };
             // Sessao 62 — bug audit BUG #1: previous implementation only
             // marked the event in `__cancelled_events`; cancellation was
             // checked at `execute_scheduled_events` time, leaving the event
@@ -650,39 +671,6 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
             Ok(COMBAT_COUNTER.fetch_add(1, Ordering::Relaxed))
         })?,
     )?;
-    globals.set(
-        "createConditionObject",
-        lua.create_function(|lua, (cond_type, ticks): (LuaValue, Option<i32>)| {
-            let ct = match cond_type {
-                LuaValue::Integer(i) => i as u8,
-                LuaValue::Number(n) => n as u8,
-                _ => 0,
-            };
-            let cond_ty = crate::enums::combat::ConditionType::from_u8(ct)
-                .unwrap_or(crate::enums::combat::ConditionType::None);
-            let condition = crate::combat::condition::Condition::new(
-                cond_ty,
-                crate::enums::combat::ConditionId::Default,
-                ticks.unwrap_or(-1),
-            );
-            Ok(LuaValue::UserData(lua.create_userdata(condition)?))
-        })?,
-    )?;
-    // addDamageCondition — no-op (condition damage handled by condition_system)
-    globals.set(
-        "addDamageCondition",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(()))?,
-    )?;
-    // addOutfitCondition — no-op (outfit conditions handled by condition_system)
-    globals.set(
-        "addOutfitCondition",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(()))?,
-    )?;
-
-    globals.set(
-        "doCombat",
-        lua.create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(true))?,
-    )?;
 
     // ── RegisterPrimalPackBeast (funcao de script especifica) ───
     globals.set(
@@ -828,423 +816,24 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
         lua.create_function(|_, ()| Ok(crate::game::world_clock::now().level()))?,
     )?;
 
-    // ── Global combat functions (legacy TFS + Canary compat) ──────
-    // doCombatHealth(caster, target, minDamage, maxDamage, combatType)
-    globals.set(
-        "doCombatHealth",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let caster_id = args.first().and_then(extract_creature_id_from_lua);
-            let target_id = args.get(1).and_then(extract_creature_id_from_lua);
-            let min_dmg: i32 = args.get(2).map(lua_val_to_i32).unwrap_or(0);
-            let max_dmg: i32 = args.get(3).map(lua_val_to_i32).unwrap_or(0);
-            let combat_type_val: u8 = args.get(4).map(lua_val_to_u8).unwrap_or(0);
-
-            let attacker = caster_id.unwrap_or(0);
-            let target = match target_id {
-                Some(id) => id,
-                None => return Ok(false),
-            };
-
-            let tick = crate::lua::world_bridge::with_world(|w| w.tick_count).unwrap_or(0);
-            let seed = ((attacker as u64) << 32) ^ (target as u64) ^ tick;
-            let (lo, hi) = if min_dmg > max_dmg {
-                (max_dmg, min_dmg)
-            } else {
-                (min_dmg, max_dmg)
-            };
-            let damage = crate::combat::combat::DamageFormula::roll_damage(lo, hi, seed);
-            let combat_type = crate::enums::combat::CombatType::from_u8(combat_type_val)
-                .unwrap_or(crate::enums::combat::CombatType::None);
-
-            if combat_type == crate::enums::combat::CombatType::Healing {
-                let heal = damage.abs();
-                crate::lua::world_bridge::with_world_mut(|w| {
-                    crate::game::combat_system::heal_creature(w, target, heal, 0);
-                });
-            } else {
-                crate::combat::queue_script_damage(crate::combat::ScriptDamage {
-                    attacker_id: attacker,
-                    target_id: target,
-                    amount: damage.abs(),
-                    damage_type: combat_type,
-                    origin: crate::enums::combat::CombatOrigin::Spell,
-                    blocked_by_armor: false,
-                });
-            }
-            Ok(true)
-        })?,
-    )?;
-
-    // doCombatMana(caster, target, minMana, maxMana)
-    globals.set(
-        "doCombatMana",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let caster_id = args.first().and_then(extract_creature_id_from_lua);
-            let target_id = args.get(1).and_then(extract_creature_id_from_lua);
-            let min_mana: i32 = args.get(2).map(lua_val_to_i32).unwrap_or(0);
-            let max_mana: i32 = args.get(3).map(lua_val_to_i32).unwrap_or(0);
-
-            let attacker = caster_id.unwrap_or(0);
-            let target = match target_id {
-                Some(id) => id,
-                None => return Ok(false),
-            };
-
-            let tick = crate::lua::world_bridge::with_world(|w| w.tick_count).unwrap_or(0);
-            let seed = ((attacker as u64) << 32) ^ (target as u64) ^ tick;
-            let (lo, hi) = if min_mana > max_mana {
-                (max_mana, min_mana)
-            } else {
-                (min_mana, max_mana)
-            };
-            let mana_change = crate::combat::combat::DamageFormula::roll_damage(lo, hi, seed);
-
-            crate::lua::world_bridge::with_world_mut(|w| {
-                if let Some(player) = w.players.get_mut(&target) {
-                    if mana_change < 0 {
-                        player.mana = (player.mana + mana_change).max(0);
-                    } else {
-                        player.mana = (player.mana + mana_change).min(player.mana_max);
-                    }
-                }
-            });
-            Ok(true)
-        })?,
-    )?;
-
-    // doAreaCombat(caster, combatType, position, area, minDamage, maxDamage, effect)
-    globals.set(
-        "doAreaCombat",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let caster_id = args
-                .first()
-                .and_then(extract_creature_id_from_lua)
-                .unwrap_or(0);
-            let combat_type_val: u8 = args.get(1).map(lua_val_to_u8).unwrap_or(0);
-            let combat_type = crate::enums::combat::CombatType::from_u8(combat_type_val)
-                .unwrap_or(crate::enums::combat::CombatType::None);
-
-            let center_pos = match args.get(2) {
-                Some(LuaValue::Table(t)) => {
-                    let x: u16 = t.get("x").unwrap_or(0);
-                    let y: u16 = t.get("y").unwrap_or(0);
-                    let z: u8 = t.get("z").unwrap_or(0);
-                    crate::utils::definitions::Position { x, y, z }
-                }
-                _ => return Ok(false),
-            };
-
-            let area = match args.get(3) {
-                Some(LuaValue::Table(t)) => parse_area_matrix(t, center_pos),
-                _ => vec![center_pos],
-            };
-
-            let min_dmg: i32 = args.get(4).map(lua_val_to_i32).unwrap_or(0);
-            let max_dmg: i32 = args.get(5).map(lua_val_to_i32).unwrap_or(0);
-            let effect: u16 = args.get(6).map(lua_val_to_u16).unwrap_or(0);
-
-            let tick = crate::lua::world_bridge::with_world(|w| w.tick_count).unwrap_or(0);
-            let (lo, hi) = if min_dmg > max_dmg {
-                (max_dmg, min_dmg)
-            } else {
-                (min_dmg, max_dmg)
-            };
-
-            let targets = crate::lua::world_bridge::with_world(|w| {
-                let mut targets = Vec::new();
-                for pos in &area {
-                    if let Some(tile) = w.map.read().get_tile(pos) {
-                        for &cid in &tile.creatures {
-                            if cid != caster_id {
-                                targets.push((cid, *pos));
-                            }
-                        }
-                    }
-                }
-                targets
-            })
-            .unwrap_or_default();
-
-            for (tid, _pos) in &targets {
-                let seed = ((caster_id as u64) << 32) ^ (*tid as u64) ^ tick;
-                let damage = crate::combat::combat::DamageFormula::roll_damage(lo, hi, seed).abs();
-                crate::combat::queue_script_damage(crate::combat::ScriptDamage {
-                    attacker_id: caster_id,
-                    target_id: *tid,
-                    amount: damage,
-                    damage_type: combat_type,
-                    origin: crate::enums::combat::CombatOrigin::Spell,
-                    blocked_by_armor: false,
-                });
-            }
-
-            if effect > 0 {
-                crate::lua::world_bridge::with_world(|w| {
-                    for pos in &area {
-                        w.broadcast_in_range(
-                            pos,
-                            9,
-                            7,
-                            crate::game::game::WorldToPlayerMessage::MagicEffect {
-                                position: *pos,
-                                effect_id: effect,
-                            },
-                        );
-                    }
-                });
-            }
-
-            Ok(true)
-        })?,
-    )?;
-
-    // doTargetCombatHealth(caster, target, combatType, minDamage, maxDamage, effect)
-    // C++ global — used by 68+ quest/spell scripts
-    globals.set(
-        "doTargetCombatHealth",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let caster_id = args.first().and_then(extract_creature_id_from_lua).unwrap_or(0);
-            let target_id = match args.get(1).and_then(extract_creature_id_from_lua) {
-                Some(id) => id,
-                None => return Ok(false),
-            };
-            let combat_type_val: u8 = args.get(2).map(lua_val_to_u8).unwrap_or(0);
-            let min_dmg: i32 = args.get(3).map(lua_val_to_i32).unwrap_or(0);
-            let max_dmg: i32 = args.get(4).map(lua_val_to_i32).unwrap_or(0);
-            let effect: u16 = args.get(5).map(lua_val_to_u16).unwrap_or(0);
-
-            let combat_type = crate::enums::combat::CombatType::from_u8(combat_type_val)
-                .unwrap_or(crate::enums::combat::CombatType::None);
-            let tick = crate::lua::world_bridge::with_world(|w| w.tick_count).unwrap_or(0);
-            let seed = ((caster_id as u64) << 32) ^ (target_id as u64) ^ tick;
-            let (lo, hi) = if min_dmg > max_dmg { (max_dmg, min_dmg) } else { (min_dmg, max_dmg) };
-            let damage = crate::combat::combat::DamageFormula::roll_damage(lo, hi, seed);
-
-            if combat_type == crate::enums::combat::CombatType::Healing {
-                crate::lua::world_bridge::with_world_mut(|w| {
-                    crate::game::combat_system::heal_creature(w, target_id, damage.abs(), 0);
-                });
-            } else {
-                crate::combat::queue_script_damage(crate::combat::ScriptDamage {
-                    attacker_id: caster_id,
-                    target_id,
-                    amount: damage.abs(),
-                    damage_type: combat_type,
-                    origin: crate::enums::combat::CombatOrigin::Spell,
-                    blocked_by_armor: false,
-                });
-            }
-
-            // Send magic effect at target position
-            if effect > 0 {
-                crate::lua::world_bridge::with_world(|w| {
-                    if let Some(c) = w.creatures.get(&target_id) {
-                        w.broadcast_in_range(
-                            &c.position,
-                            9, 7,
-                            crate::game::game::WorldToPlayerMessage::MagicEffect {
-                                position: c.position,
-                                effect_id: effect,
-                            },
-                        );
-                    }
-                });
-            }
-            Ok(true)
-        })?,
-    )?;
-
-    // doTargetCombatMana(caster, target, minMana, maxMana, effect)
-    globals.set(
-        "doTargetCombatMana",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let _caster_id = args.first().and_then(extract_creature_id_from_lua).unwrap_or(0);
-            let target_id = match args.get(1).and_then(extract_creature_id_from_lua) {
-                Some(id) => id,
-                None => return Ok(false),
-            };
-            let min_mana: i32 = args.get(2).map(lua_val_to_i32).unwrap_or(0);
-            let max_mana: i32 = args.get(3).map(lua_val_to_i32).unwrap_or(0);
-
-            let tick = crate::lua::world_bridge::with_world(|w| w.tick_count).unwrap_or(0);
-            let seed = ((_caster_id as u64) << 32) ^ (target_id as u64) ^ tick;
-            let (lo, hi) = if min_mana > max_mana { (max_mana, min_mana) } else { (min_mana, max_mana) };
-            let mana_change = crate::combat::combat::DamageFormula::roll_damage(lo, hi, seed);
-
-            crate::lua::world_bridge::with_world_mut(|w| {
-                if let Some(player) = w.players.get_mut(&target_id) {
-                    if mana_change < 0 {
-                        player.mana = (player.mana + mana_change).max(0);
-                    } else {
-                        player.mana = (player.mana + mana_change).min(player.mana_max);
-                    }
-                }
-            });
-            Ok(true)
-        })?,
-    )?;
-
-    // doTargetCombatCondition(caster, target, condition, effect)
-    globals.set(
-        "doTargetCombatCondition",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let _caster_id = args.first().and_then(extract_creature_id_from_lua).unwrap_or(0);
-            let target_id = args.get(1).and_then(extract_creature_id_from_lua).unwrap_or(0);
-            let effect: u16 = args.get(3).map(lua_val_to_u16).unwrap_or(0);
-            // Apply condition to target via world
-            if target_id > 0 {
-                use crate::lua::world_bridge::with_world_mut;
-                with_world_mut(|w| {
-                    // Send magic effect if provided
-                    if effect > 0 {
-                        if let Some(creature) = w.creatures.get(&target_id) {
-                            let pos = creature.position;
-                            w.broadcast_in_range(&pos, 9, 7,
-                                crate::game::game::WorldToPlayerMessage::MagicEffect {
-                                    position: pos, effect_id: effect,
-                                },
-                            );
-                        }
-                    }
-                });
-            }
-            Ok(true)
-        })?,
-    )?;
-
-    // doTargetCombatDispel(caster, target, conditionType, effect)
-    globals.set(
-        "doTargetCombatDispel",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let target_id = args.get(1).and_then(extract_creature_id_from_lua).unwrap_or(0);
-            let condition_type: u8 = args.get(2).map(lua_val_to_u8).unwrap_or(0);
-            if target_id > 0 && condition_type > 0 {
-                use crate::lua::world_bridge::with_world_mut;
-                with_world_mut(|w| {
-                    if let Some(creature) = w.creatures.get_mut(&target_id) {
-                        let ct = crate::enums::combat::ConditionType::from_u8(condition_type);
-                        if let Some(ct) = ct.and_then(crate::game::condition_system::ConditionType::from_legacy) {
-                            creature.conditions.retain(|c| c.condition_type != ct);
-                        }
-                    }
-                });
-            }
-            Ok(true)
-        })?,
-    )?;
-
-    // doAreaCombatHealth(caster, combatType, position, area, minDamage, maxDamage, effect)
-    // Alias for doAreaCombat (same signature, same behavior)
-    globals.set(
-        "doAreaCombatHealth",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let caster_id = args.first().and_then(extract_creature_id_from_lua).unwrap_or(0);
-            let combat_type_val: u8 = args.get(1).map(lua_val_to_u8).unwrap_or(0);
-            let combat_type = crate::enums::combat::CombatType::from_u8(combat_type_val)
-                .unwrap_or(crate::enums::combat::CombatType::None);
-
-            let center_pos = match args.get(2) {
-                Some(LuaValue::Table(t)) => {
-                    let x: u16 = t.get("x").unwrap_or(0);
-                    let y: u16 = t.get("y").unwrap_or(0);
-                    let z: u8 = t.get("z").unwrap_or(0);
-                    crate::utils::definitions::Position { x, y, z }
-                }
-                _ => return Ok(false),
-            };
-
-            let area = match args.get(3) {
-                Some(LuaValue::Table(t)) => parse_area_matrix(t, center_pos),
-                _ => vec![center_pos],
-            };
-
-            let min_dmg: i32 = args.get(4).map(lua_val_to_i32).unwrap_or(0);
-            let max_dmg: i32 = args.get(5).map(lua_val_to_i32).unwrap_or(0);
-            let effect: u16 = args.get(6).map(lua_val_to_u16).unwrap_or(0);
-
-            let tick = crate::lua::world_bridge::with_world(|w| w.tick_count).unwrap_or(0);
-            let (lo, hi) = if min_dmg > max_dmg { (max_dmg, min_dmg) } else { (min_dmg, max_dmg) };
-
-            let targets = crate::lua::world_bridge::with_world(|w| {
-                let mut targets = Vec::new();
-                for pos in &area {
-                    if let Some(tile) = w.map.read().get_tile(pos) {
-                        for &cid in &tile.creatures {
-                            if cid != caster_id { targets.push((cid, *pos)); }
-                        }
-                    }
-                }
-                targets
-            }).unwrap_or_default();
-
-            for (tid, _pos) in &targets {
-                let seed = ((caster_id as u64) << 32) ^ (*tid as u64) ^ tick;
-                let damage = crate::combat::combat::DamageFormula::roll_damage(lo, hi, seed).abs();
-                crate::combat::queue_script_damage(crate::combat::ScriptDamage {
-                    attacker_id: caster_id,
-                    target_id: *tid,
-                    amount: damage,
-                    damage_type: combat_type,
-                    origin: crate::enums::combat::CombatOrigin::Spell,
-                    blocked_by_armor: false,
-                });
-            }
-
-            if effect > 0 {
-                crate::lua::world_bridge::with_world(|w| {
-                    for pos in &area {
-                        w.broadcast_in_range(pos, 9, 7,
-                            crate::game::game::WorldToPlayerMessage::MagicEffect {
-                                position: *pos, effect_id: effect,
-                            });
-                    }
-                });
-            }
-            Ok(true)
-        })?,
-    )?;
-
-    // doAreaCombatMana(cid, pos, area, min, max, effect) — area mana drain (compat)
-    globals.set(
-        "doAreaCombatMana",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let caster_id = args.first().and_then(extract_creature_id_from_lua);
-            tracing::debug!("[Lua] doAreaCombatMana caster={:?}", caster_id);
-            Ok(true)
-        })?,
-    )?;
-    // doAreaCombatCondition(cid, pos, area, condition, effect) — area condition (compat)
-    globals.set(
-        "doAreaCombatCondition",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let caster_id = args.first().and_then(extract_creature_id_from_lua);
-            tracing::debug!("[Lua] doAreaCombatCondition caster={:?}", caster_id);
-            Ok(true)
-        })?,
-    )?;
-    // doAreaCombatDispel(cid, pos, area, dispelType, effect) — area dispel (compat)
-    globals.set(
-        "doAreaCombatDispel",
-        lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let caster_id = args.first().and_then(extract_creature_id_from_lua);
-            tracing::debug!("[Lua] doAreaCombatDispel caster={:?}", caster_id);
-            Ok(true)
-        })?,
-    )?;
-
     // doChallengeCreature(player, creature) — makes creature target the player
     globals.set(
         "doChallengeCreature",
         lua.create_function(|_, args: mlua::Variadic<LuaValue>| {
-            let player_id = args.first().and_then(extract_creature_id_from_lua);
-            let target_id = args.get(1).and_then(extract_creature_id_from_lua);
-            if let (Some(pid), Some(tid)) = (player_id, target_id) {
-                crate::lua::world_bridge::with_world_mut(|w| {
-                    if let Some(creature) = w.creatures.get_mut(&tid) {
-                        creature.attack_target = Some(pid);
-                    }
-                });
-            }
+            use super::combat_functions::extract_creature_id;
+            use crate::lua::functions::value::number;
+            const USUAL_MS: i64 = 6000;
+            let (Some(challenger), Some(target)) = (
+                args.first().and_then(extract_creature_id),
+                args.get(1).and_then(extract_creature_id),
+            ) else {
+                tracing::error!("doChallengeCreature: creature not found");
+                return Ok(false);
+            };
+            let duration = args.get(2).map_or(USUAL_MS, number);
+            crate::lua::world_bridge::with_world_mut(|world| {
+                crate::game::monster_attack::challenge(world, target, challenger, duration);
+            });
             Ok(true)
         })?,
     )?;
@@ -1252,42 +841,21 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
     // ── Game constants ──────────────────────────────────────────
     globals.set("MAX_LOOTCHANCE", 100_000u32)?;
 
-    // ── Group (usado em player scripts) ─────────────────────────
-    let group_table = lua.create_table()?;
-    let group_meta = lua.create_table()?;
-    group_meta.set(
-        "__call",
-        lua.create_function(|_, (_self, _id): (LuaValue, LuaValue)| Ok(LuaNil))?,
-    )?;
-    group_meta.set(
-        "__index",
-        lua.create_function(|lua, (_self, key): (LuaValue, String)| match key.as_str() {
-            "hasFlag" => Ok(lua
-                .create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(false))?
-                .into_lua(lua)?),
-            _ => Ok(lua
-                .create_function(|_, _args: mlua::Variadic<LuaValue>| Ok(LuaNil))?
-                .into_lua(lua)?),
-        })?,
-    )?;
-    group_table.set_metatable(Some(group_meta));
-    globals.set("Group", group_table)?;
+    super::group_functions::register_group(lua)?;
 
-    // ── saveServer (logs and returns — actual save is in game loop timer) ──
     globals.set(
         "saveServer",
-        lua.create_function(|_, ()| {
-            tracing::info!("[Lua] saveServer() called — save will execute on next cycle");
+        lua.create_function(|lua, ()| {
+            crate::lua::event_dispatch::dispatch_global_event(lua, "save");
+            crate::lua::world_bridge::with_world_mut(|world| world.save_in_background("saveServer"));
             Ok(true)
         })?,
     )?;
 
-    // ── cleanMap (logs and returns — items on ground are cleaned by decay system) ──
     globals.set(
         "cleanMap",
         lua.create_function(|_, ()| {
-            tracing::info!("[Lua] cleanMap() called");
-            Ok(0u32)
+            Ok(crate::lua::world_bridge::with_world_mut(crate::game::floor_takers::clean).unwrap_or(0))
         })?,
     )?;
 
@@ -1528,118 +1096,6 @@ fn register_keyword_handler(lua: &Lua) -> LuaResult<()> {
 // ─────────────────────────────────────────────────────────────────────────────
 // Helper functions for global combat
 // ─────────────────────────────────────────────────────────────────────────────
-
-/// Extract creature ID from various Lua types (UserData ref, table with _cid, integer).
-fn extract_creature_id_from_lua(val: &LuaValue) -> Option<u32> {
-    use crate::lua::refs::{LuaCreatureRef, LuaMonsterRef, LuaNpcRef, LuaPlayerRef};
-    match val {
-        LuaValue::UserData(ud) => {
-            if let Ok(p) = ud.borrow::<LuaPlayerRef>() {
-                Some(p.0)
-            } else if let Ok(c) = ud.borrow::<LuaCreatureRef>() {
-                Some(c.0)
-            } else if let Ok(m) = ud.borrow::<LuaMonsterRef>() {
-                Some(m.0)
-            } else if let Ok(n) = ud.borrow::<LuaNpcRef>() {
-                Some(n.0)
-            } else {
-                None
-            }
-        }
-        LuaValue::Table(t) => t.get("_cid").ok(),
-        LuaValue::Integer(n) if *n > 0 => Some(*n as u32),
-        _ => None,
-    }
-}
-
-fn lua_val_to_i32(val: &LuaValue) -> i32 {
-    match val {
-        LuaValue::Integer(v) => *v as i32,
-        LuaValue::Number(v) => *v as i32,
-        _ => 0,
-    }
-}
-
-fn lua_val_to_u8(val: &LuaValue) -> u8 {
-    match val {
-        LuaValue::Integer(v) => *v as u8,
-        LuaValue::Number(v) => *v as u8,
-        _ => 0,
-    }
-}
-
-fn lua_val_to_u16(val: &LuaValue) -> u16 {
-    match val {
-        LuaValue::Integer(v) => *v as u16,
-        LuaValue::Number(v) => *v as u16,
-        _ => 0,
-    }
-}
-
-/// Parse an area matrix (table of tables with 0/1/2/3 values) into a list of affected positions.
-fn parse_area_matrix(
-    table: &LuaTable,
-    center: crate::utils::definitions::Position,
-) -> Vec<crate::utils::definitions::Position> {
-    let mut matrix = Vec::new();
-    let mut center_x: i32 = 0;
-    let mut center_y: i32 = 0;
-
-    for row_idx in 1..=20i32 {
-        let row: LuaTable = match table.get(row_idx) {
-            Ok(r) => r,
-            Err(_) => break,
-        };
-        let mut row_vec = Vec::new();
-        for col_idx in 1..=20i32 {
-            let val: i32 = match row.get(col_idx) {
-                Ok(v) => v,
-                Err(_) => break,
-            };
-            // C++ semantics (data/combat areas):
-            //   1 = hit cell only
-            //   2 = center marker only (no hit)
-            //   3 = center marker + hit
-            // Bug fix: previous code treated `2` as a hit, mistakenly flagging
-            // the center cell as damaged when the area was a "ring" pattern.
-            let hit = val == 1 || val == 3;
-            let is_center = val == 2 || val == 3;
-            if is_center {
-                center_x = col_idx - 1;
-                center_y = row_idx - 1;
-            }
-            row_vec.push(hit);
-        }
-        if row_vec.is_empty() {
-            break;
-        }
-        matrix.push(row_vec);
-    }
-
-    let mut positions = Vec::new();
-    for (ry, row) in matrix.iter().enumerate() {
-        for (rx, &active) in row.iter().enumerate() {
-            if active {
-                let dx = rx as i32 - center_x;
-                let dy = ry as i32 - center_y;
-                let px = center.x as i32 + dx;
-                let py = center.y as i32 + dy;
-                if px >= 0 && py >= 0 && px <= 0xFFFE && py <= 0xFFFE {
-                    positions.push(crate::utils::definitions::Position {
-                        x: px as u16,
-                        y: py as u16,
-                        z: center.z,
-                    });
-                }
-            }
-        }
-    }
-
-    if positions.is_empty() {
-        positions.push(center);
-    }
-    positions
-}
 
 /// Compare two Lua values for equality.
 fn lua_values_equal(a: &LuaValue, b: &LuaValue) -> bool {
@@ -2106,63 +1562,6 @@ mod tests {
         assert!(r2 > r1);
     }
 
-    #[test]
-    fn do_combat_returns_true() {
-        let lua = create_lua_state().unwrap();
-        let r: bool = lua.load("return doCombat()").eval().unwrap();
-        assert!(r);
-    }
-
-    #[test]
-    fn do_combat_health_returns_false_without_target() {
-        let lua = create_lua_state().unwrap();
-        // No caster/target -> returns false
-        let r: bool = lua.load("return doCombatHealth()").eval().unwrap();
-        assert!(!r);
-    }
-
-    #[test]
-    fn do_combat_mana_returns_false_without_target() {
-        let lua = create_lua_state().unwrap();
-        let r: bool = lua.load("return doCombatMana()").eval().unwrap();
-        assert!(!r);
-    }
-
-    #[test]
-    fn do_target_combat_health_no_target_returns_false() {
-        let lua = create_lua_state().unwrap();
-        let r: bool = lua.load("return doTargetCombatHealth()").eval().unwrap();
-        assert!(!r);
-    }
-
-    #[test]
-    fn do_target_combat_mana_no_target_returns_false() {
-        let lua = create_lua_state().unwrap();
-        let r: bool = lua.load("return doTargetCombatMana()").eval().unwrap();
-        assert!(!r);
-    }
-
-    #[test]
-    fn do_target_combat_condition_returns_true() {
-        let lua = create_lua_state().unwrap();
-        let r: bool = lua.load("return doTargetCombatCondition()").eval().unwrap();
-        assert!(r);
-    }
-
-    #[test]
-    fn do_target_combat_dispel_returns_true() {
-        let lua = create_lua_state().unwrap();
-        let r: bool = lua.load("return doTargetCombatDispel()").eval().unwrap();
-        assert!(r);
-    }
-
-    #[test]
-    fn do_challenge_creature_returns_true() {
-        let lua = create_lua_state().unwrap();
-        let r: bool = lua.load("return doChallengeCreature()").eval().unwrap();
-        assert!(r);
-    }
-
     // ── ParseDuration / FormatDuration ─────────────────────────────
     #[test]
     fn parse_duration_hours() {
@@ -2284,14 +1683,6 @@ mod tests {
         assert_eq!(r, 100_000);
     }
 
-    // ── Group default ─────────────────────────────────────────────────
-    #[test]
-    fn group_has_flag_returns_false() {
-        let lua = create_lua_state().unwrap();
-        let r: bool = lua.load("return Group:hasFlag(1)").eval().unwrap();
-        assert!(!r);
-    }
-
     // ── saveServer / cleanMap ─────────────────────────────────────
     #[test]
     fn save_server_returns_true() {
@@ -2351,58 +1742,8 @@ mod tests {
     }
 
     // ── createConditionObject ─────────────────────────────────────
-    #[test]
-    fn create_condition_object_returns_userdata() {
-        let lua = create_lua_state().unwrap();
-        let r: bool = lua
-            .load("return createConditionObject(1, 1000) ~= nil")
-            .eval()
-            .unwrap();
-        assert!(r);
-    }
-
-    #[test]
-    fn add_damage_condition_does_not_panic() {
-        let lua = create_lua_state().unwrap();
-        lua.load("addDamageCondition()").exec().unwrap();
-    }
-
-    #[test]
-    fn add_outfit_condition_does_not_panic() {
-        let lua = create_lua_state().unwrap();
-        lua.load("addOutfitCondition()").exec().unwrap();
-    }
 
     // ── Helper unit tests ──────────────────────────────────────────
-    #[test]
-    fn lua_val_to_i32_handles_integer() {
-        use mlua::Lua;
-        let lua = Lua::new();
-        let v = mlua::Value::Integer(42);
-        assert_eq!(super::lua_val_to_i32(&v), 42);
-        let n = mlua::Value::Number(3.7);
-        assert_eq!(super::lua_val_to_i32(&n), 3);
-        let nil = mlua::Value::Nil;
-        assert_eq!(super::lua_val_to_i32(&nil), 0);
-        // silence unused
-        let _ = lua;
-    }
-
-    #[test]
-    fn lua_val_to_u8_clamps_via_cast() {
-        let v = mlua::Value::Integer(100);
-        assert_eq!(super::lua_val_to_u8(&v), 100);
-        let n = mlua::Value::Number(7.0);
-        assert_eq!(super::lua_val_to_u8(&n), 7);
-        assert_eq!(super::lua_val_to_u8(&mlua::Value::Nil), 0);
-    }
-
-    #[test]
-    fn lua_val_to_u16_basic() {
-        let v = mlua::Value::Integer(2160);
-        assert_eq!(super::lua_val_to_u16(&v), 2160);
-        assert_eq!(super::lua_val_to_u16(&mlua::Value::Nil), 0);
-    }
 
     #[test]
     fn lua_values_equal_integer_integer() {
@@ -2453,35 +1794,6 @@ mod tests {
     }
 
     // ── parse_area_matrix ─────────────────────────────────────────
-    #[test]
-    fn parse_area_matrix_single_cell() {
-        let lua = create_lua_state().unwrap();
-        let table: mlua::Table = lua
-            .load("return {{3}}") // single center cell
-            .eval()
-            .unwrap();
-        let center = crate::utils::definitions::Position {
-            x: 100,
-            y: 100,
-            z: 7,
-        };
-        let positions = super::parse_area_matrix(&table, center);
-        assert_eq!(positions.len(), 1);
-        assert_eq!(positions[0], center);
-    }
-
-    #[test]
-    fn parse_area_matrix_empty_falls_back_to_center() {
-        let lua = create_lua_state().unwrap();
-        let table: mlua::Table = lua.load("return {}").eval().unwrap();
-        let center = crate::utils::definitions::Position {
-            x: 50,
-            y: 50,
-            z: 7,
-        };
-        let positions = super::parse_area_matrix(&table, center);
-        assert_eq!(positions, vec![center]);
-    }
 
     // ════════════════════════════════════════════════════════════════════
     // Fase 9v — extra coverage of the global helpers.
@@ -2757,17 +2069,6 @@ mod tests {
         assert!(r);
     }
 
-    #[test]
-    fn do_challenge_creature_handles_nil_args() {
-        let lua = create_lua_state().unwrap();
-        let r: bool = lua
-            .load("return doChallengeCreature(nil, nil)")
-            .eval()
-            .unwrap();
-        // The function never errors — always returns true.
-        assert!(r);
-    }
-
     // ── compat defaults return true ─────────────────────────────────
 
     #[test]
@@ -2791,13 +2092,6 @@ mod tests {
     }
 
     #[test]
-    fn do_combat_returns_true_v9v() {
-        let lua = create_lua_state().unwrap();
-        let r: bool = lua.load("return doCombat()").eval().unwrap();
-        assert!(r);
-    }
-
-    #[test]
     fn os_mtime_is_reasonable_v9v() {
         // os.mtime should return a millisecond unix time, far above zero.
         let lua = create_lua_state().unwrap();
@@ -2808,34 +2102,6 @@ mod tests {
     // ── helper: lua_val_to_u32/i64 (no public helpers but exercise via Lua) ──
     //
     // These exercise the same value-coercion paths the real bindings use.
-
-    #[test]
-    fn lua_val_to_i32_handles_number_with_fraction() {
-        let v = mlua::Value::Number(7.99);
-        // Cast truncates toward zero.
-        assert_eq!(super::lua_val_to_i32(&v), 7);
-    }
-
-    #[test]
-    fn lua_val_to_i32_handles_negative() {
-        let v = mlua::Value::Integer(-99);
-        assert_eq!(super::lua_val_to_i32(&v), -99);
-    }
-
-    #[test]
-    fn lua_val_to_u8_with_string_returns_zero() {
-        let lua = mlua::Lua::new();
-        let s = lua.create_string("hello").unwrap();
-        let v = mlua::Value::String(s);
-        // Non-numeric value falls through to 0.
-        assert_eq!(super::lua_val_to_u8(&v), 0);
-    }
-
-    #[test]
-    fn lua_val_to_u16_number_truncates() {
-        let v = mlua::Value::Number(2160.99);
-        assert_eq!(super::lua_val_to_u16(&v), 2160);
-    }
 
     // ════════════════════════════════════════════════════════════════════
     // Sessao 55 — additional edge-case coverage (NEW)
@@ -3184,32 +2450,6 @@ mod tests {
     }
 
     // ── lua_val_to_i32 deeply ────────────────────────────────────────
-    #[test]
-    fn test_session55_lua_val_to_i32_boolean_returns_zero() {
-        let v = mlua::Value::Boolean(true);
-        assert_eq!(super::lua_val_to_i32(&v), 0);
-        assert_eq!(super::lua_val_to_i32(&mlua::Value::Boolean(false)), 0);
-    }
-
-    #[test]
-    fn test_session55_lua_val_to_i32_number_zero() {
-        assert_eq!(super::lua_val_to_i32(&mlua::Value::Number(0.0)), 0);
-        assert_eq!(super::lua_val_to_i32(&mlua::Value::Number(-0.0)), 0);
-    }
-
-    #[test]
-    fn test_session55_lua_val_to_u8_negative_integer() {
-        // Cast wraps via `as u8`.
-        let v = mlua::Value::Integer(-1);
-        let _ = super::lua_val_to_u8(&v); // documented behavior: cast
-    }
-
-    #[test]
-    fn test_session55_lua_val_to_u16_large_integer() {
-        // Within u16 range
-        let v = mlua::Value::Integer(65535);
-        assert_eq!(super::lua_val_to_u16(&v), 65535);
-    }
 
     // ── lua_values_equal mixed combinations ──────────────────────────
     #[test]
@@ -3256,42 +2496,6 @@ mod tests {
     }
 
     // ── parse_area_matrix non-trivial 3x3 ─────────────────────────────
-    #[test]
-    fn test_session55_parse_area_matrix_3x3_with_center_at_origin() {
-        let lua = create_lua_state().unwrap();
-        let table: mlua::Table = lua
-            .load("return {{1,1,1},{1,3,1},{1,1,1}}")
-            .eval()
-            .unwrap();
-        let center = crate::utils::definitions::Position {
-            x: 100,
-            y: 100,
-            z: 7,
-        };
-        let positions = super::parse_area_matrix(&table, center);
-        // 9 cells in a 3x3 area.
-        assert_eq!(positions.len(), 9);
-        // The center must be present.
-        assert!(positions.contains(&center));
-    }
-
-    #[test]
-    fn test_session55_parse_area_matrix_with_zero_holes() {
-        let lua = create_lua_state().unwrap();
-        // 0 marks empty cells; only nonzero contribute.
-        let table: mlua::Table = lua
-            .load("return {{0,1,0},{1,3,1},{0,1,0}}")
-            .eval()
-            .unwrap();
-        let center = crate::utils::definitions::Position {
-            x: 50,
-            y: 50,
-            z: 7,
-        };
-        let positions = super::parse_area_matrix(&table, center);
-        // Plus shape: 5 active cells.
-        assert_eq!(positions.len(), 5);
-    }
 
     // ── createCombatObject monotonic across many calls ───────────────
     #[test]

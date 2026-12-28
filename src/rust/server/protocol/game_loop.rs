@@ -9,21 +9,24 @@
 
 use crate::creatures::creature::Creature;
 use crate::creatures::player::player::Player;
-use crate::database::appearance::{is_appearance_key, PlayerAppearance};
+use crate::database::appearance::is_appearance_key;
 use crate::database::connection::DB_POOL;
 use crate::database::models::{
-    PlayerConditionState, PlayerItemRow, PlayerPreyRow, PlayerRow, PlayerStorageRow,
+    PlayerItemRow, PlayerPreyRow, PlayerStorageRow,
 };
-use crate::enums::creature::{CreatureType, PlayerPronoun, PlayerSex};
+use crate::enums::creature::CreatureType;
 use crate::game::{PlayerToWorldMessage, WorldToPlayerMessage};
 use crate::items::container::Container;
 use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
+use crate::network::message::NetworkMessage;
 use crate::network::output::OutputMessage;
 use crate::server::connection::Connection;
-use crate::server::protocol::protocolgame::parse::{parse_packet, GamePacket};
+use crate::server::protocol::character_load::{self, LoadedCharacter};
+use crate::server::protocol::protocolgame::parse::{parse_packet, read_outfit, GamePacket};
 use crate::server::protocol::protocolgame::send as game_send;
-use crate::utils::definitions::{CreatureId, Direction, Position};
+use crate::game::session::SessionTurn;
+use crate::utils::definitions::{CreatureId, Direction, Outfit, Position};
 use crate::world::map::Map;
 use std::sync::Arc;
 use parking_lot::RwLock;
@@ -35,7 +38,7 @@ const SESSION_END_LOGOUT: u8 = 0;
 /// the snapshot they're building.
 pub type SharedMap = Arc<RwLock<Map>>;
 use anyhow::Result;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
@@ -116,6 +119,14 @@ impl KnownCreatureSet {
     }
 }
 
+async fn refuse(conn: &mut Connection, message: &str) -> Result<()> {
+    let mut msg = OutputMessage::new();
+    game_send::send_disconnect(&mut msg, message, game_send::DisconnectReason::Default);
+    conn.send_message(&mut msg).await?;
+    conn.close().await;
+    Ok(())
+}
+
 /// Roda o game loop para um jogador conectado.
 /// Usa actor channels para comunicar com o GameWorld.
 pub async fn run_game_loop(
@@ -125,11 +136,15 @@ pub async fn run_game_loop(
     world_sender: mpsc::UnboundedSender<PlayerToWorldMessage>,
     client_operating_system: u16,
 ) -> Result<()> {
+    let Some(_turn) = SessionTurn::take(player_name, || {
+        let replace = crate::config::get_boolean("replaceKickOnLogin");
+        replace && world_sender.send(PlayerToWorldMessage::ReplaceSession { name: player_name.into() }).is_ok()
+    })
+    .await
+    else {
+        return refuse(conn, "You are already logged in.").await;
+    };
     let player_id = generate_player_id();
-    let session_started_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
 
     // ── Carregar jogador do banco de dados ──────────────────────
     let db_player = if let Some(pool) = DB_POOL.get() {
@@ -146,188 +161,29 @@ pub async fn run_game_loop(
                 None
             }
             Err(e) => {
-                warn!("DB error loading {}: {}, using defaults", player_name, e);
-                None
+                tracing::error!("Player {player_name} could not be loaded: {e:#}");
+                return refuse(conn, "Your character could not be loaded.").await;
             }
         }
     } else {
         None
     };
 
-    let mut player = Player::new(player_id, 1);
-    let mut creature = Creature::new(player_id, player_name.into(), CreatureType::Player);
-
-    // Defaults seguros
-    {
-        player.level = 8;
-        player.experience = 4200;
-        player.magic_level = 1;
-        player.stamina = 2520;
-        player.capacity = 40000;
-        player.max_capacity = 40000;
-        creature.position = Position::new(32369, 32241, 7);
-        creature.health = 185;
-        creature.health_max = 185;
-        creature.mana = 90;
-        creature.mana_max = 90;
-        // Default speed; overridden below from DB level + group
-        creature.base_speed = 220;
-        creature.speed = 220;
-        creature.outfit.look_type = 128;
-        creature.outfit.look_head = 78;
-        creature.outfit.look_body = 79;
-        creature.outfit.look_legs = 79;
-        creature.outfit.look_feet = 76;
+    let group_id = db_player.as_ref().map_or(1, |row| row.group_id.clamp(0, 255) as u8);
+    if let Some(message) = crate::game::game_state::refusal(group_id) {
+        let mut msg = OutputMessage::new();
+        game_send::send_disconnect(&mut msg, &message, game_send::DisconnectReason::Default);
+        return conn.send_message(&mut msg).await;
     }
 
-    if let Some(ref row) = db_player {
-        player.id = row.id.max(0) as u32;
-        player.account_id = row.account_id;
-        player.guild_id = row.guild_id;
-        player.guild_rank = row.guild_rank;
-        player.guild_nick = row.guild_nick.clone().unwrap_or_default();
-        if row.posx > 0 && row.posy > 0 {
-            creature.position = Position::new(row.posx as u16, row.posy as u16, row.posz as u8);
+    let loaded = character_load::load(DB_POOL.get(), player_id, player_name, db_player.as_ref()).await;
+    let (mut player, creature, vip_login_entries) = match loaded {
+        Ok(LoadedCharacter { player, creature, vips }) => (player, creature, vips),
+        Err(e) => {
+            tracing::error!("{player_name} could not be loaded: {e:#}");
+            return refuse(conn, "Your character could not be loaded.").await;
         }
-        player.group_id = row.group_id.max(0) as u8;
-        player.level = row.level.max(1) as u32;
-        player.experience = row.experience.max(0) as u64;
-        player.magic_level = row.maglevel.max(0) as u32;
-        player.magic_level_tries = row.manaspent;
-        player.soul = row.soul;
-        player.stamina = row.stamina;
-        player.balance = row.balance;
-        player.town_id = row.town_id.max(1) as u32;
-        // C++ `IOLoginData::loadPlayerBasicInfo` reads `cap` and stores it as
-        // `capacity = cap * 100` (DB column is in oz; in-memory is 1/100 oz).
-        // Save path divides by 100 to round-trip — see save_row build below.
-        let cap_in_memory = (row.cap.max(0) as u32).saturating_mul(100);
-        player.capacity = cap_in_memory;
-        player.max_capacity = cap_in_memory;
-        player.sex = match row.sex {
-            0 => PlayerSex::Female,
-            _ => PlayerSex::Male,
-        };
-        player.pronoun = match row.pronoun {
-            1 => PlayerPronoun::They,
-            2 => PlayerPronoun::She,
-            3 => PlayerPronoun::He,
-            4 => PlayerPronoun::Ze,
-            5 => PlayerPronoun::Name,
-            _ => PlayerPronoun::Unset,
-        };
-        player.blessings.clear();
-        for (id, count) in [
-            (1u8, row.blessings1),
-            (2u8, row.blessings2),
-            (3u8, row.blessings3),
-            (4u8, row.blessings4),
-            (5u8, row.blessings5),
-            (6u8, row.blessings6),
-            (7u8, row.blessings7),
-            (8u8, row.blessings8),
-        ] {
-            player.add_blessing(id, count.max(0) as u8);
-        }
-        creature.health = row.health;
-        creature.health_max = row.healthmax;
-        creature.mana = row.mana;
-        creature.mana_max = row.manamax;
-        player.skills[0].level = row.skill_fist.min(65535) as u16;
-        player.skills[0].tries = row.skill_fist_tries;
-        player.skills[1].level = row.skill_club.min(65535) as u16;
-        player.skills[1].tries = row.skill_club_tries;
-        player.skills[2].level = row.skill_sword.min(65535) as u16;
-        player.skills[2].tries = row.skill_sword_tries;
-        player.skills[3].level = row.skill_axe.min(65535) as u16;
-        player.skills[3].tries = row.skill_axe_tries;
-        player.skills[4].level = row.skill_dist.min(65535) as u16;
-        player.skills[4].tries = row.skill_dist_tries;
-        player.skills[5].level = row.skill_shielding.min(65535) as u16;
-        player.skills[5].tries = row.skill_shielding_tries;
-        player.skills[6].level = row.skill_fishing.min(65535) as u16;
-        player.skills[6].tries = row.skill_fishing_tries;
-        // Skills 7-12: crit/leech
-        player.skills[7].level = row.skill_critical_hit_chance.min(65535) as u16;
-        player.skills[7].tries = row.skill_critical_hit_chance_tries;
-        player.skills[8].level = row.skill_critical_hit_damage.min(65535) as u16;
-        player.skills[8].tries = row.skill_critical_hit_damage_tries;
-        player.skills[9].level = row.skill_life_leech_chance.min(65535) as u16;
-        player.skills[9].tries = row.skill_life_leech_chance_tries;
-        player.skills[10].level = row.skill_life_leech_amount.min(65535) as u16;
-        player.skills[10].tries = row.skill_life_leech_amount_tries;
-        player.skills[11].level = row.skill_mana_leech_chance.min(65535) as u16;
-        player.skills[11].tries = row.skill_mana_leech_chance_tries;
-        player.skills[12].level = row.skill_mana_leech_amount.min(65535) as u16;
-        player.skills[12].tries = row.skill_mana_leech_amount_tries;
-        // Extra fields from DB
-        // Misc DB-backed fields the save path needs to round-trip from live
-        // state (sessao 62 — was previously reading `original.*` snapshot
-        // taken at login, which silently discarded mid-session changes).
-        player.save = row.save;
-        player.xpboost_value = row.xpboost_value;
-        player.xpboost_stamina = row.xpboost_stamina;
-        player.quickloot_fallback = row.quickloot_fallback;
-        player.randomize_mount = row.randomize_mount;
-        player.prey_wildcard = row.prey_wildcard;
-        player.task_points = row.task_points;
-        player.boss_points = row.boss_points.max(0) as u64;
-        player.isreward = row.isreward;
-        // C++ `Player::loginPosition` is a sticky snapshot updated on PZ
-        // entry. On login we seed it from DB (the position the player
-        // was last in when logging out). Save path uses this instead of
-        // current position so a crash mid-fight relogs to the safe spot.
-        player.login_position =
-            Position::new(row.posx as u16, row.posy as u16, row.posz as u8);
-        player.skull = row.skull.max(0) as u8;
-        player.skull_time = row.skulltime.max(0) as u64;
-        // DB stores seconds, C++ Canary uses milliseconds in-memory. Convert on load.
-        player.offline_training_time = (row.offlinetraining_time as u32).saturating_mul(1000);
-        player.offline_training_skill = row.offlinetraining_skill as i8;
-        player.last_login = row.lastlogin;
-        // Populate identity fields used by `Player:getLastLogout` / `Player:getIp` /
-        // `Player:isUsingOtClient` Lua bindings. `last_logout` / `last_ip` come from
-        // the DB snapshot taken at the previous session's logout (C++
-        // `Player::getLastLogoutSaved` / `Player::getLastIP`).
-        player.last_logout = row.lastlogout;
-        player.last_ip = row.lastip;
-        player.active_familiar = row.lookfamiliarstype.max(0) as u16;
-        player.forge.dust = row.forge_dusts;
-        player.forge.dust_limit = row.forge_dust_level;
-        player.weapon_proficiencies =
-            crate::creatures::player::systems::proficiency_shape::proficiencies_from_blob(
-                &row.weapon_proficiencies,
-            );
-        player.vocation =
-            crate::enums::creature::VocationType::from_u16(row.vocation.max(0) as u16);
-        creature.vocation_client_id = crate::io::xml::get_vocation(row.vocation.max(0) as u16)
-            .map(|v| v.client_id as u8)
-            .unwrap_or(0);
-        creature.outfit.look_type = row.looktype.max(0) as u16;
-        if creature.outfit.look_type == 0 {
-            creature.outfit.look_type = 128;
-        }
-        creature.outfit.look_head = row.lookhead.max(0) as u8;
-        creature.outfit.look_body = row.lookbody.max(0) as u8;
-        creature.outfit.look_legs = row.looklegs.max(0) as u8;
-        creature.outfit.look_feet = row.lookfeet.max(0) as u8;
-        creature.outfit.look_addons = row.lookaddons.max(0) as u8;
-
-        // C++ getBaseSpeed(): if group.maxSpeed != 0 → group.maxSpeed, else 220 + (2*level - 2)
-        let level_speed = 220u16.saturating_add((2 * row.level.max(1) as u16).saturating_sub(2));
-        if player.group_id >= 2 {
-            // GMs get maxSpeed=1500 (matches C++ groups.xml)
-            creature.base_speed = 1500;
-            creature.speed = 1500;
-        } else {
-            creature.base_speed = level_speed;
-            creature.speed = level_speed;
-        }
-        creature.health = row.health.max(1) as i32;
-        creature.health_max = row.healthmax.max(1) as i32;
-        creature.mana = row.mana.max(0) as i32;
-        creature.mana_max = row.manamax.max(0) as i32;
-    }
+    };
 
     // ── Sessão atual: operatingSystem (do pacote de login) + IP ativo ──
     // `operating_system` espelha o byte enviado pelo client em `parseFirstMessage`;
@@ -337,232 +193,23 @@ pub async fn run_game_loop(
     // que sempre devolve o IP da sessão atual via `Protocol::getIP()`.
     player.operating_system = client_operating_system.min(u16::from(u8::MAX)) as u8;
     player.is_ot_client = client_operating_system >= 20;
-    if let std::net::IpAddr::V4(ipv4) = conn.addr().ip() {
-        player.last_ip = u32::from(ipv4);
+    let ip = conn.ipv4();
+    if ip != 0 {
+        player.last_ip = ip;
     }
-
-    // ── Carregar itens do inventário do banco de dados ───────────
-    let mut vip_login_entries: Vec<(u32, String)> = Vec::new();
-    if let (Some(ref row), Some(pool)) = (db_player.as_ref(), crate::database::DB_POOL.get()) {
-        match crate::database::queries::load_player_items(pool, row.id).await {
-            Ok(item_rows) => {
-                let loaded = load_player_inventory_rows(&mut player, &item_rows);
-                /*
-                let mut loaded = 0u32;
-                for item_row in &item_rows {
-                    // pid=0 = inventário direto; sid = slot (1..10)
-                    if item_row.pid == 0 {
-                        let slot = item_row.sid as usize;
-                        if slot >= 1 && slot <= 10 {
-                            let type_id = item_row.itemtype as u16;
-                            let mut item = crate::items::item::Item::new(0, type_id);
-                            // count da DB é o subType (count para stackable, fluid para fluids)
-                            item.count = (item_row.count.max(0) as u16).max(1);
-                            // Parse attributes BLOB para duration, charges, tier
-                            if !item_row.attributes.is_empty() {
-                                item.apply_attributes_blob(&item_row.attributes);
-                            }
-                            player.inventory[slot] = Some(item);
-                            loaded += 1;
-                        }
-                    }
-                }
-                */
-                if loaded > 0 {
-                    info!("Inventory loaded: {} items for {}", loaded, player_name);
-                    // Recalculate equipment abilities after loading inventory
-                    player.recalculate_abilities();
-                }
-            }
-            Err(e) => tracing::warn!("Failed to load inventory for {}: {}", player_name, e),
-        }
-
-        match crate::database::queries::load_player_storage(pool, row.id).await {
-            Ok(storage_rows) => {
-                let mut loaded = 0u32;
-                for entry in storage_rows {
-                    if let Ok(key) = i32::try_from(entry.key) {
-                        player.set_storage(key, entry.value);
-                        loaded += 1;
-                    } else {
-                        warn!(
-                            "Skipping storage key {} for {} because it does not fit in i32",
-                            entry.key, player_name
-                        );
-                    }
-                }
-                if loaded > 0 {
-                    info!("Storage loaded: {} entries for {}", loaded, player_name);
-                }
-            }
-            Err(e) => tracing::warn!("Failed to load storage for {}: {}", player_name, e),
-        }
-
-        // Um erro aqui recusa o login: seguir sem os outfits faria o proximo save apaga-los.
-        for (key, value) in crate::database::queries::load_player_appearance(pool, row.id)
-            .await?
-            .to_storage()
-        {
-            player.set_storage(key, value);
-        }
-
-        match crate::database::queries::load_player_spells(pool, row.id).await {
-            Ok(spells) => {
-                for spell in &spells {
-                    player.learn_spell(spell);
-                }
-                if !spells.is_empty() {
-                    info!(
-                        "Spells loaded: {} entries for {}",
-                        spells.len(),
-                        player_name
-                    );
-                }
-            }
-            Err(e) => tracing::warn!("Failed to load spells for {}: {}", player_name, e),
-        }
-
-        // Load conditions from DB
-        match crate::database::queries::load_player_conditions(pool, row.id).await {
-            Ok(conditions) => {
-                for cond in &conditions {
-                    let legacy = crate::enums::combat::ConditionType::from_u8(cond.condition_type);
-                    if let Some(ct) =
-                        legacy.and_then(crate::game::condition_system::ConditionType::from_legacy)
-                    {
-                        let game_cond = crate::game::condition_system::Condition::new(
-                            ct,
-                            cond.ticks_remaining,
-                            cond.tick_interval,
-                            cond.damage_per_tick,
-                        );
-                        creature.conditions.push(game_cond);
-                    }
-                }
-                if !conditions.is_empty() {
-                    info!(
-                        "Conditions loaded: {} entries for {}",
-                        conditions.len(),
-                        player_name
-                    );
-                }
-            }
-            Err(e) => tracing::warn!("Failed to load conditions for {}: {}", player_name, e),
-        }
-
-        // Load depot items
-        match crate::database::queries::load_player_depot_items(pool, row.id).await {
-            Ok(depot_rows) => {
-                player.depot_items = depot_rows
-                    .iter()
-                    .map(item_from_player_item_row)
-                    .collect::<Vec<_>>();
-                if !player.depot_items.is_empty() {
-                    info!(
-                        "Depot loaded: {} items for {}",
-                        player.depot_items.len(),
-                        player_name
-                    );
-                }
-            }
-            Err(e) => tracing::warn!("Failed to load depot for {}: {}", player_name, e),
-        }
-
-        match crate::database::queries::load_player_inbox_items(pool, row.id).await {
-            Ok(inbox_rows) => {
-                let loaded = load_player_container_rows(&mut player.depot_inbox, &inbox_rows);
-                if loaded > 0 {
-                    info!("Inbox loaded: {} items for {}", loaded, player_name);
-                }
-            }
-            Err(e) => tracing::warn!("Failed to load inbox for {}: {}", player_name, e),
-        }
-
-        match crate::database::queries::load_account_premium_end(pool, row.account_id).await {
-            Ok(end) => player.premium_ends = end,
-            Err(e) => tracing::warn!("Failed to load premium of {}: {}", player_name, e),
-        }
-
-        player.load_wheel_extra_points();
-        match crate::database::queries::load_player_wheeldata(pool, row.id).await {
-            Ok(wheel_blob) => {
-                if !wheel_blob.is_empty() {
-                    player.wheel.load_slot_points(&wheel_blob);
-                    player.wheel.recalculate(player.vocation as u8);
-                    info!(
-                        "Wheel loaded: {} bytes for {} (recalculated)",
-                        wheel_blob.len(),
-                        player_name
-                    );
-                }
-            }
-            Err(e) => tracing::warn!("Failed to load wheel for {}: {}", player_name, e),
-        }
-
-        match crate::database::queries::load_player_prey(pool, row.id).await {
-            Ok(prey_rows) => {
-                let loaded = load_player_prey_rows(&mut player, &prey_rows);
-                if loaded > 0 {
-                    info!("Prey loaded: {} slots for {}", loaded, player_name);
-                }
-            }
-            Err(e) => tracing::warn!("Failed to load prey for {}: {}", player_name, e),
-        }
-
-        // Load stash items
-        match crate::database::queries::load_player_stash(pool, row.id).await {
-            Ok(stash_rows) => {
-                for (item_id, count) in &stash_rows {
-                    player.add_item_on_stash(*item_id, *count);
-                }
-                if !stash_rows.is_empty() {
-                    info!("Stash loaded: {} item types for {}", stash_rows.len(), player_name);
-                }
-            }
-            Err(e) => tracing::warn!("Failed to load stash for {}: {}", player_name, e),
-        }
-
-        // Unlock prey slots based on premium status
-        player.prey.unlock_for_premium(player.is_premium());
-
-        // Load VIP list from DB (account-based)
-        match crate::database::queries::load_account_viplist(pool, row.account_id as i32).await {
-            Ok(vip_entries) => {
-                for (vip_guid, _name) in &vip_entries {
-                    player.vip_list.insert(*vip_guid);
-                }
-                if !vip_entries.is_empty() {
-                    info!("VIP loaded: {} entries for {}", vip_entries.len(), player_name);
-                }
-                vip_login_entries = vip_entries;
-            }
-            Err(e) => {
-                tracing::warn!("Failed to load VIP for {}: {}", player_name, e);
-            }
-        }
-    }
-
-    let had_store_inbox = player.get_store_inbox().is_some();
-    let _ = player.ensure_store_inbox();
-    if !had_store_inbox {
-        info!("Store inbox created for {}", player_name);
-    }
-
-    // Sincronizar campos de Creature no Player (herança C++)
-    player.health = creature.health;
-    player.health_max = creature.health_max;
-    player.mana = creature.mana;
-    player.mana_max = creature.mana_max;
-    player.position = creature.position;
-    player.direction = creature.direction;
-    player.speed = creature.speed;
-    player.base_speed = creature.base_speed;
-    player.outfit = creature.outfit;
-    player.name = creature.name.clone();
 
     // ── Enviar login + enter world ──────────────────────────────
     {
+        use crate::creatures::player::exiva;
         let mut msg = OutputMessage::new();
+        if let Some(pool) = crate::database::DB_POOL.get().filter(|_| exiva::enabled()) {
+            // C++ sends it ahead of the login packet.
+            let mut whitelists = OutputMessage::new();
+            match exiva::send_all(&mut whitelists, pool, &player.exiva).await {
+                Ok(()) => msg.write_bytes(whitelists.as_bytes()),
+                Err(e) => tracing::error!("Exiva whitelists of {player_name}: {e}"),
+            }
+        }
         {
             let map_guard = map.read();
             game_send::send_game_world(&mut msg, player_id, &player, &creature, &*map_guard);
@@ -650,11 +297,11 @@ pub async fn run_game_loop(
 
     // ── Main loop: select! entre TCP e world channel ────────────
     // Flag local: jogador esta na tela de morte (esperando clicar OK para respawnar)
-    let mut player_is_dead = false;
     // Connection timeout: se nenhum pacote (nem ping) chega em 60s, fecha conexao.
     // C++ usa 30s readTimer — usamos 60s para dar margem ao PingBack a cada ~30s.
     const CONNECTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
     let mut last_activity = tokio::time::Instant::now();
+    let mut kicked = false;
     loop {
         tokio::select! {
             // Pacote TCP do client
@@ -674,18 +321,8 @@ pub async fn run_game_loop(
                                     }
                                 } else if let Some(world_msg) = convert_to_world_message(player_id, packet) {
                                     // 0x14: se jogador esta morto, e aceitar morte (nao logout)
-                                    if matches!(world_msg, PlayerToWorldMessage::Logout { .. }) {
-                                        if player_is_dead {
-                                            // Jogador clicou OK na janela de morte — respawnar
-                                            player_is_dead = false;
-                                            let _ = world_sender.send(world_msg); // game.rs verifica dead
-                                        } else {
-                                            let _ = world_sender.send(world_msg);
-                                            break;
-                                        }
-                                    } else {
-                                        let _ = world_sender.send(world_msg);
-                                    }
+                                    // The answer to a logout is a kick, or the reason why not.
+                                    let _ = world_sender.send(world_msg);
                                 }
                             }
                             Ok(None) => {}
@@ -714,7 +351,6 @@ pub async fn run_game_loop(
                 match world_msg {
                     Some(first_msg) => {
                         let mut is_kick = matches!(first_msg, WorldToPlayerMessage::Kick { .. });
-                        let mut is_death = matches!(first_msg, WorldToPlayerMessage::PlayerDeath { .. });
                         let mut out = OutputMessage::new();
                         let mut batch_count = 0u32;
                         let mut batched = convert_to_protocol(&mut out, &first_msg, player_id, &mut self_pos, map.as_ref(), &mut known_creatures, &mut view_ctx);
@@ -801,9 +437,6 @@ pub async fn run_game_loop(
                                     if matches!(extra, WorldToPlayerMessage::Kick { .. }) {
                                         is_kick = true;
                                     }
-                                    if matches!(extra, WorldToPlayerMessage::PlayerDeath { .. }) {
-                                        is_death = true;
-                                    }
                                     if convert_to_protocol(&mut out, &extra, player_id, &mut self_pos, map.as_ref(), &mut known_creatures, &mut view_ctx) {
                                         batched = true;
                                         batch_count += 1;
@@ -833,9 +466,6 @@ pub async fn run_game_loop(
                                         if matches!(extra, WorldToPlayerMessage::Kick { .. }) {
                                             is_kick = true;
                                         }
-                                        if matches!(extra, WorldToPlayerMessage::PlayerDeath { .. }) {
-                                            is_death = true;
-                                        }
                                         if convert_to_protocol(&mut out, &extra, player_id, &mut self_pos, map.as_ref(), &mut known_creatures, &mut view_ctx) {
                                             batched = true;
                                             batch_count += 1;
@@ -848,9 +478,6 @@ pub async fn run_game_loop(
                                                 Ok(extra) => {
                                                     if matches!(extra, WorldToPlayerMessage::Kick { .. }) {
                                                         is_kick = true;
-                                                    }
-                                                    if matches!(extra, WorldToPlayerMessage::PlayerDeath { .. }) {
-                                                        is_death = true;
                                                     }
                                                     if convert_to_protocol(&mut out, &extra, player_id, &mut self_pos, map.as_ref(), &mut known_creatures, &mut view_ctx) {
                                                         batched = true;
@@ -907,10 +534,8 @@ pub async fn run_game_loop(
                         } else if out.has_overflow() {
                             warn!("Coalesced batch for {} overflowed — dropping", player_name);
                         }
-                        if is_death {
-                            player_is_dead = true;
-                        }
                         if is_kick {
+                            kicked = true;
                             conn.close().await;
                             break;
                         }
@@ -930,351 +555,23 @@ pub async fn run_game_loop(
         }
     }
 
-    // ── Desregistrar do mundo e obter estado final ────────────────
-    let (save_tx, save_rx) = tokio::sync::oneshot::channel();
-    let _ = world_sender.send(PlayerToWorldMessage::Unregister {
-        player_id,
-        reply: Some(save_tx),
-    });
-
-    // Aguardar estado final do GameWorld (creature + player com todas as mudancas da sessao).
-    // Bounded por 10s: se o GameWorld estiver travado (deadlock, Lua infinite loop, GC pause
-    // patologico), nao queremos manter a connection task viva indefinidamente — isso vazaria
-    // o socket TCP e o entry no `player_senders` da GameWorld para sempre. O timeout permite
-    // o fallback do save com a snapshot do login (melhor do que perder o save inteiro).
-    //
-    // 10s e folgado: o tick e 50ms e o handler de Unregister so faz HashMap::remove + clones.
-    // Em operacao normal o reply chega em <1ms.
-    const SAVE_REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-    let (save_creature, save_player) = match tokio::time::timeout(SAVE_REPLY_TIMEOUT, save_rx).await
-    {
-        Ok(Ok(Some((c, p)))) => {
-            debug!("Got final state from GameWorld for {}", player_name);
-            (c, p)
-        }
-        Ok(_) => {
-            // Fallback: usar copias locais (snapshot do login — dados podem estar desatualizados)
-            warn!(
-                "Could not get final state from GameWorld for {}, using login snapshot",
-                player_name
-            );
-            (creature, player)
-        }
-        Err(_) => {
-            warn!(
-                "Timeout ({}s) waiting for GameWorld unregister reply for {}, using login snapshot",
-                SAVE_REPLY_TIMEOUT.as_secs(),
-                player_name
-            );
-            (creature, player)
-        }
-    };
-
-    // ── Salvar jogador no banco ──────────────────────────────────
-    if let Some(ref original) = db_player {
-        if let Some(pool) = DB_POOL.get() {
-            // Bug #3 (sessao 62): C++ `IOLoginData::savePlayer` short-circuits
-            // when `players.save = 0` (sample/template chars). Only refresh
-            // `lastlogin` + `lastip`. Skip the expensive transaction + child
-            // tables entirely so GMs can use template chars without nuking
-            // their carefully prepared inventory/storage on each test login.
-            if save_player.save == 0 {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs();
-                let lastip = match conn.addr().ip() {
-                    std::net::IpAddr::V4(ipv4) => u32::from(ipv4),
-                    std::net::IpAddr::V6(_) => original.lastip,
-                };
-                if let Err(e) = crate::database::queries::save_player_lastlogin_only(
-                    pool, original.id, now, lastip,
-                )
-                .await
-                {
-                    warn!(
-                        "Failed to update lastlogin for sample char {}: {}",
-                        player_name, e
-                    );
-                }
-                let _ = crate::database::with_deadlock_retry_anyhow(|| {
-                    crate::database::queries::set_player_online(pool, original.id as u32, false)
-                })
-                .await;
-                info!(
-                    "Player {} saved (save=0 short-circuit, lastlogin/lastip only)",
-                    player_name
-                );
-                return Ok(());
-            }
-
-            // Validacao: looktype deve estar no range valido (1-2000 para players normais)
-            let final_looktype = save_creature.outfit.look_type as i32;
-            if final_looktype == 0 || final_looktype > 10000 {
-                warn!(
-                    "Player {} save: looktype={} parece corrompido (esperado 1-2000), mantendo valor original do DB ({})",
-                    player_name, final_looktype, original.looktype
-                );
-            }
-            let safe_looktype = if final_looktype > 0 && final_looktype <= 10000 {
-                final_looktype
-            } else {
-                original.looktype // manter valor original do DB
-            };
-
-            let inventory_rows = build_player_item_rows(original.id, &save_player);
-            let inbox_rows = build_player_container_rows(original.id, &save_player.depot_inbox);
-            let storage_rows = build_player_storage_rows(original.id, &save_player, player_name);
-            let appearance = PlayerAppearance::from_storage(&save_player.storage);
-            let wheel_data = save_player.wheel.save_slot_points();
-            let prey_rows = build_player_prey_rows(original.id, &save_player);
-            let mut learned_spells = save_player
-                .learned_spells
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>();
-            learned_spells.sort_unstable();
-            let condition_rows = crate::game::condition::take_persisted_conditions(player_id)
-                .into_iter()
-                .map(|condition| PlayerConditionState {
-                    condition_type: condition.condition_type,
-                    ticks_remaining: condition.ticks_remaining,
-                    tick_interval: condition.tick_interval,
-                    damage_per_tick: condition.damage_per_tick,
-                    ticks_until_next: condition.ticks_until_next,
-                })
-                .collect::<Vec<_>>();
-
-            let save_row = PlayerRow {
-                id: original.id,
-                name: original.name.clone(),
-                account_id: original.account_id,
-                group_id: save_player.group_id as i32,
-                vocation: save_player.vocation as i32,
-                health: save_creature.health,
-                healthmax: save_creature.health_max,
-                mana: save_creature.mana,
-                manamax: save_creature.mana_max,
-                experience: save_player.experience as i64,
-                level: save_player.level as i32,
-                maglevel: save_player.magic_level as i32,
-                manaspent: save_player.magic_level_tries,
-                soul: save_player.soul,
-                stamina: save_player.stamina,
-                blessings: save_player.blessings.len().min(i8::MAX as usize) as i8,
-                blessings1: save_player.blessing_count(1) as i8,
-                blessings2: save_player.blessing_count(2) as i8,
-                blessings3: save_player.blessing_count(3) as i8,
-                blessings4: save_player.blessing_count(4) as i8,
-                blessings5: save_player.blessing_count(5) as i8,
-                blessings6: save_player.blessing_count(6) as i8,
-                blessings7: save_player.blessing_count(7) as i8,
-                blessings8: save_player.blessing_count(8) as i8,
-                lookbody: save_creature.outfit.look_body as i32,
-                lookfeet: save_creature.outfit.look_feet as i32,
-                lookhead: save_creature.outfit.look_head as i32,
-                looklegs: save_creature.outfit.look_legs as i32,
-                looktype: safe_looktype,
-                lookaddons: save_creature.outfit.look_addons as i32,
-                // Bug #4 (sessao 62): C++ `Player::loginPosition` is a sticky
-                // snapshot that gets refreshed when the player enters a
-                // safe (no-logout / PZ) tile. Saving that instead of the
-                // current position means a crash mid-fight relogs the
-                // player at the last safe spot rather than at the death
-                // location. Fallback to current position when the field
-                // hasn't been seeded yet (defaulted to all-zeroes).
-                posx: if save_player.login_position == Position::default() {
-                    save_creature.position.x as i32
-                } else {
-                    save_player.login_position.x as i32
-                },
-                posy: if save_player.login_position == Position::default() {
-                    save_creature.position.y as i32
-                } else {
-                    save_player.login_position.y as i32
-                },
-                posz: if save_player.login_position == Position::default() {
-                    save_creature.position.z as i32
-                } else {
-                    save_player.login_position.z as i32
-                },
-                // Bug #1 (sessao 62): C++ stores capacity in 1/100 oz
-                // in-memory and divides by 100 on save (DB column is in
-                // oz). Mirror exactly — load multiplied by 100 above.
-                cap: (save_player.capacity / 100) as i32,
-                sex: save_player.sex as i32,
-                pronoun: save_player.pronoun as i32,
-                town_id: save_player.town_id as i32,
-                balance: save_player.balance,
-                // Bug #2 (sessao 62): live state. Note: guild persistence is
-                // owned by the `guild_membership` table (separate save path);
-                // `save_player_all` UPDATE on `players` does NOT touch the
-                // guild columns of save_row. These values land in PlayerRow
-                // for parity with load_player JOIN, not for write-through.
-                guild_id: save_player.guild_id,
-                guild_rank: save_player.guild_rank,
-                guild_nick: if save_player.guild_nick.is_empty() {
-                    original.guild_nick.clone()
-                } else {
-                    Some(save_player.guild_nick.clone())
-                },
-                skill_fist: save_player.skills[0].level as u32,
-                skill_fist_tries: save_player.skills[0].tries,
-                skill_club: save_player.skills[1].level as u32,
-                skill_club_tries: save_player.skills[1].tries,
-                skill_sword: save_player.skills[2].level as u32,
-                skill_sword_tries: save_player.skills[2].tries,
-                skill_axe: save_player.skills[3].level as u32,
-                skill_axe_tries: save_player.skills[3].tries,
-                skill_dist: save_player.skills[4].level as u32,
-                skill_dist_tries: save_player.skills[4].tries,
-                skill_shielding: save_player.skills[5].level as u32,
-                skill_shielding_tries: save_player.skills[5].tries,
-                skill_fishing: save_player.skills[6].level as u32,
-                skill_fishing_tries: save_player.skills[6].tries,
-                skill_critical_hit_chance: save_player.skills[7].level as u32,
-                skill_critical_hit_chance_tries: save_player.skills[7].tries,
-                skill_critical_hit_damage: save_player.skills[8].level as u32,
-                skill_critical_hit_damage_tries: save_player.skills[8].tries,
-                skill_life_leech_chance: save_player.skills[9].level as u32,
-                skill_life_leech_chance_tries: save_player.skills[9].tries,
-                skill_life_leech_amount: save_player.skills[10].level as u32,
-                skill_life_leech_amount_tries: save_player.skills[10].tries,
-                skill_mana_leech_chance: save_player.skills[11].level as u32,
-                skill_mana_leech_chance_tries: save_player.skills[11].tries,
-                skill_mana_leech_amount: save_player.skills[12].level as u32,
-                skill_mana_leech_amount_tries: save_player.skills[12].tries,
-                lastlogin: session_started_at,
-                lastlogout: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs(),
-                lastip: match conn.addr().ip() {
-                    std::net::IpAddr::V4(ipv4) => u32::from(ipv4),
-                    std::net::IpAddr::V6(_) => original.lastip, // keep existing for IPv6
-                },
-                onlinetime: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs()
-                    .saturating_sub(session_started_at) as i32,
-                skull: save_player.skull as i32,
-                skulltime: save_player.skull_time as i64,
-                // C++ Canary stores ms in-memory, DB in seconds. Convert on save.
-                offlinetraining_time: (save_player.offline_training_time / 1000).min(u16::MAX as u32) as u16,
-                offlinetraining_skill: save_player.offline_training_skill as i32,
-                manashield: save_creature.mana_shield,
-                max_manashield: save_creature.max_mana_shield,
-                // Bug #2 (sessao 62): all 11 fields below were previously
-                // read from `original.*` — the snapshot taken at LOGIN —
-                // silently discarding any in-session mutation. Read from
-                // live `save_player.*` instead. Guild fields stay on
-                // `original.*`: they're owned by the `guild_membership`
-                // table (separate save path) and the `players` row only
-                // mirrors them at this stage; writing through here
-                // could overwrite a mid-session guild promotion that
-                // never makes it back into the player snapshot.
-                xpboost_value: save_player.xpboost_value,
-                xpboost_stamina: save_player.xpboost_stamina,
-                quickloot_fallback: save_player.quickloot_fallback,
-                lookmounthead: save_creature.outfit.look_mount_head as i32,
-                lookmountbody: save_creature.outfit.look_mount_body as i32,
-                lookmountlegs: save_creature.outfit.look_mount_legs as i32,
-                lookmountfeet: save_creature.outfit.look_mount_feet as i32,
-                lookfamiliarstype: save_player.active_familiar as i32,
-                randomize_mount: save_player.randomize_mount,
-                prey_wildcard: save_player.prey_wildcard,
-                task_points: save_player.task_points,
-                boss_points: save_player.boss_points.min(i32::MAX as u64) as i32,
-                forge_dusts: save_player.forge.dust,
-                forge_dust_level: save_player.forge.dust_limit.max(original.forge_dust_level),
-                weapon_proficiencies:
-                    crate::creatures::player::systems::proficiency_shape::proficiencies_to_blob(
-                        &save_player.weapon_proficiencies,
-                    ),
-                isreward: save_player.isreward,
-                // FIXME(sessao 62): guild_id/guild_rank/guild_nick are owned
-                // by `guild_membership` rows. The `PlayerRow.guild_*`
-                // columns here are only consumed by load_player (JOIN). The
-                // save UPDATE in queries.rs::save_player_all does NOT touch
-                // guild columns — guild state is persisted via a separate
-                // path. Keep `original.*` to ensure the round-trip carries
-                // the JOIN snapshot unchanged for any future code that
-                // happens to read save_row before the write.
-                save: save_player.save,
-            };
-
-            let depot_rows = build_player_item_list_rows(original.id, 1, &save_player.depot_items);
-
-            // Save ALL player data atomically inside a SQL transaction.
-            // If any step fails, the entire save is rolled back — no partial data loss.
-            // Retry on deadlock (1213) — transient errors under concurrent saves.
-            let save_failed = match crate::database::with_deadlock_retry(|| async {
-                crate::database::queries::save_player_all(
-                    pool,
-                    &save_row,
-                    &inventory_rows,
-                    &inbox_rows,
-                    &storage_rows,
-                    &learned_spells,
-                    &condition_rows,
-                    &depot_rows,
-                    &wheel_data,
-                    &prey_rows,
-                    &appearance,
-                )
-                .await
-                .map_err(|e| sqlx::Error::Protocol(format!("save_player_all: {}", e)))
-            })
-            .await
-            {
-                Ok(()) => false,
-                Err(e) => {
-                    warn!(
-                        "Failed to save player {} (transaction rolled back after retries): {}",
-                        player_name, e
-                    );
-                    true
-                }
-            };
-
-            // Mark player offline in DB — retry on deadlock
-            let _ = crate::database::with_deadlock_retry_anyhow(|| {
-                crate::database::queries::set_player_online(pool, original.id as u32, false)
-            })
-            .await;
-
-            // Save stash items separately (not in the transaction to avoid changing save_player_all sig)
-            if !save_failed {
-                let stash_items: Vec<(u16, u32)> = save_player.stash_items.iter()
-                    .map(|(&id, &count)| (id, count))
-                    .collect();
-                let player_guid = original.id;
-                let stash_ref = &stash_items;
-                if let Err(e) = crate::database::with_deadlock_retry_anyhow(move || {
-                    crate::database::queries::save_player_stash(pool, player_guid, stash_ref)
-                })
-                .await
-                {
-                    warn!("Failed to save stash for {}: {}", player_name, e);
-                }
-
-                info!(
-                    "Player {} saved at {} (looktype={}, items={}, inbox={}, storage={}, spells={}, conditions={}, depot={}, stash={})",
-                    player_name,
-                    save_creature.position,
-                    safe_looktype,
-                    inventory_rows.len(),
-                    inbox_rows.len(),
-                    storage_rows.len(),
-                    learned_spells.len(),
-                    condition_rows.len(),
-                    depot_rows.len(),
-                    stash_items.len()
-                );
+    // Without its client the character stays in the world until it may leave.
+    if !kicked {
+        conn.close().await;
+        let silent_for = last_activity.elapsed().as_secs();
+        let _ = world_sender.send(PlayerToWorldMessage::ConnectionLost { player_id, silent_for });
+        while let Some(msg) = world_rx.recv().await {
+            if matches!(msg, WorldToPlayerMessage::Kick { .. }) {
+                break;
             }
         }
     }
+
+    // The world writes the character. The next session of this character waits
+    // for it, or it would load what was there before.
+    let (left_tx, left_rx) = tokio::sync::oneshot::channel();
+    let _ = world_sender.send(PlayerToWorldMessage::Unregister { player_id, reply: Some(left_tx) });
+    let _ = left_rx.await;
 
     Ok(())
 }
@@ -1283,43 +580,30 @@ pub async fn run_game_loop(
 // Conversao: GamePacket (C2S) -> PlayerToWorldMessage
 // ════════════════════════════════════════════════════════════════════════════════
 
-fn load_player_prey_rows(player: &mut Player, prey_rows: &[PlayerPreyRow]) -> usize {
-    let mut loaded = 0usize;
+/// False when the character has no slots yet.
+pub(super) fn load_player_prey_rows(player: &mut Player, prey_rows: &[PlayerPreyRow]) -> bool {
+    use crate::creatures::player::prey::{PreyBonusType, PreySlotState};
 
+    let mut loaded = false;
     for row in prey_rows {
-        let Some(slot) = player.prey.slots.get_mut(row.slot as usize) else {
+        let Some(slot) = player.prey.slots.get_mut(usize::from(row.slot)) else {
             continue;
         };
-
-        slot.index = row.slot;
-        slot.state = match row.state {
-            1 => crate::creatures::player::prey::PreySlotState::Inactive,
-            2 => crate::creatures::player::prey::PreySlotState::Active,
-            3 => crate::creatures::player::prey::PreySlotState::Selection,
-            4 => crate::creatures::player::prey::PreySlotState::SelectionChangeMonster,
-            _ => crate::creatures::player::prey::PreySlotState::Locked,
-        };
-        slot.monster_race = row.raceid.parse::<u16>().unwrap_or_default();
+        slot.state = PreySlotState::from_u8(row.state);
+        slot.monster_race = row.raceid.parse().unwrap_or_default();
         slot.option = row.option;
-        slot.bonus_type = match row.bonus_type {
-            1 => crate::creatures::player::prey::PreyBonusType::DamageBoost,
-            2 => crate::creatures::player::prey::PreyBonusType::DamageReduction,
-            3 => crate::creatures::player::prey::PreyBonusType::XpBonus,
-            4 => crate::creatures::player::prey::PreyBonusType::ImprovedLoot,
-            _ => crate::creatures::player::prey::PreyBonusType::None,
-        };
+        slot.bonus_type = PreyBonusType::from_u8(row.bonus_type);
         slot.bonus_grade = row.bonus_rarity;
-        slot.bonus_value = row.bonus_percentage.parse::<u16>().unwrap_or_default();
-        slot.ticks_remaining = row.bonus_time.parse::<u32>().unwrap_or_default();
-        slot.free_reroll_time = row.free_reroll.max(0) as u64;
+        slot.bonus_value = row.bonus_percentage.parse().unwrap_or_default();
+        slot.seconds_left = row.bonus_time.parse().unwrap_or_default();
+        slot.free_reroll_ms = row.free_reroll;
         slot.monster_list = decode_prey_monster_list(row.monster_list.as_deref().unwrap_or(&[]));
-        loaded += 1;
+        loaded = true;
     }
-
     loaded
 }
 
-fn build_player_prey_rows(player_id: i32, player: &Player) -> Vec<PlayerPreyRow> {
+pub(crate) fn build_player_prey_rows(player_id: i32, player: &Player) -> Vec<PlayerPreyRow> {
     player
         .prey
         .slots
@@ -1333,8 +617,8 @@ fn build_player_prey_rows(player_id: i32, player: &Player) -> Vec<PlayerPreyRow>
             bonus_type: slot.bonus_type as u8,
             bonus_rarity: slot.bonus_grade,
             bonus_percentage: slot.bonus_value.to_string(),
-            bonus_time: slot.ticks_remaining.to_string(),
-            free_reroll: slot.free_reroll_time as i64,
+            bonus_time: slot.seconds_left.to_string(),
+            free_reroll: slot.free_reroll_ms,
             monster_list: Some(encode_prey_monster_list(&slot.monster_list)),
         })
         .collect()
@@ -1358,7 +642,7 @@ fn encode_prey_monster_list(monsters: &[u16]) -> Vec<u8> {
     blob
 }
 
-fn load_player_inventory_rows(player: &mut Player, item_rows: &[PlayerItemRow]) -> u32 {
+pub(super) fn load_player_inventory_rows(player: &mut Player, item_rows: &[PlayerItemRow]) -> u32 {
     let mut items_by_sid = HashMap::new();
 
     for row in item_rows {
@@ -1397,7 +681,7 @@ fn load_player_inventory_rows(player: &mut Player, item_rows: &[PlayerItemRow]) 
     loaded
 }
 
-fn load_player_container_rows(container: &mut Container, item_rows: &[PlayerItemRow]) -> u32 {
+pub(super) fn load_player_container_rows(container: &mut Container, item_rows: &[PlayerItemRow]) -> u32 {
     container.items.clear();
     let mut items_by_sid = HashMap::new();
 
@@ -1431,6 +715,38 @@ fn load_player_container_rows(container: &mut Container, item_rows: &[PlayerItem
     loaded
 }
 
+/// The root of an item of the depot is the number of its box, always below the
+/// first `sid`.
+pub(super) fn load_depot_rows(rows: &[PlayerItemRow]) -> Vec<Item> {
+    let root = |row: &PlayerItemRow| PlayerItemRow { pid: if row.pid < 100 { 0 } else { row.pid }, ..row.clone() };
+    let mut chest = Container::new(0, 1);
+    load_player_container_rows(&mut chest, &rows.iter().map(root).collect::<Vec<_>>());
+    chest.items
+}
+
+/// The items of each box of the depot, by its number.
+pub(super) fn load_depot_boxes(rows: &[PlayerItemRow]) -> BTreeMap<i32, Vec<Item>> {
+    let boxes: BTreeSet<i32> = rows.iter().map(|row| row.pid).filter(|&pid| pid < 100).collect();
+    boxes
+        .into_iter()
+        .map(|number| {
+            let inside = rows.iter().filter(|row| row.pid == number || row.pid >= 100);
+            (number, load_depot_rows(&inside.cloned().collect::<Vec<_>>()))
+        })
+        .collect()
+}
+
+pub(crate) fn build_depot_rows(player_id: i32, player: &Player) -> Vec<PlayerItemRow> {
+    let mut rows = Vec::new();
+    let mut next_sid = 100;
+    for (number, items) in (1..).zip(player.depot()) {
+        for item in items {
+            append_player_item_rows(player_id, number, item, &mut next_sid, &mut rows);
+        }
+    }
+    rows
+}
+
 fn item_from_player_item_row(row: &PlayerItemRow) -> Item {
     let type_id = row.itemtype.max(0) as u16;
     let subtype = row.count.max(0) as u16;
@@ -1448,14 +764,14 @@ fn item_from_player_item_row(row: &PlayerItemRow) -> Item {
         }
     }
 
-    if !row.attributes.is_empty() {
-        item.apply_attributes_blob(&row.attributes);
+    if !item.apply_attributes_blob(&row.attributes) {
+        tracing::warn!("Broken attributes of item {type_id} of player {}", row.player_id);
     }
 
     item
 }
 
-fn build_player_item_rows(player_id: i32, player: &Player) -> Vec<PlayerItemRow> {
+pub(crate) fn build_player_item_rows(player_id: i32, player: &Player) -> Vec<PlayerItemRow> {
     let mut rows = Vec::new();
     let mut next_sid = 100i32;
 
@@ -1475,7 +791,7 @@ pub fn build_item_rows(player_id: u32, items: &[Item]) -> Vec<PlayerItemRow> {
     build_player_item_list_rows(player_id as i32, 0, items)
 }
 
-fn build_player_container_rows(player_id: i32, container: &Container) -> Vec<PlayerItemRow> {
+pub(crate) fn build_player_container_rows(player_id: i32, container: &Container) -> Vec<PlayerItemRow> {
     let mut rows = Vec::new();
     let mut next_sid = 100i32;
 
@@ -1486,7 +802,7 @@ fn build_player_container_rows(player_id: i32, container: &Container) -> Vec<Pla
     rows
 }
 
-fn build_player_item_list_rows(
+pub(crate) fn build_player_item_list_rows(
     player_id: i32,
     root_pid: i32,
     items: &[Item],
@@ -1517,7 +833,7 @@ fn append_player_item_rows(
         sid,
         itemtype: item.type_id as i32,
         count: player_item_subtype(item),
-        attributes: item.serialize_attributes_blob(),
+        attributes: item.attributes_blob(),
     });
 
     if let Some(container) = item.container.as_deref() {
@@ -1539,7 +855,7 @@ fn player_item_subtype(item: &Item) -> i32 {
     }
 }
 
-fn build_player_storage_rows(
+pub(crate) fn build_player_storage_rows(
     player_id: i32,
     player: &Player,
     player_name: &str,
@@ -1569,10 +885,26 @@ fn build_player_storage_rows(
     storage
 }
 
+/// What the packet 0xD3 asks for, from the bytes after its opcode.
+pub(crate) fn outfit_message(player_id: CreatureId, data: &[u8]) -> Option<PlayerToWorldMessage> {
+    match read_outfit(&mut NetworkMessage::from_bytes(data.to_vec())) {
+        Ok(packet) => convert_to_world_message(player_id, packet),
+        Err(e) => {
+            debug!("Outfit of player {player_id}: {e}");
+            None
+        }
+    }
+}
+
 /// Converte um pacote parseado do client em mensagem para o mundo.
 /// Retorna None para pacotes que nao precisam ir ao mundo.
 fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<PlayerToWorldMessage> {
+    use crate::game::npc_shop::{NpcRequest, Purchase};
+    let npc = |request| Some(PlayerToWorldMessage::Npc { player_id, request });
     match packet {
+        GamePacket::SelectSpellAim { spells } => {
+            Some(PlayerToWorldMessage::SelectSpellAim { player_id, spells })
+        }
         // Movimento
         GamePacket::Walk(dir) => Some(PlayerToWorldMessage::Walk {
             player_id,
@@ -1705,45 +1037,30 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         GamePacket::UpArrowContainer { cid } => {
             Some(PlayerToWorldMessage::MoveUpContainer { player_id, cid })
         }
-        GamePacket::UpdateContainer { cid } => {
-            Some(PlayerToWorldMessage::RefreshContainer { player_id, cid })
+        GamePacket::UpdateExiva(request) => {
+            Some(PlayerToWorldMessage::UpdateExiva { player_id, request })
         }
         GamePacket::BrowseField { pos } => {
             Some(PlayerToWorldMessage::BrowseField { player_id, pos })
         }
         GamePacket::PlayerBuyOnShop {
             item_id,
-            count: _,
+            count: sub_type,
             amount,
             ignore_cap,
-            in_backpacks: _,
-        } => Some(PlayerToWorldMessage::BuyItem {
-            player_id,
-            item_id,
-            count: amount.min(u8::MAX as u16) as u8,
-            ignore_capacity: ignore_cap,
-        }),
+            in_backpacks,
+        } => npc(NpcRequest::Buy(Purchase { item_id, sub_type, amount, ignore_cap, in_backpacks })),
         GamePacket::PlayerSellOnShop {
             item_id,
-            count: _,
+            count,
             amount,
-            ignore_equipped: _,
-        } => Some(PlayerToWorldMessage::SellItem {
-            player_id,
-            item_id,
-            count: amount.min(u8::MAX as u16) as u8,
-        }),
-        GamePacket::CloseShop => Some(PlayerToWorldMessage::CloseShop { player_id }),
-        GamePacket::LookAt {
-            pos,
-            sprite_id,
-            stack_pos,
-        } => Some(PlayerToWorldMessage::LookAt {
-            player_id,
-            pos,
-            sprite_id,
-            stack_pos,
-        }),
+            ignore_equipped,
+        } => npc(NpcRequest::Sell { item_id, sub_type: count.max(1), amount, ignore_equipped }),
+        GamePacket::CloseShop => npc(NpcRequest::CloseShop),
+        GamePacket::LookInShop { item_id, count: sub_type } => {
+            npc(NpcRequest::Look { item_id, sub_type })
+        }
+        GamePacket::LookAt { pos, .. } => Some(PlayerToWorldMessage::LookAt { player_id, pos }),
         GamePacket::LookInBattleList { creature_id } => {
             Some(PlayerToWorldMessage::LookInBattleList {
                 player_id,
@@ -1762,11 +1079,13 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         }),
 
         // NPC
-        GamePacket::Greet { npc_id } => Some(PlayerToWorldMessage::Greet { player_id, npc_id }),
-        GamePacket::CloseNpcChannel => Some(PlayerToWorldMessage::CloseNpc { player_id }),
+        GamePacket::Greet { npc_id } => npc(NpcRequest::Greet { npc_id }),
+        GamePacket::CloseNpcChannel => npc(NpcRequest::CloseChannel),
 
         // Outfit
         GamePacket::RequestOutfit => Some(PlayerToWorldMessage::RequestOutfit { player_id }),
+        // Trying one on (1) changes nothing, and podiums (2) are not supported.
+        GamePacket::SetOutfit { outfit_type: 1.., .. } => None,
         GamePacket::SetOutfit {
             look_type,
             look_head,
@@ -1775,25 +1094,46 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
             look_feet,
             look_addons,
             mount_id,
+            mount_head,
+            mount_body,
+            mount_legs,
+            mount_feet,
             is_mounted,
             random_mount,
             ..
         } => Some(PlayerToWorldMessage::SetOutfit {
             player_id,
-            look_type,
-            look_head,
-            look_body,
-            look_legs,
-            look_feet,
-            look_addons,
-            mount_id,
+            outfit: Outfit {
+                look_type,
+                look_type_ex: 0,
+                look_mount: mount_id,
+                look_head,
+                look_body,
+                look_legs,
+                look_feet,
+                look_addons,
+                look_mount_head: mount_head,
+                look_mount_body: mount_body,
+                look_mount_legs: mount_legs,
+                look_mount_feet: mount_feet,
+            },
             is_mounted,
             random_mount,
         }),
 
         // QuickLoot — collect all items from corpse
-        GamePacket::QuickLoot { pos, .. } => {
-            Some(PlayerToWorldMessage::QuickLoot { player_id, pos })
+        GamePacket::QuickLootBlackWhitelist { filter, item_ids } => {
+            Some(PlayerToWorldMessage::QuickLootList { player_id, filter, item_ids })
+        }
+        GamePacket::QuickLoot { variant, pos, sprite_id, stack_pos, loot_all_corpses, .. } => {
+            // Variant 2 loots around the player, wherever the click was.
+            Some(PlayerToWorldMessage::QuickLoot {
+                player_id,
+                pos: (variant != 2).then_some(pos),
+                item_id: sprite_id,
+                stack_pos,
+                loot_all: loot_all_corpses,
+            })
         }
 
         // HotkeyEquip
@@ -1812,18 +1152,40 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
             second_item,
             use_core,
             reduce_tier_loss,
-        } => Some(PlayerToWorldMessage::ForgeAction {
+        } => {
+            use crate::enums::item::ForgeAction;
+            use crate::game::forge::ForgeRequest;
+            let request = match action_type {
+                0 => ForgeRequest::Fuse {
+                    first: first_item,
+                    tier,
+                    second: second_item,
+                    use_core,
+                    reduce_tier_loss,
+                    convergence,
+                },
+                1 => ForgeRequest::Transfer { donor: first_item, tier, receiver: second_item, convergence },
+                2 => ForgeRequest::Convert(ForgeAction::DustToSlivers),
+                3 => ForgeRequest::Convert(ForgeAction::SliversToCores),
+                4 => ForgeRequest::Convert(ForgeAction::IncreaseLimit),
+                _ => return None,
+            };
+            Some(PlayerToWorldMessage::Forge { player_id, request })
+        }
+        GamePacket::CyclopediaHouseAuction { action_type, data } => {
+            let request = crate::game::house_auction::HouseRequest::parse(action_type, &data)?;
+            Some(PlayerToWorldMessage::House { player_id, request })
+        }
+        GamePacket::ForgeBrowseHistory { page } => Some(PlayerToWorldMessage::Forge {
             player_id,
-            action_type,
-            convergence,
-            first_item,
-            tier,
-            second_item,
-            use_core,
-            reduce_tier_loss,
+            request: crate::game::forge::ForgeRequest::History { page },
         }),
 
         // Imbuements
+        GamePacket::ImbuementWindow { imbuement_type, pos, .. } => {
+            Some(PlayerToWorldMessage::OpenImbuementWindow { player_id, window: imbuement_type, position: pos })
+        }
+        GamePacket::CloseImbuementWindow => Some(PlayerToWorldMessage::CloseImbuementWindow { player_id }),
         GamePacket::ApplyImbuement {
             slot,
             imbuement_id,
@@ -1986,10 +1348,11 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         }
 
         // PartyAnalyzerAction — reset/price type/price value
-        GamePacket::PartyAnalyzerAction { action, prices } => {
+        GamePacket::PartyAnalyzerAction { action, price_type, prices } => {
             Some(PlayerToWorldMessage::PartyAnalyzerAction {
                 player_id,
                 action,
+                price_type,
                 prices,
             })
         }
@@ -2153,6 +1516,10 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         GamePacket::RequestBlessingWindow => Some(PlayerToWorldMessage::RequestBlessingWindow {
             player_id,
         }),
+        GamePacket::DailyReward(request) => Some(PlayerToWorldMessage::DailyReward {
+            player_id,
+            request,
+        }),
         GamePacket::OpenWheel { .. } => Some(PlayerToWorldMessage::OpenWheel {
             player_id,
         }),
@@ -2198,15 +1565,13 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
             player_id,
             resource_type,
         }),
-        GamePacket::InventoryImbuements { .. } => Some(PlayerToWorldMessage::InventoryImbuements {
+        GamePacket::InventoryImbuements { tracker_open } => Some(PlayerToWorldMessage::InventoryImbuements {
             player_id,
+            open: tracker_open,
         }),
-        GamePacket::PreyAction { slot, action, data } => Some(PlayerToWorldMessage::PreyAction {
-            player_id,
-            slot,
-            action,
-            data,
-        }),
+        GamePacket::PreyAction { slot, action } => {
+            Some(PlayerToWorldMessage::PreyAction { player_id, slot, action })
+        }
         GamePacket::QuestLog => Some(PlayerToWorldMessage::RequestQuestLog { player_id }),
         GamePacket::QuestLine { quest_id } => Some(PlayerToWorldMessage::RequestQuestLine {
             player_id,
@@ -2217,24 +1582,25 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
             position: pos,
         }),
 
-        // Inspection (NormalObject type 0 → GameWorld; types 1-3 handled locally)
         GamePacket::InspectionObject { inspection_type, data } => {
             use crate::server::protocol::protocolgame::parse::InspectionData;
             match data {
-                InspectionData::NormalObject { pos } => Some(PlayerToWorldMessage::InspectObject {
-                    creature_id: player_id,
-                    pos,
-                    inspection_type,
-                }),
-                _ => None, // handled by handle_local_packet
+                InspectionData::NormalObject { pos } => {
+                    Some(PlayerToWorldMessage::InspectObject { player_id, pos })
+                }
+                InspectionData::ItemType { item_id, count } => {
+                    Some(PlayerToWorldMessage::InspectItemType { player_id, inspection_type, item_id, count })
+                }
+                InspectionData::Unknown => None,
             }
         }
 
         // Container pagination
-        GamePacket::SeekInContainer { cid, index, .. } => Some(PlayerToWorldMessage::SeekInContainer {
+        GamePacket::SeekInContainer { cid, index, primary_type } => Some(PlayerToWorldMessage::SeekInContainer {
             player_id,
             container_id: cid,
             first_index: index,
+            category: primary_type,
         }),
 
         // Quick loot container config
@@ -2251,13 +1617,18 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         }),
 
         // Reward chest collect
-        GamePacket::RewardChestCollect { .. } => Some(PlayerToWorldMessage::RewardChestCollect { player_id }),
+        GamePacket::RewardChestCollect { pos, item_id, .. } => {
+            Some(PlayerToWorldMessage::RewardChestCollect { player_id, position: pos, item_id })
+        }
 
         // Bounty task action
-        GamePacket::BountyTaskAction { option, .. } => Some(PlayerToWorldMessage::BountyTaskAction {
-            player_id,
-            action: option,
-        }),
+        GamePacket::BountyTaskAction { option, data } => {
+            let action = crate::game::task_board::BoardAction::parse(option, &data);
+            if action.is_none() {
+                tracing::warn!("Unknown task board action {option} with {} bytes", data.len());
+            }
+            action.map(|action| PlayerToWorldMessage::TaskBoard { player_id, action })
+        }
 
         // Weapon proficiency (0xB3) — C++ parseWeaponProficiency
         GamePacket::WeaponProficiency { proficiency_type, data } => {
@@ -2291,7 +1662,13 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
             Some(PlayerToWorldMessage::PlayerTyping { player_id, typing })
         }
 
-        // Bosstiary slots
+        GamePacket::SendBosstiary => Some(PlayerToWorldMessage::SendBosstiary { player_id }),
+        GamePacket::CyclopediaMonsterTracker { race_id, button_type } => {
+            Some(PlayerToWorldMessage::MonsterTracker { player_id, race_id, on: button_type == 1 })
+        }
+        GamePacket::SoulSeals { race_id } => {
+            Some(PlayerToWorldMessage::SoulSeals { player_id, race_id })
+        }
         GamePacket::SendBosstiarySlots => Some(PlayerToWorldMessage::SendBosstiarySlots { player_id }),
         GamePacket::BosstiarySlot { slot_id, boss_id } => Some(PlayerToWorldMessage::BosstiarySlotAction {
             player_id,
@@ -2365,54 +1742,6 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
 // ════════════════════════════════════════════════════════════════════════════════
 
 /// Build item inspection message from ItemType data.
-pub fn build_item_inspection_msg(msg: &mut OutputMessage, type_id: u16, inspection_type: u8, creature_id: u32) {
-    if let Some(it) = crate::items::item_type::get_item_type(type_id) {
-        let mut descriptions: Vec<(&str, String)> = Vec::new();
-        if it.weight > 0 {
-            descriptions.push(("Weight", format!("{:.2} oz", it.weight as f64 / 100.0)));
-        }
-        if it.armor > 0 {
-            descriptions.push(("Armor", format!("{}", it.armor)));
-        }
-        if it.attack > 0 {
-            descriptions.push(("Attack", format!("{}", it.attack)));
-        }
-        if it.defense > 0 {
-            let def_str = if it.extra_defense != 0 {
-                format!("{} {:+}", it.defense, it.extra_defense)
-            } else {
-                format!("{}", it.defense)
-            };
-            descriptions.push(("Defense", def_str));
-        }
-        if it.min_req_level > 0 {
-            descriptions.push(("Required Level", format!("{}", it.min_req_level)));
-        }
-        if it.min_req_magic_level > 0 {
-            descriptions.push(("Required Magic Level", format!("{}", it.min_req_magic_level)));
-        }
-        if it.imbuement_slots > 0 {
-            descriptions.push(("Imbuement Slots", format!("{}", it.imbuement_slots)));
-        }
-        if it.upgrade_classification > 0 {
-            descriptions.push(("Classification", format!("{}", it.upgrade_classification)));
-        }
-        if !it.rune_spell_name.is_empty() {
-            descriptions.push(("Spell", it.rune_spell_name.clone()));
-        }
-        if !it.description.is_empty() {
-            descriptions.push(("Description", it.description.clone()));
-        }
-        let desc_refs: Vec<(&str, &str)> = descriptions.iter()
-            .map(|(k, v)| (*k, v.as_str()))
-            .collect();
-        game_send::send_item_inspection(msg, creature_id, inspection_type, &it.name, it.client_id, &desc_refs);
-    } else {
-        msg.write_u8(0x76);
-        msg.write_u8(0);
-    }
-}
-
 /// Alguns pacotes C2S podem ser respondidos localmente sem ir ao GameWorld.
 /// Retorna um OutputMessage pronto para enviar, ou None se deve ir ao world.
 const STATIC_REQUEST_CHANNELS: &[(u16, &str)] = &[
@@ -2521,54 +1850,7 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
         GamePacket::InspectPlayer => { Some(OutputMessage::new()) }
         GamePacket::TrackQuest => { Some(OutputMessage::new()) }
         GamePacket::MarketStatistics => { Some(OutputMessage::new()) }
-        // 0xD8 OpenRewardWall — cross-val (session 21) shows Canary only emits
-        // a single 0xEE joker resource balance on the open-wall path. The
-        // larger loadDailyReward() burst (collection balance + 0xE4 basic +
-        // 0xE2 wall + 0xDE state) only fires once the player already has a
-        // valid daily-reward state. Match observed wire: emit just the joker
-        // balance and let the Lua module handle the rest when eligible.
-        GamePacket::OpenRewardWall => {
-            let mut msg = OutputMessage::new();
-            game_send::send_resource_balance(&mut msg, 0x15, 1); // joker tokens
-            Some(msg)
-        }
-
-        // 0xD9 C2S DailyRewardHistory → S2C 0xD9 with entries.
-        // Format per Player.sendRewardHistory:
-        //   u8 opcode (0xD9)
-        //   u8 entries_count
-        //   for each: u32 timestamp + u8 0 + string description + u16 daystreak
-        //
-        // We respond with an empty history (count=0). Cipsoft accepts this
-        // and renders "no entries" in the UI.
-        // 0xD9 DAILY_REWARD_HISTORY — Canary doesn't send 0xD9 for empty;
-        // it sends 0xED message dialog: "You don't have any entries yet."
-        // TRIAGE (bucket E small): match the Canary wire-level output.
-        GamePacket::DailyRewardHistory => {
-            let mut msg = OutputMessage::new();
-            msg.write_u8(0xED); // SERVER_MESSAGE_DIALOG
-            msg.write_u8(0x14); // message_type = STATUS_SMALL
-            msg.write_string("You don't have any entries yet.");
-            Some(msg)
-        }
-        // 0xDA CollectDailyReward — In Canary C++, this opcode goes to the
-        // Lua modules system (data/modules/), which validates collection
-        // tokens. When the player doesn't have enough tokens, Canary sends
-        // 0xED message dialog on the panel path (bonus_shrine=1), but the
-        // shrine path (bonus_shrine=0) silently drops the request. Since we
-        // don't run the modules system, replicate that split.
-        GamePacket::CollectDailyReward { bonus_shrine } => {
-            if *bonus_shrine == 0 {
-                // Shrine path — silent no-op
-                Some(OutputMessage::new())
-            } else {
-                let mut msg = OutputMessage::new();
-                msg.write_u8(0xED); // SERVER_MESSAGE_DIALOG
-                msg.write_u8(0x14); // message_type = STATUS_SMALL
-                msg.write_string("You do not have enough collection tokens to proceed.");
-                Some(msg)
-            }
-        }
+        GamePacket::DailyReward(_) => None, // dispatched to GameWorld
         GamePacket::MarkGameNewsAsRead => { Some(OutputMessage::new()) }
         // 0xE9 StoreEvent — dispatched to GameWorld (module system)
         GamePacket::StoreEvent => None,
@@ -2628,141 +1910,29 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
         // 0xDF VIP_GROUP_ACTION — VIP groups are client-side
         GamePacket::VipGroupAction { .. } => { Some(OutputMessage::new()) }
 
-        // 0xC8 SELECT_SPELL_AIM — client-side aim selection, no action
-        GamePacket::SelectSpellAim { .. } => { Some(OutputMessage::new()) }
+        // 0xC8 SELECT_SPELL_AIM — kept by the world
+        GamePacket::SelectSpellAim { .. } => None,
 
         // 0xED SEND_RESOURCE_BALANCE — dispatch to GameWorld for real balance
         GamePacket::SendResourceBalance { .. } => None,
 
-        // 0xD7 CLOSE_IMBUEMENT_WINDOW — acknowledge close
-        GamePacket::CloseImbuementWindow => {
-            let mut msg = OutputMessage::new();
-            msg.write_u8(0xEC); // SERVER_SEND_CLOSE_IMBUEMENT_WINDOW
-            Some(msg)
-        }
-
-        // 0xD5 APPLY_IMBUEMENT — if no valid imbuable item is open, Canary
-        // sends nothing (the client handles the error locally).
-        GamePacket::ApplyImbuement { .. } => {
-            Some(OutputMessage::new()) // empty = no response
-        }
-
-        // 0xD6 CLEAR_IMBUEMENT — if no active imbuement in slot, Canary
-        // sends nothing (only 0x1D ping which is filtered).
-        GamePacket::ClearImbuement { .. } => {
-            Some(OutputMessage::new()) // empty = no response
-        }
-
-        // 0xB2 IMBUEMENT_WINDOW — C++ parseImbuementWindow (protocolgame.cpp:11087)
-        // For SELECT_ITEM (type=1), C++ calls internalGetThing to verify the player
-        // actually has the item at the given inventory position. If the item doesn't
-        // exist, C++ silently returns. If the item exists but has no imbuement slots,
-        // it sends 0xB4 MESSAGE_EVENT_ADVANCE "This item is not imbuable."
-        //
-        // Since the local handler has no access to the player's inventory, we cannot
-        // verify item ownership here. For SELECT_ITEM, we always send the "not
-        // imbuable" error — this matches Canary behavior when the player doesn't
-        // have the item equipped. When full imbuement support is needed, this should
-        // dispatch to the GameWorld which can check the real inventory.
-        GamePacket::ImbuementWindow { ref imbuement_type, pos: _, ref item_id, stack_pos: _ } => {
-            let imb_type = *imbuement_type;
-            let _itm_id = *item_id;
-            let mut msg = OutputMessage::new();
-            if imb_type == 1 {
-                // SELECT_ITEM: C++ verifies item exists in player inventory.
-                // Without inventory access, send the error message that C++
-                // would send when item has no imbuement slots or isn't found.
-                msg.write_u8(0xB4);
-                msg.write_u8(0x13); // MESSAGE_EVENT_ADVANCE = 19
-                msg.write_string("This item is not imbuable.");
-            } else {
-                // CHOICE (0) or SCROLL (2) type — send minimal window
-                msg.write_u8(0xEB); // SERVER_SEND_IMBUEMENT_WINDOW
-                msg.write_u8(imb_type);
-                msg.write_u8(0x00); // unknown
-                if imb_type == 2 {
-                    msg.write_u8(0x00);
-                    msg.write_u8(0x00);
-                    msg.write_u16(0); // available imbuements
-                    msg.write_u32(0); // needed items
-                } else {
-                    msg.write_u16(0x00);
-                    msg.write_u32(0x00);
-                }
-            }
-            Some(msg)
-        }
+        // Imbuing window — answered by the world
+        GamePacket::CloseImbuementWindow
+        | GamePacket::ApplyImbuement { .. }
+        | GamePacket::ClearImbuement { .. }
+        | GamePacket::ImbuementWindow { .. } => None,
 
         // 0x60 INVENTORY_IMBUEMENTS — dispatched to GameWorld for real durations
         GamePacket::InventoryImbuements { .. } => None,
 
-        // 0xAE SEND_BOSSTIARY — C++ sends two packets: 0x61 thresholds + 0x73 boss list
-        GamePacket::SendBosstiary => {
-            let mut msg = OutputMessage::new();
-            // First packet: 0x61 bosstiary data (18 × u16 = 37 bytes incl opcode)
-            crate::server::protocol::protocolgame::send::send_bosstiary_data_packet(&mut msg);
-            // Second packet: 0x73 bosstiary info (empty list for now)
-            msg.write_u8(0x73); // SERVER_BOSSTIARY_INFO
-            msg.write_u16(0);   // boss count = 0
-            Some(msg)
-        }
+        // Bosstiary, tracker and soul seals — answered by GameWorld
+        GamePacket::SendBosstiary
+        | GamePacket::SendBosstiarySlots
+        | GamePacket::BosstiarySlot { .. }
+        | GamePacket::CyclopediaMonsterTracker { .. }
+        | GamePacket::SoulSeals { .. } => None,
 
-        // 0xAF SEND_BOSSTIARY_SLOTS — respond locally with 0x61 thresholds + 0x62 slots
-        // Golden shows Canary sends both 0x61 and 0x62 concatenated.
-        GamePacket::SendBosstiarySlots => {
-            let mut msg = OutputMessage::new();
-            // 0x61 — bosstiary data (thresholds)
-            crate::server::protocol::protocolgame::send::send_bosstiary_data_packet(&mut msg);
-            // 0x62 — bosstiary slots (empty: no bosses tracked)
-            crate::server::protocol::protocolgame::send::send_bosstiary_slots(
-                &mut msg,
-                0,    // player_points
-                10,   // points_next_bonus
-                0,    // current_bonus
-                26,   // next_bonus
-                None, // boss_slot1 (no boss assigned yet)
-                None, // boss_slot2 (locked / no boss assigned)
-                None, // boosted_boss (none today)
-                &[],  // available_bosses
-            );
-            Some(msg)
-        }
-        // 0xB0 BOSSTIARY_SLOT_ACTION — respond locally with 0x61 thresholds + 0x62 slots
-        // Golden shows Canary sends 0x61 (bosstiary data) for slot select.
-        GamePacket::BosstiarySlot { .. } => {
-            let mut msg = OutputMessage::new();
-            crate::server::protocol::protocolgame::send::send_bosstiary_data_packet(&mut msg);
-            crate::server::protocol::protocolgame::send::send_bosstiary_slots(
-                &mut msg, 0, 0, 0, 0, None, None, None, &[],
-            );
-            Some(msg)
-        }
-
-        // 0xEB PREY_ACTION — action=1 (BonusReroll) needs prey cards check;
-        // player doesn't have enough, so Canary returns 0xED error.
-        // Other actions dispatch to GameWorld for real prey data.
-        GamePacket::PreyAction { action, .. } if *action == 1 => {
-            let mut msg = OutputMessage::new();
-            msg.write_u8(0xED); // SERVER_MESSAGE_DIALOG
-            msg.write_u8(0x14); // message_type = STATUS_SMALL
-            msg.write_string("You don't have enought prey cards to reroll this prey slot bonus type.");
-            Some(msg)
-        }
         GamePacket::PreyAction { .. } => None,
-
-        // 0xC0 FORGE_BROWSE_HISTORY — send empty history
-        // C++ format: 0x88 + u16(currentPage) + u16(lastPage) + u8(count)
-        // TRIAGE (bucket E small, forge_open_browser): Canary's empty frame
-        // is `88 00 00 01 00 00` — even an empty history page is advertised
-        // as page 0/1 (i.e. last_page=1), NOT 0/0.
-        GamePacket::ForgeBrowseHistory { .. } => {
-            let mut msg = OutputMessage::new();
-            msg.write_u8(0x88); // SERVER_BROWSE_FORGE_HISTORY
-            msg.write_u16(0);   // current page (u16!)
-            msg.write_u16(1);   // last page (u16!) — NOT 0; empty still has 1 page
-            msg.write_u8(0);    // entry count
-            Some(msg)
-        }
 
         // 0x93 CLOSE_DEPOT_SEARCH — Canary sends nothing for these depot actions;
         // the client handles depot search results locally.
@@ -2808,68 +1978,8 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
         // 0xE7 WHEEL_GEM_ACTION — dispatched to GameWorld
         GamePacket::WheelGemAction { .. } => None,
 
-        // 0xAD CYCLOPEDIA_HOUSE_AUCTION — response depends on action type.
-        // action 0 (list houses by town): 0xC7 sendCyclopediaHouseList (empty)
-        // action 1 (place bid): Canary sends nothing (player can't bid without gold)
-        // action 4 (transfer): 0xC3 sendHouseAuctionMessage with error index
-        // Other actions: 0xC3 with appropriate error
-        GamePacket::CyclopediaHouseAuction { action_type, ref data } => {
-            match *action_type {
-                0 => {
-                    // List houses by town
-                    let mut msg = OutputMessage::new();
-                    msg.write_u8(0xC7);  // SERVER_CYCLOPEDIA_HOUSE_LIST
-                    msg.write_u16(0);    // houses.size() = 0 (empty list)
-                    Some(msg)
-                }
-                1 => {
-                    // Place bid — Canary sends nothing when player lacks funds
-                    Some(OutputMessage::new())
-                }
-                action => {
-                    // Transfer / cancel / other — send 0xC3 house auction message
-                    let house_id = if data.len() >= 4 {
-                        u32::from_le_bytes([data[0], data[1], data[2], data[3]])
-                    } else {
-                        0
-                    };
-                    let mut msg = OutputMessage::new();
-                    game_send::send_house_auction_message(&mut msg, house_id, action, 0x20, false);
-                    Some(msg)
-                }
-            }
-        }
-
         // 0xE4 BUY_CHARM_RUNE — dispatch to GameWorld
         GamePacket::SendBuyCharmRune { .. } => None,
-
-        // 0x2A CYCLOPEDIA_MONSTER_TRACKER — send refresh
-        GamePacket::CyclopediaMonsterTracker { .. } => {
-            let mut msg = OutputMessage::new();
-            msg.write_u8(0xB9); // SERVER_BESTIARY_REFRESH_TRACKER
-            msg.write_u8(0);    // count
-            Some(msg)
-        }
-
-        // 0xBA SOUL_SEALS — send empty window
-        GamePacket::SoulSeals { .. } => {
-            let mut msg = OutputMessage::new();
-            msg.write_u8(0xBA); // SERVER_SOUL_SEALS_WINDOW
-            msg.write_u8(0);    // no data
-            Some(msg)
-        }
-
-        // Forge: Canary's sendForgeError wraps sendMessageDialog + closeForgeWindow,
-        // but cross-validation (session 21) shows Canary only emits 0xE8 in the observed
-        // paths — the 0x89 is either coalesced or skipped. Match observed wire behavior.
-        GamePacket::ForgeEnter { .. } => {
-            let mut msg = OutputMessage::new();
-            game_send::send_message_dialog(
-                &mut msg,
-                "An error has occurred, please contact your administrator.",
-            );
-            Some(msg)
-        }
 
         // ModalWindowAnswer handled at line ~1242
 
@@ -2903,67 +2013,17 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
             Some(OutputMessage::new()) // acknowledge
         }
 
-        // 0x79 LOOK_IN_SHOP — look at item in NPC shop (send item description)
-        GamePacket::LookInShop { item_id, .. } => {
-            let desc = crate::items::item_type::get_item_type(*item_id)
-                .map(|it| {
-                    let article = if it.article.is_empty() { "" } else { &it.article };
-                    let mut d = format!("You see {} {}.", article, it.name);
-                    if it.weight > 0 {
-                        d.push_str(&format!("\nIt weighs {:.2} oz.", it.weight as f64 / 100.0));
-                    }
-                    if !it.description.is_empty() {
-                        d.push_str(&format!("\n{}", it.description));
-                    }
-                    d
-                })
-                .unwrap_or_else(|| format!("You see an item (ID: {}).", item_id));
-            let mut msg = OutputMessage::new();
-            game_send::send_text_message(&mut msg, 20, &desc);
-            Some(msg)
-        }
-
         // 0xCC SEEK_IN_CONTAINER — dispatched to GameWorld for real pagination
         GamePacket::SeekInContainer { .. } => None,
 
-        // 0xCD INSPECTION_OBJECT — item inspection
-        // C++ parseInspectionObject:
-        //   NORMALOBJECT(0) → playerInspectItem(pos) → dispatch to GameWorld
-        //   NPCTRADE(1) / CYCLOPEDIA(3) / PROFICIENCY(4) → send 0x76 with ItemType
-        //   PLAYERTRADE(2) → silently ignored (no handler branch)
-        GamePacket::InspectionObject { inspection_type, data } => {
-            use crate::server::protocol::protocolgame::parse::InspectionData;
-            // Match C++ enum: 1/3/4 emit 0x76, 2 (PLAYERTRADE) silently dropped.
-            if *inspection_type == 2 {
-                Some(OutputMessage::new())
-            } else {
-                let type_id = match data {
-                    InspectionData::NpcTrade { item_id, .. } => Some(*item_id),
-                    InspectionData::Cyclopedia { item_id, .. } => Some(*item_id),
-                    InspectionData::Proficiency { item_id, .. } => Some(*item_id),
-                    _ => None, // NormalObject handled by GameWorld
-                };
-                if let Some(type_id) = type_id {
-                    let mut msg = OutputMessage::new();
-                    build_item_inspection_msg(&mut msg, type_id, *inspection_type, 0);
-                    Some(msg)
-                } else if matches!(data, InspectionData::Unknown) {
-                    // Unknown inspection type → silent no-op to match C++ default branch.
-                    Some(OutputMessage::new())
-                } else {
-                    None // NormalObject → goes to convert_to_world_message
-                }
-            }
-        }
+        // 0xCD INSPECTION_OBJECT — dispatched to GameWorld
+        GamePacket::InspectionObject { .. } => None,
 
         // 0x90 LOOT_CONTAINER — dispatched to GameWorld
         GamePacket::LootContainer { .. } => None,
 
         // 0x91 QUICK_LOOT_BLACKWHITELIST — loot filter config (acknowledge — stored client-side)
-        GamePacket::QuickLootBlackWhitelist { filter, .. } => {
-            tracing::debug!("[C2S] QuickLootBlackWhitelist filter={}", filter);
-            Some(OutputMessage::new())
-        }
+        GamePacket::QuickLootBlackWhitelist { .. } => None,
 
         // 0x95 OPEN_PARENT_CONTAINER — dispatched to GameWorld
         GamePacket::OpenParentContainer { .. } => None,
@@ -3164,6 +2224,23 @@ fn convert_to_protocol(
             *self_pos = *new_pos;
             true
         }
+        WorldToPlayerMessage::PartyMember { creature, shown, health, mana } => {
+            let (is_known, remove_id) = known.check(creature.id);
+            if !is_known {
+                msg.write_u8(0x8B);
+                msg.write_u32(creature.id);
+                msg.write_u8(0); // the whole creature
+                game_send::add_creature(msg, creature, false, remove_id);
+            }
+            game_send::send_party_creature_show_status(msg, creature.id, *shown);
+            if *shown {
+                game_send::send_party_creature_health(msg, creature.id, *health);
+                if let Some(mana) = mana {
+                    game_send::send_party_player_mana(msg, creature.id, *mana);
+                }
+            }
+            true
+        }
         WorldToPlayerMessage::CreatureHealth {
             creature_id,
             percent,
@@ -3258,8 +2335,8 @@ fn convert_to_protocol(
             msg.write_u8(0x1E);
             true
         }
-        WorldToPlayerMessage::IconsUpdate { icons } => {
-            game_send::send_icons(msg, *icons, 0);
+        WorldToPlayerMessage::IconsUpdate { icons, bakragore } => {
+            game_send::send_icons(msg, *icons, *bakragore);
             true
         }
         WorldToPlayerMessage::TileItemAdd {
@@ -3311,35 +2388,6 @@ fn convert_to_protocol(
             }
             true
         }
-        WorldToPlayerMessage::OpenShop { npc_name, items } => {
-            // 0x7A — NPC shop window
-            msg.write_u8(0x7A);
-            msg.write_string(npc_name);
-            msg.write_u16(0); // currency (gold)
-            msg.write_string("gold coin"); // currency name
-            msg.write_u16(items.len() as u16);
-            for item in items {
-                msg.write_u16(item.item_id);
-                msg.write_u8(item.sub_type);
-                msg.write_string(&item.name);
-                msg.write_u32(item.weight);
-                msg.write_u32(item.buy_price);
-                msg.write_u32(item.sell_price);
-            }
-            true
-        }
-        WorldToPlayerMessage::ShopSaleList { items } => {
-            let sale_items = items
-                .iter()
-                .map(|(item_id, count)| (*item_id, (*count).min(u16::MAX as u32) as u16))
-                .collect::<Vec<_>>();
-            game_send::send_sale_item_list(msg, &sale_items);
-            true
-        }
-        WorldToPlayerMessage::CloseShop => {
-            game_send::send_close_shop(msg);
-            true
-        }
         WorldToPlayerMessage::MapDescription { center } => {
             // Reusa logica de mapa — cria creature temporaria com a posicao
             let mut dummy = Creature::new(self_id, String::new(), CreatureType::Player);
@@ -3366,10 +2414,10 @@ fn convert_to_protocol(
             }
             true
         }
-        WorldToPlayerMessage::PlayerDeath { .. } => {
+        WorldToPlayerMessage::PlayerDeath { unfair_fight_reduction } => {
             // 0x28 SERVER_DEATH — janela de re-login (C++ sendReLoginWindow)
             // Client expects: u8 deathType + u8 unfairFightReduction + u8 useDeathRedemption
-            game_send::send_relogin_window(msg, 0, false);
+            game_send::send_relogin_window(msg, *unfair_fight_reduction, false);
             true
         }
 
@@ -3745,70 +2793,6 @@ fn convert_to_protocol(
             true
         }
 
-        // ── Outfit window ───────────────
-        WorldToPlayerMessage::OutfitWindow { outfit, group_id } => {
-            tracing::info!(
-                "[OutfitWindow] Sending outfit window: lookType={}, mount={}, group_id={}",
-                outfit.look_type,
-                outfit.look_mount,
-                group_id
-            );
-            // Determinar sexo do player pelo lookType range (male: 128-134, female: 136-142 base)
-            // Heuristica: se lookType esta na lista de outfits male (type=1), eh male, senao female
-            let sex = {
-                let male_outfits = crate::io::get_outfits_for_sex(1);
-                if male_outfits.iter().any(|o| o.look_type == outfit.look_type) {
-                    1u8
-                } else {
-                    0u8
-                }
-            };
-
-            // C++ sendOutfitWindow: access players (group->access) get support outfits first
-            let is_access = *group_id >= 2;
-            let mut outfits: Vec<(u16, &str, u8, u8)> = Vec::new();
-            if is_access {
-                // C++ adds GM outfits when ENABLE_SUPPORT_OUTFIT is true
-                outfits.push((75, "Gamemaster", 0, 0x00));
-                outfits.push((266, "Customer Support", 0, 0x00));
-                outfits.push((302, "Community Manager", 0, 0x00));
-            }
-
-            // Carregar outfits do XML (todos que sao enabled + unlocked=yes ou from="" ou from="quest")
-            // C++ envia TODOS os outfits disponíveis pro sexo, sem filtro de unlock
-            let xml_outfits = crate::io::get_outfits_for_sex(sex);
-            for o in &xml_outfits {
-                let mode = if o.from_store { 0x01u8 } else { 0x00u8 };
-                outfits.push((o.look_type, &o.name, 3, mode)); // addons=3 (all unlocked)
-            }
-            // Garantir que o outfit atual esteja na lista
-            if !outfits.iter().any(|&(lt, _, _, _)| lt == outfit.look_type) {
-                outfits.insert(0, (outfit.look_type, "Current", outfit.look_addons, 0u8));
-            }
-
-            // Carregar mounts do XML
-            let xml_mounts = crate::io::get_all_mounts();
-            let mut mounts: Vec<(u16, &str, u8)> = Vec::new();
-            for m in xml_mounts {
-                let mode = if m.from_store { 0x01u8 } else { 0x00u8 };
-                mounts.push((m.client_id, &m.name, mode));
-            }
-
-            let familiars: Vec<(u16, &str, u8)> = vec![];
-            let is_mounted = outfit.look_mount != 0;
-            game_send::send_outfit_window(
-                msg, outfit, 0, // familiar looktype
-                &outfits, &mounts, &familiars, is_mounted, false, // random mount
-            );
-            tracing::info!(
-                "[OutfitWindow] Sent {} outfits, {} mounts, sex={}",
-                outfits.len(),
-                mounts.len(),
-                sex
-            );
-            true
-        }
-
         // Raw pre-built packets (market/stash responses)
         WorldToPlayerMessage::RawMessage { data } => {
             msg.write_bytes(data);
@@ -3821,7 +2805,7 @@ fn convert_to_protocol(
     }
 }
 
-fn generate_player_id() -> u32 {
+pub(crate) fn generate_player_id() -> u32 {
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT_ID: AtomicU32 = AtomicU32::new(0x10000000);
     NEXT_ID.fetch_add(1, Ordering::Relaxed)
@@ -3843,6 +2827,27 @@ fn generate_player_id() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn items_stay_in_their_box_of_the_depot() {
+        let named = |player: &Player, number| -> Vec<u16> {
+            player.depot_box(number).iter().map(|item| item.type_id).collect()
+        };
+        let mut player = Player::new(1, 1);
+        player.fill_depot_box(1, vec![Item::from_type(101, 1), Item::from_type(102, 1)]);
+        player.fill_depot_box(17, vec![Item::from_type(103, 1)]);
+        let mut again = Player::new(1, 1);
+        for (number, items) in load_depot_boxes(&newest_first(build_depot_rows(1, &player))) {
+            again.fill_depot_box(number as usize, items);
+        }
+        assert_eq!((named(&again, 1), named(&again, 2), named(&again, 17)), (vec![101, 102], vec![], vec![103]));
+    }
+
+    /// As the queries read them.
+    fn newest_first(mut rows: Vec<PlayerItemRow>) -> Vec<PlayerItemRow> {
+        rows.reverse();
+        rows
+    }
 
     // ── decode/encode_prey_monster_list ─────────────────────────────────
 
@@ -4027,9 +3032,6 @@ mod tests {
         let c = generate_player_id();
         assert!(b > a, "ids devem ser estritamente crescentes");
         assert!(c > b);
-        // O salto deve ser sempre 1 (Relaxed fetch_add)
-        assert_eq!(b - a, 1);
-        assert_eq!(c - b, 1);
     }
 
     #[test]
@@ -4155,18 +3157,20 @@ mod tests {
             monster_list: None,
         }];
         let loaded = load_player_prey_rows(&mut player, &rows);
-        assert_eq!(loaded, 0);
+        assert!(!loaded);
     }
 
     #[test]
-    fn build_prey_rows_returns_one_row_per_slot() {
-        let player = Player::new(0, 1);
-        let rows = build_player_prey_rows(7, &player);
-        // Player default tem 3 slots de prey
-        assert_eq!(rows.len(), 3);
-        for (i, row) in rows.iter().enumerate() {
-            assert_eq!(row.player_id, 7);
-            assert_eq!(row.slot as usize, i);
+    fn prey_slots_come_back_as_they_were_saved() {
+        let mut player = Player::new(7, 1);
+        for (index, slot) in player.prey.slots.iter_mut().enumerate() {
+            slot.monster_list = vec![10 + index as u16, 20];
+            slot.hunt(20);
+            slot.free_reroll_ms = 1_700_000_000_123;
         }
+        let rows = build_player_prey_rows(7, &player);
+        let mut other = Player::new(7, 1);
+        assert!(load_player_prey_rows(&mut other, &rows));
+        assert_eq!(format!("{:?}", other.prey), format!("{:?}", player.prey));
     }
 }

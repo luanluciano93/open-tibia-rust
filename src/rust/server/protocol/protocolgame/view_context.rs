@@ -114,10 +114,9 @@ impl PlayerViewContext {
     /// privilegios visuais (luz plena 0xFF mesmo no escuro, bypass de PZ,
     /// etc.).
     ///
-    /// No C++: `group_id >= GROUP_TYPE_GAMEMASTER (3)`.
     #[inline]
     pub fn is_access_player(&self) -> bool {
-        self.group_id >= 3
+        crate::creatures::player::groups::group(self.group_id).is_some_and(|group| group.access)
     }
 
     /// Equivalente a C++ `Creature::isWearingSupportOutfit()` — outfits
@@ -146,21 +145,6 @@ impl PlayerViewContext {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn access_player_threshold() {
-        let normal = PlayerViewContext::new(1, 1);
-        assert!(!normal.is_access_player());
-
-        let tutor = PlayerViewContext::new(1, 2);
-        assert!(!tutor.is_access_player(), "tutor (2) nao e access");
-
-        let gm = PlayerViewContext::new(1, 3);
-        assert!(gm.is_access_player(), "GM (3) e access");
-
-        let god = PlayerViewContext::new(1, 6);
-        assert!(god.is_access_player(), "god (6) e access");
-    }
 
     #[test]
     fn world_type_as_u8() {
@@ -219,22 +203,11 @@ mod tests {
 
     #[test]
     fn access_player_thresholds_full_range() {
-        // C++ GROUP_TYPE_GAMEMASTER = 3. group_id < 3 = jogador comum/tutor.
-        // group_id >= 3 = access (GM, sr god, god, etc).
-        for gid in 0u8..=2 {
-            let ctx = PlayerViewContext::new(100, gid);
-            assert!(
-                !ctx.is_access_player(),
-                "group_id {gid} NAO deveria ser access player"
-            );
-        }
-        for gid in 3u8..=6 {
-            let ctx = PlayerViewContext::new(100, gid);
-            assert!(
-                ctx.is_access_player(),
-                "group_id {gid} deveria ser access player"
-            );
-        }
+        // `access` of data/XML/groups.xml: tutors have none.
+        let access = |group| PlayerViewContext::new(100, group).is_access_player();
+        assert_eq!([0, 1, 2, 3, 4, 5, 6, 255].map(access), [
+            false, false, false, false, true, true, true, false
+        ]);
     }
 
     #[test]
@@ -257,9 +230,9 @@ mod tests {
     #[test]
     fn with_outfit_builder_is_chainable() {
         // with_outfit(...) deve preservar o restante do contexto.
-        let ctx = PlayerViewContext::new(7, 3).with_outfit(266);
+        let ctx = PlayerViewContext::new(7, 4).with_outfit(266);
         assert_eq!(ctx.viewer_id, 7);
-        assert_eq!(ctx.group_id, 3);
+        assert_eq!(ctx.group_id, 4);
         assert!(ctx.is_access_player());
         assert_eq!(ctx.viewer_look_type, 266);
         assert!(ctx.viewer_wearing_support_outfit());
@@ -328,20 +301,6 @@ mod tests {
         let ctx = PlayerViewContext::new(42, 3);
         let s = format!("{:?}", ctx);
         assert!(s.contains("viewer_id"));
-    }
-
-    #[test]
-    fn access_player_boundary_3_is_access_2_is_not() {
-        // GROUP_TYPE_GAMEMASTER = 3 e o threshold exato.
-        assert!(!PlayerViewContext::new(1, 2).is_access_player());
-        assert!(PlayerViewContext::new(1, 3).is_access_player());
-    }
-
-    #[test]
-    fn access_player_max_group_id_255() {
-        // u8 range completo. group=255 ainda e access.
-        let ctx = PlayerViewContext::new(1, 255);
-        assert!(ctx.is_access_player());
     }
 
     #[test]
@@ -440,15 +399,6 @@ mod tests {
     }
 
     #[test]
-    fn full_byte_range_group_ids_thresholds() {
-        // Sweep completo do range u8 — boundary verificada exhaustively.
-        for gid in 0u8..=255 {
-            let ctx = PlayerViewContext::new(1, gid);
-            assert_eq!(ctx.is_access_player(), gid >= 3);
-        }
-    }
-
-    #[test]
     fn with_outfit_does_not_change_other_fields() {
         // Builder pattern preserva tudo exceto viewer_look_type.
         let base = PlayerViewContext::new(7, 4);
@@ -521,7 +471,7 @@ mod tests {
     #[test]
     fn player_view_context_clone_independent_of_original() {
         // Clone produz copia independente (Copy trait).
-        let original = PlayerViewContext::new(7, 3).with_outfit(266);
+        let original = PlayerViewContext::new(7, 4).with_outfit(266);
         let cloned = original;
         // Modificar cloned via with_outfit deve nao afetar original
         let modified = cloned.with_outfit(0);
@@ -529,14 +479,4 @@ mod tests {
         assert_eq!(modified.viewer_look_type, 0);
     }
 
-    #[test]
-    fn access_player_threshold_is_exact() {
-        // Boundary explicito nos vizinhos imediatos.
-        let below = PlayerViewContext::new(1, 2);
-        let exact = PlayerViewContext::new(1, 3);
-        let above = PlayerViewContext::new(1, 4);
-        assert!(!below.is_access_player());
-        assert!(exact.is_access_player());
-        assert!(above.is_access_player());
-    }
 }

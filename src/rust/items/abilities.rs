@@ -90,6 +90,8 @@ pub struct Abilities {
 
     // ── Special flags ─────────────────────────────────────────────
     /// Item grants mana shield (utamo vita) effect.
+    /// Chance of not being paralyzed, the highest of the worn items.
+    pub deflect_paralyze: u8,
     pub mana_shield: bool,
     /// Item grants invisibility.
     pub invisible: bool,
@@ -131,6 +133,7 @@ impl Default for Abilities {
             cleave_percent: 0,
             perfect_shot_damage: 0,
             perfect_shot_range: 0,
+            deflect_paralyze: 0,
             mana_shield: false,
             invisible: false,
             regeneration: false,
@@ -157,6 +160,7 @@ impl Abilities {
             && self.reflect_flat == [0; COMBAT_COUNT]
             && self.increase_percent == [0; COMBAT_COUNT]
             && self.element_damage == 0
+            && self.deflect_paralyze == 0
             && !self.mana_shield
             && !self.invisible
             && !self.regeneration
@@ -216,6 +220,7 @@ impl Abilities {
             self.perfect_shot_range = other.perfect_shot_range;
         }
 
+        self.deflect_paralyze = self.deflect_paralyze.max(other.deflect_paralyze);
         self.mana_shield |= other.mana_shield;
         self.invisible |= other.invisible;
         self.regeneration |= other.regeneration;

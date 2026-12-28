@@ -2,115 +2,59 @@
 //!
 //! Maps to C++ `src/creatures/monsters/monster.hpp`.
 
-use crate::enums::combat::{CombatType, ConditionType as LegacyConditionType};
-use crate::enums::creature::RaceType;
+use crate::creatures::monster::spell::{combat_type, spells_of, MonsterSpell};
+use crate::enums::combat::CombatType;
+use crate::enums::creature::{RaceType, Skull};
 use crate::game::condition_system::ConditionType;
-use crate::items::item_type::get_item_id_by_name;
-use crate::utils::definitions::CreatureId;
+use crate::items::item_type::{get_item_id_by_name, get_item_type};
+use crate::utils::definitions::{CreatureId, Outfit, Position};
 use rand::Rng;
-use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, OnceLock, PoisonError, RwLock};
 
 /// Global monster type registry (loaded from Lua monster definitions).
 pub static MONSTER_TYPES: OnceLock<HashMap<String, MonsterType>> = OnceLock::new();
 
-/// Runtime mutable overrides for MonsterType. Scripts can modify monster types at
-/// runtime (e.g. `mt:health(new_max)`) — the override layer stores those changes
-/// without having to make MONSTER_TYPES writable. Lookups consult this first.
-///
-/// Key: lowercase monster type name. Value: field overrides.
-pub static MONSTER_TYPE_OVERRIDES: OnceLock<RwLock<HashMap<String, MonsterTypeOverride>>> =
-    OnceLock::new();
+/// Types a script changed after the load, by lowercase name. They replace the
+/// ones of `MONSTER_TYPES` everywhere.
+static CHANGED_TYPES: LazyLock<RwLock<HashMap<String, &'static MonsterType>>> =
+    LazyLock::new(RwLock::default);
 
-#[derive(Debug, Default, Clone)]
-pub struct MonsterTypeOverride {
-    pub name_description: Option<String>,
-    pub race: Option<RaceType>,
-    pub experience: Option<u64>,
-    pub health_max: Option<i32>,
-    pub speed: Option<u16>,
-    pub corpse_id: Option<u16>,
-    pub race_id: Option<u16>,
-    pub armor: Option<i16>,
-    pub defense: Option<i16>,
-    pub run_health: Option<i32>,
-    pub target_distance: Option<u8>,
-    pub static_attack_chance: Option<u8>,
-    pub mana_cost: Option<u32>,
-    pub mitigation: Option<f32>,
-    pub max_summons: Option<u8>,
-    pub is_hostile: Option<bool>,
-    pub is_boss: Option<bool>,
-    pub is_pushable: Option<bool>,
-    pub can_push_items: Option<bool>,
-    pub can_push_creatures: Option<bool>,
-    pub is_health_hidden: Option<bool>,
-    pub is_summonable: Option<bool>,
-    pub is_convinceable: Option<bool>,
-    pub is_attackable: Option<bool>,
-    pub is_illusionable: Option<bool>,
-    pub is_preyable: Option<bool>,
-    pub is_prey_exclusive: Option<bool>,
-    pub is_blockable: Option<bool>,
-    pub is_forge_creature: Option<bool>,
-    pub is_familiar: Option<bool>,
-    pub target_prefer_player: Option<bool>,
-    pub target_prefer_master: Option<bool>,
-    pub can_walk_on_fire: Option<bool>,
-    pub can_walk_on_energy: Option<bool>,
-    pub can_walk_on_poison: Option<bool>,
-    pub crit_chance: Option<u16>,
-    pub change_target_interval_ms: Option<u32>,
-    pub change_target_chance: Option<u8>,
-    pub voice_interval_ms: Option<u32>,
-    pub voice_chance: Option<u8>,
-    pub faction: Option<u8>,
-    pub bestiary_class: Option<String>,
-    pub bestiary_stars: Option<u8>,
-    pub bestiary_occurrence: Option<u8>,
-    pub bestiary_locations: Option<String>,
-    pub bestiary_charm_points: Option<u16>,
-    pub bestiary_race: Option<u8>,
-    pub added_loot: Vec<LootEntry>,
-    pub added_attack_spells: Vec<MonsterSpell>,
-    pub added_defense_spells: Vec<MonsterSpell>,
-    pub added_voices: Vec<MonsterVoice>,
-    pub added_summons: Vec<SummonBlock>,
-    pub added_elements: Vec<(CombatType, i16)>,
-    pub added_reflects: Vec<(CombatType, i32)>,
-    pub added_healings: Vec<(CombatType, i32)>,
-    pub added_immunities: Vec<CombatType>,
-    pub registered: bool,
+fn changed_type(key: &str) -> Option<&'static MonsterType> {
+    CHANGED_TYPES.read().unwrap_or_else(PoisonError::into_inner).get(key).copied()
 }
 
-fn overrides_map() -> &'static RwLock<HashMap<String, MonsterTypeOverride>> {
-    MONSTER_TYPE_OVERRIDES.get_or_init(|| RwLock::new(HashMap::new()))
-}
-
-/// Apply a mutation to a monster type override entry (creates if absent).
-pub fn with_monster_type_override_mut<F, R>(name: &str, f: F) -> R
-where
-    F: FnOnce(&mut MonsterTypeOverride) -> R,
-{
-    let key = name.to_ascii_lowercase();
-    let map = overrides_map();
-    let mut guard = match map.write() {
-        Ok(g) => g,
-        Err(poisoned) => poisoned.into_inner(),
+/// Change a type for every monster of it. The game holds the types as
+/// `&'static`, so the old copy is never freed: scripts only do this at startup.
+pub fn change_monster_type(name: &str, change: impl FnOnce(&mut MonsterType)) -> bool {
+    let Some((key, kind)) = find_type(name) else {
+        return false;
     };
-    let entry = guard.entry(key).or_default();
-    f(entry)
+    let mut kind = kind.clone();
+    change(&mut kind);
+    put_monster_type(key, kind);
+    true
 }
 
-/// Inspect a monster type override entry (returns None if no override set).
-pub fn with_monster_type_override<F, R>(name: &str, f: F) -> Option<R>
-where
-    F: FnOnce(&MonsterTypeOverride) -> R,
-{
-    let key = name.to_ascii_lowercase();
-    let map = overrides_map();
-    let guard = map.read().ok()?;
-    guard.get(&key).map(f)
+fn put_monster_type(key: String, kind: MonsterType) {
+    let mut types = CHANGED_TYPES.write().unwrap_or_else(PoisonError::into_inner);
+    types.insert(key, Box::leak(Box::new(kind)));
+}
+
+/// Every type, with the changes.
+pub fn monster_types() -> impl Iterator<Item = (&'static String, &'static MonsterType)> {
+    let types = MONSTER_TYPES.get().into_iter().flatten();
+    types.map(|(key, kind)| (key, changed_type(key).unwrap_or(kind)))
+}
+
+/// Type of a test, out of the ones the server loads.
+#[cfg(test)]
+pub fn add_monster_type(name: &str, change: impl FnOnce(&mut MonsterType)) {
+    let lua = mlua::Lua::new();
+    let table = lua.create_table().expect("table");
+    let mut kind = parse_monster_type(name, &table);
+    change(&mut kind);
+    put_monster_type(name.to_lowercase(), kind);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,78 +133,6 @@ impl TargetStrategyWeights {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct MonsterConditionSpec {
-    pub condition_type: ConditionType,
-    pub total_damage: i32,
-    pub tick_interval_ms: u32,
-}
-
-#[derive(Debug, Clone)]
-pub struct MonsterSpell {
-    pub name: String,
-    pub interval_ms: u32,
-    pub chance: u8,
-    pub combat_type: CombatType,
-    pub min_damage: i32,
-    pub max_damage: i32,
-    pub range: u8,
-    pub radius: u8,
-    pub length: u8,
-    pub spread: u8,
-    pub target: bool,
-    pub shoot_effect: u16,
-    pub effect: u16,
-    pub speed_change: i16,
-    pub duration_ms: u32,
-    pub condition: Option<MonsterConditionSpec>,
-}
-
-impl MonsterSpell {
-    pub fn is_melee(&self) -> bool {
-        self.name.eq_ignore_ascii_case("melee")
-    }
-
-    pub fn is_healing(&self) -> bool {
-        self.combat_type == CombatType::Healing
-    }
-
-    pub fn is_speed(&self) -> bool {
-        self.name.eq_ignore_ascii_case("speed") || self.speed_change != 0
-    }
-
-    pub fn has_direct_damage(&self) -> bool {
-        self.min_damage != 0 || self.max_damage != 0
-    }
-
-    pub fn is_offensive(&self) -> bool {
-        self.has_direct_damage()
-            || self.condition.is_some()
-            || (self.is_speed() && self.target)
-            || self.name.eq_ignore_ascii_case("firefield")
-            || self.name.eq_ignore_ascii_case("poisonfield")
-            || self.name.eq_ignore_ascii_case("energyfield")
-    }
-
-    pub fn is_supportive(&self) -> bool {
-        self.is_healing() || (self.is_speed() && !self.target)
-    }
-
-    pub fn effective_range(&self) -> u8 {
-        if self.range > 0 {
-            self.range
-        } else if self.is_melee() {
-            1
-        } else if self.length > 0 {
-            self.length
-        } else if self.radius > 0 {
-            self.radius
-        } else {
-            1
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct MonsterVoice {
     pub text: String,
@@ -275,7 +147,7 @@ pub struct EchoWarden {
 }
 
 /// Monster type definition extracted from Lua.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct MonsterType {
     pub name: String,
     pub name_description: String,
@@ -297,7 +169,7 @@ pub struct MonsterType {
     pub is_boss: bool,
     /// Listed in the Bosstiary.
     pub is_bosstiary: bool,
-    pub respawn_type: u8,
+    pub respawn: RespawnType,
     pub corpse_id: u16,
     pub change_target_interval_ms: u32,
     pub change_target_chance: u8,
@@ -309,6 +181,8 @@ pub struct MonsterType {
     pub voices: Vec<MonsterVoice>,
     pub loot: Vec<LootEntry>,
     pub elements: HashMap<CombatType, i16>,
+    pub damage_immunities: HashSet<CombatType>,
+    pub condition_immunities: HashSet<ConditionType>,
     pub faction: u8,
     pub enemy_factions: Vec<u8>,
     pub max_summons: u8,
@@ -353,6 +227,7 @@ pub struct MonsterType {
     pub crit_chance: u16,
     /// Target damage strategy weight (C++ targetStrategiesDamage).
     pub target_strategy_damage: u8,
+    pub outfit: Outfit,
     /// Can be selected as a prey creature (C++ isPreyable).
     pub is_preyable: bool,
     /// Is exclusively a prey creature (C++ isPreyExclusive).
@@ -371,8 +246,80 @@ pub struct MonsterType {
     pub target_prefer_player: bool,
     /// Prefers to target masters over their summons (C++ targetPreferMaster).
     pub target_prefer_master: bool,
-    /// Bestiary race category (C++ BestiaryInfo::raceId / typed enum).
+    /// `BestiaryType_t`.
     pub bestiary_race: u8,
+    pub unlocks: BestiaryUnlocks,
+    /// CreatureEvents every monster of this type registers.
+    pub events: Vec<String>,
+    pub attackable: bool,
+    pub can_walk: bool,
+    pub can_target: bool,
+    pub variant: String,
+    pub sounds: MonsterSounds,
+    pub skull: Skull,
+}
+
+/// When and where the monster comes to its spawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RespawnType {
+    /// `RESPAWNPERIOD_*`: always, by day or by night.
+    pub period: u8,
+    /// Whether the period counts below the ground too.
+    pub underground: bool,
+}
+
+impl RespawnType {
+    /// C++ `MonsterType::canSpawn`.
+    pub fn allows(self, position: Position, by_day: bool) -> bool {
+        let wrong_time = matches!((self.period, by_day), (2, true) | (1, false));
+        !wrong_time || (position.z > 7 && self.underground)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct MonsterSounds {
+    pub interval_ms: u32,
+    pub chance: u32,
+    pub ids: Vec<u16>,
+    pub death: u16,
+}
+
+/// Kills that open each stage in the cyclopedia.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BestiaryUnlocks {
+    pub first: u16,
+    pub second: u16,
+    /// Completes the entry; 0 for creatures out of the Bestiary.
+    pub to_kill: u16,
+    pub boss: Option<BossRarity>,
+}
+
+/// `BosstiaryRarity_t`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum BossRarity {
+    Bane = 0,
+    Archfoe = 1,
+    Nemesis = 2,
+}
+
+impl BossRarity {
+    pub fn from_u8(value: u8) -> Option<Self> {
+        [Self::Bane, Self::Archfoe, Self::Nemesis].get(usize::from(value)).copied()
+    }
+}
+
+/// `BestiaryType_t` of a class name.
+fn bestiary_race_by_class(class: &str) -> u8 {
+    const CLASSES: [&str; 21] = [
+        "amphibic", "aquatic", "bird", "construct", "demon", "dragon", "elemental",
+        "extra dimensional", "fey", "giant", "human", "humanoid", "lycanthrope", "magical",
+        "mammal", "plant", "reptile", "slime", "undead", "vermin", "inkborn",
+    ];
+    CLASSES
+        .iter()
+        .position(|name| name.eq_ignore_ascii_case(class))
+        .map_or(0, |index| index as u8 + 1)
 }
 
 /// Summon definition for a monster type (C++ summonBlock_t).
@@ -385,11 +332,16 @@ pub struct SummonBlock {
 }
 
 impl MonsterType {
+    /// What the type is found by: the name, after its variant when it has one.
+    pub fn type_name(&self) -> String {
+        let key = format!("{}|{}", self.variant, self.name);
+        if self.variant.is_empty() || get_monster_type(&key).is_none() { self.name.clone() } else { key }
+    }
+
     /// C++ `MonsterType::isBoss`.
     pub fn is_any_boss(&self) -> bool {
         self.is_boss || self.is_bosstiary
     }
-
     /// Lower bound (50ms = one tick) defends against zero/near-zero intervals
     /// that would burn CPU on each tick. Upper bound (10000ms = 10s) defends
     /// against runaway slow attacks from corrupted XML/Lua data; no real
@@ -403,13 +355,37 @@ impl MonsterType {
     }
 }
 
-/// Loot drop entry.
+/// Loot drop entry (C++ `LootBlock`).
 #[derive(Debug, Clone)]
 pub struct LootEntry {
     pub item_id: u16,
+    pub count_min: u16,
     pub count_max: u16,
     pub chance: u32,
+    /// -1 when the entry does not set one.
     pub sub_type: i32,
+    pub action_id: i32,
+    pub text: String,
+    /// At most one of these per corpse.
+    pub unique: bool,
+    /// What a container of the loot holds.
+    pub children: Vec<LootEntry>,
+}
+
+impl Default for LootEntry {
+    fn default() -> Self {
+        Self {
+            item_id: 0,
+            count_min: 1,
+            count_max: 1,
+            chance: 0,
+            sub_type: -1,
+            action_id: -1,
+            text: String::new(),
+            unique: false,
+            children: Vec::new(),
+        }
+    }
 }
 
 /// Monster instance (extends Creature via creature_id reference).
@@ -420,14 +396,16 @@ pub struct Monster {
     pub spawn_position: crate::utils::definitions::Position,
     pub respawn_time: u32,
     pub is_idle: bool,
-    pub target_ticks: u32,
-    pub target_change_ticks: u32,
+    /// Milliseconds of fight since every attack had its turn.
+    pub attack_ticks: u32,
     pub defense_ticks: u32,
+    pub last_melee_ms: i64,
+    /// Range of the spell it casts, for the combats of the scripts.
+    pub combat_values: (i32, i32),
     pub last_target_tick: u64,
     pub last_path_tick: u64,
     pub last_voice_tick: u64,
-    pub attack_cooldowns: Vec<u64>,
-    pub defense_cooldowns: Vec<u64>,
+    pub last_sound_tick: u64,
 
     // ── Spawn / despawn (C++ SpawnMonster fields) ──
     pub spawn_radius: u16,
@@ -435,20 +413,27 @@ pub struct Monster {
     pub despawn_range: u8,
 
     // ── Forge system (C++ Monster forge fields) ──
-    pub is_forge_monster: bool,
     pub forge_classification: u8, // 0=none, 1=influenced, 2=fiendish
     pub forge_stack: u16,
+    /// Unix seconds when a fiendish monster stops being one.
+    pub time_to_change_fiendish: u64,
+    /// Monsters of the raids are never influenced nor fiendish.
+    pub never_forged: bool,
 
     // ── Faction system (C++ Monster faction) ──
     pub faction: u8,
 
     // ── Challenge (taunt) tracking ──
-    pub challenged_by: Option<CreatureId>,
+    /// Keeps its target until then, in milliseconds.
+    pub challenged_until_ms: i64,
 
     // ── Death tracking ──
     pub is_dead: bool,
 
     pub extra_melee_attack: bool,
+    /// Hurt since its last step: it goes through a field when there is no
+    /// other way (C++ `ignoreFieldDamage`).
+    pub ignores_fields: bool,
 
     // ── Crit system (C++ Monster crit) ──
     pub critical_chance: u16,
@@ -468,6 +453,8 @@ pub struct Monster {
 
     /// Multipliers of an Echo Warden, `None` for every other monster.
     pub echo_warden: Option<EchoWarden>,
+    /// Fatal Hold charm: does not run away before this time.
+    pub no_flee_until_ms: i64,
 
     // ── Storage values (per-monster instance, used by Lua scripts) ──
     pub storage: HashMap<i32, i32>,
@@ -475,8 +462,6 @@ pub struct Monster {
     // ── Registered events (C++ Monster::m_scriptNames) ──
     pub registered_events: Vec<String>,
 
-    // ── Soul Pit stack (per-monster instance; C++ Monster::soulPitStack) ──
-    pub soul_pit_stack: u8,
 
     // ── Charm assignment (C++ Monster::getCharmId; set when a charm rune triggers) ──
     pub charm_id: u8,
@@ -531,44 +516,53 @@ pub struct Monster {
     // removed. Reset to `None` the moment any player re-enters range.
     pub from_spawn: bool,
     pub idle_despawn_since: Option<u64>,
+    pub scripted: Scripted,
+}
+
+/// What the scripts change on one monster.
+#[derive(Debug, Clone, Default)]
+pub struct Scripted {
+    pub name_description: Option<String>,
+    pub immune: bool,
+    /// Added to the defense of the type.
+    pub defense: i32,
+    /// Friends and targets besides the ones it finds by itself.
+    pub friends: Vec<CreatureId>,
+    pub targets: Vec<CreatureId>,
+    /// Taken off both lists until it looks around again.
+    pub dropped: Vec<CreatureId>,
+    /// Steps left of `monster:walkTo`.
+    pub path: std::collections::VecDeque<crate::utils::definitions::Direction>,
 }
 
 impl Monster {
     pub fn new(creature_id: CreatureId, type_name: String) -> Self {
-        let (attack_len, defense_len, attack_ticks) = get_monster_type(&type_name)
-            .map(|monster_type| {
-                (
-                    monster_type.attack_spells.len(),
-                    monster_type.defense_spells.len(),
-                    monster_type.attack_speed_ms(),
-                )
-            })
-            .unwrap_or((0, 0, 2000));
-
         Self {
             creature_id,
             type_name,
             spawn_position: crate::utils::definitions::Position::default(),
             respawn_time: 60,
             is_idle: true,
-            target_ticks: attack_ticks,
-            target_change_ticks: 0,
+            attack_ticks: 0,
             defense_ticks: 0,
+            last_melee_ms: 0,
+            combat_values: (0, 0),
             last_target_tick: 0,
             last_path_tick: 0,
             last_voice_tick: 0,
-            attack_cooldowns: vec![0; attack_len],
-            defense_cooldowns: vec![0; defense_len],
+            last_sound_tick: 0,
             spawn_radius: 0,
             despawn_radius: 50,
             despawn_range: 2,
-            is_forge_monster: false,
             forge_classification: 0,
             forge_stack: 0,
+            time_to_change_fiendish: 0,
+            never_forged: false,
             faction: 0,
-            challenged_by: None,
+            challenged_until_ms: 0,
             is_dead: false,
             extra_melee_attack: false,
+            ignores_fields: false,
             critical_chance: 0,
             critical_damage: 0,
             can_drop_loot: true,
@@ -579,9 +573,9 @@ impl Monster {
             hazard_defense_boost: false,
             soul_pit: false,
             echo_warden: None,
+            no_flee_until_ms: 0,
             storage: HashMap::new(),
             registered_events: Vec::new(),
-            soul_pit_stack: 0,
             charm_id: 0,
             target_distance_override: None,
             attack_override: 100,
@@ -596,6 +590,7 @@ impl Monster {
             // Default anchored: only `Game.createMonster` flips this false.
             from_spawn: true,
             idle_despawn_since: None,
+            scripted: Scripted::default(),
         }
     }
 
@@ -645,20 +640,19 @@ impl Monster {
         self.target_distance_override = Some((distance, now_ms.saturating_add(duration_ms as u64)));
     }
 
+    /// Damage range of the spell being cast (C++ `Monster::getCombatValues`).
+    pub fn combat_range(&self) -> Option<(i32, i32)> {
+        Some(self.combat_values).filter(|values| *values != (0, 0))
+    }
+
     /// Append a runtime attack spell (C++ Monster::addAttackSpell).
     pub fn add_runtime_attack_spell(&mut self, spell: MonsterSpell) {
-        self.attack_cooldowns.push(0);
         self.runtime_attack_spells.push(spell);
     }
 
     /// Append a runtime defense spell (C++ Monster::addDefenseSpell).
     pub fn add_runtime_defense_spell(&mut self, spell: MonsterSpell) {
-        self.defense_cooldowns.push(0);
         self.runtime_defense_spells.push(spell);
-    }
-
-    pub fn get_soul_pit_stack(&self) -> u8 {
-        self.soul_pit_stack
     }
 
     pub fn get_charm_id(&self) -> u8 {
@@ -715,12 +709,10 @@ impl Monster {
         self.forge_classification == 1
     }
 
-    /// Check if this monster is immune to a combat type based on its element resistances.
-    /// C++ Monster::isImmune(CombatType_t) — immune if elements[type] >= 100.
+    /// C++ `Monster::isImmune(CombatType_t)`.
     pub fn is_immune_to(&self, combat_type: CombatType) -> bool {
         get_monster_type(&self.type_name)
-            .and_then(|mt| mt.elements.get(&combat_type))
-            .map_or(false, |&percent| percent >= 100)
+            .is_some_and(|kind| kind.damage_immunities.contains(&combat_type))
     }
 
     /// Check if this monster is pushable (based on MonsterType flag).
@@ -750,24 +742,21 @@ impl Monster {
             .unwrap_or(0)
     }
 
-    /// Get the attack speed multiplier from forge classification.
-    /// Influenced: 1.1x, Fiendish: 1.3x, Normal: 1.0x.
-    pub fn get_attack_multiplier(&self) -> f32 {
-        match self.forge_classification {
-            1 => 1.1, // Influenced
-            2 => 1.3, // Fiendish
-            _ => 1.0,
+    /// Factor of the damage it deals: the config one, the forge stacks and the
+    /// Echo Warden (C++ `getAttackMultiplier`).
+    pub fn attack_multiplier(&self) -> f32 {
+        let mut factor = get_monster_type(&self.type_name)
+            .map_or(1.0, |kind| crate::game::rates::monster_rates(&kind).attack as f32);
+        if self.forge_stack > 0 {
+            factor *= 1.35 + f32::from(self.forge_stack - 1) * 0.1;
         }
+        self.echo_warden.map_or(factor, |warden| factor * warden.attack)
     }
 
-    /// Get the defense multiplier from forge classification.
-    /// Influenced: 1.1x, Fiendish: 1.3x, Normal: 1.0x.
-    pub fn get_defense_multiplier(&self) -> f32 {
-        match self.forge_classification {
-            1 => 1.1,
-            2 => 1.3,
-            _ => 1.0,
-        }
+    /// Factor of its armor, defense and mitigation (C++ `getDefenseMultiplier`).
+    pub fn defense_multiplier(&self) -> f32 {
+        get_monster_type(&self.type_name)
+            .map_or(1.0, |kind| crate::game::rates::monster_rates(&kind).defense as f32)
     }
 
     /// Get race ID for bestiary (C++ Monster::getRaceId).
@@ -793,17 +782,16 @@ impl Monster {
         self.can_drop_loot
     }
 
-    /// Clear fiendish/influenced status. C++ Monster::clearFiendishStatus().
-    pub fn clear_fiendish_status(&mut self) {
-        self.forge_classification = 0;
-        self.forge_stack = 0;
-        self.is_forge_monster = false;
-    }
-
     /// Check if this monster can walk on a field of a given damage type.
     /// C++ Monster::canWalkOnFieldType — immune creatures can walk on fields.
     pub fn can_walk_on_field(&self, combat_type: CombatType) -> bool {
-        self.is_immune_to(combat_type)
+        let allowed = get_monster_type(&self.type_name).is_some_and(|kind| match combat_type {
+            CombatType::EnergyDamage => kind.can_walk_on_energy,
+            CombatType::FireDamage => kind.can_walk_on_fire,
+            CombatType::EarthDamage => kind.can_walk_on_poison,
+            _ => true,
+        });
+        allowed || self.is_immune_to(combat_type)
     }
 
     /// Check if monster has a pending melee attack retry.
@@ -820,7 +808,8 @@ impl Monster {
     /// Check if monster is fleeing (below run_health threshold).
     pub fn is_fleeing(&self, current_health: i32) -> bool {
         get_monster_type(&self.type_name).map_or(false, |mt| {
-            let health = self.echo_warden.map_or(1.0, |warden| warden.health);
+            let health = self.echo_warden.map_or(1.0, |warden| warden.health)
+                * crate::game::rates::monster_rates(&mt).health as f32;
             mt.run_health > 0 && current_health <= (mt.run_health as f32 * health).ceil() as i32
         })
     }
@@ -917,63 +906,22 @@ impl Monster {
     pub fn set_hazard_defense_boost(&mut self, value: bool) {
         self.hazard_defense_boost = value;
     }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // Soul Pit (C++ Monster soul pit)
-    // ════════════════════════════════════════════════════════════════════════
-
-    /// Set soul pit state and configure forge stack/icon.
-    /// C++ Monster::setSoulPitStack(stack, isSummon).
-    pub fn set_soul_pit_stack(&mut self, stack: u8, _is_summon: bool) {
-        self.soul_pit = true;
-        self.soul_pit_stack = stack;
-        self.forge_stack = stack as u16;
-        // Boss variant = stack 40
-        let is_boss = stack == 40;
-        if is_boss {
-            // Icon: ReducedHealthExclamation (category=4)
-            // forge_classification can mark this
-        }
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // Configure Forge System (C++ Monster::configureForgeSystem)
-    // ════════════════════════════════════════════════════════════════════════
-
-    /// Initialize forge system for this monster (called on spawn).
-    /// C++ Monster::configureForgeSystem().
-    pub fn configure_forge_system(&mut self) {
-        // Must have forge_classification set and not be a boss/summon
-        if self.forge_classification == 0 || self.is_boss() {
-            return;
-        }
-        match self.forge_classification {
-            2 => {
-                // Fiendish: stack = 15
-                self.forge_stack = 15;
-            }
-            1 => {
-                // Influenced: stack = random 1-5
-                let seed = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .subsec_nanos();
-                self.forge_stack = (seed % 5 + 1) as u16;
-            }
-            _ => {}
-        }
-        self.is_forge_monster = true;
-    }
 }
 
 pub fn get_monster_type(name: &str) -> Option<&'static MonsterType> {
-    MONSTER_TYPES.get().and_then(|registry| {
-        registry.get(&name.to_lowercase()).or_else(|| {
-            registry
-                .values()
-                .find(|monster_type| monster_type.name.eq_ignore_ascii_case(name))
-        })
-    })
+    find_type(name).map(|(_, kind)| kind)
+}
+
+/// A type and its key, looked up by the key or by the name it shows.
+fn find_type(name: &str) -> Option<(String, &'static MonsterType)> {
+    let key = name.to_lowercase();
+    let known = || MONSTER_TYPES.get()?.get(&key);
+    if let Some(kind) = changed_type(&key).or_else(known) {
+        return Some((key, kind));
+    }
+    let types = MONSTER_TYPES.get()?;
+    let (key, kind) = types.iter().find(|(_, kind)| kind.name.eq_ignore_ascii_case(name))?;
+    Some((key.clone(), changed_type(key).unwrap_or(kind)))
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -983,22 +931,6 @@ pub fn get_monster_type(name: &str) -> Option<&'static MonsterType> {
 mod tests {
     use super::*;
     use crate::utils::definitions::Position;
-
-    #[test]
-    fn test_monster_new_defaults_no_type() {
-        // No registered monster type → falls back to defaults (attack_speed=2000)
-        let m = Monster::new(0x40000001, "nonexistent_test_monster".to_string());
-        assert_eq!(m.creature_id, 0x40000001);
-        assert_eq!(m.target_ticks, 2000);
-        assert!(m.is_idle);
-        assert!(!m.is_dead);
-        assert_eq!(m.respawn_time, 60);
-        assert_eq!(m.spawn_radius, 0);
-        assert_eq!(m.despawn_radius, 50);
-        assert_eq!(m.forge_classification, 0);
-        assert!(m.attack_cooldowns.is_empty());
-        assert!(!m.is_forge_monster);
-    }
 
     #[test]
     fn test_target_strategy_weights_pick_default_nearest_when_zero() {
@@ -1083,13 +1015,13 @@ mod tests {
     fn test_get_attack_defense_multipliers() {
         let mut m = Monster::new(0x40000001, "x".to_string());
         // Normal
-        assert!((m.get_attack_multiplier() - 1.0).abs() < 1e-6);
-        assert!((m.get_defense_multiplier() - 1.0).abs() < 1e-6);
+        assert!((m.attack_multiplier() - 1.0).abs() < 1e-6);
+        assert!((m.defense_multiplier() - 1.0).abs() < 1e-6);
+        // Stack 3: 1.35 + 0.1 for each one above the first.
         m.forge_classification = 1;
-        assert!((m.get_attack_multiplier() - 1.1).abs() < 1e-6);
-        assert!((m.get_defense_multiplier() - 1.1).abs() < 1e-6);
-        m.forge_classification = 2;
-        assert!((m.get_attack_multiplier() - 1.3).abs() < 1e-6);
+        m.forge_stack = 3;
+        assert!((m.attack_multiplier() - 1.55).abs() < 1e-6);
+        assert!((m.defense_multiplier() - 1.0).abs() < 1e-6);
     }
 
     #[test]
@@ -1129,33 +1061,6 @@ mod tests {
     }
 
     #[test]
-    fn test_runtime_attack_spell_extends_cooldowns() {
-        let mut m = Monster::new(0x40000001, "x".to_string());
-        let prev = m.attack_cooldowns.len();
-        let spell = MonsterSpell {
-            name: "test".into(),
-            interval_ms: 1000,
-            chance: 100,
-            combat_type: CombatType::Healing,
-            min_damage: 0,
-            max_damage: 0,
-            range: 0,
-            radius: 0,
-            length: 0,
-            spread: 0,
-            target: false,
-            shoot_effect: 0,
-            effect: 0,
-            speed_change: 0,
-            duration_ms: 0,
-            condition: None,
-        };
-        m.add_runtime_attack_spell(spell);
-        assert_eq!(m.attack_cooldowns.len(), prev + 1);
-        assert_eq!(m.runtime_attack_spells.len(), 1);
-    }
-
-    #[test]
     fn test_charm_id_get_set() {
         let mut m = Monster::new(0x40000001, "x".to_string());
         assert_eq!(m.get_charm_id(), 0);
@@ -1171,27 +1076,6 @@ mod tests {
         assert_eq!(m.get_attack_override(), 150);
         m.set_reflect_override(-25);
         assert_eq!(m.get_reflect_override(), -25);
-    }
-
-    #[test]
-    fn test_clear_fiendish_status_resets_all() {
-        let mut m = Monster::new(0x40000001, "x".to_string());
-        m.forge_classification = 2;
-        m.forge_stack = 15;
-        m.is_forge_monster = true;
-        m.clear_fiendish_status();
-        assert_eq!(m.forge_classification, 0);
-        assert_eq!(m.forge_stack, 0);
-        assert!(!m.is_forge_monster);
-    }
-
-    #[test]
-    fn test_set_soul_pit_stack() {
-        let mut m = Monster::new(0x40000001, "x".to_string());
-        m.set_soul_pit_stack(10, false);
-        assert!(m.soul_pit);
-        assert_eq!(m.soul_pit_stack, 10);
-        assert_eq!(m.forge_stack, 10);
     }
 
     #[test]
@@ -1241,87 +1125,14 @@ mod tests {
     }
 
     #[test]
-    fn test_configure_forge_system_skips_classification_zero() {
-        let mut m = Monster::new(0x40000001, "x".to_string());
-        m.configure_forge_system();
-        assert!(!m.is_forge_monster);
-    }
-
-    #[test]
-    fn test_configure_forge_system_fiendish_sets_stack_15() {
-        let mut m = Monster::new(0x40000001, "x".to_string());
-        m.forge_classification = 2;
-        m.configure_forge_system();
-        assert_eq!(m.forge_stack, 15);
-        assert!(m.is_forge_monster);
-    }
-
-    #[test]
     fn test_get_monster_type_returns_none_for_unknown() {
         assert!(get_monster_type("__not_a_real_monster_type__").is_none());
     }
 
     #[test]
-    fn test_monster_spell_helpers() {
-        let mut spell = MonsterSpell {
-            name: "melee".into(),
-            interval_ms: 0,
-            chance: 0,
-            combat_type: CombatType::Healing,
-            min_damage: 0,
-            max_damage: 0,
-            range: 0,
-            radius: 0,
-            length: 0,
-            spread: 0,
-            target: false,
-            shoot_effect: 0,
-            effect: 0,
-            speed_change: 0,
-            duration_ms: 0,
-            condition: None,
-        };
-        assert!(spell.is_melee());
-        assert!(spell.is_healing());
-        assert!(!spell.has_direct_damage());
-        spell.min_damage = 1;
-        assert!(spell.has_direct_damage());
-        // melee spell range: returns 1 by default
-        spell.range = 0;
-        spell.name = "melee".into();
-        assert_eq!(spell.effective_range(), 1);
-    }
-
-    #[test]
-    fn test_monster_spell_offensive_supportive() {
-        let mut s = MonsterSpell {
-            name: "speed".into(),
-            interval_ms: 0,
-            chance: 0,
-            combat_type: CombatType::Healing,
-            min_damage: 0,
-            max_damage: 0,
-            range: 0,
-            radius: 0,
-            length: 0,
-            spread: 0,
-            target: false,
-            shoot_effect: 0,
-            effect: 0,
-            speed_change: 100,
-            duration_ms: 0,
-            condition: None,
-        };
-        assert!(s.is_supportive());
-        // self-speed (target=false) is supportive but not offensive
-        assert!(!s.is_offensive());
-        s.target = true;
-        assert!(s.is_offensive());
-    }
-
-    #[test]
     fn test_attack_speed_ms_no_spells_default() {
         let mt = MonsterType {
+            events: Vec::new(),
             name: "x".into(),
             name_description: "x".into(),
             race: RaceType::Blood,
@@ -1340,7 +1151,13 @@ mod tests {
             can_push_creatures: false,
             is_boss: false,
             is_bosstiary: false,
-            respawn_type: 0,
+            attackable: true,
+            can_walk: true,
+            can_target: true,
+            variant: String::new(),
+            sounds: Default::default(),
+            skull: Skull::None,
+            respawn: RespawnType::default(),
             corpse_id: 0,
             change_target_interval_ms: 0,
             change_target_chance: 0,
@@ -1352,6 +1169,8 @@ mod tests {
             voices: Vec::new(),
             loot: Vec::new(),
             elements: HashMap::new(),
+            damage_immunities: HashSet::new(),
+            condition_immunities: HashSet::new(),
             faction: 0,
             enemy_factions: Vec::new(),
             max_summons: 0,
@@ -1375,6 +1194,7 @@ mod tests {
             bestiary_charm_points: 0,
             crit_chance: 0,
             target_strategy_damage: 0,
+            outfit: Default::default(),
             is_preyable: false,
             is_prey_exclusive: false,
             is_illusionable: false,
@@ -1385,22 +1205,17 @@ mod tests {
             target_prefer_player: false,
             target_prefer_master: false,
             bestiary_race: 0,
+            unlocks: Default::default(),
         };
         assert_eq!(mt.attack_speed_ms(), 2000);
     }
 
     #[test]
-    fn test_monster_type_overrides_set_get() {
-        // Use a unique name to avoid collisions with other test runs
-        let key = "__test_monster_overrides_unique__";
-        with_monster_type_override_mut(key, |o| {
-            o.experience = Some(12345);
-            o.health_max = Some(999);
-        });
-        let exp = with_monster_type_override(key, |o| o.experience).flatten();
-        assert_eq!(exp, Some(12345));
-        let hp = with_monster_type_override(key, |o| o.health_max).flatten();
-        assert_eq!(hp, Some(999));
+    fn a_changed_type_is_what_everyone_reads() {
+        add_monster_type("Changed Rat", |_| ());
+        assert!(change_monster_type("CHANGED rat", |kind| kind.experience = 12345));
+        assert_eq!(get_monster_type("changed rat").map(|kind| kind.experience), Some(12345));
+        assert!(!change_monster_type("no such monster", |_| ()));
     }
 
     // ─── Fase 9n — additional coverage ───
@@ -1499,76 +1314,6 @@ mod tests {
     }
 
     #[test]
-    fn test_runtime_attack_spell_grows_cooldowns_pari_passu() {
-        let mut m = fresh_monster();
-        let len_before = m.attack_cooldowns.len();
-        let spell = MonsterSpell {
-            name: "claw".into(),
-            interval_ms: 0,
-            chance: 0,
-            combat_type: CombatType::PhysicalDamage,
-            min_damage: 0,
-            max_damage: 0,
-            range: 0,
-            radius: 0,
-            length: 0,
-            spread: 0,
-            target: false,
-            shoot_effect: 0,
-            effect: 0,
-            speed_change: 0,
-            duration_ms: 0,
-            condition: None,
-        };
-        m.add_runtime_attack_spell(spell.clone());
-        m.add_runtime_attack_spell(spell);
-        assert_eq!(m.attack_cooldowns.len(), len_before + 2);
-        assert_eq!(m.runtime_attack_spells.len(), 2);
-    }
-
-    #[test]
-    fn test_runtime_defense_spell_grows() {
-        let mut m = fresh_monster();
-        let len_before = m.defense_cooldowns.len();
-        let spell = MonsterSpell {
-            name: "heal".into(),
-            interval_ms: 0,
-            chance: 0,
-            combat_type: CombatType::Healing,
-            min_damage: 0,
-            max_damage: 0,
-            range: 0,
-            radius: 0,
-            length: 0,
-            spread: 0,
-            target: false,
-            shoot_effect: 0,
-            effect: 0,
-            speed_change: 0,
-            duration_ms: 0,
-            condition: None,
-        };
-        m.add_runtime_defense_spell(spell);
-        assert_eq!(m.defense_cooldowns.len(), len_before + 1);
-        assert_eq!(m.runtime_defense_spells.len(), 1);
-    }
-
-    #[test]
-    fn test_get_soul_pit_stack_default_zero() {
-        let m = fresh_monster();
-        assert_eq!(m.get_soul_pit_stack(), 0);
-    }
-
-    #[test]
-    fn test_set_soul_pit_stack_boss_variant_sets_flag_only() {
-        let mut m = fresh_monster();
-        m.set_soul_pit_stack(40, false);
-        assert!(m.soul_pit);
-        assert_eq!(m.soul_pit_stack, 40);
-        assert_eq!(m.forge_stack, 40);
-    }
-
-    #[test]
     fn test_attack_override_default_100() {
         let m = fresh_monster();
         assert_eq!(m.get_attack_override(), 100);
@@ -1591,25 +1336,17 @@ mod tests {
     }
 
     #[test]
-    fn test_clear_fiendish_status_idempotent() {
-        let mut m = fresh_monster();
-        m.clear_fiendish_status();
-        m.clear_fiendish_status();
-        assert_eq!(m.forge_classification, 0);
-    }
-
-    #[test]
     fn test_get_attack_multiplier_normal() {
         let m = fresh_monster();
-        assert!((m.get_attack_multiplier() - 1.0).abs() < 1e-6);
+        assert!((m.attack_multiplier() - 1.0).abs() < 1e-6);
     }
 
     #[test]
     fn test_get_defense_multiplier_unknown_classification() {
         let mut m = fresh_monster();
         m.forge_classification = 99; // unknown
-        assert!((m.get_defense_multiplier() - 1.0).abs() < 1e-6);
-        assert!((m.get_attack_multiplier() - 1.0).abs() < 1e-6);
+        assert!((m.defense_multiplier() - 1.0).abs() < 1e-6);
+        assert!((m.attack_multiplier() - 1.0).abs() < 1e-6);
     }
 
     #[test]
@@ -1723,6 +1460,20 @@ mod tests {
     }
 
     #[test]
+    fn flags_a_monster_does_not_list_keep_the_usual_value() {
+        let lua = mlua::Lua::new();
+        let table = lua
+            .load("return { flags = { hostile = true, canWalkOnFire = false, isBlockable = true } }")
+            .eval()
+            .unwrap();
+        let kind = parse_monster_type("Plain Rat", &table);
+        assert!(kind.can_walk && kind.can_target && kind.attackable && kind.pushable);
+        assert!(kind.is_preyable && kind.is_forge_creature && kind.can_walk_on_energy);
+        assert!(kind.is_blockable && !kind.can_walk_on_fire);
+        assert!(!kind.is_illusionable && !kind.is_boss && !kind.is_health_hidden);
+    }
+
+    #[test]
     fn test_unknown_type_can_walk_on_field_false() {
         let m = fresh_monster();
         assert!(!m.can_walk_on_field(CombatType::FireDamage));
@@ -1761,129 +1512,6 @@ mod tests {
 
     // ─── MonsterSpell helpers ───
 
-    fn empty_spell(name: &str) -> MonsterSpell {
-        MonsterSpell {
-            name: name.into(),
-            interval_ms: 0,
-            chance: 0,
-            combat_type: CombatType::PhysicalDamage,
-            min_damage: 0,
-            max_damage: 0,
-            range: 0,
-            radius: 0,
-            length: 0,
-            spread: 0,
-            target: false,
-            shoot_effect: 0,
-            effect: 0,
-            speed_change: 0,
-            duration_ms: 0,
-            condition: None,
-        }
-    }
-
-    #[test]
-    fn test_monster_spell_is_melee_case_insensitive() {
-        let mut s = empty_spell("MeLeE");
-        assert!(s.is_melee());
-        s.name = "ranged".into();
-        assert!(!s.is_melee());
-    }
-
-    #[test]
-    fn test_monster_spell_is_speed_via_speed_change() {
-        let mut s = empty_spell("custom_buff");
-        assert!(!s.is_speed());
-        s.speed_change = -50;
-        assert!(s.is_speed());
-    }
-
-    #[test]
-    fn test_monster_spell_is_speed_via_name() {
-        let s = empty_spell("speed");
-        assert!(s.is_speed());
-    }
-
-    #[test]
-    fn test_monster_spell_has_direct_damage_via_max() {
-        let mut s = empty_spell("attack");
-        s.max_damage = 10;
-        assert!(s.has_direct_damage());
-    }
-
-    #[test]
-    fn test_monster_spell_offensive_field_names() {
-        for n in ["firefield", "poisonfield", "energyfield"] {
-            let s = empty_spell(n);
-            assert!(s.is_offensive(), "{} expected offensive", n);
-        }
-    }
-
-    #[test]
-    fn test_monster_spell_offensive_with_condition() {
-        let mut s = empty_spell("custom");
-        s.condition = Some(MonsterConditionSpec {
-            condition_type: ConditionType::Poison,
-            total_damage: 100,
-            tick_interval_ms: 1000,
-        });
-        assert!(s.is_offensive());
-    }
-
-    #[test]
-    fn test_monster_spell_supportive_self_speed() {
-        let mut s = empty_spell("speed");
-        s.target = false;
-        assert!(s.is_supportive());
-        assert!(!s.is_offensive());
-    }
-
-    #[test]
-    fn test_monster_spell_supportive_healing() {
-        let mut s = empty_spell("heal");
-        s.combat_type = CombatType::Healing;
-        assert!(s.is_supportive());
-    }
-
-    #[test]
-    fn test_monster_spell_effective_range_explicit_range() {
-        let mut s = empty_spell("ranged");
-        s.range = 7;
-        assert_eq!(s.effective_range(), 7);
-    }
-
-    #[test]
-    fn test_monster_spell_effective_range_falls_back_to_length() {
-        let mut s = empty_spell("beam");
-        s.length = 4;
-        assert_eq!(s.effective_range(), 4);
-    }
-
-    #[test]
-    fn test_monster_spell_effective_range_falls_back_to_radius() {
-        let mut s = empty_spell("aoe");
-        s.radius = 6;
-        assert_eq!(s.effective_range(), 6);
-    }
-
-    #[test]
-    fn test_monster_spell_effective_range_default_one() {
-        let s = empty_spell("misc");
-        assert_eq!(s.effective_range(), 1);
-    }
-
-    #[test]
-    fn test_monster_type_overrides_case_insensitive() {
-        let key_lower = "__case_test_monster_unique_lower__";
-        with_monster_type_override_mut(key_lower, |o| {
-            o.experience = Some(777);
-        });
-        // Lookup with mixed case.
-        let upper = with_monster_type_override(&key_lower.to_uppercase(), |o| o.experience)
-            .flatten();
-        assert_eq!(upper, Some(777));
-    }
-
     #[test]
     fn test_summon_block_clone_preserves_fields() {
         let s = SummonBlock {
@@ -1897,21 +1525,6 @@ mod tests {
         assert_eq!(s2.interval_ms, 1500);
         assert_eq!(s2.chance, 25);
         assert_eq!(s2.max_count, 3);
-    }
-
-    #[test]
-    fn test_loot_entry_clone_independent() {
-        let l = LootEntry {
-            item_id: 3031,
-            count_max: 100,
-            chance: 100000,
-            sub_type: -1,
-        };
-        let l2 = l.clone();
-        assert_eq!(l.item_id, l2.item_id);
-        assert_eq!(l.count_max, l2.count_max);
-        assert_eq!(l.chance, l2.chance);
-        assert_eq!(l.sub_type, l2.sub_type);
     }
 
     #[test]
@@ -1956,184 +1569,6 @@ mod tests {
         assert!(!m.is_boss());
     }
 
-    #[test]
-    fn test_attack_speed_ms_upper_clamp_prevents_runaway_slow_attacks() {
-        // A spell with corrupted interval (e.g. parsed garbage) of 9_999_999
-        // ms must clamp to 10_000 ms instead of letting the monster sit idle.
-        let spell = MonsterSpell {
-            name: "corrupted".into(),
-            interval_ms: 9_999_999,
-            chance: 100,
-            combat_type: CombatType::PhysicalDamage,
-            min_damage: 0,
-            max_damage: 0,
-            range: 0,
-            radius: 0,
-            length: 0,
-            spread: 0,
-            target: false,
-            shoot_effect: 0,
-            effect: 0,
-            speed_change: 0,
-            duration_ms: 0,
-            condition: None,
-        };
-        let mt = MonsterType {
-            name: "x".into(),
-            name_description: "x".into(),
-            race: RaceType::Blood,
-            experience: 0,
-            health: 1,
-            health_max: 1,
-            speed: 0,
-            armor: 0,
-            defense: 0,
-            run_health: 0,
-            light_level: 0,
-            light_color: 0,
-            target_distance: 1,
-            is_hostile: true,
-            can_push_items: false,
-            can_push_creatures: false,
-            is_boss: false,
-            is_bosstiary: false,
-            respawn_type: 0,
-            corpse_id: 0,
-            change_target_interval_ms: 0,
-            change_target_chance: 0,
-            target_strategy: TargetStrategyWeights::default(),
-            attack_spells: vec![spell],
-            defense_spells: Vec::new(),
-            voice_interval_ms: 0,
-            voice_chance: 0,
-            voices: Vec::new(),
-            loot: Vec::new(),
-            elements: HashMap::new(),
-            faction: 0,
-            enemy_factions: Vec::new(),
-            max_summons: 0,
-            race_id: 0,
-            summon_list: Vec::new(),
-            static_attack_chance: 95,
-            reflect_map: HashMap::new(),
-            healing_map: HashMap::new(),
-            mitigation: 0.0,
-            is_summonable: false,
-            is_convinceable: false,
-            pushable: false,
-            mana_cost: 0,
-            can_walk_on_fire: false,
-            can_walk_on_energy: false,
-            can_walk_on_poison: false,
-            bestiary_class: String::new(),
-            bestiary_stars: 0,
-            bestiary_occurrence: 0,
-            bestiary_locations: String::new(),
-            bestiary_charm_points: 0,
-            crit_chance: 0,
-            target_strategy_damage: 0,
-            is_preyable: false,
-            is_prey_exclusive: false,
-            is_illusionable: false,
-            is_health_hidden: false,
-            is_blockable: false,
-            is_forge_creature: false,
-            is_familiar: false,
-            target_prefer_player: false,
-            target_prefer_master: false,
-            bestiary_race: 0,
-        };
-        assert_eq!(mt.attack_speed_ms(), 10_000);
-    }
-
-    #[test]
-    fn test_attack_speed_ms_lower_clamp_still_at_50() {
-        // Sanity: lower bound (50) still works.
-        let spell = MonsterSpell {
-            name: "instant".into(),
-            interval_ms: 0,
-            chance: 100,
-            combat_type: CombatType::PhysicalDamage,
-            min_damage: 0,
-            max_damage: 0,
-            range: 0,
-            radius: 0,
-            length: 0,
-            spread: 0,
-            target: false,
-            shoot_effect: 0,
-            effect: 0,
-            speed_change: 0,
-            duration_ms: 0,
-            condition: None,
-        };
-        let mt = MonsterType {
-            name: "y".into(),
-            name_description: "y".into(),
-            race: RaceType::Blood,
-            experience: 0,
-            health: 1,
-            health_max: 1,
-            speed: 0,
-            armor: 0,
-            defense: 0,
-            run_health: 0,
-            light_level: 0,
-            light_color: 0,
-            target_distance: 1,
-            is_hostile: true,
-            can_push_items: false,
-            can_push_creatures: false,
-            is_boss: false,
-            is_bosstiary: false,
-            respawn_type: 0,
-            corpse_id: 0,
-            change_target_interval_ms: 0,
-            change_target_chance: 0,
-            target_strategy: TargetStrategyWeights::default(),
-            attack_spells: vec![spell],
-            defense_spells: Vec::new(),
-            voice_interval_ms: 0,
-            voice_chance: 0,
-            voices: Vec::new(),
-            loot: Vec::new(),
-            elements: HashMap::new(),
-            faction: 0,
-            enemy_factions: Vec::new(),
-            max_summons: 0,
-            race_id: 0,
-            summon_list: Vec::new(),
-            static_attack_chance: 95,
-            reflect_map: HashMap::new(),
-            healing_map: HashMap::new(),
-            mitigation: 0.0,
-            is_summonable: false,
-            is_convinceable: false,
-            pushable: false,
-            mana_cost: 0,
-            can_walk_on_fire: false,
-            can_walk_on_energy: false,
-            can_walk_on_poison: false,
-            bestiary_class: String::new(),
-            bestiary_stars: 0,
-            bestiary_occurrence: 0,
-            bestiary_locations: String::new(),
-            bestiary_charm_points: 0,
-            crit_chance: 0,
-            target_strategy_damage: 0,
-            is_preyable: false,
-            is_prey_exclusive: false,
-            is_illusionable: false,
-            is_health_hidden: false,
-            is_blockable: false,
-            is_forge_creature: false,
-            is_familiar: false,
-            target_prefer_player: false,
-            target_prefer_master: false,
-            bestiary_race: 0,
-        };
-        assert_eq!(mt.attack_speed_ms(), 50);
-    }
 }
 
 pub fn extract_monster_types(lua: &mlua::Lua) -> HashMap<String, MonsterType> {
@@ -2158,8 +1593,22 @@ fn parse_monster_type(name: &str, table: &mlua::Table) -> MonsterType {
     let strategy = table.get::<mlua::Table>("strategiesTarget").ok();
     let voices = table.get::<mlua::Table>("voices").ok();
     let bestiary = table.get::<mlua::Table>("Bestiary").ok();
+    let bosstiary = table.get::<mlua::Table>("bosstiary").ok();
+    // `get::<bool>` reads a missing key as false, hence the `Option`.
+    let flag = |name: &str, usual: bool| {
+        let value = flags.as_ref().and_then(|flags| flags.get::<Option<bool>>(name).ok());
+        value.flatten().unwrap_or(usual)
+    };
+    let mitigation = [&defenses, &flags]
+        .into_iter()
+        .flatten()
+        .find_map(|table| table.get::<f32>("mitigation").ok());
 
     MonsterType {
+        events: table
+            .get::<mlua::Table>("events")
+            .map(|events| events.sequence_values::<String>().flatten().collect())
+            .unwrap_or_default(),
         name: table
             .get::<String>("name")
             .or_else(|_| table.get::<String>("_name"))
@@ -2202,24 +1651,32 @@ fn parse_monster_type(name: &str, table: &mlua::Table) -> MonsterType {
             .as_ref()
             .and_then(|inner| inner.get::<u8>("targetDistance").ok())
             .unwrap_or(1),
-        is_hostile: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("hostile").ok())
-            .unwrap_or(true),
-        can_push_items: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("canPushItems").ok())
-            .unwrap_or(false),
-        can_push_creatures: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("canPushCreatures").ok())
-            .unwrap_or(false),
-        is_boss: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("rewardBoss").ok())
-            .unwrap_or(false),
-        is_bosstiary: table.get::<mlua::Table>("bosstiary").is_ok(),
-        respawn_type: 0,
+        is_hostile: flag("hostile", true),
+        can_push_items: flag("canPushItems", false),
+        can_push_creatures: flag("canPushCreatures", false),
+        is_boss: flag("rewardBoss", false),
+        is_bosstiary: bosstiary.is_some(),
+        respawn: table.get::<mlua::Table>("respawnType").map_or_else(
+            |_| RespawnType::default(),
+            |respawn| RespawnType {
+                period: respawn.get("period").unwrap_or(0),
+                underground: respawn.get("underground").unwrap_or(false),
+            },
+        ),
+        attackable: flag("attackable", true),
+        can_walk: flag("canWalk", true),
+        can_target: flag("canTarget", true),
+        variant: table.get("variant").unwrap_or_default(),
+        skull: table.get("skull").map_or(Skull::None, |skull| read_skull(&skull)),
+        sounds: table.get::<mlua::Table>("sounds").map_or_else(
+            |_| MonsterSounds::default(),
+            |sounds| MonsterSounds {
+                interval_ms: sounds.get("ticks").unwrap_or(0),
+                chance: sounds.get("chance").unwrap_or(0),
+                ids: sounds.get("ids").unwrap_or_default(),
+                death: sounds.get("death").unwrap_or(0),
+            },
+        ),
         corpse_id: table.get::<u16>("corpse").unwrap_or(0),
         change_target_interval_ms: change_target
             .as_ref()
@@ -2250,8 +1707,8 @@ fn parse_monster_type(name: &str, table: &mlua::Table) -> MonsterType {
                 .and_then(|inner| inner.get::<u8>("random").ok())
                 .unwrap_or(0),
         },
-        attack_spells: parse_spell_list(table.get::<mlua::Table>("attacks").ok()),
-        defense_spells: parse_spell_list(defenses),
+        attack_spells: spells_of(table.get("attacks").ok()),
+        defense_spells: spells_of(defenses),
         voice_interval_ms: voices
             .as_ref()
             .and_then(|inner| inner.get::<u32>("interval").ok())
@@ -2263,6 +1720,8 @@ fn parse_monster_type(name: &str, table: &mlua::Table) -> MonsterType {
         voices: parse_voices(voices),
         loot: parse_loot(table.get::<mlua::Table>("loot").ok()),
         elements: parse_elements(table.get::<mlua::Table>("elements").ok()),
+        damage_immunities: parse_immunities(table, "combat", damage_immunity),
+        condition_immunities: parse_immunities(table, "condition", condition_immunity),
         faction: flags
             .as_ref()
             .and_then(|inner| inner.get::<u8>("faction").ok())
@@ -2279,43 +1738,29 @@ fn parse_monster_type(name: &str, table: &mlua::Table) -> MonsterType {
         race_id: table
             .get::<u16>("raceid")
             .or_else(|_| table.get::<u16>("raceId"))
+            .ok()
+            .or_else(|| bosstiary.as_ref()?.get::<u16>("bossRaceId").ok())
             .unwrap_or(0),
         summon_list: parse_summon_list(table.get::<mlua::Table>("summons").ok()),
         static_attack_chance: flags
             .as_ref()
             .and_then(|inner| inner.get::<u8>("staticAttackChance").ok())
             .unwrap_or(95),
-        reflect_map: HashMap::new(), // populated from abilities in Lua
-        healing_map: HashMap::new(),
-        mitigation: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<f32>("mitigation").ok())
-            .unwrap_or(0.0),
-        is_summonable: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("summonable").ok())
-            .unwrap_or(false),
-        is_convinceable: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("convinceable").ok())
-            .unwrap_or(false),
-        pushable: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("pushable").ok())
-            .unwrap_or(false),
+        reflect_map: {
+            let most = crate::game::rates::max_damage_reflection();
+            let mut reflects = parse_percents(table, "reflects");
+            reflects.values_mut().for_each(|percent| *percent = (*percent).min(most));
+            reflects
+        },
+        healing_map: parse_percents(table, "heals"),
+        mitigation: mitigation.unwrap_or(0.0),
+        is_summonable: flag("summonable", false),
+        is_convinceable: flag("convinceable", false),
+        pushable: flag("pushable", true),
         mana_cost: table.get::<u32>("manaCost").unwrap_or(0),
-        can_walk_on_fire: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("canWalkOnFire").ok())
-            .unwrap_or(false),
-        can_walk_on_energy: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("canWalkOnEnergy").ok())
-            .unwrap_or(false),
-        can_walk_on_poison: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("canWalkOnPoison").ok())
-            .unwrap_or(false),
+        can_walk_on_fire: flag("canWalkOnFire", true),
+        can_walk_on_energy: flag("canWalkOnEnergy", true),
+        can_walk_on_poison: flag("canWalkOnPoison", true),
         // Bestiary data: Lua monster scripts use a nested `Bestiary = { class, Stars, ... }` table.
         // Read the nested table once for all bestiary fields.
         // Fall back to flat field names for legacy compatibility.
@@ -2349,72 +1794,36 @@ fn parse_monster_type(name: &str, table: &mlua::Table) -> MonsterType {
             .as_ref()
             .and_then(|inner| inner.get::<u8>("damage").ok())
             .unwrap_or(0),
-        is_preyable: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("isPreyable").ok())
-            .unwrap_or(true),
-        is_prey_exclusive: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("isPreyExclusive").ok())
-            .unwrap_or(false),
-        is_illusionable: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("illusionable").ok())
-            .unwrap_or(true),
-        is_health_hidden: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("hiddenHealth").ok())
-            .unwrap_or(false),
-        is_blockable: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("isBlockable").ok())
-            .unwrap_or(false),
-        is_forge_creature: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("canSpawnForgeCreature").ok())
-            .unwrap_or(false),
-        is_familiar: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("familiar").ok())
-            .unwrap_or(false),
-        target_prefer_player: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("targetPreferPlayer").ok())
-            .unwrap_or(false),
-        target_prefer_master: flags
-            .as_ref()
-            .and_then(|inner| inner.get::<bool>("targetPreferMaster").ok())
-            .unwrap_or(false),
+        outfit: parse_outfit(table),
+        is_preyable: flag("isPreyable", true),
+        is_prey_exclusive: flag("isPreyExclusive", false),
+        is_illusionable: flag("illusionable", false),
+        is_health_hidden: flag("healthHidden", false),
+        is_blockable: flag("isBlockable", false),
+        is_forge_creature: flag("isForgeCreature", true),
+        is_familiar: flag("familiar", false),
+        target_prefer_player: flag("targetPreferPlayer", false),
+        target_prefer_master: flag("targetPreferMaster", false),
         bestiary_race: bestiary.as_ref()
             .and_then(|b| b.get::<u8>("race").ok())
             .unwrap_or_else(|| {
-                // Default: map bestiary_class to a numeric race code (matches C++ BestiaryType_t).
-                let class = bestiary.as_ref()
-                    .and_then(|b| b.get::<String>("class").ok())
-                    .unwrap_or_default();
-                match class.to_ascii_lowercase().as_str() {
-                    "mammal" => 1,
-                    "reptile" => 2,
-                    "bird" => 3,
-                    "amphibic" => 4,
-                    "fey" => 5,
-                    "dragon" => 6,
-                    "elemental" => 7,
-                    "demon" => 8,
-                    "undead" => 9,
-                    "construct" => 10,
-                    "plant" => 11,
-                    "aquatic" => 12,
-                    "humanoid" => 13,
-                    "magical" => 14,
-                    "slime" => 15,
-                    "vermin" => 16,
-                    "extra dimensional" => 17,
-                    "giant" => 18,
-                    "human" => 19,
-                    _ => 0,
-                }
+                let class = bestiary.as_ref().and_then(|b| b.get::<String>("class").ok());
+                bestiary_race_by_class(&class.unwrap_or_default())
             }),
+        unlocks: {
+            let kills = |key: &str| {
+                bestiary.as_ref().and_then(|b| b.get::<u16>(key).ok()).unwrap_or(0)
+            };
+            BestiaryUnlocks {
+                first: kills("FirstUnlock"),
+                second: kills("SecondUnlock"),
+                to_kill: kills("toKill"),
+                boss: bosstiary
+                    .as_ref()
+                    .and_then(|b| b.get::<u8>("bossRace").ok())
+                    .and_then(BossRarity::from_u8),
+            }
+        },
     }
 }
 
@@ -2432,62 +1841,21 @@ fn parse_race_type(value: Option<&str>) -> RaceType {
     }
 }
 
-fn parse_spell_list(table: Option<mlua::Table>) -> Vec<MonsterSpell> {
-    let Some(table) = table else {
-        return Vec::new();
+fn parse_outfit(table: &mlua::Table) -> Outfit {
+    let Ok(outfit) = table.get::<mlua::Table>("outfit") else {
+        return Outfit::default();
     };
-
-    let mut spells = Vec::new();
-    for entry in table.sequence_values::<mlua::Table>() {
-        let Ok(spell) = entry else { continue };
-        let Ok(name) = spell.get::<String>("name") else {
-            continue;
-        };
-
-        spells.push(MonsterSpell {
-            name,
-            interval_ms: spell.get::<u32>("interval").unwrap_or(2000),
-            chance: spell.get::<u8>("chance").unwrap_or(100),
-            combat_type: parse_combat_type(spell.get::<i64>("type").ok()),
-            min_damage: spell
-                .get::<i32>("minDamage")
-                .or_else(|_| spell.get::<i32>("minCombatValue"))
-                .unwrap_or(0),
-            max_damage: spell
-                .get::<i32>("maxDamage")
-                .or_else(|_| spell.get::<i32>("maxCombatValue"))
-                .unwrap_or(0),
-            range: spell.get::<u8>("range").unwrap_or(0),
-            radius: spell.get::<u8>("radius").unwrap_or(0),
-            length: spell.get::<u8>("length").unwrap_or(0),
-            spread: spell.get::<u8>("spread").unwrap_or(0),
-            target: spell.get::<bool>("target").unwrap_or(true),
-            shoot_effect: spell
-                .get::<u16>("shootEffect")
-                .or_else(|_| spell.get::<u16>("shoot"))
-                .unwrap_or(0),
-            effect: spell.get::<u16>("effect").unwrap_or(0),
-            speed_change: spell.get::<i16>("speedChange").unwrap_or(0),
-            duration_ms: spell.get::<u32>("duration").unwrap_or(0),
-            condition: parse_spell_condition(&spell),
-        });
+    let part = |key| outfit.get::<u8>(key).unwrap_or(0);
+    Outfit {
+        look_type: outfit.get("lookType").unwrap_or(0),
+        look_type_ex: outfit.get("lookTypeEx").unwrap_or(0),
+        look_head: part("lookHead"),
+        look_body: part("lookBody"),
+        look_legs: part("lookLegs"),
+        look_feet: part("lookFeet"),
+        look_addons: part("lookAddons"),
+        ..Outfit::default()
     }
-
-    spells
-}
-
-fn parse_spell_condition(spell: &mlua::Table) -> Option<MonsterConditionSpec> {
-    let condition_table = spell.get::<mlua::Table>("condition").ok()?;
-    let condition_type = condition_table
-        .get::<i64>("type")
-        .ok()
-        .and_then(parse_runtime_condition_type)?;
-
-    Some(MonsterConditionSpec {
-        condition_type,
-        total_damage: condition_table.get::<i32>("totalDamage").unwrap_or(0).abs(),
-        tick_interval_ms: condition_table.get::<u32>("interval").unwrap_or(2000),
-    })
 }
 
 fn parse_loot(table: Option<mlua::Table>) -> Vec<LootEntry> {
@@ -2510,11 +1878,26 @@ fn parse_loot(table: Option<mlua::Table>) -> Vec<LootEntry> {
             continue;
         }
 
+        let charges = get_item_type(item_id).map_or(0, |item| i32::from(item.charges));
         entries.push(LootEntry {
             item_id,
+            count_min: entry.get::<u16>("minCount").unwrap_or(1),
             count_max: entry.get::<u16>("maxCount").unwrap_or(1).max(1),
             chance: entry.get::<u32>("chance").unwrap_or(0),
-            sub_type: entry.get::<i32>("subType").unwrap_or(1),
+            sub_type: entry
+                .get::<i32>("subType")
+                .or_else(|_| entry.get::<i32>("charges"))
+                .unwrap_or(if charges > 1 { charges } else { -1 }),
+            action_id: entry
+                .get::<i32>("aid")
+                .or_else(|_| entry.get::<i32>("actionId"))
+                .unwrap_or(0),
+            text: entry
+                .get::<String>("text")
+                .or_else(|_| entry.get::<String>("description"))
+                .unwrap_or_default(),
+            unique: entry.get::<bool>("unique").unwrap_or(false),
+            children: parse_loot(entry.get::<mlua::Table>("child").ok()),
         });
     }
 
@@ -2529,11 +1912,99 @@ fn parse_elements(table: Option<mlua::Table>) -> HashMap<CombatType, i16> {
     let mut elements = HashMap::new();
     for entry in table.sequence_values::<mlua::Table>() {
         let Ok(element) = entry else { continue };
-        let combat_type = parse_combat_type(element.get::<i64>("type").ok());
+        let combat_type = element.get("type").map_or(CombatType::PhysicalDamage, combat_type);
         elements.insert(combat_type, element.get::<i16>("percent").unwrap_or(0));
     }
 
     elements
+}
+
+/// A skull by its number or its name (C++ `getSkullType`).
+pub fn read_skull(value: &mlua::Value) -> Skull {
+    let name = match value {
+        mlua::Value::Integer(value) => return Skull::from_u8(*value as u8),
+        mlua::Value::Number(value) => return Skull::from_u8(*value as u8),
+        mlua::Value::String(name) => name.to_string_lossy().to_lowercase(),
+        _ => return Skull::None,
+    };
+    const NAMES: [&str; 7] = ["none", "yellow", "green", "white", "red", "black", "orange"];
+    let index = NAMES.iter().position(|known| *known == name);
+    Skull::from_u8(index.unwrap_or(0) as u8)
+}
+
+/// `reflects` and `heals`: the percent of each element.
+fn parse_percents(monster: &mlua::Table, name: &str) -> HashMap<CombatType, i32> {
+    let Ok(table) = monster.get::<mlua::Table>(name) else {
+        return HashMap::new();
+    };
+    let entries = table.sequence_values::<mlua::Table>().flatten();
+    entries
+        .filter_map(|entry| {
+            Some((combat_type(entry.get("type").ok()?), entry.get("percent").ok()?))
+        })
+        .collect()
+}
+
+/// `immunities` of the monster table: the names marked as `combat` or
+/// `condition` (C++ `combatImmunities` and `conditionImmunities`).
+fn parse_immunities<T: Eq + std::hash::Hash>(
+    monster: &mlua::Table,
+    mark: &str,
+    read: fn(&str) -> Option<T>,
+) -> HashSet<T> {
+    let Ok(table) = monster.get::<mlua::Table>("immunities") else {
+        return HashSet::new();
+    };
+    table
+        .sequence_values::<mlua::Table>()
+        .flatten()
+        .filter(|entry| entry.get::<bool>(mark).unwrap_or(false))
+        .filter_map(|entry| {
+            let name = entry.get::<String>("type").ok()?;
+            let immunity = read(&name);
+            if immunity.is_none() {
+                tracing::warn!("Unknown {mark} immunity: {name}");
+            }
+            immunity
+        })
+        .collect()
+}
+
+pub fn damage_immunity(name: &str) -> Option<CombatType> {
+    Some(match name {
+        "physical" => CombatType::PhysicalDamage,
+        "energy" => CombatType::EnergyDamage,
+        "fire" => CombatType::FireDamage,
+        "poison" | "earth" => CombatType::EarthDamage,
+        "drown" => CombatType::DrownDamage,
+        "ice" => CombatType::IceDamage,
+        "holy" => CombatType::HolyDamage,
+        "death" => CombatType::DeathDamage,
+        "lifedrain" => CombatType::LifeDrain,
+        "manadrain" => CombatType::ManaDrain,
+        "agony" => CombatType::AgonyDamage,
+        "neutral" => CombatType::NeutralDamage,
+        _ => return None,
+    })
+}
+
+pub fn condition_immunity(name: &str) -> Option<ConditionType> {
+    Some(match name {
+        "physical" | "bleed" => ConditionType::Bleeding,
+        "energy" => ConditionType::Energy,
+        "fire" => ConditionType::Fire,
+        "poison" | "earth" => ConditionType::Poison,
+        "agony" => ConditionType::Agony,
+        "drown" => ConditionType::Drown,
+        "ice" => ConditionType::Freeze,
+        "holy" => ConditionType::Dazzled,
+        "death" => ConditionType::Cursed,
+        "paralyze" => ConditionType::Paralyze,
+        "outfit" => ConditionType::Outfit,
+        "drunk" => ConditionType::Drunk,
+        "invisible" | "invisibility" => ConditionType::Invisible,
+        _ => return None,
+    })
 }
 
 fn parse_summon_list(table: Option<mlua::Table>) -> Vec<SummonBlock> {
@@ -2551,7 +2022,7 @@ fn parse_summon_list(table: Option<mlua::Table>) -> Vec<SummonBlock> {
             name,
             interval_ms: s.get::<u32>("interval").unwrap_or(2000),
             chance: s.get::<u8>("chance").unwrap_or(100),
-            max_count: s.get::<u8>("max").unwrap_or(1),
+            max_count: s.get::<u8>("count").unwrap_or(1),
         });
     }
     summons
@@ -2586,42 +2057,4 @@ fn parse_voices(table: Option<mlua::Table>) -> Vec<MonsterVoice> {
     }
 
     voices
-}
-
-fn parse_combat_type(value: Option<i64>) -> CombatType {
-    match value.unwrap_or(CombatType::PhysicalDamage as i64) as i32 {
-        0 => CombatType::PhysicalDamage,
-        1 => CombatType::EnergyDamage,
-        2 => CombatType::EarthDamage,
-        3 => CombatType::FireDamage,
-        4 => CombatType::UndefinedDamage,
-        5 => CombatType::LifeDrain,
-        6 => CombatType::ManaDrain,
-        7 => CombatType::Healing,
-        8 => CombatType::DrownDamage,
-        9 => CombatType::IceDamage,
-        10 => CombatType::HolyDamage,
-        11 => CombatType::DeathDamage,
-        12 => CombatType::AgonyDamage,
-        13 => CombatType::NeutralDamage,
-        255 => CombatType::None,
-        _ => CombatType::PhysicalDamage,
-    }
-}
-
-fn parse_runtime_condition_type(value: i64) -> Option<ConditionType> {
-    match value as i32 {
-        x if x == LegacyConditionType::Poison as i32 => Some(ConditionType::Poison),
-        x if x == LegacyConditionType::Fire as i32 => Some(ConditionType::Fire),
-        x if x == LegacyConditionType::Energy as i32 => Some(ConditionType::Energy),
-        x if x == LegacyConditionType::Bleeding as i32 => Some(ConditionType::Bleeding),
-        x if x == LegacyConditionType::Cursed as i32 => Some(ConditionType::Cursed),
-        x if x == LegacyConditionType::Drown as i32 => Some(ConditionType::Drown),
-        x if x == LegacyConditionType::Freezing as i32 => Some(ConditionType::Freeze),
-        x if x == LegacyConditionType::Dazzled as i32 => Some(ConditionType::Dazzled),
-        x if x == LegacyConditionType::Haste as i32 => Some(ConditionType::Haste),
-        x if x == LegacyConditionType::Paralyze as i32 => Some(ConditionType::Paralyze),
-        x if x == LegacyConditionType::Invisible as i32 => Some(ConditionType::Invisible),
-        _ => None,
-    }
 }

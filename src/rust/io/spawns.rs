@@ -16,6 +16,8 @@ pub struct SpawnEntry {
     pub name: String,
     pub position: Position,
     pub spawntime: u32, // seconds
+    /// How likely this one is, when others share its place.
+    pub weight: u32,
 }
 
 /// A spawn area (group of spawn points).
@@ -103,8 +105,9 @@ fn load_spawns(path: &Path, tag: &str) -> Result<Vec<SpawnArea>> {
                     let mut name = String::new();
                     let mut ox = 0i16;
                     let mut oy = 0i16;
-                    let mut oz = 0i8;
-                    let mut spawntime = 60u32;
+                    let default_time = crate::config::get_unsigned("defaultRespawnTime") as u32;
+                    let mut spawntime = default_time;
+                    let mut weight = 1u32;
 
                     for attr in e.attributes().flatten() {
                         let key = std::str::from_utf8(attr.key.as_ref()).unwrap_or("");
@@ -113,8 +116,10 @@ fn load_spawns(path: &Path, tag: &str) -> Result<Vec<SpawnArea>> {
                             "name" => name = val.to_string(),
                             "x" => ox = val.parse().unwrap_or(0),
                             "y" => oy = val.parse().unwrap_or(0),
-                            "z" => oz = val.parse().unwrap_or(0),
-                            "spawntime" => spawntime = val.parse().unwrap_or(60),
+                            "spawntime" => {
+                                spawntime = val.parse().ok().filter(|&time| time > 0).unwrap_or(default_time);
+                            }
+                            "weight" => weight = val.parse().unwrap_or(1),
                             _ => {}
                         }
                     }
@@ -123,12 +128,14 @@ fn load_spawns(path: &Path, tag: &str) -> Result<Vec<SpawnArea>> {
                         let pos = Position::new(
                             (area.center.x as i32 + ox as i32).max(0) as u16,
                             (area.center.y as i32 + oy as i32).max(0) as u16,
-                            (area.center.z as i8 + oz).max(0) as u8,
+                            // The `z` of the entry repeats the floor of the centre.
+                            area.center.z,
                         );
                         area.entries.push(SpawnEntry {
                             name,
                             position: pos,
                             spawntime,
+                            weight,
                         });
                         total_entries += 1;
                     }
@@ -375,21 +382,6 @@ mod tests {
     }
 
     #[test]
-    fn test_load_spawns_negative_z_clamps_to_zero() {
-        // z negativo (centro no chao + offset -1) clampa em 0.
-        let xml = r#"<?xml version="1.0"?>
-<monsters>
-    <monster centerx="100" centery="100" centerz="0" radius="3">
-        <monster name="Rat" x="0" y="0" z="-3" spawntime="60" />
-    </monster>
-</monsters>"#;
-        let path = write_temp_file("neg_z", xml);
-        let areas = load_monster_spawns(&path).unwrap();
-        std::fs::remove_file(&path).ok();
-        assert_eq!(areas[0].entries[0].position.z, 0);
-    }
-
-    #[test]
     fn test_load_spawns_preserves_high_spawntime() {
         let xml = r#"<?xml version="1.0"?>
 <monsters>
@@ -409,7 +401,7 @@ mod tests {
         let entry = SpawnEntry {
             name: "Rat".into(),
             position: Position::new(100, 200, 7),
-            spawntime: 60,
+            spawntime: 60, weight: 1
         };
         let cloned = entry.clone();
         assert_eq!(cloned.name, entry.name);
@@ -461,7 +453,7 @@ mod tests {
         let xml = r#"<?xml version="1.0"?>
 <monsters>
     <monster centerx="100" centery="200" centerz="5" radius="3">
-        <monster name="A" x="10" y="20" z="2" spawntime="60" />
+        <monster name="A" x="10" y="20" z="5" spawntime="60" />
     </monster>
 </monsters>"#;
         let path = write_temp_file("pos_offset", xml);
@@ -469,7 +461,7 @@ mod tests {
         std::fs::remove_file(&path).ok();
         assert_eq!(areas[0].entries[0].position.x, 110);
         assert_eq!(areas[0].entries[0].position.y, 220);
-        assert_eq!(areas[0].entries[0].position.z, 7);
+        assert_eq!(areas[0].entries[0].position.z, 5);
     }
 
     #[test]
@@ -684,7 +676,7 @@ mod tests {
         let e = SpawnEntry {
             name: "Dragon".into(),
             position: Position::new(1000, 2000, 8),
-            spawntime: 900,
+            spawntime: 900, weight: 1
         };
         let s = format!("{:?}", e);
         assert!(s.contains("Dragon"));
@@ -699,7 +691,7 @@ mod tests {
             entries: vec![SpawnEntry {
                 name: "R".into(),
                 position: Position::new(50, 50, 7),
-                spawntime: 60,
+                spawntime: 60, weight: 1
             }],
         };
         let _ = format!("{:?}", a);
@@ -740,7 +732,7 @@ mod tests {
     }
 
     #[test]
-    fn test_load_spawns_only_z_attribute_offset_works() {
+    fn test_load_spawns_ignores_the_floor_of_the_entry() {
         let xml = r#"<?xml version="1.0"?>
 <monsters>
     <monster centerx="100" centery="100" centerz="5" radius="3">
@@ -751,12 +743,12 @@ mod tests {
         let path = write_temp_file("z_offsets", xml);
         let areas = load_monster_spawns(&path).unwrap();
         std::fs::remove_file(&path).ok();
-        assert_eq!(areas[0].entries[0].position.z, 3);
-        assert_eq!(areas[0].entries[1].position.z, 8);
+        assert_eq!(areas[0].entries[0].position.z, 5);
+        assert_eq!(areas[0].entries[1].position.z, 5);
     }
 
     #[test]
-    fn test_load_spawns_spawntime_zero_preserved() {
+    fn a_spawn_without_time_takes_the_one_of_the_configuration() {
         let xml = r#"<?xml version="1.0"?>
 <monsters>
     <monster centerx="100" centery="100" centerz="7" radius="3">
@@ -766,8 +758,7 @@ mod tests {
         let path = write_temp_file("spawntime_zero", xml);
         let areas = load_monster_spawns(&path).unwrap();
         std::fs::remove_file(&path).ok();
-        // spawntime "0" parses to 0, distinct from default 60.
-        assert_eq!(areas[0].entries[0].spawntime, 0);
+        assert_eq!(areas[0].entries[0].spawntime, 60);
     }
 
     #[test]

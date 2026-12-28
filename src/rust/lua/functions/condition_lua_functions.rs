@@ -1,541 +1,428 @@
-//! Lua Condition bindings — Condition() constructor and methods.
+//! `Condition` class of Lua and the condition methods of every creature.
 //!
-//! Maps to C++ `src/lua/functions/creatures/combat/condition_functions.cpp`.
-//! Unified registration: constructor (__call), static methods (setParameter, addDamage, setOutfit).
+//! Maps to C++ `src/lua/functions/creatures/combat/condition_functions.cpp`
+//! and to the condition methods of `creature_functions.cpp`.
 
-use crate::combat::condition::Condition;
-use crate::enums::combat::{ConditionId, ConditionType};
+use crate::enums::combat::ConditionType as LegacyConditionType;
+use crate::game::condition_system::{self, Condition, ConditionType, Effect, SpeedFormula, COMBAT_ID};
+use crate::lua::functions::game_functions::parse_outfit;
+use crate::lua::world_bridge::{with_world, with_world_mut};
+use crate::utils::definitions::{CreatureId, Outfit, Position};
 use mlua::prelude::*;
 
-/// Register Condition Lua constructor and methods.
-/// Creates a callable table: Condition(conditionType, conditionId, ticks)
-/// with static methods setParameter/addDamage/setOutfit used by compat.lua aliases.
-pub fn register_condition(lua: &Lua) -> LuaResult<()> {
-    let condition_meta = lua.create_table()?;
+const PARAM_CASTER_POSITION: u8 = 60;
 
-    // Condition(conditionType, conditionId, ticks) — constructor via __call
-    condition_meta.set(
-        "__call",
-        lua.create_function(
-            |lua,
-             (_self, cond_type, cond_id, ticks): (
-                LuaValue,
-                LuaValue,
-                Option<LuaValue>,
-                Option<i32>,
-            )| {
-                let ct_raw = match cond_type {
-                    LuaValue::Integer(i) => i as u8,
-                    LuaValue::Number(n) => n as u8,
-                    _ => 0,
-                };
-                let ct: ConditionType =
-                    ConditionType::from_u8(ct_raw).unwrap_or(ConditionType::None);
-                let ci_raw = cond_id
-                    .and_then(|v| match v {
-                        LuaValue::Integer(i) => Some(i as i8),
-                        LuaValue::Number(n) => Some(n as i8),
-                        _ => None,
-                    })
-                    .unwrap_or(0);
-                let ci = match ci_raw {
-                    1 => ConditionId::Combat,
-                    _ => ConditionId::Default,
-                };
-                let condition = Condition::new(ct, ci, ticks.unwrap_or(-1));
-                Ok(LuaValue::UserData(lua.create_userdata(condition)?))
-            },
-        )?,
-    )?;
+/// Names of C++ `PlayerIcon`, by value.
+const ICON_NAMES: [&str; 30] = [
+    "Poison",
+    "Burn",
+    "Energy",
+    "Drunk",
+    "ManaShield",
+    "Paralyze",
+    "Haste",
+    "Swords",
+    "Drowning",
+    "Freezing",
+    "Dazzled",
+    "Cursed",
+    "PartyBuff",
+    "RedSwords",
+    "Pigeon",
+    "Bleeding",
+    "LesserHex",
+    "IntenseHex",
+    "GreaterHex",
+    "Rooted",
+    "Feared",
+    "GoshnarTaint1",
+    "GoshnarTaint2",
+    "GoshnarTaint3",
+    "GoshnarTaint4",
+    "GoshnarTaint5",
+    "NewManaShield",
+    "Agony",
+    "Powerless",
+    "MonksVirtueBonus",
+];
 
-    let condition_table = lua.create_table()?;
-
-    // Static method: Condition.setParameter(condition, key, value)
-    // Used by compat alias: setConditionParam = Condition.setParameter
-    // Delegates to the UserData method condition:setParameter(key, value)
-    condition_table.set(
-        "setParameter",
-        lua.create_function(
-            |_, (condition, key, value): (LuaAnyUserData, LuaValue, LuaValue)| {
-                // Call the UserData method directly
-                let mut cond = condition.borrow_mut::<Condition>()?;
-                let k: u8 = match &key {
-                    LuaValue::Integer(v) => *v as u8,
-                    LuaValue::Number(v) => *v as u8,
-                    _ => return Ok(true),
-                };
-                apply_condition_param(&mut cond, k, &value);
-                Ok(true)
-            },
-        )?,
-    )?;
-
-    // Static method: Condition.addDamage(condition, rounds, time, value)
-    // C++ ConditionDamage::addDamage generates N damage rounds
-    condition_table.set(
-        "addDamage",
-        lua.create_function(
-            |_,
-             (condition, rounds, time, value): (
-                LuaAnyUserData,
-                Option<i32>,
-                Option<i32>,
-                Option<i32>,
-            )| {
-                use crate::combat::condition::DamageRound;
-                let mut cond = condition.borrow_mut::<Condition>()?;
-                let n = rounds.unwrap_or(1).max(1);
-                let interval = time.unwrap_or(2000) as u32;
-                let dmg = value.unwrap_or(0);
-                for _ in 0..n {
-                    cond.damage_rounds.push(DamageRound {
-                        interval_ms: interval,
-                        value: dmg,
-                    });
-                }
-                Ok(true)
-            },
-        )?,
-    )?;
-
-    // Static method: Condition.setOutfit(condition, looktype_or_table)
-    condition_table.set(
-        "setOutfit",
-        lua.create_function(|_, (condition, outfit): (LuaAnyUserData, LuaValue)| {
-            let mut cond = condition.borrow_mut::<Condition>()?;
-            match outfit {
-                LuaValue::Integer(looktype) => {
-                    cond.outfit_look_type = looktype as u16;
-                }
-                LuaValue::Number(looktype) => {
-                    cond.outfit_look_type = looktype as u16;
-                }
-                LuaValue::Table(t) => {
-                    if let Ok(lt) = t.get::<u16>("lookType") {
-                        cond.outfit_look_type = lt;
-                    }
-                    if let Ok(ltx) = t.get::<u16>("lookTypeEx") {
-                        cond.outfit_look_type_ex = ltx;
-                    }
-                }
-                _ => {}
-            }
-            Ok(true)
-        })?,
-    )?;
-
-    condition_table.set_metatable(Some(condition_meta));
-    lua.globals().set("Condition", condition_table)?;
-
-    Ok(())
+/// A condition in Lua. One that came from `getCondition` still belongs to that
+/// creature, so `setTicks` changes the running one too.
+#[derive(Clone)]
+pub struct LuaCondition {
+    pub condition: Condition,
+    holder: Option<CreatureId>,
 }
 
-/// Apply a CONDITION_PARAM_* parameter to a Condition.
-/// Maps C++ ConditionParam_t enum values to Condition fields.
-/// Values match C++ creatures_definitions.hpp.
-fn apply_condition_param(cond: &mut Condition, key: u8, value: &LuaValue) {
-    let int_val = || -> i32 {
-        match value {
-            LuaValue::Integer(v) => *v as i32,
-            LuaValue::Number(v) => *v as i32,
-            _ => 0,
-        }
-    };
-    let float_val = || -> f64 {
-        match value {
-            LuaValue::Number(v) => *v,
-            LuaValue::Integer(v) => *v as f64,
-            _ => 0.0,
-        }
-    };
+impl LuaCondition {
+    pub fn new(condition: Condition) -> Self {
+        Self { condition, holder: None }
+    }
 
-    let _ = float_val; // silence unused warning when no float arms remain
-    match key {
-        1 => cond.owner = Some(int_val() as u32),         // CONDITION_PARAM_OWNER
-        2 => cond.ticks = int_val(),                       // CONDITION_PARAM_TICKS
-        8 => cond.delayed = int_val() != 0,                // CONDITION_PARAM_DELAYED
-        9 => cond.speed_delta = int_val(),                 // CONDITION_PARAM_SPEED
-        // Keys 12-16 are SOULGAIN/SOULTICKS/MINVALUE/MAXVALUE/STARTVALUE per C++
-        // creatures_definitions.hpp (NOT formula coefficients — those use
-        // setFormula(). The previous mapping was a copy-paste bug that wrote
-        // ConditionDamage formula values into the wrong fields.)
-        // C++ ConditionDamage::setParam stores `std::abs(value)` for MIN/MAX/START
-        // — we mirror that semantics so negative input from Lua does not produce
-        // negative bounds.
-        12 => cond.soul_gain = int_val().max(0) as u32,    // CONDITION_PARAM_SOULGAIN
-        13 => cond.soul_ticks = int_val().max(0) as u32,   // CONDITION_PARAM_SOULTICKS
-        14 => cond.min_damage = int_val().abs(),           // CONDITION_PARAM_MINVALUE
-        15 => cond.max_damage = int_val().abs(),           // CONDITION_PARAM_MAXVALUE
-        16 => cond.start_damage = int_val().abs(),         // CONDITION_PARAM_STARTVALUE
-        17 => cond.periodic_ticks = int_val().abs(),       // CONDITION_PARAM_TICKINTERVAL
-        35 => cond.periodic_damage = int_val(),            // CONDITION_PARAM_PERIODICDAMAGE
-        44 => cond.is_buff = int_val() != 0,               // CONDITION_PARAM_BUFF_SPELL
-        45 => cond.sub_id = int_val() as u32,              // CONDITION_PARAM_SUBID
-        _ => {
-            // Many params (health/mana gain, light, stats, skills, absorb, etc.)
-            // are stored but not yet processed — log for future implementation
-            tracing::trace!("Condition.setParameter: unhandled key={} value={:?}", key, value);
-        }
+    /// Bring the time and numbers of the running condition, or write ours to it.
+    fn write_back(&self) {
+        let Some(id) = self.holder else {
+            return;
+        };
+        with_world_mut(|world| {
+            let running = world.creatures.get_mut(&id).and_then(|creature| {
+                creature.conditions.iter_mut().find(|active| active.same_key(&self.condition))
+            });
+            if let Some(running) = running {
+                *running = self.condition.clone();
+            }
+        });
+    }
+
+    fn set_parameter(&mut self, key: u8, value: &LuaValue) -> LuaResult<()> {
+        let number = match value {
+            LuaValue::Boolean(value) => i32::from(*value),
+            LuaValue::Integer(value) => *value as i32,
+            LuaValue::Number(value) => *value as i32,
+            LuaValue::Table(position) if key == PARAM_CASTER_POSITION => {
+                if let Effect::Fear { from, .. } = &mut self.condition.effect {
+                    *from = Position::new(position.get("x")?, position.get("y")?, position.get("z")?);
+                }
+                return Ok(());
+            }
+            _ => 0,
+        };
+        self.condition.set_param(key, number);
+        self.write_back();
+        Ok(())
+    }
+
+    fn set_outfit(&mut self, args: &[LuaValue]) -> bool {
+        let Effect::Outfit(outfit) = &mut self.condition.effect else {
+            return false;
+        };
+        *outfit = match args.first() {
+            Some(LuaValue::Table(table)) => parse_outfit(table),
+            _ => {
+                let number = |index: usize| match args.get(index) {
+                    Some(LuaValue::Integer(value)) => *value as u16,
+                    Some(LuaValue::Number(value)) => *value as u16,
+                    _ => 0,
+                };
+                Outfit {
+                    look_type_ex: number(0),
+                    look_type: number(1),
+                    look_head: number(2) as u8,
+                    look_body: number(3) as u8,
+                    look_legs: number(4) as u8,
+                    look_feet: number(5) as u8,
+                    look_addons: number(6) as u8,
+                    look_mount: number(7),
+                    look_mount_head: number(8) as u8,
+                    look_mount_body: number(9) as u8,
+                    look_mount_legs: number(10) as u8,
+                    look_mount_feet: number(11) as u8,
+                }
+            }
+        };
+        true
+    }
+
+    /// The condition as it runs now.
+    fn current(&self) -> Condition {
+        self.holder
+            .and_then(|id| {
+                with_world(|world| {
+                    let creature = world.creatures.get(&id)?;
+                    creature.conditions.iter().find(|c| c.same_key(&self.condition)).cloned()
+                })
+                .flatten()
+            })
+            .unwrap_or_else(|| self.condition.clone())
     }
 }
 
-// ════════════════════════════════════════════════════════════════════════════════
-// Tests — Fase 9u: unit tests Condition Lua bindings
-// ════════════════════════════════════════════════════════════════════════════════
+impl LuaUserData for LuaCondition {
+    fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("getType", |_, this, ()| Ok(this.condition.condition_type.as_legacy() as u8));
+        methods.add_method("getId", |_, this, ()| Ok(this.condition.condition_id));
+        methods.add_method("getSubId", |_, this, ()| Ok(this.condition.sub_id));
+        methods.add_method("getTicks", |_, this, ()| Ok(this.current().ticks_ms()));
+        methods.add_method("getFoodTicks", |_, this, ()| Ok(this.current().ticks_ms().max(0)));
+        methods.add_method("getEndTime", |_, this, ()| {
+            let condition = this.current();
+            Ok(match condition.ticks_ms() {
+                -1 | 0 => 0,
+                ticks => crate::creatures::player::combat_state::now_ms() + i64::from(ticks),
+            })
+        });
+        methods.add_method("getIcons", |_, this, ()| {
+            let icons = this.condition.icons();
+            Ok((0..ICON_NAMES.len())
+                .filter(|bit| icons & (1 << bit) != 0)
+                .map(|bit| ICON_NAMES[bit])
+                .collect::<Vec<_>>())
+        });
+        methods.add_method("isPermanent", |_, this, ()| Ok(this.condition.is_permanent()));
+        methods.add_method("isBuff", |_, this, ()| Ok(this.condition.buff));
+        methods.add_method("clone", |_, this, ()| Ok(Self::new(this.current())));
+        methods.add_method("delete", |_, _, ()| Ok(()));
+
+        methods.add_method_mut("setTicks", |_, this, ticks: i32| {
+            this.condition = this.current();
+            this.condition.set_ticks_ms(ticks);
+            this.write_back();
+            Ok(true)
+        });
+        methods.add_method_mut("setParameter", |_, this, (key, value): (LuaValue, LuaValue)| {
+            this.condition = this.current();
+            // Scripts pass constants that do not exist; those change nothing.
+            this.set_parameter(super::value::number(&key) as u8, &value)?;
+            Ok(true)
+        });
+        methods.add_method_mut(
+            "setFormula",
+            |_, this, (min_a, min_b, max_a, max_b): (f32, f32, f32, f32)| {
+                let Effect::Speed(formula) = &mut this.condition.effect else {
+                    return Ok(None);
+                };
+                *formula = SpeedFormula { min_a, min_b, max_a, max_b };
+                Ok(Some(true))
+            },
+        );
+        methods.add_method_mut(
+            "addDamage",
+            |_, this, (rounds, interval, value): (i32, i32, i32)| {
+                if !matches!(this.condition.effect, Effect::Damage(_)) {
+                    return Ok(None);
+                }
+                Ok(Some(this.condition.add_damage(rounds, interval, value)))
+            },
+        );
+        methods.add_method_mut("setOutfit", |_, this, args: mlua::Variadic<LuaValue>| {
+            Ok(this.set_outfit(&args).then_some(true))
+        });
+    }
+}
+
+/// `Condition(type, conditionId = CONDITIONID_COMBAT, subId = 0, isPersistent = false)`
+fn create(
+    _: &Lua,
+    (_class, kind, id, sub_id, persistent): (
+        LuaValue,
+        Option<u8>,
+        Option<i8>,
+        Option<u32>,
+        Option<bool>,
+    ),
+) -> LuaResult<Option<LuaCondition>> {
+    let Some(kind) = kind.and_then(LegacyConditionType::from_u8).and_then(ConditionType::from_legacy)
+    else {
+        tracing::error!("Condition(): invalid condition type {kind:?}");
+        return Ok(None);
+    };
+    let mut condition = Condition::new(kind, 0)
+        .with_condition_id(id.unwrap_or(COMBAT_ID))
+        .with_sub_id(sub_id.unwrap_or(0));
+    condition.persistent = persistent.unwrap_or(false);
+    Ok(Some(LuaCondition::new(condition)))
+}
+
+pub fn register_condition(lua: &Lua) -> LuaResult<()> {
+    let class = lua.create_table()?;
+    // `Condition.addDamage(condition, ...)`, which compat.lua gives old names to.
+    for name in ["setParameter", "addDamage", "setOutfit", "setFormula"] {
+        class.set(
+            name,
+            lua.create_function(move |_, (condition, args): (LuaAnyUserData, LuaMultiValue)| {
+                condition.call_method::<LuaMultiValue>(name, args)
+            })?,
+        )?;
+    }
+    let meta = lua.create_table()?;
+    meta.set("__call", lua.create_function(create)?)?;
+    class.set_metatable(Some(meta));
+    lua.globals().set("Condition", class)
+}
+
+pub(crate) fn runtime_type(kind: u8) -> Option<ConditionType> {
+    LegacyConditionType::from_u8(kind).and_then(ConditionType::from_legacy)
+}
+
+fn find(id: CreatureId, kind: u8, condition_id: Option<i8>, sub_id: Option<u32>) -> Option<Condition> {
+    let kind = runtime_type(kind)?;
+    let key = Condition::new(kind, 0)
+        .with_condition_id(condition_id.unwrap_or(COMBAT_ID))
+        .with_sub_id(sub_id.unwrap_or(0));
+    with_world(|world| {
+        world.creatures.get(&id)?.conditions.iter().find(|active| active.same_key(&key)).cloned()
+    })
+    .flatten()
+}
+
+/// `getCondition`, `hasCondition`, `addCondition` and `removeCondition`, the
+/// same for every class of creature. `id` tells which creature the object is.
+pub fn add_creature_methods<T, M>(methods: &mut M, id: fn(&T) -> CreatureId)
+where
+    T: 'static,
+    M: LuaUserDataMethods<T>,
+{
+    methods.add_method(
+        "getCondition",
+        move |_, this, (kind, condition_id, sub_id): (u8, Option<i8>, Option<u32>)| {
+            let holder = id(this);
+            Ok(find(holder, kind, condition_id, sub_id)
+                .map(|condition| LuaCondition { condition, holder: Some(holder) }))
+        },
+    );
+    methods.add_method("hasCondition", move |_, this, (kind, sub_id): (u8, Option<u32>)| {
+        let sub_id = sub_id.unwrap_or(0);
+        Ok(runtime_type(kind).is_some_and(|runtime| {
+            with_world(|world| {
+                let suppressed = world
+                    .players
+                    .get(&id(this))
+                    .is_some_and(|player| player.total_abilities.is_condition_suppressed(kind));
+                !suppressed
+                    && world.creatures.get(&id(this)).is_some_and(|creature| {
+                        creature
+                            .conditions
+                            .iter()
+                            .any(|c| c.condition_type == runtime && c.sub_id == sub_id)
+                    })
+            })
+            .unwrap_or(false)
+        }))
+    });
+    methods.add_method("addCondition", move |_, this, condition: Option<LuaAnyUserData>| {
+        let Some(condition) = condition else {
+            return Ok(None);
+        };
+        let condition = condition.borrow::<LuaCondition>()?.condition.clone();
+        Ok(with_world_mut(|world| condition_system::add(world, id(this), condition)))
+    });
+    methods.add_method(
+        "removeCondition",
+        move |_,
+              this,
+              (kind, condition_id, sub_id, _force): (u8, Option<i8>, Option<u32>, Option<bool>)| {
+            let Some(found) = find(id(this), kind, condition_id, sub_id) else {
+                return Ok(None);
+            };
+            with_world_mut(|world| {
+                // Without a sub id every condition of that type and id leaves.
+                condition_system::remove_where(world, id(this), |active| {
+                    active.condition_type == found.condition_type
+                        && active.condition_id == found.condition_id
+                        && (found.sub_id == 0 || active.sub_id == found.sub_id)
+                });
+            });
+            Ok(Some(true))
+        },
+    );
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::lua::environment::create_lua_state;
 
-    #[test]
-    fn condition_constructor_basic_returns_userdata() {
+    fn built(script: &str) -> Condition {
         let lua = create_lua_state().unwrap();
-        let is_ud: bool = lua
-            .load("local c = Condition(1, 0, 1000); return type(c) == 'userdata'")
+        let condition: LuaAnyUserData = lua.load(script).eval().unwrap();
+        let condition = condition.borrow::<LuaCondition>().unwrap().condition.clone();
+        condition
+    }
+
+    #[test]
+    fn the_constructor_takes_type_id_sub_id_and_persistence() {
+        let condition = built("return Condition(CONDITION_FIRE)");
+        assert_eq!(condition.condition_type, ConditionType::Fire);
+        assert_eq!((condition.condition_id, condition.sub_id), (COMBAT_ID, 0));
+        assert_eq!(condition.ticks_remaining, 0);
+
+        let condition = built("return Condition(CONDITION_ATTRIBUTES, CONDITIONID_DEFAULT, 42, true)");
+        assert_eq!((condition.condition_id, condition.sub_id), (-1, 42));
+        assert!(condition.persistent);
+    }
+
+    #[test]
+    fn an_unknown_type_gives_nil() {
+        let lua = create_lua_state().unwrap();
+        let nothing: bool = lua.load("return Condition(0) == nil and Condition(200) == nil").eval().unwrap();
+        assert!(nothing);
+    }
+
+    #[test]
+    fn parameters_take_numbers_booleans_and_positions() {
+        let condition = built(
+            "local c = Condition(CONDITION_POISON)
+             c:setParameter(CONDITION_PARAM_DELAYED, true)
+             c:setParameter(CONDITION_PARAM_TICKS, 5000)
+             c:setParameter(CONDITION_PARAM_BUFF_SPELL, 1)
+             return c",
+        );
+        assert!(condition.buff);
+        assert_eq!(condition.ticks_ms(), 5000);
+        assert!(matches!(&condition.effect, Effect::Damage(damage) if damage.delayed));
+
+        let condition = built(
+            "local c = Condition(CONDITION_FEARED)
+             c:setParameter(60, { x = 100, y = 200, z = 7 })
+             return c",
+        );
+        let from = Position::new(100, 200, 7);
+        assert!(matches!(condition.effect, Effect::Fear { from: at, .. } if at == from));
+    }
+
+    #[test]
+    fn damage_can_be_added_by_the_old_function_names() {
+        let condition = built(
+            "local c = Condition(CONDITION_ENERGY)
+             Condition.addDamage(c, 2, 3000, -25)
+             c:addDamage(1, 3000, -45)
+             return c",
+        );
+        assert_eq!(condition.ticks_ms(), 9000);
+        let Effect::Damage(damage) = &condition.effect else {
+            panic!("not a damage condition");
+        };
+        let values: Vec<i32> = damage.rounds.iter().map(|round| round.value).collect();
+        assert_eq!(values, [-25, -25, -45]);
+    }
+
+    #[test]
+    fn outfits_come_as_a_table_or_as_numbers() {
+        for script in [
+            "local c = Condition(CONDITION_OUTFIT) c:setOutfit({ lookType = 230, lookFeet = 7 }) return c",
+            "local c = Condition(CONDITION_OUTFIT) c:setOutfit(0, 230, 0, 0, 0, 7) return c",
+        ] {
+            let condition = built(script);
+            let Effect::Outfit(outfit) = condition.effect else {
+                panic!("not an outfit condition");
+            };
+            assert_eq!((outfit.look_type, outfit.look_feet), (230, 7));
+        }
+    }
+
+    #[test]
+    fn icons_have_the_names_of_the_enum() {
+        let lua = create_lua_state().unwrap();
+        let names: Vec<String> = lua
+            .load(
+                "local c = Condition(CONDITION_HASTE)
+                 c:setParameter(CONDITION_PARAM_BUFF_SPELL, true)
+                 return c:getIcons()",
+            )
             .eval()
             .unwrap();
-        assert!(is_ud);
+        assert_eq!(names, ["Haste", "PartyBuff"]);
     }
 
     #[test]
-    fn condition_constructor_default_id_and_ticks() {
-        // Apenas conditionType — cond_id default = Default, ticks default = -1
-        let lua = create_lua_state().unwrap();
-        let is_ud: bool = lua
-            .load("local c = Condition(1); return type(c) == 'userdata'")
-            .eval()
-            .unwrap();
-        assert!(is_ud);
-    }
-
-    #[test]
-    fn condition_set_parameter_speed_persists() {
-        // CONDITION_PARAM_SPEED = 9
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1, 0, 1000); Condition.setParameter(c, 9, 250)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.speed_delta, 250);
-    }
-
-    #[test]
-    fn condition_set_parameter_ticks_persists() {
-        // CONDITION_PARAM_TICKS = 2
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 2, 5000)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.ticks, 5000);
-    }
-
-    #[test]
-    fn condition_set_parameter_owner_persists() {
-        // CONDITION_PARAM_OWNER = 1
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 1, 12345)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.owner, Some(12345));
-    }
-
-    #[test]
-    fn condition_set_parameter_subid_persists() {
-        // CONDITION_PARAM_SUBID = 45
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 45, 99)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.sub_id, 99);
-    }
-
-    #[test]
-    fn condition_set_parameter_buff_spell_persists() {
-        // CONDITION_PARAM_BUFF_SPELL = 44
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 44, 1)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert!(cond.is_buff);
-    }
-
-    #[test]
-    fn condition_set_parameter_delayed_persists() {
-        // CONDITION_PARAM_DELAYED = 8
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 8, 1)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert!(cond.delayed);
-    }
-
-    #[test]
-    fn condition_set_parameter_periodic_damage_persists() {
-        // CONDITION_PARAM_PERIODICDAMAGE = 35
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 35, -10)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.periodic_damage, -10);
-    }
-
-    #[test]
-    fn condition_set_parameter_tick_interval_uses_abs() {
-        // CONDITION_PARAM_TICKINTERVAL = 17 — armazena abs(value)
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 17, -2000)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.periodic_ticks, 2000);
-    }
-
-    #[test]
-    fn condition_set_parameter_soulgain_persists() {
-        // Key 12 = CONDITION_PARAM_SOULGAIN — now wired to Condition.soul_gain.
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 12, 5)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.soul_gain, 5);
-        // formula_min_a must NOT be touched — that was the original bug.
-        assert_eq!(cond.formula_min_a, 0.0);
-    }
-
-    #[test]
-    fn condition_set_parameter_soulticks_persists() {
-        // Key 13 = CONDITION_PARAM_SOULTICKS.
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 13, 120000)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.soul_ticks, 120_000);
-    }
-
-    #[test]
-    fn condition_set_parameter_minvalue_persists() {
-        // Key 14 = CONDITION_PARAM_MINVALUE — wired to Condition.min_damage.
-        // C++ ConditionDamage::setParam stores std::abs(value); negatives are normalized.
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 14, -100)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.min_damage, 100);
-        // formula_max_a must NOT be touched — that was the original bug.
-        assert_eq!(cond.formula_max_a, 0.0);
-    }
-
-    #[test]
-    fn condition_set_parameter_maxvalue_persists() {
-        // Key 15 = CONDITION_PARAM_MAXVALUE.
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 15, 300)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.max_damage, 300);
-    }
-
-    #[test]
-    fn condition_set_parameter_startvalue_persists() {
-        // Key 16 = CONDITION_PARAM_STARTVALUE.
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 16, 50)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.start_damage, 50);
-    }
-
-    #[test]
-    fn condition_set_parameter_unknown_key_is_noop() {
-        // Key 999 — nao mapeado, deve apenas trace! sem alterar nada
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1, 0, 100); Condition.setParameter(c, 999, 42)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        // Nada do que conhecemos foi alterado
-        assert_eq!(cond.ticks, 100);
-        assert_eq!(cond.speed_delta, 0);
-    }
-
-    #[test]
-    fn condition_add_damage_creates_rounds() {
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.addDamage(c, 5, 1500, -10)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.damage_rounds.len(), 5);
-        assert_eq!(cond.damage_rounds[0].interval_ms, 1500);
-        assert_eq!(cond.damage_rounds[0].value, -10);
-    }
-
-    #[test]
-    fn condition_add_damage_default_args() {
-        // rounds=nil -> 1, time=nil -> 2000, value=nil -> 0
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.addDamage(c)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.damage_rounds.len(), 1);
-        assert_eq!(cond.damage_rounds[0].interval_ms, 2000);
-        assert_eq!(cond.damage_rounds[0].value, 0);
-    }
-
-    #[test]
-    fn condition_add_damage_min_one_round() {
-        // rounds=0 ou negativo deve ser clamped para 1
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.addDamage(c, 0, 1000, -5)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.damage_rounds.len(), 1);
-    }
-
-    #[test]
-    fn condition_set_outfit_with_int_looktype() {
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setOutfit(c, 130)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.outfit_look_type, 130);
-    }
-
-    #[test]
-    fn condition_set_outfit_with_table() {
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setOutfit(c, {lookType=200, lookTypeEx=42})")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.outfit_look_type, 200);
-        assert_eq!(cond.outfit_look_type_ex, 42);
-    }
-
-    #[test]
-    fn condition_set_outfit_with_partial_table() {
-        // Apenas lookType, sem lookTypeEx
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setOutfit(c, {lookType=300})")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.outfit_look_type, 300);
-        assert_eq!(cond.outfit_look_type_ex, 0);
-    }
-
-    #[test]
-    fn condition_set_outfit_unsupported_value_is_noop() {
-        // String — sem efeito (nem int, nem table)
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setOutfit(c, 'invalid')")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.outfit_look_type, 0);
-        assert_eq!(cond.outfit_look_type_ex, 0);
-    }
-
-    #[test]
-    fn condition_global_table_exists_and_callable() {
-        // Garante que o constructor + métodos foram registrados como globais.
-        let lua = create_lua_state().unwrap();
-        let typ: String = lua
-            .load("return type(Condition)")
-            .eval()
-            .unwrap();
-        assert_eq!(typ, "table");
-        let has_set_param: bool = lua
-            .load("return type(Condition.setParameter) == 'function'")
-            .eval()
-            .unwrap();
-        assert!(has_set_param);
-    }
-
-    #[test]
-    fn condition_set_parameter_speed_negative_value() {
-        // Velocidade negativa (paralisia) — i32 com sinal
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1); Condition.setParameter(c, 9, -100)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.speed_delta, -100);
-    }
-
-    #[test]
-    fn condition_constructor_with_negative_ticks_means_infinite() {
-        // ticks = -1 (default) significa permanente
-        let lua = create_lua_state().unwrap();
-        lua.load("c = Condition(1, 0, -1)")
-            .exec()
-            .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        assert_eq!(cond.ticks, -1);
-    }
-
-    #[test]
-    fn condition_sub_id_roundtrips_to_runtime_via_to_runtime_condition() {
-        // SUBID = 45 deve preencher Condition.sub_id e a runtime conversion
-        // tem que carregar o valor para `condition_system::Condition.sub_id`.
-        let lua = create_lua_state().unwrap();
-        lua.load(
-            "c = Condition(1, 1, 1000); \
-             Condition.setParameter(c, 45, 777); \
-             Condition.setParameter(c, 14, -25); \
-             Condition.setParameter(c, 35, -50); \
-             Condition.setParameter(c, 17, 1000)",
-        )
-        .exec()
-        .unwrap();
-        let cond_ud: LuaAnyUserData = lua.globals().get("c").unwrap();
-        let cond = cond_ud.borrow::<Condition>().unwrap();
-        // Lua-side persistence
-        assert_eq!(cond.sub_id, 777);
-        assert_eq!(cond.min_damage, 25);
-        // Runtime conversion carries sub_id and min_value.
-        let runtime = cond
-            .to_runtime_condition()
-            .expect("poison should convert to runtime");
-        assert_eq!(runtime.sub_id, 777);
-        assert_eq!(runtime.min_value, 25);
+    fn a_clone_is_apart_from_the_original() {
+        let condition = built(
+            "local c = Condition(CONDITION_HASTE)
+             c:setTicks(1000)
+             local other = c:clone()
+             other:setTicks(9000)
+             return c",
+        );
+        assert_eq!(condition.ticks_ms(), 1000);
     }
 }

@@ -9,7 +9,6 @@ pub mod map_serialize;
 pub mod otbm;
 pub mod spawns;
 pub mod text;
-pub mod weekly_tasks;
 pub mod xml;
 
 pub use appearances::load_appearances;

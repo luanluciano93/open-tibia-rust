@@ -222,15 +222,48 @@ pub fn get_integer(key: &str) -> i64 {
     .unwrap_or_default()
 }
 
+/// Decimal key by its `config.lua` name. Unknown keys read as `0.0`.
+pub fn get_float(key: &str) -> f64 {
+    read_key(key, ServerConfig::get_number, |value| match value {
+        ConfigValue::Float(value) => Some(value),
+        ConfigValue::Integer(value) => Some(value as f64),
+        _ => None,
+    })
+    .unwrap_or_default()
+}
+
 /// Same as [`get_integer`] for durations and counts: negatives read as `0`.
 pub fn get_unsigned(key: &str) -> u64 {
     get_integer(key).max(0) as u64
+}
+
+/// Text key by its `config.lua` name. Unknown keys read as empty.
+pub fn get_string(key: &str) -> String {
+    let from_config = |config: &ServerConfig, key: &str| config.get_string(key).map(str::to_owned);
+    read_key(key, from_config, |value| match value {
+        ConfigValue::String(value) => Some(value),
+        _ => None,
+    })
+    .unwrap_or_default()
 }
 
 /// World this process serves: `worldId`, the key of every per-world row in the
 /// database. World 1 when the key is missing or invalid.
 pub fn world_id() -> u32 {
     u32::try_from(get_integer("worldId")).unwrap_or(1).max(1)
+}
+
+/// The file the server started with (`--config`).
+static PATH: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+pub fn set_path(path: &Path) {
+    // Only the start of the server calls this.
+    let _ = PATH.set(path.to_path_buf());
+}
+
+/// Read again the file the server started with.
+pub fn reload() -> Result<ServerConfig> {
+    reload_config(PATH.get().map_or(Path::new("config.lua"), |path| path))
 }
 
 pub fn reload_config(path: &Path) -> Result<ServerConfig> {

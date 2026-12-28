@@ -153,6 +153,7 @@ fn render(m: &Arc<ServerMetrics>) -> String {
     hist_summary(&mut out, "otr_incoming", "process_incoming duration",
                  &m.incoming_hist);
 
+    crate::lua::functions::metrics_functions::render(&mut out);
     out
 }
 

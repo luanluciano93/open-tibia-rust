@@ -178,27 +178,10 @@ impl Player {
             .collect()
     }
 
-    /// Magic level bonus the stance gives to one damage type
-    /// (tail of C++ `getSpecializedMagicLevel`).
-    pub fn stance_magic_level_bonus(&self, combat_type: CombatType) -> i32 {
-        match (self.stance, combat_type) {
-            (Stance::DivineDefiance, CombatType::HolyDamage | CombatType::Healing) => {
-                let distance = self.skills.get(4).map(|s| i32::from(s.level)).unwrap_or(0)
-                    + self.get_equipment_skill_bonus(4);
-                (f64::from(distance) * 0.075) as i32
-            }
-            (Stance::ElementalSynthesis, CombatType::IceDamage | CombatType::EarthDamage) => {
-                (f64::from(self.magic_level) * 0.10) as i32
-            }
-            _ => 0,
-        }
-    }
-
     /// Elemental stance on an aggressive player spell (C++ `applyElementalStance`):
     /// turns this spell into the pending element, boosts fire under Master of
-    /// Flames and arms the conversion of the next spell.
-    ///
-    /// The critical bonuses of Thunder and Decay wait for spell criticals.
+    /// Flames and arms the conversion of the next spell. The critical bonuses
+    /// of the others come from [`Self::elemental_stance_critical`].
     pub fn apply_elemental_stance(&mut self, combat_type: CombatType) -> (CombatType, f64) {
         let Some(element) = self.elemental_stance.element() else {
             return (combat_type, 1.0);
@@ -222,17 +205,34 @@ impl Player {
 
         let mut multiplier = 1.0;
         if self.elemental_stance == Stance::MasterOfFlames && combat_type == element {
-            // "Lord of Destruction" reuses the old Drain Body perk stage.
-            let stage = self.wheel.get_revelation_perk(
-                crate::creatures::player::wheel::WheelRevelationPerk::DrainBody as usize,
-            );
-            multiplier = 1.04 + [0.0, 0.02, 0.03, 0.04][usize::from(stage.min(3))];
+            multiplier = 1.04 + [0.0, 0.02, 0.03, 0.04][self.lord_of_destruction()];
         }
 
         if !converted && combat_type == element {
             self.pending_element_conversion = Some(element);
         }
         (combat_type, multiplier)
+    }
+
+    /// Critical chance and damage, in hundredths of a percent, of Thunder and
+    /// Decay on a spell of their element.
+    pub fn elemental_stance_critical(&self, element: CombatType) -> (i32, i32) {
+        let stage = self.lord_of_destruction();
+        match (self.elemental_stance, element) {
+            (Stance::MasterOfThunder, CombatType::EnergyDamage) => {
+                (400 + [0, 200, 300, 400][stage], 0)
+            }
+            (Stance::MasterOfDecay, CombatType::DeathDamage) => {
+                (0, 3000 + [0, 1500, 2250, 3000][stage])
+            }
+            _ => (0, 0),
+        }
+    }
+
+    /// Stage of "Lord of Destruction", which reuses the old Drain Body perk.
+    fn lord_of_destruction(&self) -> usize {
+        use crate::creatures::player::wheel::WheelRevelationPerk;
+        usize::from(self.wheel.stage(WheelRevelationPerk::DrainBody).min(3))
     }
 }
 
@@ -304,17 +304,17 @@ mod tests {
     }
 
     #[test]
-    fn stance_magic_level_bonuses() {
+    fn element_magic_leveles() {
         let mut druid = player(VocationType::Druid);
         druid.magic_level = 105;
         druid.set_stance(Stance::ElementalSynthesis);
-        assert_eq!(druid.stance_magic_level_bonus(CombatType::IceDamage), 10);
-        assert_eq!(druid.stance_magic_level_bonus(CombatType::FireDamage), 0);
+        assert_eq!(druid.element_magic_level(CombatType::IceDamage), 10);
+        assert_eq!(druid.element_magic_level(CombatType::FireDamage), 0);
 
         let mut paladin = player(VocationType::Paladin);
         paladin.skills[4].level = 120;
         paladin.set_stance(Stance::DivineDefiance);
-        assert_eq!(paladin.stance_magic_level_bonus(CombatType::Healing), 9);
-        assert_eq!(paladin.stance_magic_level_bonus(CombatType::DeathDamage), 0);
+        assert_eq!(paladin.element_magic_level(CombatType::Healing), 9);
+        assert_eq!(paladin.element_magic_level(CombatType::DeathDamage), 0);
     }
 }

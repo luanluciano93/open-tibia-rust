@@ -114,6 +114,24 @@ pub struct WheelSpellBonus {
     pub mana_leech: i32,
 }
 
+impl WheelSpellBonus {
+    /// One of the values. The decreases are positive.
+    pub fn boost(&self, boost: WheelSpellBoostType) -> i32 {
+        match boost {
+            WheelSpellBoostType::Cooldown => self.cooldown,
+            WheelSpellBoostType::ManaCost => self.mana_cost,
+            WheelSpellBoostType::SecondaryGroupCooldown => self.secondary_group_cooldown,
+            WheelSpellBoostType::CriticalChance => self.critical_chance,
+            WheelSpellBoostType::CriticalDamage => self.critical_damage.round() as i32,
+            WheelSpellBoostType::Damage => self.damage.round() as i32,
+            WheelSpellBoostType::DamageReduction => self.damage_reduction,
+            WheelSpellBoostType::Heal => self.heal.round() as i32,
+            WheelSpellBoostType::LifeLeech => self.life_leech,
+            WheelSpellBoostType::ManaLeech => self.mana_leech,
+        }
+    }
+}
+
 /// Wheel gem affinity (C++ WheelGemAffinity_t).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -580,9 +598,10 @@ impl WheelGemUtils {
             M::VocationManaFireResistance
             | M::VocationManaEnergyResistance
             | M::VocationManaEarthResistance
-            | M::VocationManaIceResistance => (50, 150, 300, 300, 100),
+            // The monk is missing from these in C++.
+            | M::VocationManaIceResistance => (50, 150, 300, 300, 0),
             M::VocationMana => (100, 300, 600, 600, 200),
-            M::VocationMixed => (50, 100, 150, 150, 100),
+            M::VocationMixed => (50, 100, 150, 150, 0),
             // C++ has Vocation_Capacity in the mana map without Monk; preserved.
             M::VocationCapacity => (50, 150, 300, 300, 0),
             _ => return 0,
@@ -636,8 +655,6 @@ pub struct PlayerWheel {
     pub monk_quest: bool,
     /// Extra points from hunting task shop.
     pub extra_points_hunting: u16,
-    /// Points per level (default 1).
-    pub points_per_level: u16,
 
     // ── Accumulated stats (computed from slots + gems) ──
     /// Stats bonuses: [Health, Mana, Capacity, Mitigation, Melee, Distance, Magic,
@@ -686,11 +703,20 @@ pub struct PlayerWheel {
     /// Grade per supreme modifier id (0..=93). Same encoding.
     pub supreme_grades: [u8; WHEEL_SUPREME_GRADES_LEN],
 
-    // ── Gift of Life cooldown ──
-    pub gift_of_life_cooldown: i64,
+    /// Modifiers at the top grade: each one is a point more.
+    pub mods_max_grade: u16,
+    /// Lower case names of the spells on the wheel and their grades.
+    pub(super) selected_spells: std::collections::HashMap<String, u8>,
 
-    // ── Mitigation multiplier from gems ──
-    pub mitigation_multiplier: f64,
+    // ── Gift of Life cooldown ──
+    /// Seconds left; it only runs while the player is online.
+    pub gift_of_life_cooldown: i64,
+    /// The major stats changed and the client was not told yet.
+    pub pending_client_update: bool,
+    pub last_client_update: i64,
+    /// Gems and points were read from the database; without it nothing may be
+    /// written back.
+    pub loaded: bool,
 
     // ── Momentum bonus ──
     pub momentum: f64,
@@ -709,7 +735,6 @@ impl Default for PlayerWheel {
             scrolls: Vec::new(),
             monk_quest: false,
             extra_points_hunting: 0,
-            points_per_level: 1,
             stats: [0; WHEEL_STAT_COUNT],
             major_stats: [0; WHEEL_MAJOR_COUNT],
             resistance: [0; COMBAT_COUNT],
@@ -724,8 +749,12 @@ impl Default for PlayerWheel {
             vessel_resonances: [0; 4],
             basic_grades: [0; WHEEL_BASIC_GRADES_LEN],
             supreme_grades: [0; WHEEL_SUPREME_GRADES_LEN],
+            mods_max_grade: 0,
+            selected_spells: std::collections::HashMap::new(),
             gift_of_life_cooldown: 0,
-            mitigation_multiplier: 0.0,
+            pending_client_update: false,
+            last_client_update: 0,
+            loaded: false,
             momentum: 0.0,
             creatures_nearby: 0,
             raw_data: Vec::new(),
@@ -734,65 +763,6 @@ impl Default for PlayerWheel {
 }
 
 impl PlayerWheel {
-    /// Recalculate all stat bonuses from slot_points, revelation perks, and gems.
-    /// C++ PlayerWheel::prepareStageSystem.
-    pub fn recalculate(&mut self, vocation_id: u8) {
-        self.reset_bonus_data();
-        // Phase 1: Apply slot point bonuses
-        for slot_idx in 1..WHEEL_SLOT_COUNT {
-            let pts = self.slot_points[slot_idx];
-            if pts == 0 { continue; }
-            self.apply_slot_bonus(slot_idx as u8, pts, vocation_id);
-        }
-        // Phase 2: Apply revelation perks (spell modifications)
-        self.apply_revelation_perks(vocation_id);
-        // Phase 3: Apply gem bonuses (stats + mitigation multiplier)
-        // C++ PlayerWheel::processActiveGems.
-        self.process_active_gems(vocation_id);
-    }
-
-    fn apply_slot_bonus(&mut self, slot: u8, points: u16, vocation_id: u8) {
-        let pts = points as i32;
-        // C++ wheel slot mapping (simplified):
-        // Quadrant 1 (green): health + melee (knight/paladin)
-        // Quadrant 2 (red): mana + magic (sorcerer/druid)
-        // Quadrant 3 (blue): capacity + distance
-        // Quadrant 4 (purple): mitigation + healing
-        match slot {
-            // Green quadrant: slots 1-9
-            1..=9 => {
-                self.add_stat(WheelStat::Health, pts * 3);
-                if vocation_id == 4 || vocation_id == 8 { // Knight/Elite Knight
-                    self.add_stat(WheelStat::Melee, pts / 10);
-                }
-            }
-            // Red quadrant: slots 10-18
-            10..=18 => {
-                self.add_stat(WheelStat::Mana, pts * 3);
-                if vocation_id == 1 || vocation_id == 5 { // Sorcerer/Master Sorcerer
-                    self.add_stat(WheelStat::Magic, pts / 10);
-                }
-                if vocation_id == 2 || vocation_id == 6 { // Druid/Elder Druid
-                    self.add_stat(WheelStat::Healing, pts / 10);
-                }
-            }
-            // Blue quadrant: slots 19-27
-            19..=27 => {
-                self.add_stat(WheelStat::Capacity, pts * 5);
-                if vocation_id == 3 || vocation_id == 7 { // Paladin/Royal Paladin
-                    self.add_stat(WheelStat::Distance, pts / 10);
-                }
-            }
-            // Purple quadrant: slots 28-36
-            28..=36 => {
-                // C++ MITIGATION_INCREASE: 0.075% per point, in hundredths.
-                self.add_stat(WheelStat::Mitigation, pts * 15 / 2);
-                self.add_stat(WheelStat::Healing, pts / 15);
-            }
-            _ => {}
-        }
-    }
-
     // ═══════════════════════════════════════════════════════════════
     // Stat getters
     // ═══════════════════════════════════════════════════════════════
@@ -840,21 +810,9 @@ impl PlayerWheel {
     /// Get spell bonus for a specific spell and boost type.
     /// C++ PlayerWheel::getSpellBonus
     pub fn get_spell_bonus(&self, spell_name: &str, boost: WheelSpellBoostType) -> i32 {
-        let Some(bonus) = self.spell_bonuses.get(spell_name) else {
-            return 0;
-        };
-        match boost {
-            WheelSpellBoostType::Cooldown => bonus.cooldown,
-            WheelSpellBoostType::ManaCost => bonus.mana_cost,
-            WheelSpellBoostType::SecondaryGroupCooldown => bonus.secondary_group_cooldown,
-            WheelSpellBoostType::CriticalChance => bonus.critical_chance,
-            WheelSpellBoostType::CriticalDamage => bonus.critical_damage.round() as i32,
-            WheelSpellBoostType::Damage => bonus.damage.round() as i32,
-            WheelSpellBoostType::DamageReduction => bonus.damage_reduction,
-            WheelSpellBoostType::Heal => bonus.heal.round() as i32,
-            WheelSpellBoostType::LifeLeech => bonus.life_leech,
-            WheelSpellBoostType::ManaLeech => bonus.mana_leech,
-        }
+        self.spell_bonuses
+            .get(&spell_name.to_lowercase())
+            .map_or(0, |bonus| bonus.boost(boost))
     }
 
     /// Add a spell bonus.
@@ -876,53 +834,6 @@ impl PlayerWheel {
         entry.area |= bonus.area;
         entry.additional_target += bonus.additional_target;
         entry.duration += bonus.duration;
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // Mitigation calculation
-    // ═══════════════════════════════════════════════════════════════
-
-    /// Calculate mitigation using the full C++ formula.
-    /// Uses shield skill, defense value, vocation factors, and wheel bonuses.
-    pub fn calculate_mitigation(
-        &self,
-        shield_skill: u16,
-        defense_value: u16,
-        vocation_mitigation_factor: f64,
-        vocation_primary_shield: f64,
-        vocation_secondary_shield: f64,
-        has_shield: bool,
-        has_two_hand: bool,
-        has_distance_weapon: bool,
-        has_quiver: bool,
-    ) -> f64 {
-        let shield_factor = if has_shield {
-            vocation_primary_shield
-        } else if has_two_hand {
-            vocation_secondary_shield
-        } else {
-            1.0
-        };
-
-        // C++ checks: if hasDistanceWeapon && !hasQuiver → 2.0 (penalty), else 1.0
-        let distance_factor = if has_distance_weapon && !has_quiver {
-            2.0
-        } else {
-            1.0
-        };
-
-        let base_mitigation = ((shield_skill as f64 * vocation_mitigation_factor
-            + shield_factor * defense_value as f64)
-            / 100.0)
-            * distance_factor;
-
-        // Round to 2 decimal places (C++ ceil * 100 / 100)
-        let rounded = (base_mitigation * 100.0).ceil() / 100.0;
-
-        // Apply wheel mitigation multiplier from gems
-        let with_wheel = rounded + (rounded * self.mitigation_multiplier / 100.0);
-
-        with_wheel
     }
 
     /// Adjust damage based on wheel resistance and avatar skill.
@@ -975,29 +886,30 @@ impl PlayerWheel {
         }
     }
 
-    /// Get Gift of Life cooldown in ms based on stage.
-    pub fn get_gift_of_life_cooldown_ms(&self) -> i64 {
+    /// Whole cooldown, in seconds. C++ `getGiftOfLifeTotalCooldown`.
+    pub fn gift_of_life_total_cooldown(&self) -> u32 {
         match self.revelation_perks[0] {
-            1 => 30 * 60 * 1000, // 30 min
-            2 => 20 * 60 * 1000, // 20 min
-            3 => 10 * 60 * 1000, // 10 min
+            1 => 30 * 60 * 60,
+            2 => 20 * 60 * 60,
+            3 => 10 * 60 * 60,
             _ => 0,
         }
     }
 
-    /// Check if Gift of Life is available (not on cooldown and has stage).
-    pub fn has_gift_of_life(&self, current_time: i64) -> bool {
-        self.revelation_perks[0] > 0 && current_time >= self.gift_of_life_cooldown
+    /// Whether Gift of Life can save the player now.
+    pub fn has_gift_of_life(&self, _now_ms: i64) -> bool {
+        self.revelation_perks[0] > 0 && self.gift_of_life_cooldown <= 0
     }
 
-    /// Trigger Gift of Life. Returns heal amount (% of max health).
-    pub fn trigger_gift_of_life(&mut self, max_health: i32, current_time: i64) -> i32 {
-        let heal_pct = self.get_gift_of_life_value();
-        if heal_pct == 0 {
+    /// Start the cooldown; returns the health to give back.
+    pub fn trigger_gift_of_life(&mut self, max_health: i32, now_ms: i64) -> i32 {
+        let percent = self.get_gift_of_life_value();
+        if percent == 0 {
             return 0;
         }
-        self.gift_of_life_cooldown = current_time + self.get_gift_of_life_cooldown_ms();
-        (max_health as f64 * heal_pct as f64 / 100.0) as i32
+        self.gift_of_life_cooldown = i64::from(self.gift_of_life_total_cooldown());
+        self.set_on_think_timer(WheelOnThink::GiftOfLife as usize, now_ms + 1000);
+        (i64::from(max_health) * i64::from(percent) / 100) as i32
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -1024,59 +936,19 @@ impl PlayerWheel {
     // IO: Serialization / Deserialization (C++ IOWheel)
     // ═══════════════════════════════════════════════════════════════
 
-    /// Serialize slot points to a byte vector for DB storage.
-    /// Format: [slot_id: u8, points: u16] pairs packed sequentially.
-    /// After slots, an optional gem-grades extension may follow with sentinel
-    /// `0xFE` as the slot byte: `[0xFE, version u8, basic_count u8,
-    /// (idx u8, grade u8) * basic_count, supreme_count u8,
-    /// (idx u8, grade u8) * supreme_count]`. Sentinel value is outside the
-    /// valid slot range (1..36) so legacy loaders ignore it gracefully.
-    /// Maps to C++ PlayerWheel::saveDBPlayerSlotPointsOnLogout()
-    /// + PlayerWheel::saveKVModGrades() (gem grades go to KV in C++; we
-    /// pack them in the same blob since our KV is process-global).
+    /// The `player_wheeldata.slot` blob: `[slot u8, points u16]` for each slot.
+    /// The grades of the gem modifiers are in the KV store, see `wheel_gems.rs`.
     pub fn save_slot_points(&self) -> Vec<u8> {
         let mut data = Vec::with_capacity((WHEEL_SLOT_COUNT - 1) * 3);
         for slot in 1..WHEEL_SLOT_COUNT {
             data.push(slot as u8);
             data.extend_from_slice(&self.slot_points[slot].to_le_bytes());
         }
-        // Append gem-grades extension only if any grade is non-zero (keeps
-        // round-trip empty for default wheels).
-        let basic_nonzero: Vec<(u8, u8)> = self
-            .basic_grades
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &g)| if g > 0 { Some((i as u8, g)) } else { None })
-            .collect();
-        let supreme_nonzero: Vec<(u8, u8)> = self
-            .supreme_grades
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &g)| if g > 0 { Some((i as u8, g)) } else { None })
-            .collect();
-        if !basic_nonzero.is_empty() || !supreme_nonzero.is_empty() {
-            data.push(WHEEL_GRADES_SENTINEL);
-            data.push(WHEEL_GRADES_VERSION);
-            // basic
-            data.push(basic_nonzero.len().min(255) as u8);
-            for (idx, grade) in basic_nonzero.iter().take(255) {
-                data.push(*idx);
-                data.push(*grade);
-            }
-            // supreme
-            data.push(supreme_nonzero.len().min(255) as u8);
-            for (idx, grade) in supreme_nonzero.iter().take(255) {
-                data.push(*idx);
-                data.push(*grade);
-            }
-        }
         data
     }
 
     /// Deserialize slot points from a byte vector (loaded from DB).
-    /// Also parses optional gem-grades extension (see save_slot_points).
-    /// Maps to C++ PlayerWheel::loadDBPlayerSlotPointsOnLogin()
-    /// + PlayerWheel::loadKVModGrades().
+    /// Older versions of this server wrote the gem grades after the slots.
     pub fn load_slot_points(&mut self, data: &[u8]) {
         let mut i = 0;
         while i < data.len() {
@@ -1153,33 +1025,15 @@ impl PlayerWheel {
         self.specialized_magic = [0; COMBAT_COUNT];
         self.conviction_perks = [false; WHEEL_CONVICTION_COUNT];
         self.revelation_perks = [0; WHEEL_REVELATION_COUNT];
+        self.vessel_resonances = [0; 4];
+        self.bonus_revelation_points = [0; 4];
         self.spell_bonuses.clear();
-        self.mitigation_multiplier = 0.0;
         self.momentum = 0.0;
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // onThink — periodic tick (C++ PlayerWheel::onThink)
+    // onThink timers: the time in ms when each one ends (see game/wheel_atelier.rs)
     // ═══════════════════════════════════════════════════════════════
-
-    /// Periodic wheel think tick. Called from player onThink.
-    /// C++ PlayerWheel::onThink(force).
-    /// Decrements on_think_timers, triggers gift of life check, etc.
-    pub fn on_think(&mut self, interval_ms: u32) {
-        // Decrement all on_think timers
-        for timer in &mut self.on_think_timers {
-            if *timer > 0 {
-                *timer = timer.saturating_sub(interval_ms as i64);
-            }
-        }
-        // Gift of life cooldown decrement
-        if self.gift_of_life_cooldown > 0 {
-            self.gift_of_life_cooldown -= interval_ms as i64;
-            if self.gift_of_life_cooldown < 0 {
-                self.gift_of_life_cooldown = 0;
-            }
-        }
-    }
 
     /// Set an on_think timer value.
     pub fn set_on_think_timer(&mut self, idx: usize, value: i64) {
@@ -1224,9 +1078,9 @@ impl PlayerWheel {
         self.specialized_magic.get(combat_idx).copied().unwrap_or(0)
     }
 
-    /// Get mitigation multiplier.
+    /// Percent added to the mitigation. C++ `getMitigationMultiplier`.
     pub fn get_mitigation_multiplier(&self) -> f64 {
-        self.mitigation_multiplier
+        f64::from(self.get_stat(WheelStat::Mitigation)) / 100.0
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -1636,178 +1490,6 @@ impl PlayerWheel {
         self.get_spell_bonus("intense healing", boost)
     }
 
-    /// Apply revelation perks to spell bonuses.
-    /// Maps C++ WheelRelevationPerk_t stages → spell modifications.
-    /// Indices match the enum values declared on `WheelRevelationPerk` and
-    /// the C++ `WheelRelevationPerk_t` (winter-update-2025
-    /// `wheel_definitions.hpp`, lines 82-101):
-    ///   0=GiftOfLife, 1=CombatMastery, 2=BlessingOfTheGrove, 3=DrainBody,
-    ///   4=BeamMastery, 5=DivineEmpowerment, 6=TwinBurst,
-    ///   7=ExecutionersThrow, 8=AvatarOfLight, 9=AvatarOfNature,
-    ///   10=AvatarOfSteel, 11=AvatarOfStorm, 12=AvatarOfBalance,
-    ///   13=DivineGrenade, 14=SpiritualOutburst, 15=Ascetic.
-    pub fn apply_revelation_perks(&mut self, vocation_id: u8) {
-        let perks: [u8; WHEEL_REVELATION_COUNT] = self.revelation_perks;
-
-        // Stage bonus values: stage 1→4, stage 2→9, stage 3→20
-        let stage_bonus = |stage: u8| -> i32 {
-            match stage { 1 => 4, 2 => 9, 3 => 20, _ => 0 }
-        };
-
-        // Index 0: Gift of Life — handled separately (trigger_gift_of_life)
-
-        // ── Knight (voc 4/8) ──
-        if vocation_id == 4 || vocation_id == 8 {
-            // 1: Combat Mastery — melee damage bonus
-            if perks[1] > 0 {
-                let bonus = stage_bonus(perks[1]);
-                self.add_stat(WheelStat::Damage, bonus);
-                self.add_stat(WheelStat::Melee, bonus / 2);
-            }
-            // 7: Executioner's Throw — ranged knight spell
-            if perks[7] > 0 {
-                let s = perks[7] as i32;
-                self.add_spell_bonus("executioner's throw", WheelSpellBonus {
-                    damage: f64::from(s * 8), cooldown: -(s * 1000), critical_chance: s * 3,
-                    ..Default::default()
-                });
-            }
-            // 10: Avatar of Steel — defense avatar
-            if perks[10] > 0 {
-                let s = perks[10] as i32;
-                self.add_spell_bonus("avatar of steel", WheelSpellBonus {
-                    damage_reduction: s * 10, duration: s * 3000,
-                    ..Default::default()
-                });
-                self.add_stat(WheelStat::Mitigation, s * 3);
-            }
-            // Knight extra spell perks
-            if perks[1] > 0 { self.add_spell_bonus("exori gran", WheelSpellBonus { damage: f64::from(perks[1] as i32 * 5), ..Default::default() }); }
-            if perks[1] > 0 { self.add_spell_bonus("exori min", WheelSpellBonus { damage: f64::from(perks[1] as i32 * 3), ..Default::default() }); }
-            if perks[1] > 0 { self.add_spell_bonus("exori", WheelSpellBonus { damage: f64::from(perks[1] as i32 * 4), cooldown: -(perks[1] as i32 * 200), ..Default::default() }); }
-            if perks[7] > 0 { self.add_spell_bonus("exori mas", WheelSpellBonus { damage: f64::from(perks[7] as i32 * 3), ..Default::default() }); }
-            if perks[10] > 0 { self.add_spell_bonus("utito tempo", WheelSpellBonus { duration: perks[10] as i32 * 2000, ..Default::default() }); }
-        }
-
-        // ── Paladin (voc 3/7) ──
-        if vocation_id == 3 || vocation_id == 7 {
-            // 5: Divine Empowerment — holy area
-            if perks[5] > 0 {
-                let s = perks[5] as i32;
-                self.add_spell_bonus("divine empowerment", WheelSpellBonus {
-                    damage: f64::from(s * 8), duration: s * 2000, ..Default::default()
-                });
-                self.add_stat(WheelStat::Healing, s * 2);
-            }
-            // 8: Avatar of Light — holy avatar
-            if perks[8] > 0 {
-                let s = perks[8] as i32;
-                self.add_spell_bonus("avatar of light", WheelSpellBonus {
-                    damage: f64::from(s * 6), duration: s * 3000, ..Default::default()
-                });
-                self.add_stat(WheelStat::Distance, s * 2);
-            }
-            // 13: Divine Grenade — holy projectile (C++
-            // `WheelRelevationPerk_t::DIVINE_GRENADE = 13`).
-            if perks[13] > 0 {
-                let s = perks[13] as i32;
-                self.add_spell_bonus("divine grenade", WheelSpellBonus {
-                    damage: f64::from(s * 10), cooldown: -(s * 1000), critical_chance: s * 3,
-                    ..Default::default()
-                });
-            }
-            // Paladin extra spell perks
-            if perks[5] > 0 { self.add_spell_bonus("exori san", WheelSpellBonus { damage: f64::from(perks[5] as i32 * 5), ..Default::default() }); }
-            if perks[5] > 0 { self.add_spell_bonus("exori con", WheelSpellBonus { damage: f64::from(perks[5] as i32 * 5), ..Default::default() }); }
-            if perks[13] > 0 { self.add_spell_bonus("exevo mas san", WheelSpellBonus { damage: f64::from(perks[13] as i32 * 3), ..Default::default() }); }
-            if perks[8] > 0 { self.add_spell_bonus("exura san", WheelSpellBonus { heal: f64::from(perks[8] as i32 * 4), ..Default::default() }); }
-        }
-
-        // ── Sorcerer (voc 1/5) ──
-        if vocation_id == 1 || vocation_id == 5 {
-            // 3: Drain Body — mana drain
-            if perks[3] > 0 {
-                let s = perks[3] as i32;
-                self.add_spell_bonus("drain body", WheelSpellBonus {
-                    mana_leech: s * 5, life_leech: s * 3, ..Default::default()
-                });
-                self.add_stat(WheelStat::ManaLeech, s * 2);
-            }
-            // 4: Beam Mastery — great death beam
-            if perks[4] > 0 {
-                let s = perks[4] as i32;
-                self.add_spell_bonus("great death beam", WheelSpellBonus {
-                    damage: f64::from(s * 10), cooldown: -(s * 1000), critical_damage: f64::from(s * 5),
-                    ..Default::default()
-                });
-            }
-            // 11: Avatar of Storm — energy avatar
-            if perks[11] > 0 {
-                let s = perks[11] as i32;
-                self.add_spell_bonus("avatar of storm", WheelSpellBonus {
-                    damage: f64::from(s * 8), duration: s * 3000, ..Default::default()
-                });
-                self.add_stat(WheelStat::Magic, s * 2);
-            }
-            // Sorcerer extra spell perks
-            if perks[4] > 0 { self.add_spell_bonus("exori vis", WheelSpellBonus { damage: f64::from(perks[4] as i32 * 5), ..Default::default() }); }
-            if perks[4] > 0 { self.add_spell_bonus("exori gran vis", WheelSpellBonus { damage: f64::from(perks[4] as i32 * 5), cooldown: -(perks[4] as i32 * 300), ..Default::default() }); }
-            if perks[11] > 0 { self.add_spell_bonus("exori mort", WheelSpellBonus { damage: f64::from(perks[11] as i32 * 4), ..Default::default() }); }
-            if perks[3] > 0 { self.add_spell_bonus("exori flam", WheelSpellBonus { damage: f64::from(perks[3] as i32 * 4), ..Default::default() }); }
-            if perks[3] > 0 { self.add_spell_bonus("exevo gran mas vis", WheelSpellBonus { damage: f64::from(perks[3] as i32 * 3), ..Default::default() }); }
-        }
-
-        // ── Druid (voc 2/6) ──
-        if vocation_id == 2 || vocation_id == 6 {
-            // 2: Blessing of the Grove — nature healing
-            if perks[2] > 0 {
-                let s = perks[2] as i32;
-                self.add_stat(WheelStat::Healing, s * 5);
-                self.add_stat(WheelStat::LifeLeech, s * 2);
-            }
-            // 6: Twin Burst — terra + ice
-            if perks[6] > 0 {
-                let s = perks[6] as i32;
-                self.add_spell_bonus("terra burst", WheelSpellBonus {
-                    damage: f64::from(s * 8), cooldown: -(s * 1000), ..Default::default()
-                });
-                self.add_spell_bonus("ice burst", WheelSpellBonus {
-                    damage: f64::from(s * 8), cooldown: -(s * 1000), ..Default::default()
-                });
-            }
-            // 9: Avatar of Nature — nature avatar
-            if perks[9] > 0 {
-                let s = perks[9] as i32;
-                self.add_spell_bonus("avatar of nature", WheelSpellBonus {
-                    heal: f64::from(s * 8), duration: s * 3000, ..Default::default()
-                });
-                self.add_stat(WheelStat::Healing, s * 3);
-            }
-            // Druid extra spell perks
-            if perks[2] > 0 { self.add_spell_bonus("exura gran", WheelSpellBonus { heal: f64::from(perks[2] as i32 * 5), ..Default::default() }); }
-            if perks[2] > 0 { self.add_spell_bonus("exura vita", WheelSpellBonus { heal: f64::from(perks[2] as i32 * 5), mana_cost: -(perks[2] as i32 * 5), ..Default::default() }); }
-            if perks[6] > 0 { self.add_spell_bonus("exori tera", WheelSpellBonus { damage: f64::from(perks[6] as i32 * 4), ..Default::default() }); }
-            if perks[6] > 0 { self.add_spell_bonus("exori frigo", WheelSpellBonus { damage: f64::from(perks[6] as i32 * 4), ..Default::default() }); }
-            if perks[9] > 0 { self.add_spell_bonus("exura sio", WheelSpellBonus { heal: f64::from(perks[9] as i32 * 4), ..Default::default() }); }
-            if perks[9] > 0 { self.add_spell_bonus("exevo gran mas tera", WheelSpellBonus { damage: f64::from(perks[9] as i32 * 3), ..Default::default() }); }
-        }
-    }
-
-    /// Legacy gem bonus path (Sessao <58 placeholder mapping).
-    ///
-    /// Kept for back-compat with any external Lua/test caller. New code
-    /// should call [`PlayerWheel::process_active_gems`] which mirrors the
-    /// C++ `PlayerWheel::processActiveGems` exactly: enforces vessel
-    /// resonance gating, supports all 47 basic + 94 supreme modifier ids,
-    /// and applies the proper grade multipliers (1.0/1.1/1.2/1.5).
-    #[deprecated(note = "Use process_active_gems(vocation_id) — applies the full C++ modifier table")]
-    pub fn apply_gem_bonuses(&mut self) {
-        // Default to vocation 0 (no per-vocation health/mana/cap entries
-        // will fire). Callers that want correct semantics must use
-        // `process_active_gems(vocation_id)` instead.
-        self.process_active_gems(0);
-    }
-
     /// Apply gem modifiers, vessel-resonance gated (C++ `PlayerWheel::processActiveGems`).
     ///
     /// For each `active_gems[i]` (where i = affinity 0..=3):
@@ -2125,7 +1807,7 @@ impl PlayerWheel {
         let damage_bonus = |dmg: f64| WheelSpellBonus { damage: dmg, ..Default::default() };
         let crit_bonus = |c: f64| WheelSpellBonus { critical_damage: c, ..Default::default() };
         let heal_bonus = |h: f64| WheelSpellBonus { heal: h, ..Default::default() };
-        let cd_bonus = |cd_ms: i32| WheelSpellBonus { cooldown: -cd_ms, ..Default::default() };
+        let cd_bonus = |cd_ms: i32| WheelSpellBonus { cooldown: cd_ms, ..Default::default() };
 
         match modifier {
             // ── General supremes ──
@@ -2464,8 +2146,8 @@ pub enum WheelConvictionPerk {
     HealingLink = 4,
     RunicMastery = 5,
     FocusMastery = 6,
-    Sanctuary = 7,
-    GuidingPresence = 8,
+    GuidingPresence = 7,
+    Sanctuary = 8,
 }
 
 /// On-think timers (C++ WheelOnThink_t).
@@ -2481,6 +2163,9 @@ pub enum WheelOnThink {
     DivineEmpowerment = 6,
     AvatarSpell = 7,
     AvatarForge = 8,
+    Sanctuary = 9,
+    Ascetic = 10,
+    SpiritualOutburst = 11,
 }
 
 /// Avatar skills queried during combat (C++ WheelAvatarSkill_t).
@@ -2509,17 +2194,10 @@ pub enum WheelRevelationPerk {
     AvatarOfNature = 9,
     AvatarOfSteel = 10,
     AvatarOfStorm = 11,
-    AvatarOfBalance = 12,
-    DivineGrenade = 13,
+    DivineGrenade = 12,
+    AvatarOfBalance = 13,
     SpiritualOutburst = 14,
     Ascetic = 15,
-}
-
-/// Leech skill passed to `check_drain_body_leech`. Mirrors C++ `skills_t`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LeechSkill {
-    LifeLeechAmount,
-    ManaLeechAmount,
 }
 
 /// Ammo type for ballistic mastery. Mirrors C++ Ammo_t enum.
@@ -2559,17 +2237,17 @@ mod tests {
             "exori gran",
             WheelSpellBonus {
                 damage: 15.0,
-                cooldown: -500,
+                cooldown: 500,
                 ..Default::default()
             },
         );
         assert_eq!(
-            wheel.get_spell_bonus("exori gran", WheelSpellBoostType::Damage),
+            wheel.get_spell_bonus("Exori Gran", WheelSpellBoostType::Damage),
             15
         );
         assert_eq!(
             wheel.get_spell_bonus("exori gran", WheelSpellBoostType::Cooldown),
-            -500
+            500
         );
         assert_eq!(
             wheel.get_spell_bonus("other spell", WheelSpellBoostType::Damage),
@@ -2585,14 +2263,9 @@ mod tests {
         let heal = wheel.trigger_gift_of_life(1000, 0);
         assert_eq!(heal, 250); // 25% of 1000
         assert!(!wheel.has_gift_of_life(0)); // on cooldown
-        assert!(wheel.has_gift_of_life(20 * 60 * 1000)); // after 20 min
-    }
-
-    #[test]
-    fn test_mitigation() {
-        let wheel = PlayerWheel::default();
-        let mit = wheel.calculate_mitigation(100, 50, 1.0, 1.0, 0.5, true, false, false, false);
-        assert!(mit > 0.0);
+        assert_eq!(wheel.gift_of_life_cooldown, 20 * 60 * 60);
+        wheel.gift_of_life_cooldown = 0;
+        assert!(wheel.has_gift_of_life(0));
     }
 
     #[test]
@@ -2917,6 +2590,7 @@ mod tests {
 
         // Greater quality + count 3 → supreme fires.
         wheel.reset_bonus_data();
+        wheel.vessel_resonances = [3, 0, 0, 0];
         wheel.active_gems[0] = Some(make_gem(
             WheelGemAffinity::Green,
             WheelGemQuality::Greater,
@@ -2982,8 +2656,7 @@ mod tests {
         ));
         wheel.process_active_gems(VOCATION_KNIGHT);
         assert_eq!(wheel.get_stat(WheelStat::Mitigation), 2000);
-        // mitigation_multiplier (the float field) is untouched by gems now.
-        assert_eq!(wheel.mitigation_multiplier, 0.0);
+        assert_eq!(wheel.get_mitigation_multiplier(), 20.0);
     }
 
     #[test]
@@ -3169,7 +2842,7 @@ mod tests {
         wheel.process_active_gems(VOCATION_KNIGHT);
         assert_eq!(
             wheel.get_spell_bonus("avatar of steel", WheelSpellBoostType::Cooldown),
-            -900_000
+            900_000
         );
         // Momentum: grade=2 < 3 → 0.33 * 2 = 0.66
         assert!((wheel.momentum - 0.66).abs() < 1e-6);
@@ -3234,32 +2907,13 @@ mod tests {
     }
 
     #[test]
-    fn test_save_load_grades_roundtrip() {
+    fn grades_of_the_old_blob_are_read() {
+        let mut blob = PlayerWheel::default().save_slot_points();
+        blob.extend([WHEEL_GRADES_SENTINEL, WHEEL_GRADES_VERSION, 1, 5, 3, 1, 42, 2]);
         let mut wheel = PlayerWheel::default();
-        wheel.slot_points[1] = 50;
-        wheel.basic_grades[0] = 1;
-        wheel.basic_grades[5] = 3;
-        wheel.basic_grades[WHEEL_BASIC_GRADES_LEN - 1] = 2;
-        wheel.supreme_grades[0] = 1;
-        wheel.supreme_grades[42] = 3;
-        wheel.supreme_grades[WHEEL_SUPREME_GRADES_LEN - 1] = 2;
-
-        let blob = wheel.save_slot_points();
-        // Extension present.
-        assert!(blob.contains(&WHEEL_GRADES_SENTINEL));
-
-        let mut loaded = PlayerWheel::default();
-        loaded.load_slot_points(&blob);
-        assert_eq!(loaded.slot_points[1], 50);
-        assert_eq!(loaded.basic_grades[0], 1);
-        assert_eq!(loaded.basic_grades[5], 3);
-        assert_eq!(loaded.basic_grades[WHEEL_BASIC_GRADES_LEN - 1], 2);
-        assert_eq!(loaded.supreme_grades[0], 1);
-        assert_eq!(loaded.supreme_grades[42], 3);
-        assert_eq!(loaded.supreme_grades[WHEEL_SUPREME_GRADES_LEN - 1], 2);
-        // Untouched grades remain zero.
-        assert_eq!(loaded.basic_grades[1], 0);
-        assert_eq!(loaded.supreme_grades[1], 0);
+        wheel.load_slot_points(&blob);
+        assert_eq!(wheel.basic_grades[5], 3);
+        assert_eq!(wheel.supreme_grades[42], 2);
     }
 
     #[test]
@@ -3278,19 +2932,6 @@ mod tests {
         // No grades present → all zero.
         assert!(loaded.basic_grades.iter().all(|&g| g == 0));
         assert!(loaded.supreme_grades.iter().all(|&g| g == 0));
-    }
-
-    #[test]
-    fn test_save_load_grades_max_values() {
-        let mut wheel = PlayerWheel::default();
-        // u8::MAX grade values (out-of-spec but must not panic).
-        wheel.basic_grades[3] = u8::MAX;
-        wheel.supreme_grades[7] = u8::MAX;
-        let blob = wheel.save_slot_points();
-        let mut loaded = PlayerWheel::default();
-        loaded.load_slot_points(&blob);
-        assert_eq!(loaded.basic_grades[3], u8::MAX);
-        assert_eq!(loaded.supreme_grades[7], u8::MAX);
     }
 
     #[test]
@@ -3329,25 +2970,5 @@ mod tests {
         let mut loaded = PlayerWheel::default();
         loaded.load_slot_points(&blob);
         assert_eq!(loaded.basic_grades[0], 0);
-    }
-
-    #[test]
-    fn test_save_grades_only_nonzero_packed() {
-        // Only non-zero grades are packed (compactness).
-        let mut wheel = PlayerWheel::default();
-        wheel.basic_grades[10] = 2;
-        let blob = wheel.save_slot_points();
-        // Find sentinel.
-        let sentinel_pos = blob
-            .iter()
-            .position(|&b| b == WHEEL_GRADES_SENTINEL)
-            .expect("sentinel present");
-        // Layout from sentinel: [0xFE, ver, basic_count, idx, grade,
-        // supreme_count]
-        assert_eq!(blob[sentinel_pos + 1], WHEEL_GRADES_VERSION);
-        assert_eq!(blob[sentinel_pos + 2], 1, "exactly one basic entry");
-        assert_eq!(blob[sentinel_pos + 3], 10);
-        assert_eq!(blob[sentinel_pos + 4], 2);
-        assert_eq!(blob[sentinel_pos + 5], 0, "zero supreme entries");
     }
 }

@@ -118,9 +118,6 @@ pub struct Player {
     pub armor: u16,
     pub defense: u16,
 
-    // Inventory weight (recalculated on equip/item changes, C++ Player::inventoryWeight)
-    pub inventory_weight: u32, // in 1/100 oz
-
     // Aggregated abilities from all equipped items (recalculated on equip/unequip)
     pub total_abilities: Abilities,
 
@@ -133,10 +130,19 @@ pub struct Player {
     // Containers abertos (cid 0-15 → Container)
     pub open_containers: std::collections::HashMap<u8, Container>,
     pub next_container_cid: u8,
+    /// Windows whose container is gone, waiting for the close packet.
+    pub lost_windows: Vec<u8>,
+    /// NPC of the open shop window.
+    pub shop_owner: Option<CreatureId>,
+    /// Items that did not fit, waiting to be put on the floor.
+    pub floor_drops: Vec<Item>,
 
     // Depot
-    pub depot_items: Vec<Item>,
+    /// The boxes of the depot; what is saved is inside them.
+    pub depot_boxes: Vec<Item>,
     pub depot_inbox: Container,
+    /// See `game/rewards.rs`. The newest first.
+    pub rewards: Vec<Item>,
 
     // Storage values
     pub storage: HashMap<i32, i32>,
@@ -187,6 +193,8 @@ pub struct Player {
     pub pending_element_conversion: Option<crate::enums::combat::CombatType>,
     /// Tile aimed by the client in the last say packet.
     pub spell_aim_position: Option<crate::utils::definitions::Position>,
+    /// Waves and beams the client asked to turn to the target.
+    pub spells_aimed_at_target: HashSet<u16>,
     /// Tick from which Mana Buffer charges its 25% fee again.
     pub mana_buffer_tax_tick: u64,
 
@@ -214,6 +222,11 @@ pub struct Player {
 
     // Action timing (prevents potion/rune spam)
     pub next_action_time: u64, // earliest tick for next action (use item, cast spell)
+    pub next_potion_time: u64, // the same, for potions and runes
+    pub next_necklace_time: u64, // the same, for a necklace by its key
+    pub next_ring_time: u64,
+    /// Until when a paralyzed player that walked uses no potion nor rune.
+    pub walk_exhausted_until: u64,
     pub last_attack_tick: u64, // tick of last melee/distance attack
 
     // Offline training
@@ -224,7 +237,6 @@ pub struct Player {
     pub online: bool,
     pub saved: bool,
     pub dead: bool,
-    pub dropped_items_on_death: Vec<crate::items::item::Item>,
 
     // Idle tracking (C++ Player::idleTime — auto-kick after 15min)
     pub idle_time_ms: u64,
@@ -238,9 +250,13 @@ pub struct Player {
     // [0]=MaxHP, [1]=MaxMana, [2]=Soul, [3]=MagicLevel, [4]=Capacity
     pub var_stats: [i32; 5],
 
-    // Text edit session (0x89 TextWindow — books, signs)
-    pub text_edit_window_id: Option<u32>,
-    pub text_edit_item: Option<(Position, u16)>, // (item_pos, item_type_id)
+    /// Number of the last text window, and how much may be written in it.
+    pub text_window_id: u32,
+    pub max_write_len: u16,
+    /// Modal windows without an answer yet.
+    pub modal_windows: Vec<u32>,
+    /// Slots with an item whose level or vocation the player does not have.
+    pub unfit_slots: [bool; 11],
 
     // House edit session (0x8A HouseWindow — access lists)
     pub house_edit_window_id: Option<u32>,
@@ -269,18 +285,18 @@ pub struct Player {
     /// Currently active familiar lookType (0 = none)
     pub active_familiar: u16,
 
-    // Achievement tracking: id -> unlock timestamp (0 = unix epoch)
-    pub achievements: HashMap<u16, u64>,
-    pub achievement_points: u16,
-
     // VIP list: player GUIDs
     pub vip_list: HashSet<u32>,
+    pub exiva: crate::creatures::player::exiva::ExivaRestrictions,
 
     // Hazard system points (C++ Player::getHazardSystemPoints)
     pub hazard_system_points: u16,
 
     // Supply usage tracking (item_id -> count) for party analyzer / cyclopedia
     pub supply_usage: HashMap<u16, u32>,
+
+    /// Prices the player gave to items in the client.
+    pub item_prices: HashMap<u16, u64>,
 
     // Ghost mode (GM invisible to players)
     pub ghost_mode: bool,
@@ -299,11 +315,11 @@ pub struct Player {
     pub last_depot_id: u16,
 
     // Quick loot container preferences (category → container_id)
-    pub loot_containers: HashMap<u8, u8>,
+    pub quick_loot: crate::game::quick_loot::QuickLootSettings,
 
     // Weekly/Bounty task state
-    pub weekly_tasks: crate::creatures::player::systems::weekly_tasks::WeeklyTasks,
-    pub bounty_tasks: crate::creatures::player::systems::bounty_tasks::BountyTasks,
+    pub weekly_tasks: crate::creatures::player::systems::task_board::WeeklyTasks,
+    pub bounty_tasks: crate::creatures::player::systems::task_board::BountyTasks,
 
     // Premium & Store currency
     pub premium_days: u32,
@@ -311,35 +327,24 @@ pub struct Player {
     pub transferable_coins: u64,
 
     // Charm / Bestiary points
-    pub charm_points: u64,
-    pub charm_expansion: bool,
 
     // Prey
+    /// Prey wildcards (`players.prey_wildcard`).
     pub prey_cards: u32,
-    pub prey_third_slot: bool,
 
     // Task hunting
-    pub task_hunting_points: u64,
-    pub task_hunting_third_slot: bool,
 
-    // Boss points / fame / soulseal / bounty
+    // Boss points / fame / soulseal
     pub boss_points: u64,
     pub fame_points: u64,
-    pub bounty_points: u64,
     pub soulseal_points: u64,
-    pub reroll_tasks: u32,
 
     // XP boost
-    pub xp_boost_time: u32, // seconds remaining
-    pub xp_boost_percent: u16,
-
-    // Collection tokens (store)
-    pub collection_tokens: u32,
-
-    // Daily reward streak
-    pub streak_level: u32,
-    pub day_streak: u32,
-    pub next_reward_time: u64,
+    /// Low level bonus and stamina multiplier the datapack computed, in percent.
+    pub base_xp_gain: u16,
+    pub voucher_xp_boost: u16,
+    pub grinding_xp_boost: u16,
+    pub stamina_xp_boost: u16,
 
     // VIP
     pub vip_days: u32,
@@ -353,9 +358,6 @@ pub struct Player {
     // Training state
     pub is_training: bool,
 
-    // Joker tokens (daily reward)
-    pub joker_tokens: u32,
-
     // Taint system (Soul War)
     pub taint_level: u8,
     pub taint_icon: u8,
@@ -365,10 +367,6 @@ pub struct Player {
 
     // Move locked (GM command)
     pub move_locked: bool,
-
-    // Bounty talisman
-    pub bounty_talisman_level: u8,
-    pub bounty_talisman_equipped: bool,
 
     // Hireling system
     pub hireling_outfits: HashSet<u16>,
@@ -392,22 +390,28 @@ pub struct Player {
     pub quickloot_fallback: i32,
     /// `players.randomize_mount` — when 1, mount is randomized on each summon.
     pub randomize_mount: i8,
-    /// `players.prey_wildcard` — wildcard charges for prey rerolls.
-    pub prey_wildcard: i32,
     /// `players.task_points` — task hunting reward currency.
-    pub task_points: i32,
+    pub task_points: u64,
     /// `players.isreward` — flag indicating pending reward chest delivery.
     pub isreward: i8,
 
-    /// C++ `Player::loginPosition` — sticky position snapshot updated when the
-    /// player enters a no-logout (PZ) tile. Saved to DB on logout instead of
-    /// the current position so a crash mid-fight relogs the player back to a
-    /// safe spot. Falls back to current `position` when zeroed.
-    pub login_position: Position,
+    /// Unix time of this login. 0 for characters that are not in the database.
+    pub session_started_at: u64,
+    /// The logout scripts ran already, and let the player go.
+    pub logout_announced: bool,
+    /// Offline training minutes the client shows.
+    pub shown_training_minutes: u32,
+    /// Tick in which the client went away, while the character stays.
+    pub connection_lost_at: Option<u64>,
 
     /// Earliest time (ms since UNIX epoch) for the next action of each
     /// [`ActionDelay`]. C++ nextExAction / nextMarketAction / nextImbuementAction.
     pub next_delayed_action_ms: [u64; 3],
+    /// The open imbuing window.
+    pub imbuing: Option<crate::game::imbuing::Imbuing>,
+    pub imbuement_tracker_open: bool,
+    /// Imbuements by slot that `total_abilities` counts.
+    pub counted_imbuements: [[u16; 3]; 11],
 
     /// Monsters ignore the player until this world tick (`loginProtectionPeriod`).
     /// C++ Player::checkLoginDelay.
@@ -419,24 +423,16 @@ pub struct Player {
     // Mount toggle exhaustion (C++ Player::lastToggleMount) — milliseconds since UNIX epoch.
     // C++ Player::toggleMount rejects toggles if less than 3000 ms elapsed since
     // last toggle (and player wasn't mounted). See player.cpp:7665.
-    pub last_toggle_mount_ms: u64,
+    pub last_toggle_mount_ms: i64,
+    /// Dismounted by a protection zone.
+    pub was_mounted: bool,
+    /// Bed whose training dialog is open.
+    pub bed: Option<Position>,
 
-    // ── Hatred system (C++ Player::hatred) ────────────────────────────────
-    pub hatred: HashMap<CreatureId, HatredEntry>,
 
     // ── Charm system (C++ Player::charm*) ─────────────────────────────────
-    pub charm_assignments: HashMap<u8, u16>,
-    pub unlocked_runes_bit: u64,
-    pub charm_chance: u32,
-    pub charm_damage: u32,
-    pub charm_low_blow: u32,
-
-    // ── Bounty Talisman loot-boost focus ──────────────────────────────────
-    pub bounty_talisman_focus: Option<u16>,
-    pub bounty_talisman_focus_count: u32,
 
     // ── Prey coins (C++ Player::preyCoins) ────────────────────────────────
-    pub prey_coins: u64,
 
     // ── Hireling runtime state (C++ Hirelings) ────────────────────────────
     pub hireling_changing_outfit: u32,
@@ -448,9 +444,13 @@ pub struct Player {
     /// Per-item proficiency state. Key = item id, value = (experience, active_perks).
     /// active_perks = list of (proficiency_level, perk_position), both 1-indexed.
     pub weapon_proficiencies: HashMap<u16, WeaponProficiencyEntry>,
+    /// Bonuses of the equipped weapon's active perks.
+    pub weapon_perks: crate::creatures::player::systems::weapon_perks::EquippedPerks,
+    /// Skulls, skill training and temporary bonuses of the current fight.
+    pub combat: super::combat_state::CombatState,
+    pub progress: super::progress::PlayerProgress,
 
     // ── Friend System title (C++ Title::currentTitle, Winter 2025) ───────
-    pub current_title_id: u8,
 
     /// Client option (0x2E): face the direction of a step that was refused.
     pub turn_towards_refused_step: bool,
@@ -469,21 +469,10 @@ pub struct WeaponProficiencyEntry {
     pub reshape: Option<crate::creatures::player::systems::proficiency_shape::PendingReshape>,
 }
 
-/// Hatred entry attached to a target creature.
-///
-/// C++ equivalent: per-creature multipliers exposed by the Charms/Bestiary
-/// systems. Defaults to `1.0` (base = no extra damage/healing) and is
-/// expected to be raised via `addHatred` game-side.
-#[derive(Debug, Clone, Copy)]
-pub struct HatredEntry {
-    pub damage_multiplier: f64,
-    pub healing_multiplier: f64,
-}
-
-impl Default for HatredEntry {
-    fn default() -> Self {
-        Self { damage_multiplier: 1.0, healing_multiplier: 1.0 }
-    }
+fn unix_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |now| now.as_secs() as i64)
 }
 
 impl Player {
@@ -525,13 +514,16 @@ impl Player {
             balance: 0,
             armor: 0,
             defense: 0,
-            inventory_weight: 0,
             total_abilities: Abilities::default(),
             skills: [SkillData::default(); 13],
             inventory: Default::default(),
             open_containers: std::collections::HashMap::new(),
             next_container_cid: 0,
-            depot_items: Vec::new(),
+            lost_windows: Vec::new(),
+            floor_drops: Vec::new(),
+            shop_owner: None,
+            depot_boxes: crate::game::container_windows::depot_boxes(),
+            rewards: Vec::new(),
             depot_inbox: Container {
                 max_size: Self::MAX_INBOX_ITEMS,
                 ..Container::new(
@@ -560,6 +552,7 @@ impl Player {
             virtue: 0,
             pending_element_conversion: None,
             spell_aim_position: None,
+            spells_aimed_at_target: HashSet::new(),
             mana_buffer_tax_tick: 0,
             health: 150,
             health_max: 150,
@@ -578,18 +571,23 @@ impl Player {
             skull_time: 0,
             pz_locked: false,
             next_action_time: 0,
+            next_potion_time: 0,
+            next_necklace_time: 0,
+            next_ring_time: 0,
+            walk_exhausted_until: 0,
             last_attack_tick: 0,
             offline_training_time: 0,
             offline_training_skill: -1,
             online: false,
             saved: true,
             dead: false,
-            dropped_items_on_death: Vec::new(),
             idle_time_ms: 0,
             condition_suppressions: [0; 37],
             var_stats: [0; 5],
-            text_edit_window_id: None,
-            text_edit_item: None,
+            text_window_id: 0,
+            max_write_len: 0,
+            modal_windows: Vec::new(),
+            unfit_slots: [false; 11],
             house_edit_window_id: None,
             house_edit_info: None,
             wheel: PlayerWheel::default(),
@@ -600,50 +598,38 @@ impl Player {
             unlocked_mounts: HashSet::new(),
             unlocked_familiars: HashSet::new(),
             active_familiar: 0,
-            achievements: HashMap::new(),
-            achievement_points: 0,
             vip_list: HashSet::new(),
+            exiva: Default::default(),
             hazard_system_points: 0,
             supply_usage: HashMap::new(),
+            item_prices: HashMap::new(),
             ghost_mode: false,
             stash_items: HashMap::new(),
             in_market: false,
             depot_search_open: false,
             last_depot_id: 0,
-            loot_containers: HashMap::new(),
+            quick_loot: Default::default(),
             weekly_tasks: Default::default(),
             bounty_tasks: Default::default(),
             premium_days: 0,
             tibia_coins: 0,
             transferable_coins: 0,
-            charm_points: 0,
-            charm_expansion: false,
             prey_cards: 0,
-            prey_third_slot: false,
-            task_hunting_points: 0,
-            task_hunting_third_slot: false,
             boss_points: 0,
             fame_points: 0,
-            bounty_points: 0,
             soulseal_points: 0,
-            reroll_tasks: 0,
-            xp_boost_time: 0,
-            xp_boost_percent: 0,
-            collection_tokens: 0,
-            streak_level: 0,
-            day_streak: 0,
-            next_reward_time: 0,
+            base_xp_gain: 100,
+            voucher_xp_boost: 0,
+            grinding_xp_boost: 0,
+            stamina_xp_boost: 100,
             vip_days: 0,
             group_flags: 0,
             features: 0,
             is_training: false,
-            joker_tokens: 0,
             taint_level: 0,
             taint_icon: 0,
             player_icons: HashMap::new(),
             move_locked: false,
-            bounty_talisman_level: 0,
-            bounty_talisman_equipped: false,
             hireling_outfits: HashSet::new(),
             hireling_skills: HashSet::new(),
             last_logout: 0,
@@ -655,100 +641,32 @@ impl Player {
             xpboost_stamina: 0,
             quickloot_fallback: 0,
             randomize_mount: 0,
-            prey_wildcard: 0,
             task_points: 0,
             isreward: 0,
-            login_position: Position::default(),
+            session_started_at: 0,
+            logout_announced: false,
+            shown_training_minutes: 0,
+            connection_lost_at: None,
             next_delayed_action_ms: [0; 3],
+            imbuing: None,
+            imbuement_tracker_open: false,
+            counted_imbuements: [[0; 3]; 11],
             login_protection_until_tick: 0,
             last_ui_interaction_ms: 0,
             last_toggle_mount_ms: 0,
-            hatred: HashMap::new(),
-            charm_assignments: HashMap::new(),
-            unlocked_runes_bit: 0,
-            charm_chance: 0,
-            charm_damage: 0,
-            charm_low_blow: 0,
-            bounty_talisman_focus: None,
-            bounty_talisman_focus_count: 0,
-            prey_coins: 0,
+            was_mounted: false,
+            bed: None,
             hireling_changing_outfit: 0,
             hireling_owner_names: HashMap::new(),
             hireling_skill_levels: HashMap::new(),
             hireling_active_outfit: 0,
             weapon_proficiencies: HashMap::new(),
-            current_title_id: 0,
+            weapon_perks: Default::default(),
+            combat: Default::default(),
+            progress: Default::default(),
             turn_towards_refused_step: false,
             discovery: Default::default(),
         }
-    }
-
-    // ── Hatred helpers ────────────────────────────────────────────────────
-    /// Per-target damage multiplier; if no target is given, returns the
-    /// maximum of all entries (falls back to 1.0 when empty).
-    #[inline]
-    pub fn get_hatred_damage_multiplier(&self, target: Option<CreatureId>) -> f64 {
-        if let Some(id) = target {
-            return self
-                .hatred
-                .get(&id)
-                .map(|e| e.damage_multiplier)
-                .unwrap_or(1.0);
-        }
-        if self.hatred.is_empty() {
-            return 1.0;
-        }
-        self.hatred
-            .values()
-            .map(|e| e.damage_multiplier)
-            .fold(1.0_f64, f64::max)
-    }
-
-    #[inline]
-    pub fn get_hatred_healing_multiplier(&self, target: Option<CreatureId>) -> f64 {
-        if let Some(id) = target {
-            return self
-                .hatred
-                .get(&id)
-                .map(|e| e.healing_multiplier)
-                .unwrap_or(1.0);
-        }
-        if self.hatred.is_empty() {
-            return 1.0;
-        }
-        self.hatred
-            .values()
-            .map(|e| e.healing_multiplier)
-            .fold(1.0_f64, f64::max)
-    }
-
-    #[inline]
-    pub fn add_hatred(&mut self, target: CreatureId, amount: f64) {
-        let entry = self.hatred.entry(target).or_default();
-        entry.damage_multiplier += amount;
-    }
-
-    #[inline]
-    pub fn remove_hatred(&mut self, target: CreatureId) {
-        self.hatred.remove(&target);
-    }
-
-    /// Bounty Talisman loot bonus (0..=25 percent). Zero when unequipped or
-    /// without an active focus target.
-    #[inline]
-    pub fn bounty_talisman_loot_bonus(&self) -> u32 {
-        if !self.bounty_talisman_equipped || self.bounty_talisman_focus.is_none() {
-            return 0;
-        }
-        let base = 5u32;
-        let bonus = self.bounty_talisman_focus_count.min(20);
-        (base + bonus).min(25)
-    }
-
-    /// Prey loot-bonus percent for a monster race via `PlayerPrey::get_loot_bonus`.
-    #[inline]
-    pub fn prey_loot_percent_for(&self, monster_race_id: u16) -> u32 {
-        self.prey.get_loot_bonus(monster_race_id).round().max(0.0) as u32
     }
 
     /// C++ Player::isUIExhausted — checks if `exhaustion_time_ms` has not yet passed
@@ -928,6 +846,7 @@ impl Player {
 
     pub fn has_learned_spell(&self, spell_name: &str) -> bool {
         self.learned_spells.contains(&spell_name.to_lowercase())
+            || self.wheel.teaches_spell(spell_name)
     }
 
     /// Adiciona tries a um skill de combate (indices 0-6: Fist..Fishing).
@@ -1096,6 +1015,8 @@ impl Player {
             }
         }
 
+        self.health_max = creature.health_max;
+        self.mana_max = creature.mana_max;
         let levels_gained = self.level.saturating_sub(old_level);
         (levels_gained, self.level)
     }
@@ -1128,25 +1049,11 @@ impl Player {
         self.idle_time_ms = 0;
     }
 
-    /// Tick idle timer and return true if player should be kicked (15 min default).
-    /// C++ Player::onThink idle logic: kick after kickAfterMinutes * 60000 + 60000.
-    pub fn tick_idle(&mut self, interval_ms: u64) -> bool {
-        self.idle_time_ms += interval_ms;
-        // 15 minutes = 900000ms + 60000ms grace = 960000ms
-        self.idle_time_ms >= 960_000
-    }
-
-    /// Recalculate inventory weight from all equipped items.
-    /// Maps to C++ Player::updateInventoryWeight().
-    pub fn update_inventory_weight(&mut self) {
-        self.inventory_weight = 0;
-        for slot in Self::FIRST_INVENTORY_SLOT..=10 {
-            if let Some(item) = self.inventory.get(slot as usize).and_then(Option::as_ref) {
-                if let Some(it) = get_item_type(item.type_id) {
-                    self.inventory_weight += it.weight as u32;
-                }
-            }
-        }
+    /// Weight of everything the player carries, store inbox included (C++
+    /// `Player::updateInventoryWeight`).
+    pub fn inventory_weight(&self) -> u32 {
+        let carried = self.inventory.iter().skip(1).flatten();
+        carried.fold(0, |weight, item| weight.saturating_add(item.total_weight()))
     }
 
     /// Get free capacity (capacity - inventory weight).
@@ -1165,7 +1072,7 @@ impl Player {
         if self.group_flags & FLAG_HAS_INFINITE_CAPACITY != 0 {
             return (u32::MAX / 2) as i32;
         }
-        (self.get_effective_capacity() as i32).saturating_sub(self.inventory_weight as i32)
+        (self.get_effective_capacity() as i32).saturating_sub(self.inventory_weight() as i32)
     }
 
     /// Get max health including Wheel of Destiny bonus.
@@ -1175,7 +1082,7 @@ impl Player {
         let wheel_bonus = self
             .wheel
             .get_stat(crate::creatures::player::wheel::WheelStat::Health);
-        (self.health_max + wheel_bonus).max(1)
+        (self.health_max + self.stat_bonus(Self::STAT_MAX_HP) + wheel_bonus).max(1)
     }
 
     /// Get max mana including Wheel of Destiny bonus.
@@ -1184,43 +1091,30 @@ impl Player {
         let wheel_bonus = self
             .wheel
             .get_stat(crate::creatures::player::wheel::WheelStat::Mana);
-        (self.mana_max + wheel_bonus).max(0)
+        (self.mana_max + self.stat_bonus(Self::STAT_MAX_MANA) + wheel_bonus).max(0)
     }
 
-    /// Full experience gain pipeline. Applies stamina gate and party sharing.
-    /// Returns the actual experience gained after all modifiers.
-    /// Maps to C++ Player::onGainExperience + gainExperience + addExperience.
-    pub fn on_gain_experience(
-        &mut self,
-        creature: &mut crate::creatures::creature::Creature,
-        raw_exp: u64,
-    ) -> u64 {
-        if raw_exp == 0 {
-            return 0;
-        }
-        // Stamina gate: no exp if stamina is 0 (C++ gainExperience check)
-        if self.stamina == 0 {
-            return 0;
-        }
-        // Stamina multiplier (Tibia formula: 42h+=150%, 14-42h=100%, <14h=50%)
-        let stamina_mult = self.stamina_xp_multiplier();
-        let modified_exp = (raw_exp as f64 * stamina_mult).floor() as u64;
-        if modified_exp == 0 {
-            return 0;
-        }
-        self.add_experience(creature, modified_exp as i64);
-        modified_exp
+    /// A boost as the client shows it: over the base gain.
+    pub fn displayed_boost(&self, percent: u16) -> u16 {
+        percent.saturating_mul(self.base_xp_gain / 100)
+    }
+
+    /// C++ `Player::isVip`.
+    pub fn is_vip(&self) -> bool {
+        crate::config::get_boolean("vipSystemEnabled")
+            && (self.vip_days > 0 || self.premium_ends > unix_seconds())
+    }
+
+    /// Group flag `CanEditHouses`.
+    pub fn can_edit_houses(&self) -> bool {
+        self.group_flags & (1 << 18) != 0
     }
 
     pub fn is_premium(&self) -> bool {
         if crate::config::get_boolean("freePremium") {
             return true;
         }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64;
-        self.premium_ends > now
+        self.premium_ends > unix_seconds()
     }
 
     /// Attack damage factor of melee, distance and fist attacks.
@@ -1272,7 +1166,11 @@ impl Player {
     /// Default 2000ms, vocation may override.
     pub fn get_attack_speed(&self) -> u32 {
         crate::io::xml::get_vocation(self.vocation as u16)
-            .map(|v| v.attack_speed.max(100))
+            .map(|vocation| {
+                let rate = crate::config::get_float("rateAttackSpeed");
+                let rate = if rate > 0.0 { rate } else { 1.0 };
+                ((f64::from(vocation.attack_speed) / rate) as u32).max(100)
+            })
             .unwrap_or(2000)
     }
 
@@ -1280,15 +1178,15 @@ impl Player {
     /// C++ Player::getMaxDepotItems().
     pub fn get_max_depot_items(&self) -> u32 {
         if self.is_premium() {
-            8000 // PREMIUM_DEPOT_LIMIT
+            crate::config::get_unsigned("premiumDepotLimit") as u32
         } else {
-            2000 // FREE_DEPOT_LIMIT
+            crate::config::get_unsigned("freeDepotLimit") as u32
         }
     }
 
     /// Check if depot has room for more items.
     pub fn can_add_depot_item(&self) -> bool {
-        (self.depot_items.len() as u32) < self.get_max_depot_items()
+        (self.depot().map(Vec::len).sum::<usize>() as u32) < self.get_max_depot_items()
     }
 
     /// Check if depot inbox has room.
@@ -1348,10 +1246,12 @@ impl Player {
 
     /// Recalculate aggregated abilities from all equipped items.
     /// Call this whenever equipment changes (equip, unequip, destroy).
+    /// Items worn without what they ask for give only their armor and defense.
     pub fn recalculate_abilities(&mut self) {
         let mut total = Abilities::default();
         let mut total_armor: i32 = 0;
         let mut total_defense: i32 = 0;
+        let mut capacity_percent = 0u32;
         // Part of the damage that is left, by element (`multiplyElementalProtection`).
         let mut damage_left = [1.0f64; crate::items::abilities::COMBAT_COUNT];
         let mut protect = |absorb: &[i16; crate::items::abilities::COMBAT_COUNT]| {
@@ -1370,6 +1270,9 @@ impl Player {
             if let Some(it) = get_item_type(item.type_id) {
                 total_armor += it.armor as i32;
                 total_defense += it.defense as i32;
+                if self.unfit_slots[usize::from(slot)] {
+                    continue;
+                }
 
                 // Merge abilities from the item type
                 if let Some(ref abilities) = it.abilities {
@@ -1379,20 +1282,16 @@ impl Player {
             }
 
             // Apply active imbuement bonuses from this equipped item
-            for slot_data in &item.imbuements {
-                if let Some((imbuement_id, duration)) = slot_data {
-                    if *duration > 0 {
-                        if let Some(imbuement) = crate::game::imbuement_system::get_imbuement(*imbuement_id) {
-                            let before = total.absorb_percent;
-                            crate::game::imbuement_system::apply_imbuement_to_abilities(
-                                &imbuement, &mut total,
-                            );
-                            let mut own = total.absorb_percent;
-                            own.iter_mut().zip(before).for_each(|(now, old)| *now -= old);
-                            protect(&own);
-                        }
-                    }
+            for (_, imbuement) in item.active_imbuements() {
+                if let crate::game::imbuement_system::ImbuementEffect::Capacity { amount } = imbuement.effect {
+                    capacity_percent = amount.max(0) as u32;
+                    continue;
                 }
+                let before = total.absorb_percent;
+                crate::game::imbuement_system::apply_imbuement_to_abilities(imbuement, &mut total);
+                let mut own = total.absorb_percent;
+                own.iter_mut().zip(before).for_each(|(now, old)| *now -= old);
+                protect(&own);
             }
         }
 
@@ -1410,115 +1309,21 @@ impl Player {
 
         self.armor = total_armor.max(0) as u16;
         self.defense = total_defense.max(0) as u16;
+        self.bonus_capacity =
+            (u64::from(self.max_capacity) * u64::from(capacity_percent) / 100) as u32;
         self.total_abilities = total;
+        self.counted_imbuements = self.worn_imbuements();
+        self.refresh_weapon_perks();
     }
 
-    /// Get total armor including equipment abilities.
-    pub fn get_armor(&self) -> i32 {
-        self.armor as i32
-    }
-
-    /// Get total defense including equipment abilities and fight mode.
-    pub fn get_defense(&self) -> i32 {
-        let base = self.defense as i32;
-        let shield_skill = self.skills[Skill::Shield as usize].level as i32;
-        let defense_factor = match self.fight_mode {
-            FightMode::Attack => 0.5,
-            FightMode::Balanced => 0.75,
-            FightMode::Defense => 1.0,
-        };
-        base + (shield_skill as f64 * defense_factor) as i32
-    }
-
-    /// Get total mitigation percentage from equipment, vocation factors,
-    /// shield/weapon defense and wheel bonuses.
-    ///
-    /// C++ paridade `PlayerWheel::calculateMitigation()`
-    /// (`creatures/players/components/wheel/player_wheel.cpp:3992`). Soma:
-    ///   - skill_shield * `vocation.mitigation_factor`
-    ///   - shield_factor * defense_value (defense_factor depende do slot
-    ///     equipado e do tipo: spellbook/quiver/two-hand → secondary,
-    ///     escudo/arma 1H → primary)
-    ///   - distance_factor (apenas spellbook/quiver/ammo, secondary)
-    ///   - desde o 15.25 o fight mode nao entra mais (fator fixo 1.0)
-    ///   - wheel `Combat Mastery` defense bonus (apenas se shield tem
-    ///     defense > 0); wheel `MITIGATION` stat (multiplicador final)
-    ///
-    /// Resultado em ponto percentual (0..100), nao fracao.
-    pub fn get_mitigation(&self) -> f64 {
-        // ── 1) skill shield ──────────────────────────────────────────
-        let skill_shield = self.skills[Skill::Shield as usize].level as f64;
-
-        // ── 2) Vocation mitigation factors ──────────────────────────
-        let voc = crate::io::xml::get_vocation(self.vocation as u16);
-        let mitigation_factor = voc.map(|v| v.mitigation_factor).unwrap_or(1.0);
-        let voc_primary = voc.map(|v| v.mitigation_primary_shield).unwrap_or(1.0);
-        let voc_secondary = voc.map(|v| v.mitigation_secondary_shield).unwrap_or(1.0);
-
-        // ── 3) Resolve defense_value + shield_factor + distance_factor a
-        //       partir dos slots LEFT (weapon) e RIGHT (shield/spellbook).
-        let mut defense_value: i32 = 0;
-        let mut shield_factor: f64 = 1.0;
-        let mut distance_factor: f64 = 1.0;
-
-        // Slot RIGHT (shield slot)
-        if let Some(shield_item) = self.get_inventory_item(Self::SLOT_RIGHT) {
-            if let Some(it) = get_item_type(shield_item.type_id) {
-                let is_quiver_or_book =
-                    it.is_quiver() || matches!(it.weapon_type, Self::WEAPON_AMMO);
-                if is_quiver_or_book {
-                    distance_factor = voc_secondary;
-                } else {
-                    shield_factor = voc_primary;
-                }
-                let item_defense = it.defense as i32;
-                defense_value = item_defense;
-                if item_defense > 0 {
-                    // Wheel `Combat Mastery` major stat (DEFENSE) — adicionado
-                    // apenas quando o escudo tem defense > 0 (matches C++:
-                    // getMajorStatConditional("Combat Mastery", DEFENSE)).
-                    defense_value += self.wheel.get_major_stat(
-                        crate::creatures::player::wheel::WheelMajor::Defense as usize,
-                    );
-                }
-            }
-        }
-
-        // Slot LEFT (weapon)
-        if let Some(weapon_item) = self.get_inventory_item(Self::SLOT_LEFT) {
-            if let Some(it) = get_item_type(weapon_item.type_id) {
-                let extra_defense = it.extra_defense as i32;
-                let weapon_defense = it.defense as i32;
-                if it.is_two_handed() {
-                    // Two-handed: substitui defense_value, usa secondary shield factor.
-                    defense_value = weapon_defense + extra_defense;
-                    shield_factor = voc_secondary;
-                } else {
-                    // 1H weapon: defense + extra_defense (15.25), primary shield factor.
-                    defense_value += weapon_defense + extra_defense;
-                    shield_factor = voc_primary;
-                }
-            }
-        }
-
-        // ── 4) Formula final (matches C++ ceil((((skill*factor) + (sf*def))/100)*df) * 100/100) ──
-        let mut mitigation = ((skill_shield * mitigation_factor
-            + shield_factor * defense_value as f64)
-            / 100.0)
-            * distance_factor;
-        mitigation = (mitigation * 100.0).ceil() / 100.0;
-
-        // ── 5) Wheel MITIGATION stat: multiplicador final (em pontos
-        //       percentuais, dividido por 100 conforme getMitigationMultiplier).
-        let wheel_mit = self
-            .wheel
-            .get_stat(crate::creatures::player::wheel::WheelStat::Mitigation)
-            as f64
-            / 100.0;
-        mitigation += (mitigation * wheel_mit) / 100.0;
-
-        // Clamp para sanidade (resultado em pontos percentuais, 0..100).
-        mitigation.clamp(0.0, 100.0)
+    /// Ids of the imbuements that are worn, by slot.
+    pub fn worn_imbuements(&self) -> [[u16; 3]; 11] {
+        std::array::from_fn(|slot| {
+            let item = self.inventory.get(slot).and_then(Option::as_ref).filter(|_| slot != 0);
+            std::array::from_fn(|place| {
+                item.and_then(|item| item.get_imbuement(place as u8)).map_or(0, |(id, _)| id)
+            })
+        })
     }
 
     /// Get absorb percent for a specific combat type from equipment.
@@ -1578,11 +1383,20 @@ impl Player {
             }
         }
 
-        let factor = if is_modern_client { 8.0 } else { 6.31 };
+        let configured = crate::config::get_integer("deathLosePercent");
+        if configured != -1 {
+            let percent = configured - i64::from(is_promoted) * 3 - i64::from(blessing_count);
+            return percent.max(0) as f64 / 100.0;
+        }
+
+        let factor = if crate::config::get_boolean("toggleServerIsRetroPVP") { 6.31 } else { 8.0 };
         let mut percent_reduction = (blessing_count as f64 * factor) / 100.0;
 
         let loss_percent = if self.level >= 24 {
-            let tmp_level = self.level as f64 + (self.magic_level_percent as f64 / 100.0);
+            let floor = Self::exp_for_level(self.level);
+            let next = Self::exp_for_level(self.level + 1).saturating_sub(floor).max(1);
+            let part = self.experience.saturating_sub(floor).min(next) * 100 / next;
+            let tmp_level = self.level as f64 + part as f64 / 100.0;
             ((tmp_level + 50.0) * 50.0 * ((tmp_level * tmp_level) - (5.0 * tmp_level) + 8.0))
                 / self.experience.max(1) as f64
         } else {
@@ -1599,14 +1413,16 @@ impl Player {
         (loss_percent * (1.0 - percent_reduction)) / 100.0
     }
 
-    /// Process player death with the rules in `config.lua`.
-    /// Returns (exp_lost, levels_lost, pvp_death).
+    /// Process player death with the rules in `config.lua`. `player_levels` has
+    /// the level of every attacker that is a player.
+    /// Returns (exp_lost, levels_lost, pvp_death, fair_fight_percent).
     pub fn death(
         &mut self,
         creature: &mut crate::creatures::creature::Creature,
         last_hit_is_player: bool,
-    ) -> (u64, u32, bool) {
-        self.death_with_rules(creature, last_hit_is_player, &DeathRules::from_config())
+        player_levels: &HashMap<u32, u32>,
+    ) -> (u64, u32, bool, u8) {
+        self.death_with_rules(creature, last_hit_is_player, player_levels, &DeathRules::from_config())
     }
 
     /// XP loss, skill loss, magic level loss, blessing removal.
@@ -1615,8 +1431,9 @@ impl Player {
         &mut self,
         creature: &mut crate::creatures::creature::Creature,
         last_hit_is_player: bool,
+        player_levels: &HashMap<u32, u32>,
         rules: &DeathRules,
-    ) -> (u64, u32, bool) {
+    ) -> (u64, u32, bool, u8) {
         let in_fight_window = rules.fair_fight_time_range_ms;
         let current_tick = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1630,13 +1447,9 @@ impl Player {
         let mut sum_levels: u32 = 0;
         for (&attacker_id, (total, tick)) in &creature.damage_map {
             if current_tick.saturating_sub(*tick) <= in_fight_window {
-                // Check if attacker is a player by looking at their ID range
-                // Player creature IDs are in the upper range (>= 0x10000000)
-                if attacker_id >= 0x10000000 {
+                if let Some(level) = player_levels.get(&attacker_id) {
                     player_dmg += total;
-                    // Approximate attacker level from damage (without world context)
-                    // In a full implementation, we'd look up the attacker's level
-                    sum_levels += 100; // fallback estimate per attacker
+                    sum_levels += level;
                 } else {
                     others_dmg += total;
                 }
@@ -1744,6 +1557,8 @@ impl Player {
         }
 
         let levels_lost = old_level.saturating_sub(self.level);
+        self.health_max = creature.health_max;
+        self.mana_max = creature.mana_max;
         if levels_lost > 0 {
             self.reclaim_wheel_points();
         }
@@ -1770,33 +1585,8 @@ impl Player {
         // Clear removable conditions
         creature.conditions.retain(|c| !c.is_removable_on_death());
 
-        // ── Equipment drop (C++ Player::dropLoot) ──
-        // Items drop if player has fewer than 5 regular blessings (slots 2-6)
-        // With full blessings, no items are lost
-        let blessing_count = (2..=6u8).filter(|&b| self.has_blessing(b)).count();
-        if blessing_count < 5 {
-            // Collect items to drop from equipment slots (head, armor, legs, feet, ring, ammo)
-            // Probability: each item has (100 - blessing_count*20)% chance to drop
-            let drop_chance = 100u32.saturating_sub(blessing_count as u32 * 20);
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .subsec_nanos();
-            for slot_idx in [0usize, 3, 4, 7, 8, 9] { // head, armor, legs, feet, ring, ammo
-                if slot_idx < self.inventory.len() {
-                    if let Some(ref item) = self.inventory[slot_idx] {
-                        let roll = (now.wrapping_mul(slot_idx as u32 + 7)) % 100;
-                        if roll < drop_chance {
-                            self.dropped_items_on_death.push(item.clone());
-                            self.inventory[slot_idx] = None;
-                        }
-                    }
-                }
-            }
-        }
-
         self.dead = true;
-        (exp_loss, levels_lost, pvp_death)
+        (exp_loss, levels_lost, pvp_death, unfair_fight_reduction)
     }
 
     pub fn vocation_name(&self) -> &'static str {
@@ -1816,6 +1606,7 @@ impl Player {
     pub const WEAPON_DISTANCE: u8 = 5;
     pub const WEAPON_WAND: u8 = 6;
     pub const WEAPON_AMMO: u8 = 7;
+    pub const WEAPON_MISSILE: u8 = 8;
     pub const WEAPON_FIST: u8 = 9;
 
     /// Slot constants.
@@ -1872,7 +1663,9 @@ impl Player {
             Self::WEAPON_SWORD => Skill::Sword as usize,
             Self::WEAPON_CLUB => Skill::Club as usize,
             Self::WEAPON_AXE => Skill::Axe as usize,
-            Self::WEAPON_DISTANCE | Self::WEAPON_AMMO => Skill::Distance as usize,
+            Self::WEAPON_DISTANCE | Self::WEAPON_AMMO | Self::WEAPON_MISSILE => {
+                Skill::Distance as usize
+            }
             Self::WEAPON_WAND => 0, // Wands use magic level, not a melee skill
             _ => Skill::Fist as usize,
         }
@@ -1899,7 +1692,7 @@ impl Player {
             Self::WEAPON_SWORD | Self::WEAPON_CLUB | Self::WEAPON_AXE => self
                 .wheel
                 .get_stat(crate::creatures::player::wheel::WheelStat::Melee),
-            Self::WEAPON_DISTANCE | Self::WEAPON_AMMO => self
+            Self::WEAPON_DISTANCE | Self::WEAPON_AMMO | Self::WEAPON_MISSILE => self
                 .wheel
                 .get_stat(crate::creatures::player::wheel::WheelStat::Distance),
             Self::WEAPON_FIST => self
@@ -1928,78 +1721,6 @@ impl Player {
             .map(|it| it.weapon_type == Self::WEAPON_SHIELD)
             .unwrap_or(false);
         has_shield_left || has_shield_right
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // Client icons (C++ Player::getClientIcons)
-    // ════════════════════════════════════════════════════════════════════════
-
-    /// Build the condition icon bitmask for the client.
-    /// Maps to C++ Player::getClientIcons() — aggregates all active condition icons.
-    pub fn get_client_icons(&self, creature: &crate::creatures::creature::Creature) -> u64 {
-        let mut icons: u64 = 0;
-
-        // Add icons from active conditions
-        for condition in &creature.conditions {
-            if let Some(bit) = condition.condition_type.icon_bit() {
-                icons |= bit;
-            }
-        }
-
-        // PZ lock icon (swords icon)
-        if self.pz_locked {
-            icons |= 1 << 13; // ICON_SWORDS
-        }
-
-        icons
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // Movement — walkthrough checks (C++ Player::canWalkthrough)
-    // ════════════════════════════════════════════════════════════════════════
-
-    /// Check if this player can walk through another creature.
-    /// Maps to C++ Player::canWalkthrough(const std::shared_ptr<Creature>&).
-    /// Players can walk through each other when:
-    /// - Target is a player in PZ
-    /// - Target is invisible
-    /// - Target is a gamemaster in ghost mode
-    /// - Players are in the same party (some servers)
-    pub fn can_walkthrough(
-        &self,
-        target: &crate::creatures::creature::Creature,
-        target_player: Option<&Player>,
-        target_in_pz: bool,
-    ) -> bool {
-        // Always walkthrough NPCs
-        if target.is_npc() {
-            return false; // NPCs block (you interact with them, not walk through)
-        }
-
-        // Can walk through players in protection zone
-        if target.is_player() && target_in_pz {
-            return true;
-        }
-
-        // Can walk through invisible creatures
-        if target
-            .conditions
-            .iter()
-            .any(|c| c.condition_type == crate::game::condition_system::ConditionType::Invisible)
-        {
-            return true;
-        }
-
-        // Can walk through party members (config-dependent, default true in most OT servers)
-        if let Some(t_player) = target_player {
-            if let (Some(my_party), Some(their_party)) = (self.party_id, t_player.party_id) {
-                if my_party == their_party {
-                    return true;
-                }
-            }
-        }
-
-        false
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -2060,56 +1781,9 @@ impl Player {
         self.unlocked_mounts.remove(&mount_id);
     }
 
-    /// Validate that a requested outfit change is allowed.
-    /// Checks: outfit is unlocked, addons are valid, mount is unlocked.
-    pub fn can_wear_outfit(&self, look_type: u16, _addons: u8) -> bool {
-        if look_type == 0 {
-            return false;
-        }
-        // Default outfit (always allowed)
-        if self.unlocked_outfits.is_empty() {
-            return true; // No unlock tracking = allow all (development mode)
-        }
-        self.has_outfit(look_type)
-    }
-
-    /// Validate that a mount is allowed.
-    pub fn can_use_mount(&self, mount_id: u16) -> bool {
-        if mount_id == 0 {
-            return true; // Unmounting is always allowed
-        }
-        if self.unlocked_mounts.is_empty() {
-            return true; // No unlock tracking = allow all
-        }
-        self.has_mount(mount_id)
-    }
-
     // ════════════════════════════════════════════════════════════════════════
     // Forge / Prey / Bestiary convenience accessors
     // ════════════════════════════════════════════════════════════════════════
-
-    /// Get prey damage bonus against a monster race (from all prey slots).
-    pub fn get_prey_damage_bonus(&self, monster_race: u16) -> f64 {
-        self.prey.get_damage_bonus(monster_race)
-    }
-
-    /// Get prey XP bonus against a monster race.
-    pub fn get_prey_xp_bonus(&self, monster_race: u16) -> f64 {
-        self.prey.get_xp_bonus(monster_race)
-    }
-
-    /// Record a bestiary kill and return (kill_count, threshold_crossed, charm_gained).
-    pub fn record_bestiary_kill(&mut self, race_id: u16, difficulty: u8) -> (u32, u8, u32) {
-        self.bestiary.add_kill(race_id, difficulty)
-    }
-
-    /// Add proficiency XP from combat (called after successful hit).
-    pub fn add_proficiency_xp(&mut self, weapon_type: u8) {
-        crate::creatures::player::systems::proficiencies::add_combat_xp(
-            &mut self.storage,
-            weapon_type,
-        );
-    }
 
     // ════════════════════════════════════════════════════════════════════════
     // Condition Suppression (C++ Player::m_conditionSuppressionCount)
@@ -2169,22 +1843,13 @@ impl Player {
         self.var_stats.get(stat).copied().unwrap_or(0)
     }
 
-    /// Get effective magic level (base + equipment bonus + varStats).
-    /// Maps to C++ Player::getMagicLevel().
-    pub fn get_effective_magic_level(&self) -> u32 {
-        let base = self.magic_level as i32;
-        let var = self.var_stats[Self::STAT_MAGIC_LEVEL];
-        let equip = self.get_equipment_skill_bonus(12); // magic level index
-        (base + var + equip).max(0) as u32
-    }
-
     /// Get effective capacity including bonus, varStats and wheel bonus.
     /// Maps to C++ Player::getCapacity() (player.cpp:5210):
     /// `capacity + bonusCapacity + varStats[STAT_CAPACITY] + (wheel * 100)`.
     pub fn get_effective_capacity(&self) -> u32 {
         let base = self.capacity as i64;
         let bonus = self.bonus_capacity as i64;
-        let var = (self.var_stats[Self::STAT_CAPACITY] as i64) * 100; // capacity in 1/100 oz
+        let var = i64::from(self.stat_bonus(Self::STAT_CAPACITY));
         let wheel = (self
             .wheel
             .get_stat(crate::creatures::player::wheel::WheelStat::Capacity) as i64)
@@ -2215,39 +1880,6 @@ impl Player {
     /// Set active familiar (0 = dismiss).
     pub fn set_active_familiar(&mut self, look_type: u16) {
         self.active_familiar = look_type;
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // Achievements (C++ PlayerAchievement)
-    // ════════════════════════════════════════════════════════════════════════
-
-    /// Unlock an achievement. Returns true if newly unlocked.
-    pub fn unlock_achievement(&mut self, id: u16, timestamp: u64) -> bool {
-        if self.achievements.contains_key(&id) {
-            return false;
-        }
-        self.achievements.insert(id, timestamp);
-        true
-    }
-
-    /// Check if achievement is unlocked.
-    pub fn has_achievement(&self, id: u16) -> bool {
-        self.achievements.contains_key(&id)
-    }
-
-    /// Remove an achievement.
-    pub fn remove_achievement(&mut self, id: u16) -> bool {
-        self.achievements.remove(&id).is_some()
-    }
-
-    /// Get all unlocked achievements.
-    pub fn get_achievements(&self) -> &HashMap<u16, u64> {
-        &self.achievements
-    }
-
-    /// Add achievement points.
-    pub fn add_achievement_points(&mut self, points: u16) {
-        self.achievement_points = self.achievement_points.saturating_add(points);
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -2321,7 +1953,12 @@ impl Player {
         // direct field writes from Lua scripts that bypass the setter).
         let max_soul = self.cached_max_soul.max(1) as i32;
         let old = self.soul as i32;
-        self.soul = (old + delta).clamp(0, max_soul) as u32;
+        let delta = if delta > 0 {
+            (f64::from(delta) * crate::config::get_float("rateSoulRegen")) as i32
+        } else {
+            delta
+        };
+        self.soul = old.saturating_add(delta).clamp(0, max_soul.max(old)) as u32;
     }
 
     /// Set the player's vocation and refresh derived caches.
@@ -2346,37 +1983,6 @@ impl Player {
         self.soul = self.soul.min(self.cached_max_soul);
     }
 
-    /// Add in-fight ticks and optionally set PZ lock.
-    /// C++ Player::addInFightTicks(pzlock).
-    /// Sets InFight condition and PZ lock state.
-    pub fn add_in_fight_ticks(
-        &mut self,
-        creature: &mut crate::creatures::creature::Creature,
-        pz_lock: bool,
-    ) {
-        use crate::game::condition_system::{Condition, ConditionType};
-        const MS_PER_TICK: i64 = 50;
-        let ticks = crate::config::get_integer("pzLocked") / MS_PER_TICK;
-        creature.upsert_condition(Condition::new(ConditionType::InFight, ticks.max(1) as u32, 0, 0));
-        if pz_lock {
-            self.pz_locked = true;
-        }
-    }
-
-    /// Check if the player can logout.
-    /// C++ Player::canLogout() — blocked by PZ lock, in-fight, or conditions.
-    pub fn can_logout(&self, creature: &crate::creatures::creature::Creature) -> bool {
-        // Can't logout while PZ locked
-        if self.pz_locked {
-            return false;
-        }
-        // Can't logout while in fight
-        if creature.has_active_condition(crate::game::condition_system::ConditionType::InFight) {
-            return false;
-        }
-        true
-    }
-
     /// Check if the player is a promoted vocation.
     /// C++ Player::isPromoted().
     pub fn is_promoted(&self) -> bool {
@@ -2390,12 +1996,6 @@ impl Player {
     pub fn has_capacity_for(&self, item_weight: u32, count: u32) -> bool {
         let total_weight = item_weight.saturating_mul(count);
         self.get_free_capacity() >= total_weight as i32
-    }
-
-    /// Track mana spent for magic level advancement (alias for add_magic_tries).
-    /// C++ Player::addManaSpent(amount).
-    pub fn add_mana_spent(&mut self, amount: u64) -> bool {
-        self.add_magic_tries(amount)
     }
 
     /// Add variable skill modifier (from equipment/spells).
@@ -2479,15 +2079,6 @@ impl Player {
         amount == 0
     }
 
-    /// Get the dodge chance percentage (Wheel + equipment).
-    pub fn get_dodge_chance(&self) -> u16 {
-        // Base dodge from Wheel of Destiny
-        // C++ uses playerWheel().getDodgeChance() — simplified
-        // Wheel of Destiny dodge perks — requires wheel perk stat computation
-        // which depends on slot allocation + reveal perks (not yet calculated)
-        0
-    }
-
     // ── Anti-flood (C++ Player::MessageBuffer) helpers ─────────────────
 
     /// Maximum messages allowed in the rolling 1500ms window before a mute
@@ -2498,8 +2089,7 @@ impl Player {
     /// Returns remaining mute duration in seconds (0 if not muted).
     /// Mirrors C++ `Player::isMuted()`.
     pub fn is_muted_seconds(&self, current_tick: u64) -> u32 {
-        // CannotBeMuted flag bypass — group_id >= 3 (GOD)
-        if self.group_id >= 3 {
+        if self.has_flag(super::combat_state::FLAG_CANNOT_BE_MUTED) {
             return 0;
         }
         if self.mute_expires_tick <= current_tick {
@@ -2513,7 +2103,7 @@ impl Player {
     /// Decrement the message buffer counter (called periodically by tick).
     /// Mirrors C++ `Player::addMessageBuffer`.
     pub fn message_buffer_decrement(&mut self) {
-        if self.group_id >= 3 {
+        if self.has_flag(super::combat_state::FLAG_CANNOT_BE_MUTED) {
             return;
         }
         if self.message_buffer_count > 0 && Self::MAX_MESSAGE_BUFFER != 0 {
@@ -2526,10 +2116,10 @@ impl Player {
     /// applied (caller should send the mute notification + condition).
     /// Mirrors C++ `Player::removeMessageBuffer`.
     pub fn message_buffer_increment(&mut self, current_tick: u64) -> Option<(u32, u64)> {
-        if self.group_id >= 3 {
+        if self.has_flag(super::combat_state::FLAG_CANNOT_BE_MUTED) {
             return None;
         }
-        let max = Self::MAX_MESSAGE_BUFFER;
+        let max = crate::config::get_integer("maxMessageBuffer") as i32;
         if max == 0 {
             return None;
         }
@@ -2617,34 +2207,6 @@ mod tests {
     }
 
     #[test]
-    fn test_outfit_unlock_can_wear() {
-        let mut p = new_player();
-        // No outfits unlocked = development mode allows all
-        assert!(p.can_wear_outfit(128, 0));
-        // Lock down by adding one
-        p.add_outfit(128);
-        assert!(p.can_wear_outfit(128, 0));
-        assert!(!p.can_wear_outfit(129, 0));
-        // look_type=0 always disallowed
-        assert!(!p.can_wear_outfit(0, 0));
-        p.remove_outfit(128);
-        assert!(!p.has_outfit(128));
-    }
-
-    #[test]
-    fn test_mount_can_use() {
-        let mut p = new_player();
-        // 0 = unmount, always ok
-        assert!(p.can_use_mount(0));
-        // No mounts unlocked = allow all
-        assert!(p.can_use_mount(50));
-        p.add_mount(50);
-        assert!(p.can_use_mount(50));
-        assert!(!p.can_use_mount(51));
-        p.remove_mount(50);
-    }
-
-    #[test]
     fn test_set_skill_level() {
         let mut p = new_player();
         p.set_skill_level(SkillEnum::Sword, 75);
@@ -2699,16 +2261,6 @@ mod tests {
     }
 
     #[test]
-    fn test_idle_reset_and_tick_kick() {
-        let mut p = new_player();
-        p.idle_time_ms = 800_000;
-        assert!(!p.tick_idle(100_000)); // 900_000 < 960_000
-        p.reset_idle_time();
-        assert_eq!(p.idle_time_ms, 0);
-        assert!(p.tick_idle(960_000));
-    }
-
-    #[test]
     fn test_learn_spell_case_insensitive() {
         let mut p = new_player();
         assert!(p.learn_spell("Exori"));
@@ -2743,18 +2295,6 @@ mod tests {
         assert_eq!(p.active_familiar, 0);
         p.remove_familiar(123);
         assert!(!p.has_familiar(123));
-    }
-
-    #[test]
-    fn test_achievement_unlock() {
-        let mut p = new_player();
-        assert!(p.unlock_achievement(1, 100));
-        assert!(p.has_achievement(1));
-        assert!(!p.unlock_achievement(1, 200)); // already unlocked
-        p.add_achievement_points(50);
-        assert_eq!(p.achievement_points, 50);
-        assert!(p.remove_achievement(1));
-        assert!(!p.has_achievement(1));
     }
 
     #[test]
@@ -2893,7 +2433,7 @@ mod tests {
     #[test]
     fn test_gm_bypass_message_buffer() {
         let mut p = new_player();
-        p.group_id = 3; // GOD
+        p.set_group(4);
         // Should not mute regardless of pushes
         for _ in 0..20 {
             assert!(p.message_buffer_increment(0).is_none());
@@ -2907,25 +2447,6 @@ mod tests {
         assert_eq!(p.get_weapon_type(), Player::WEAPON_FIST);
         assert_eq!(p.get_weapon_skill_index(), SkillEnum::Fist as usize);
         assert!(p.get_weapon().is_none());
-    }
-
-    #[test]
-    fn test_can_logout_default() {
-        use crate::creatures::creature::Creature;
-        use crate::enums::creature::CreatureType;
-        let p = new_player();
-        let c = Creature::new(0x10000001, "test".to_string(), CreatureType::Player);
-        assert!(p.can_logout(&c));
-    }
-
-    #[test]
-    fn test_can_logout_blocked_by_pz() {
-        use crate::creatures::creature::Creature;
-        use crate::enums::creature::CreatureType;
-        let mut p = new_player();
-        p.pz_locked = true;
-        let c = Creature::new(0x10000001, "test".to_string(), CreatureType::Player);
-        assert!(!p.can_logout(&c));
     }
 
     #[test]
@@ -2955,41 +2476,6 @@ mod tests {
     }
 
     #[test]
-    fn test_hatred_default_multiplier_1() {
-        let p = new_player();
-        assert_eq!(p.get_hatred_damage_multiplier(None), 1.0);
-        assert_eq!(p.get_hatred_damage_multiplier(Some(100)), 1.0);
-    }
-
-    #[test]
-    fn test_hatred_add_remove() {
-        let mut p = new_player();
-        p.add_hatred(42, 0.5);
-        let m = p.get_hatred_damage_multiplier(Some(42));
-        assert!((m - 1.5).abs() < 1e-9);
-        p.remove_hatred(42);
-        assert_eq!(p.get_hatred_damage_multiplier(Some(42)), 1.0);
-    }
-
-    #[test]
-    fn test_bounty_talisman_unequipped_zero() {
-        let p = new_player();
-        assert_eq!(p.bounty_talisman_loot_bonus(), 0);
-    }
-
-    #[test]
-    fn test_bounty_talisman_loot_bonus_clamped() {
-        let mut p = new_player();
-        p.bounty_talisman_equipped = true;
-        p.bounty_talisman_focus = Some(123);
-        p.bounty_talisman_focus_count = 1000; // overshoot, should clamp at 25
-        assert_eq!(p.bounty_talisman_loot_bonus(), 25);
-        // small: base(5) + count(3) = 8
-        p.bounty_talisman_focus_count = 3;
-        assert_eq!(p.bounty_talisman_loot_bonus(), 8);
-    }
-
-    #[test]
     fn test_remove_item_of_type_skips_when_zero() {
         let mut p = new_player();
         // Removing 0 of anything succeeds vacuously
@@ -3008,14 +2494,6 @@ mod tests {
         // Empty wheel → bonus 0
         assert_eq!(p.get_max_health(), 150);
         assert_eq!(p.get_max_mana(), 0);
-    }
-
-    #[test]
-    fn test_get_armor_defense_default_zero() {
-        let p = new_player();
-        assert_eq!(p.get_armor(), 0);
-        // get_defense adds shield_skill * fight_factor; default skill=0
-        assert_eq!(p.get_defense(), 0);
     }
 
     // ── HIGH fixes (combat_formulas + mitigation + skill bonuses) ──────
@@ -3097,38 +2575,6 @@ mod tests {
         assert_eq!(p.get_equipment_speed_bonus(), 0);
     }
 
-    #[test]
-    fn test_walkthrough_invisible_target() {
-        use crate::creatures::creature::Creature;
-        use crate::enums::creature::CreatureType;
-        use crate::game::condition_system::{Condition, ConditionType};
-        let p = new_player();
-        let mut other = Creature::new(0x10000002, "ghost".to_string(), CreatureType::Player);
-        other.upsert_condition(Condition::new(ConditionType::Invisible, 1000, 0, 0));
-        // Invisible creatures are walk-through
-        assert!(p.can_walkthrough(&other, None, false));
-    }
-
-    #[test]
-    fn test_walkthrough_npc_blocks() {
-        use crate::creatures::creature::Creature;
-        use crate::enums::creature::CreatureType;
-        let p = new_player();
-        let npc = Creature::new(0x20000001, "npc".to_string(), CreatureType::Npc);
-        assert!(!p.can_walkthrough(&npc, None, false));
-    }
-
-    #[test]
-    fn test_get_client_icons_pz_locked() {
-        use crate::creatures::creature::Creature;
-        use crate::enums::creature::CreatureType;
-        let mut p = new_player();
-        p.pz_locked = true;
-        let c = Creature::new(p.creature_id, "x".to_string(), CreatureType::Player);
-        let icons = p.get_client_icons(&c);
-        assert!(icons & (1 << 13) != 0);
-    }
-
     fn no_halving() -> DeathRules {
         DeathRules {
             fair_fight_time_range_ms: 300_000,
@@ -3151,7 +2597,7 @@ mod tests {
             crate::enums::creature::CreatureType::Player,
         );
         (c.health_max, c.mana_max) = (500, 300);
-        let (lost, _, _) = p.death_with_rules(&mut c, false, rules);
+        let (lost, ..) = p.death_with_rules(&mut c, false, &HashMap::new(), rules);
         (lost, c)
     }
 

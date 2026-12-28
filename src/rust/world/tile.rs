@@ -3,6 +3,8 @@
 //! Contains items, creatures, and flags.
 //! Maps to C++ `src/items/tile.hpp`.
 
+use crate::items::item::Item;
+use crate::items::item_type::get_item_type;
 use crate::utils::definitions::{CreatureId, ItemId, Position};
 
 /// Item stored on a tile, with type ID and subtype.
@@ -20,6 +22,8 @@ pub struct TileItem {
     pub unique_id: u16,
     pub house_door_id: Option<u32>,
     pub text: Option<String>, // Writable items (signs, books, blackboards)
+    /// Where the rest of its state is in `Map::ground_items`, 0 when it has none.
+    pub slot: u8,
 }
 
 /// Sidecar for rich OTBM attributes that only a minority of items carry.
@@ -75,6 +79,7 @@ impl NestedItem {
 impl TileItem {
     pub fn new(type_id: u16) -> Self {
         Self {
+            slot: 0,
             type_id,
             subtype: 1,
             action_id: 0,
@@ -85,6 +90,7 @@ impl TileItem {
     }
     pub fn with_subtype(type_id: u16, subtype: u8) -> Self {
         Self {
+            slot: 0,
             type_id,
             subtype,
             action_id: 0,
@@ -100,6 +106,7 @@ impl TileItem {
         house_door_id: Option<u32>,
     ) -> Self {
         Self {
+            slot: 0,
             type_id,
             subtype,
             action_id: 0,
@@ -131,6 +138,9 @@ pub struct TileFlags {
 // query `tile.tilestate()` and do bitwise checks. We keep `TileFlags` for the
 // boolean struct-style access because it is ergonomic in Rust.
 // ═══════════════════════════════════════════════════════════════════════════
+const KIND_DEPOT: u8 = 28;
+const KIND_MAILBOX: u8 = 29;
+
 pub const TILESTATE_NONE: u32 = 0;
 pub const TILESTATE_FLOORCHANGE_DOWN: u32 = 1;
 pub const TILESTATE_FLOORCHANGE_NORTH: u32 = 1 << 1;
@@ -375,7 +385,7 @@ impl Tile {
             // por elemento e validada pelo caller (monster_ai) que tem
             // acesso ao MonsterType. Aqui aplicamos o fechamento padrao:
             // se ha field e nao temos IGNOREFIELDDAMAGE, NotPossible.
-            if self.get_magic_field().is_some()
+            if self.has_magic_field()
                 && flags & Self::FLAG_IGNOREFIELDDAMAGE == 0
             {
                 return Err(ReturnValue::NotPossible);
@@ -460,6 +470,49 @@ impl Tile {
         }
 
         Ok(())
+    }
+
+    /// C++ `Tile::queryAdd` of an item, with what blocks it on the way.
+    pub fn accepts_item(&self, item: &Item, flags: u32) -> Result<(), ReturnValue> {
+        const KIND_CARPET: u8 = 38;
+        if flags & Self::FLAG_NOLIMIT != 0 {
+            return Ok(());
+        }
+        let Some(kind) = get_item_type(item.type_id) else {
+            return Err(ReturnValue::NotPossible);
+        };
+        let types = || self.items.iter().filter_map(|item| get_item_type(item.type_id));
+        if self.items.len() >= Self::MAX_ITEMS_PER_TILE {
+            return Err(ReturnValue::NotPossible);
+        }
+        if self.ground.is_none() && !kind.flags.hangable {
+            return Err(ReturnValue::NotPossible);
+        }
+        let blocks = kind.flags.block_solid;
+        if blocks && !self.creatures.is_empty() && flags & Self::FLAG_IGNOREBLOCKCREATURE == 0 {
+            return Err(ReturnValue::NotEnoughRoom);
+        }
+        if kind.flags.hangable && types().any(|other| other.is_horizontal || other.is_vertical) {
+            let taken = types().any(|other| other.flags.hangable);
+            return if taken { Err(ReturnValue::NeedExchange) } else { Ok(()) };
+        }
+        let heavy = kind.is_magic_field() || blocks;
+        if let Some(ground) = self.ground.and_then(|ground| get_item_type(ground as u16)) {
+            let holds = ground.flags.pickupable || ground.flags.trashholder;
+            let lies = kind.flags.pickupable || kind.kind() == KIND_CARPET;
+            if ground.flags.block_solid
+                && (!holds || heavy)
+                && (!lies || !ground.flags.has_height)
+            {
+                return Err(ReturnValue::NotEnoughRoom);
+            }
+        }
+        let blocked = types().any(|other| {
+            let light = other.flags.pickupable && !heavy;
+            let table = kind.flags.pickupable && other.flags.has_height && !other.flags.pickupable;
+            other.flags.block_solid && !other.flags.trashholder && !light && !table
+        });
+        if blocked { Err(ReturnValue::NotEnoughRoom) } else { Ok(()) }
     }
 
     /// Check if a thing can be removed from this tile.
@@ -573,27 +626,11 @@ impl Tile {
         })
     }
 
-    /// Check if tile has a magic field (fire, energy, poison field, etc).
-    /// Returns the combat type index if found.
-    pub fn get_magic_field(&self) -> Option<u8> {
-        // Magic fields are items that cause damage when stepped on.
-        // Fire Field = 1492, Poison Field = 1496, Energy Field = 1495, etc.
-        for item in &self.items {
-            match item.type_id {
-                1487 | 1488 | 1489 | 1490 | 1491 | 1492 => return Some(2), // Fire (COMBAT_FIREDAMAGE=2)
-                1493 | 1494 | 1495 => return Some(3), // Energy (COMBAT_ENERGYDAMAGE=3)
-                1496 | 1497 | 1498 | 1499 | 1500 => return Some(6), // Earth/Poison (COMBAT_EARTHDAMAGE=6)
-                _ => {}
-            }
-        }
-        None
-    }
-
-    /// Check if tile has a mailbox item (group 2 = ITEM_TYPE_MAILBOX).
+    /// Check if tile has a mailbox item .
     pub fn has_mailbox(&self) -> bool {
         self.items.iter().any(|item| {
             crate::items::item_type::get_item_type(item.type_id)
-                .map_or(false, |it| it.group == 2) // ITEM_TYPE_MAILBOX
+                .map_or(false, |it| it.kind() == KIND_MAILBOX)
         })
     }
 
@@ -693,17 +730,15 @@ impl Tile {
             if it.flags.block_path {
                 state |= TILESTATE_BLOCKPATH;
             }
-            if it.group == 2 {
-                // ITEM_TYPE_MAILBOX
+            if it.kind() == KIND_MAILBOX {
                 state |= TILESTATE_MAILBOX;
             }
-            if it.group == 7 {
-                // ITEM_TYPE_DEPOT (mirrors C++ `ITEM_TYPE_DEPOT`)
+            if it.kind() == KIND_DEPOT {
                 state |= TILESTATE_DEPOT;
             }
         }
 
-        if self.get_magic_field().is_some() {
+        if self.has_magic_field() {
             state |= TILESTATE_MAGICFIELD;
         }
 
@@ -869,10 +904,13 @@ impl Tile {
         })
     }
 
-    /// Whether the tile currently has a harmful magic field (fire, energy,
-    /// poison). Convenience wrapper over [`Tile::get_magic_field`].
-    pub fn has_harmful_field(&self) -> bool {
-        self.get_magic_field().is_some()
+    /// Whether a magic field burns here (C++ `Tile::getFieldItem`).
+    pub fn has_magic_field(&self) -> bool {
+        let is_field = |item: &TileItem| {
+            crate::items::item_type::get_item_type(item.type_id)
+                .is_some_and(|kind| kind.is_magic_field())
+        };
+        self.items.iter().any(is_field)
     }
 
     /// Get stack position of a creature on this tile (for protocol).
@@ -1091,21 +1129,6 @@ mod tests {
         // Ordem preservada — index incrementa
         assert!(p1 < p2);
         assert!(p2 < p3);
-    }
-
-    #[test]
-    fn test_tile_get_magic_field_returns_none_for_empty() {
-        let tile = Tile::new(Position::new(1, 1, 7));
-        assert!(tile.get_magic_field().is_none());
-        assert!(!tile.has_harmful_field());
-    }
-
-    #[test]
-    fn test_tile_get_magic_field_fire() {
-        let mut tile = Tile::new(Position::new(1, 1, 7));
-        tile.items.push(TileItem::new(1492)); // fire field
-        assert_eq!(tile.get_magic_field(), Some(2));
-        assert!(tile.has_harmful_field());
     }
 
     #[test]
@@ -1379,36 +1402,6 @@ mod tests {
     }
 
     #[test]
-    fn test_tile_get_magic_field_energy_returns_3() {
-        let mut t = Tile::new(Position::new(1, 1, 7));
-        t.items.push(TileItem::new(1495)); // energy field
-        assert_eq!(t.get_magic_field(), Some(3));
-    }
-
-    #[test]
-    fn test_tile_get_magic_field_poison_returns_6() {
-        let mut t = Tile::new(Position::new(1, 1, 7));
-        t.items.push(TileItem::new(1496)); // poison/earth
-        assert_eq!(t.get_magic_field(), Some(6));
-    }
-
-    #[test]
-    fn test_tile_get_magic_field_first_match_wins() {
-        let mut t = Tile::new(Position::new(1, 1, 7));
-        // Adicionar fire e energy — primeiro item ganha.
-        t.items.push(TileItem::new(1492)); // fire
-        t.items.push(TileItem::new(1495)); // energy
-        assert_eq!(t.get_magic_field(), Some(2));
-    }
-
-    #[test]
-    fn test_tile_get_magic_field_unknown_id_returns_none() {
-        let mut t = Tile::new(Position::new(1, 1, 7));
-        t.items.push(TileItem::new(60000));
-        assert!(t.get_magic_field().is_none());
-    }
-
-    #[test]
     fn test_tile_has_flag_zero_returns_false() {
         let t = Tile::new(Position::new(1, 1, 7));
         // Estado vazio retorna 0; has_flag(any) e false porque 0 & X = 0.
@@ -1666,20 +1659,6 @@ mod tests {
     }
 
     #[test]
-    fn test_tile_query_add_creature_monster_blocked_by_harmful_field() {
-        // C++ tile.cpp:666-682 — sem IGNOREFIELDDAMAGE, monstro nao imune
-        // bloqueia. Imunidade real e checada pelo caller (monster_ai).
-        let mut t = Tile::new(Position::new(1, 1, 7));
-        t.ground = Some(100);
-        t.items.push(TileItem::new(1492)); // fire field
-        let r = t.query_add_creature(0, true, false);
-        assert_eq!(r, Err(ReturnValue::NotPossible));
-        // Com IGNOREFIELDDAMAGE: passa (caller assumiu imunidade).
-        let r2 = t.query_add_creature(Tile::FLAG_IGNOREFIELDDAMAGE, true, false);
-        assert!(r2.is_ok());
-    }
-
-    #[test]
     fn test_tile_query_destination_empty_tile() {
         let t = Tile::new(Position::new(1, 1, 7));
         // Sem ground nem items — None.
@@ -1743,4 +1722,32 @@ pub enum ReturnValue {
     YouCannotTradeWithThisPlayer,
     CreatureDoesNotExist,
     DepotIsFull,
+    NeedExchange,
+    PzLockedLeavePvpZone,
+    PzLockedEnterPvpZone,
+}
+
+impl ReturnValue {
+    /// `RETURNVALUE_*` of the scripts.
+    pub fn code(self) -> u32 {
+        match self {
+            Self::NoError => 0,
+            Self::NotPossible | Self::YouCannotTradeWithThisPlayer => 4,
+            Self::NotEnoughRoom => 5,
+            Self::PlayerIsPzLocked => 6,
+            Self::PlayerIsNotInvited => 7,
+            Self::CanNotThrow => 8,
+            Self::NotMovable => 12,
+            Self::NeedExchange => 16,
+            Self::TooFarAway => 20,
+            Self::FirstGoDownstairs => 21,
+            Self::FirstGoUpstairs => 22,
+            Self::ContainerNotEnoughRoom => 23,
+            Self::DepotIsFull => 28,
+            Self::CreatureDoesNotExist => 30,
+            Self::ActionNotPermittedInProtectionZone => 46,
+            Self::PzLockedLeavePvpZone => 58,
+            Self::PzLockedEnterPvpZone => 59,
+        }
+    }
 }

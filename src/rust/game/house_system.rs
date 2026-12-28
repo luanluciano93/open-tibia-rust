@@ -1,8 +1,8 @@
-//! House system backed by DB rows and OTBM metadata.
-//!
-//! Handles ownership, access lists, rent, beds, and pending actions
-//! to be processed by the game loop.
+//! House system backed by DB rows and OTBM metadata: the state of each house,
+//! its access lists. Handing a house over and the rent are in
+//! `house_ownership.rs`, the auctions in `house_auction.rs`.
 
+use crate::creatures::player::Player;
 use crate::database::models::{HouseListRow, HouseRow};
 use crate::io::otbm;
 use crate::utils::definitions::Position;
@@ -14,9 +14,7 @@ pub const SUBOWNER_LIST: u32 = 0x101;
 
 /// Período de cobrança de aluguel (mirror C++ `RentPeriod_t`).
 ///
-/// Configurado via `houseRentPeriod` em `config.lua` (default Monthly em
-/// otservbr-global). Quando `Never`, `process_rent_check` retorna vazio
-/// (mirror C++ `Houses::payHouses` com early-return em RENTPERIOD_NEVER).
+/// Configurado via `houseRentPeriod` em `config.lua`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RentPeriod {
     Never,
@@ -24,12 +22,6 @@ pub enum RentPeriod {
     Weekly,
     Monthly,
     Yearly,
-}
-
-impl Default for RentPeriod {
-    fn default() -> Self {
-        RentPeriod::Monthly
-    }
 }
 
 impl RentPeriod {
@@ -42,6 +34,10 @@ impl RentPeriod {
             RentPeriod::Monthly => 30 * 24 * 60 * 60,
             RentPeriod::Yearly => 365 * 24 * 60 * 60,
         }
+    }
+
+    pub fn configured() -> Self {
+        Self::from_config_str(&crate::config::get_string("houseRentPeriod"))
     }
 
     /// Parse case-insensitive a partir do valor de config (mirror C++
@@ -57,79 +53,40 @@ impl RentPeriod {
     }
 }
 
-/// Ações pendentes geradas pelo house system para o game_loop processar.
-#[derive(Debug, Clone)]
-pub enum HouseAction {
-    /// Enviar janela de edição de access list para o player.
-    SendEditWindow {
-        player_id: u32,
-        window_id: u32,
-        text: String,
-    },
-    /// Chutar player de dentro da house (teleportar para temple).
-    KickPlayer {
-        player_id: u32,
-        house_id: u32,
-        reason: String,
-    },
-    /// Mover itens da house para o depot do ex-owner.
-    ///
-    /// `fallback_owner_guid` é o destino padrão (ex-owner). O handler é
-    /// responsável por iterar os items da house e, quando `item.owner_id != 0`
-    /// e diferente do fallback, transferir esse item para o inbox do owner
-    /// real (mirror C++ `House::transferToDepot`, house.cpp:307-374, que
-    /// resolve `item->getOwnerId()` per-item).
-    TransferToDepot {
-        fallback_owner_guid: u32,
-        house_id: u32,
-    },
-    /// Persistir access list no DB.
-    SaveAccessList {
-        house_id: u32,
-        list_id: u32,
-        text: String,
-    },
-    /// Persistir owner no DB.
-    SaveOwner { house_id: u32, owner_guid: u32 },
-    /// Limpar owner e lists no DB (casa perdida).
-    ClearOwner { house_id: u32 },
-    /// Aluguel pago com sucesso.
-    RentPaid {
-        house_id: u32,
-        owner_guid: u32,
-        amount: u32,
-    },
-    /// Warning de aluguel atrasado.
-    RentWarning {
-        house_id: u32,
-        owner_guid: u32,
-        warnings: i32,
-    },
-    /// Casa perdida por falta de pagamento.
-    HouseLost { house_id: u32, old_owner: u32 },
-    /// Atualizar paid_until no DB.
-    SavePaid { house_id: u32, paid_until: u32 },
-    /// Atualizar warnings no DB.
-    SaveWarnings { house_id: u32, warnings: i32 },
+pub fn unix_now() -> u32 {
+    (crate::game::game::unix_now_ms() / 1000) as u32
 }
 
-/// Resultado de uma mudança de ownership.
-#[derive(Debug, Clone)]
-pub struct OwnershipChangeResult {
-    pub old_owner: u32,
-    pub new_owner: u32,
-    pub actions: Vec<HouseAction>,
+/// C++ `CyclopediaHouseState`, as the client and the database have it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HouseState {
+    #[default]
+    Available = 0,
+    Rented = 2,
+    Transfer = 3,
+    MoveOut = 4,
 }
 
-/// Bed dentro de uma house para offline training.
-#[derive(Debug, Clone)]
-pub struct HouseBed {
-    pub position: Position,
-    pub sleeper_guid: u32, // 0 = vazia
-    pub sleep_start: u64,  // tick em que começou a dormir
+impl HouseState {
+    /// State of a row. A house with an owner is never up for auction.
+    fn from_row(state: u16, owned: bool) -> Self {
+        match state {
+            _ if !owned => Self::Available,
+            3 => Self::Transfer,
+            4 => Self::MoveOut,
+            _ => Self::Rented,
+        }
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HouseOwner {
+    pub guid: u32,
+    pub name: String,
+    pub account: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HouseAccessLevel {
     NotInvited,
     Guest,
@@ -185,36 +142,91 @@ pub struct HouseDoor {
     pub access_list: AccessList,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct House {
     pub id: u32,
+    /// Id of the house in the client, from the houses XML.
+    pub client_id: u32,
     pub name: String,
     pub owner_guid: u32,
+    pub owner_name: String,
+    pub owner_account: u32,
+    /// With `houseRentRate` already applied.
     pub rent: u32,
     pub size: u32,
     pub town_id: u32,
     pub entry_pos: Position,
-    /// Optional exit override loaded from `houses.xml`
-    /// (`<house exit_x exit_y exit_z>`). When `Some`, used by Lua
-    /// `house:getExitPosition()` to teleport the leaving/evicted player.
-    /// When `None`, callers fall back to the owning town's temple position.
-    /// Mirrors C++ `House::getExitPosition` which returns the configured
-    /// override or the town temple as fallback. Sessao 71 wiring resolves
-    /// the TODO previously documented in `world/house.rs:30`.
+    /// Where who leaves goes, when the XML has one apart from the entry.
     pub exit_pos: Option<Position>,
     pub bed_count: u32,
     pub doors: HashMap<u32, HouseDoor>,
     pub guild_id: Option<u32>,
     pub paid_until: u32,
     pub warnings: i32,
+    /// Owner from the next start on: -1 is nobody new, 0 leaves it empty.
     pub new_owner: i32,
-    pub transfer_status: i8,
-    pub beds: Vec<HouseBed>,
-    guest_list: AccessList,
-    subowner_list: AccessList,
+    pub guildhall: bool,
+    pub state: HouseState,
+    /// Who holds the auction, or gets the house in a transfer.
+    pub bidder: u32,
+    pub bidder_name: String,
+    /// Price the auction reached.
+    pub highest_bid: u64,
+    /// What the holder offered, or the price of a transfer.
+    pub internal_bid: u64,
+    pub bid_end_date: u32,
+    /// The new owner accepted the transfer and paid for it.
+    pub transfer_accepted: bool,
+    pub(crate) guest_list: AccessList,
+    pub(crate) subowner_list: AccessList,
+}
+
+fn with_commas(number: u64) -> String {
+    let digits = number.to_string();
+    let groups = digits.as_bytes().rchunks(3).rev().filter_map(|group| std::str::from_utf8(group).ok());
+    groups.collect::<Vec<_>>().join(",")
 }
 
 impl House {
+    /// What its doors say (C++ `House::updateDoorDescription`).
+    pub fn door_text(&self) -> String {
+        let kind = if self.guildhall { "guildhall" } else { "house" };
+        let owner = if self.owner_guid == 0 {
+            format!("Nobody owns this {kind}.")
+        } else {
+            format!("{} owns this {kind}.", self.owner_name)
+        };
+        let mut text = format!("It belongs to {kind} '{}'. {owner}", self.name);
+        if crate::config::get_boolean("toggleCyclopediaHouseAuction") {
+            return text;
+        }
+        text += &format!(" It is {} square meters.", self.size);
+        if self.owner_guid == 0 || crate::config::get_boolean("housePurchasedShowPrice") {
+            text += &format!(" It costs {} gold coins.", with_commas(self.price()));
+        }
+        let period = crate::config::get_string("houseRentPeriod").to_lowercase();
+        if period != "never" {
+            let rent = with_commas(self.rent.into());
+            text += &format!(" The rent cost is {rent} gold coins and it is billed {period}.");
+        }
+        text
+    }
+
+    /// C++ `House::getPrice`.
+    pub fn price(&self) -> u64 {
+        let area = crate::config::get_unsigned("housePriceEachSQM") * u64::from(self.size);
+        area + (f64::from(self.rent) * crate::config::get_float("housePriceRentMultiplier")) as u64
+    }
+
+    pub fn clear_auction(&mut self) {
+        self.bidder = 0;
+        self.bidder_name.clear();
+        self.highest_bid = 0;
+        self.internal_bid = 0;
+        self.bid_end_date = 0;
+        self.transfer_accepted = false;
+    }
+
     pub fn get_access_level(&self, guid: u32, name: &str) -> HouseAccessLevel {
         if guid != 0 && guid == self.owner_guid {
             return HouseAccessLevel::Owner;
@@ -229,6 +241,17 @@ impl House {
         }
 
         HouseAccessLevel::NotInvited
+    }
+
+    /// C++ `House::getHouseAccessLevel`.
+    pub fn level_of(&self, player: &Player) -> HouseAccessLevel {
+        let by_account = self.owner_guid != 0
+            && self.owner_account == player.account_id
+            && crate::config::get_boolean("houseOwnedByAccount");
+        if by_account || player.can_edit_houses() {
+            return HouseAccessLevel::Owner;
+        }
+        self.get_access_level(player.id, &player.name)
     }
 
     pub fn is_invited(&self, guid: u32, name: &str) -> bool {
@@ -262,6 +285,16 @@ impl House {
             Some(door) => door.access_list.matches(guid, name),
             None => false,
         }
+    }
+
+    /// Subowners are on every list.
+    pub fn is_in_access_list(&self, list_id: u32, guid: u32, name: &str) -> bool {
+        self.get_access_level(guid, name) as u8 >= HouseAccessLevel::SubOwner as u8
+            || match list_id {
+                GUEST_LIST => self.guest_list.matches(guid, name),
+                SUBOWNER_LIST => self.subowner_list.matches(guid, name),
+                _ => self.doors.get(&list_id).is_some_and(|door| door.access_list.matches(guid, name)),
+            }
     }
 
     pub fn get_door_id_by_position(&self, position: Position) -> Option<u32> {
@@ -314,66 +347,6 @@ impl House {
             door.access_list = AccessList::default();
         }
     }
-
-    /// Retorna a bed na posição, se existir.
-    pub fn get_bed_by_position(&self, pos: Position) -> Option<&HouseBed> {
-        self.beds.iter().find(|b| b.position == pos)
-    }
-
-    /// Retorna a bed na posição (mut).
-    pub fn get_bed_by_position_mut(&mut self, pos: Position) -> Option<&mut HouseBed> {
-        self.beds.iter_mut().find(|b| b.position == pos)
-    }
-
-    /// Player deita na bed. Retorna erro se ocupada ou sem acesso.
-    pub fn sleep_in_bed(
-        &mut self,
-        pos: Position,
-        player_guid: u32,
-        player_name: &str,
-        current_tick: u64,
-    ) -> Result<(), &'static str> {
-        if !self.is_invited(player_guid, player_name) {
-            return Err("You are not invited to this house.");
-        }
-
-        let bed = self
-            .beds
-            .iter_mut()
-            .find(|b| b.position == pos)
-            .ok_or("There is no bed here.")?;
-
-        if bed.sleeper_guid != 0 {
-            return Err("This bed is already occupied.");
-        }
-
-        bed.sleeper_guid = player_guid;
-        bed.sleep_start = current_tick;
-        Ok(())
-    }
-
-    /// Player levanta da bed.
-    pub fn wake_from_bed(&mut self, player_guid: u32) -> Option<(Position, u64)> {
-        for bed in &mut self.beds {
-            if bed.sleeper_guid == player_guid {
-                let pos = bed.position;
-                let start = bed.sleep_start;
-                bed.sleeper_guid = 0;
-                bed.sleep_start = 0;
-                return Some((pos, start));
-            }
-        }
-        None
-    }
-
-    /// Lista todos os GUIDs dormindo nesta house.
-    pub fn get_sleepers(&self) -> Vec<u32> {
-        self.beds
-            .iter()
-            .filter(|b| b.sleeper_guid != 0)
-            .map(|b| b.sleeper_guid)
-            .collect()
-    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -386,11 +359,6 @@ struct ScannedHouse {
 pub struct HouseSystem {
     houses: HashMap<u32, House>,
     pub towns: HashMap<u32, Town>,
-    /// Período de cobrança (config `houseRentPeriod`). Default: Monthly.
-    pub rent_period: RentPeriod,
-    /// Dias de inatividade para perda automática da casa
-    /// (config `houseLoseAfterInactivity`). 0 = desabilitado.
-    pub lose_after_inactivity_days: u32,
 }
 
 impl HouseSystem {
@@ -420,57 +388,52 @@ impl HouseSystem {
 
         for row in house_rows {
             let id = row.id.max(0) as u32;
-            let scanned_house = scanned.remove(&id).unwrap_or_default();
-            let entry_pos = scanned_house.entry_pos.unwrap_or_default();
+            // A row of a house that the map does not have.
+            let Some(scanned_house) = scanned.remove(&id) else { continue };
+            // The owner may have been deleted.
+            let owner = row.owner_name.filter(|_| row.owner > 0);
+            let state = HouseState::from_row(row.state, owner.is_some());
 
             system.houses.insert(
                 id,
                 House {
                     id,
                     name: row.name,
-                    owner_guid: row.owner.max(0) as u32,
+                    owner_guid: if owner.is_some() { row.owner.max(0) as u32 } else { 0 },
+                    owner_name: owner.unwrap_or_default(),
+                    owner_account: row.owner_account.unwrap_or(0),
                     rent: row.rent.max(0) as u32,
                     size: row.size.max(0) as u32,
                     town_id: row.town_id.max(0) as u32,
-                    entry_pos,
-                    exit_pos: None,
+                    entry_pos: scanned_house.entry_pos.unwrap_or_default(),
                     bed_count: row.beds.max(0) as u32,
                     doors: scanned_house.doors,
                     guild_id: row.guildid.filter(|&g| g > 0).map(|g| g as u32),
                     paid_until: row.paid,
                     warnings: row.warnings,
                     new_owner: row.new_owner,
-                    transfer_status: row.transfer_status,
-                    beds: Vec::new(),
-                    guest_list: AccessList::default(),
-                    subowner_list: AccessList::default(),
+                    state,
+                    bidder: row.bidder.max(0) as u32,
+                    bidder_name: row.bidder_name,
+                    highest_bid: row.highest_bid,
+                    internal_bid: row.internal_bid,
+                    bid_end_date: row.bid_end_date.max(0) as u32,
+                    transfer_accepted: row.transfer_status != 0,
+                    ..House::default()
                 },
             );
         }
 
         for (house_id, scanned_house) in scanned {
-            let entry_pos = scanned_house.entry_pos.unwrap_or_default();
             system.houses.insert(
                 house_id,
                 House {
                     id: house_id,
                     name: format!("House {}", house_id),
-                    owner_guid: 0,
-                    rent: 0,
-                    size: 0,
-                    town_id: 0,
-                    entry_pos,
-                    exit_pos: None,
-                    bed_count: 0,
+                    entry_pos: scanned_house.entry_pos.unwrap_or_default(),
                     doors: scanned_house.doors,
-                    guild_id: None,
-                    paid_until: 0,
-                    warnings: 0,
                     new_owner: -1,
-                    transfer_status: 0,
-                    beds: Vec::new(),
-                    guest_list: AccessList::default(),
-                    subowner_list: AccessList::default(),
+                    ..House::default()
                 },
             );
         }
@@ -534,6 +497,18 @@ impl HouseSystem {
         self.houses.get_mut(&id)
     }
 
+    pub fn insert_house(&mut self, house: House) {
+        self.houses.insert(house.id, house);
+    }
+
+    pub fn get_house_by_client_id(&self, client_id: u32) -> Option<&House> {
+        self.houses.values().find(|house| house.client_id == client_id)
+    }
+
+    pub fn count_by_account(&self, account: u32) -> usize {
+        self.houses.values().filter(|house| house.owner_guid != 0 && house.owner_account == account).count()
+    }
+
     pub fn get_house_by_name(&self, name: &str) -> Option<&House> {
         let name = name.to_lowercase();
         self.houses
@@ -564,16 +539,6 @@ impl HouseSystem {
 
     pub fn iter_towns(&self) -> impl Iterator<Item = &Town> {
         self.towns.values()
-    }
-
-    pub fn set_owner_guid(&mut self, house_id: u32, owner_guid: u32) -> bool {
-        match self.houses.get_mut(&house_id) {
-            Some(house) => {
-                house.owner_guid = owner_guid;
-                true
-            }
-            None => false,
-        }
     }
 
     pub fn get_access_list(&self, house_id: u32, list_id: u32) -> Option<String> {
@@ -626,58 +591,35 @@ impl HouseSystem {
             .and_then(|house| house.get_door_id_by_position(position))
     }
 
-    /// Overlay XML house definitions on top of the DB-loaded houses.
-    ///
-    /// Sessao 71 wiring: after `from_rows` populates the system from MySQL +
-    /// OTBM scans, this method applies the optional `<house exit_x exit_y
-    /// exit_z>` override from `data-otservbr-global/world/otservbr-house.xml`
-    /// (or any compatible `houses.xml`). For each entry:
-    /// - if the house id exists, copy `entry.exit_position` (only `Some` when
-    ///   all three attrs were present and not zero-sentinel) into
-    ///   `house.exit_pos`.
-    /// - if the house id does NOT exist in the DB-loaded set, log a warn —
-    ///   the XML defines a house that the DB does not know about (orphan).
-    ///   This is non-fatal: scripts can still query the house via
-    ///   `Game.getHouseById` once a row is inserted, but for now we skip.
-    /// - entries with `exit_position == None` (XML has no exit attrs) are
-    ///   silently skipped — the runtime falls back to the town temple.
-    ///
-    /// Returns `(applied, missing_ids)` for caller logging. `missing_ids`
-    /// contains house ids present in the XML but absent from the runtime
-    /// `HouseSystem`.
-    ///
-    /// Mirrors C++ `Houses::loadHousesXML` (`src/map/house/house.cpp:893`)
-    /// which sets `house->setExitPos(...)` after looking up by id.
-    pub fn apply_xml_overrides(
-        &mut self,
-        entries: Vec<crate::io::xml::HouseXmlEntry>,
-    ) -> (usize, Vec<u32>) {
-        let mut applied = 0usize;
+    /// Data of the houses XML, which the database only copies.
+    /// C++ `Houses::loadHousesXML`. Returns how many were applied and the ids
+    /// that the map does not have.
+    pub fn apply_xml_overrides(&mut self, entries: Vec<crate::io::xml::HouseXmlEntry>) -> (usize, Vec<u32>) {
+        let rent_rate = crate::config::get_float("houseRentRate");
         let mut missing = Vec::new();
-
+        let total = entries.len();
         for entry in entries {
-            match self.houses.get_mut(&entry.id) {
-                Some(house) => {
-                    if let Some(pos) = entry.exit_position {
-                        house.exit_pos = Some(pos);
-                        applied += 1;
-                    }
-                    // entry.exit_position == None → caller falls back to
-                    // town temple in `house:getExitPosition()`. No-op here.
-                }
-                None => {
-                    missing.push(entry.id);
-                }
-            }
+            let Some(house) = self.houses.get_mut(&entry.id) else {
+                missing.push(entry.id);
+                continue;
+            };
+            house.name = entry.name;
+            house.client_id = u32::from(entry.client_id);
+            house.rent = (f64::from(entry.rent) * rent_rate) as u32;
+            house.size = entry.size;
+            house.town_id = entry.town_id;
+            house.bed_count = u32::from(entry.beds);
+            house.guildhall = entry.guildhall;
+            house.entry_pos = entry.entry_position.unwrap_or(house.entry_pos);
+            house.exit_pos = entry.exit_position;
         }
-
-        (applied, missing)
+        (total - missing.len(), missing)
     }
 
     // ── Edit Access List (packet 0x8A) ──────────────────────────────
 
     /// Processa edição de access list vinda do client.
-    /// Valida permissões e retorna ações pendentes.
+    /// Valida permissões; quem chama grava no banco.
     pub fn process_edit_list(
         &mut self,
         player_guid: u32,
@@ -685,25 +627,18 @@ impl HouseSystem {
         house_id: u32,
         list_id: u32,
         text: String,
-    ) -> Result<Vec<HouseAction>, String> {
+    ) -> Result<(), String> {
         let house = self
             .houses
-            .get(&house_id)
+            .get_mut(&house_id)
             .ok_or_else(|| "House not found.".to_string())?;
 
         if !house.can_edit_access_list(list_id, player_guid, player_name) {
             return Err("You are not allowed to edit this list.".to_string());
         }
 
-        // Aplica a mudança em memória
-        let house = self.houses.get_mut(&house_id).unwrap();
-        house.set_access_list(list_id, &text);
-
-        Ok(vec![HouseAction::SaveAccessList {
-            house_id,
-            list_id,
-            text,
-        }])
+        house.set_access_list(list_id, text);
+        Ok(())
     }
 
     /// Retorna o texto da access list para enviar ao client (abrir janela de edição).
@@ -711,304 +646,20 @@ impl HouseSystem {
         self.get_access_list(house_id, list_id)
     }
 
-    // ── Ownership Transfer ──────────────────────────────────────────
+    // ── Ownership ───────────────────────────────────────────────────
 
-    /// Muda o owner de uma house. Limpa access lists e gera ações pendentes.
-    ///
-    /// Wrapper que usa `SystemTime::now()` para `current_time`. Para testes
-    /// determinísticos, prefira `change_owner_at`.
-    pub fn change_owner(
-        &mut self,
-        house_id: u32,
-        new_owner_guid: u32,
-    ) -> Result<OwnershipChangeResult, String> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as u32)
-            .unwrap_or(0);
-        self.change_owner_at(house_id, new_owner_guid, now)
-    }
-
-    /// Versão de `change_owner` com `current_time` injetado (para testes).
-    pub fn change_owner_at(
-        &mut self,
-        house_id: u32,
-        new_owner_guid: u32,
-        current_time: u32,
-    ) -> Result<OwnershipChangeResult, String> {
-        let rent_period_seconds = self.rent_period.seconds();
-        let house = self
-            .houses
-            .get(&house_id)
-            .ok_or_else(|| "House not found.".to_string())?;
-
-        let old_owner = house.owner_guid;
-        let mut actions = Vec::new();
-        // Nothing moves to the depot and the lists stay when nobody new comes in.
-        if old_owner == new_owner_guid {
-            return Ok(OwnershipChangeResult {
-                old_owner,
-                new_owner: new_owner_guid,
-                actions,
-            });
-        }
-
-        // Se tinha owner, transferir itens para depot e chutar sleepers
-        if old_owner != 0 {
-            actions.push(HouseAction::TransferToDepot {
-                fallback_owner_guid: old_owner,
-                house_id,
-            });
-
-            // Acordar todos que estão dormindo
-            let sleepers: Vec<u32> = house.get_sleepers();
-            for sleeper in &sleepers {
-                actions.push(HouseAction::KickPlayer {
-                    player_id: *sleeper,
-                    house_id,
-                    reason: "The house has been transferred.".to_string(),
-                });
-            }
-        }
-
-        // Aplicar mudança em memória
-        let house = self.houses.get_mut(&house_id).unwrap();
-        house.owner_guid = new_owner_guid;
-        // BUG #4 fix: ao adquirir house (new_owner != 0), adiantar paid_until
-        // pelo período corrente — concede o primeiro ciclo livre, mirror C++
-        // House::setOwner (house.cpp:112-130). Quando casa fica sem dono
-        // (new_owner == 0) ou rent period é Never, paid_until volta a 0.
-        house.paid_until = if new_owner_guid != 0 && rent_period_seconds > 0 {
-            current_time.saturating_add(rent_period_seconds)
-        } else {
-            0
-        };
+    /// Hand the house to `owner`, or to nobody, with the first period paid.
+    pub fn change_owner(&mut self, house_id: u32, owner: Option<HouseOwner>, now: u32) {
+        let Some(house) = self.houses.get_mut(&house_id) else { return };
+        let period = RentPeriod::configured().seconds();
+        house.paid_until = if owner.is_some() && period > 0 { now.saturating_add(period) } else { 0 };
+        house.state = if owner.is_some() { HouseState::Rented } else { HouseState::Available };
+        (house.owner_guid, house.owner_name, house.owner_account) =
+            owner.map_or_else(Default::default, |owner| (owner.guid, owner.name, owner.account));
         house.warnings = 0;
         house.new_owner = -1;
-        house.transfer_status = 0;
+        house.clear_auction();
         house.clear_access_lists();
-
-        // Acordar sleepers
-        for bed in &mut house.beds {
-            bed.sleeper_guid = 0;
-            bed.sleep_start = 0;
-        }
-
-        if new_owner_guid == 0 {
-            actions.push(HouseAction::ClearOwner { house_id });
-        } else {
-            actions.push(HouseAction::SaveOwner {
-                house_id,
-                owner_guid: new_owner_guid,
-            });
-        }
-
-        Ok(OwnershipChangeResult {
-            old_owner,
-            new_owner: new_owner_guid,
-            actions,
-        })
-    }
-
-    // ── Rent System ─────────────────────────────────────────────────
-
-    /// Processa cobrança de aluguel. Chamado periodicamente (a cada ~24h in-game).
-    /// `current_time` é o timestamp Unix atual.
-    /// Retorna ações de cobrança/warning/perda.
-    ///
-    /// Quando `rent_period == Never`, retorna vazio imediatamente
-    /// (mirror C++ `Houses::payHouses` early-return em RENTPERIOD_NEVER).
-    pub fn process_rent_check(&mut self, current_time: u32) -> Vec<HouseAction> {
-        self.process_rent_check_with_inactivity(current_time, &HashMap::new())
-    }
-
-    /// Versão estendida com lookup de last_login dos owners para a
-    /// verificação de eviction por inatividade (BUG #3).
-    ///
-    /// `owner_last_logins`: map de `owner_guid -> last_login_unix_secs`.
-    /// Se o owner não está no map, a verificação de inatividade é ignorada
-    /// (compat para callers que não tracking last_login).
-    ///
-    /// Mirror C++ `Houses::payHouses` (house.cpp:952-1062): se
-    /// `daysSinceLastLogin >= daysToReset`, casa é resetada antes da cobrança.
-    pub fn process_rent_check_with_inactivity(
-        &mut self,
-        current_time: u32,
-        owner_last_logins: &HashMap<u32, u32>,
-    ) -> Vec<HouseAction> {
-        let mut actions = Vec::new();
-
-        // BUG #2: rent period Never desativa todo o sistema de cobrança.
-        if self.rent_period == RentPeriod::Never {
-            return actions;
-        }
-
-        let lose_after_days = self.lose_after_inactivity_days;
-        let house_ids: Vec<u32> = self.houses.keys().copied().collect();
-
-        for house_id in house_ids {
-            let house = match self.houses.get(&house_id) {
-                Some(h) => h,
-                None => continue,
-            };
-
-            // Pular casas sem dono
-            if house.owner_guid == 0 {
-                continue;
-            }
-
-            let owner_guid = house.owner_guid;
-
-            // BUG #3: Inactivity eviction ANTES dos warnings de rent.
-            // Mirror C++ house.cpp:977-991: daysSinceLastLogin >= daysToReset
-            // evicta a casa imediatamente.
-            if lose_after_days > 0 {
-                if let Some(&last_login) = owner_last_logins.get(&owner_guid) {
-                    let secs_since = current_time.saturating_sub(last_login);
-                    let days_since = secs_since / (24 * 60 * 60);
-                    if days_since >= lose_after_days {
-                        if let Ok(result) = self.change_owner_at(house_id, 0, current_time) {
-                            actions.extend(result.actions);
-                            actions.push(HouseAction::HouseLost {
-                                house_id,
-                                old_owner: owner_guid,
-                            });
-                        }
-                        continue;
-                    }
-                }
-            }
-
-            // Re-fetch (change_owner_at acima pode ter mutado).
-            let house = match self.houses.get(&house_id) {
-                Some(h) => h,
-                None => continue,
-            };
-
-            // Pular casas sem aluguel
-            if house.rent == 0 {
-                continue;
-            }
-
-            // Se ainda está pago, pular
-            if house.paid_until >= current_time {
-                continue;
-            }
-
-            let rent = house.rent;
-            let warnings = house.warnings;
-
-            // 7 warnings = perder a casa
-            if warnings >= 7 {
-                // Perder a casa
-                if let Ok(result) = self.change_owner_at(house_id, 0, current_time) {
-                    actions.extend(result.actions);
-                    actions.push(HouseAction::HouseLost {
-                        house_id,
-                        old_owner: owner_guid,
-                    });
-                }
-                continue;
-            }
-
-            // Tentar cobrar — a cobrança real de gold é feita pelo game_loop
-            // porque precisa acessar o bank balance do player.
-            // Aqui apenas geramos a ação de cobrança.
-            actions.push(HouseAction::RentPaid {
-                house_id,
-                owner_guid,
-                amount: rent,
-            });
-        }
-
-        actions
-    }
-
-    /// Chamado pelo game_loop após verificar que o player tem gold.
-    /// Marca aluguel como pago pelo período corrente (`rent_period`).
-    ///
-    /// BUG #2 fix: respeita `rent_period` em vez de hardcoded 30d.
-    /// Mirror C++ house.cpp:1002-1020 (switch RentPeriod_t).
-    pub fn confirm_rent_paid(&mut self, house_id: u32, current_time: u32) -> Vec<HouseAction> {
-        let mut actions = Vec::new();
-        let period_secs = self.rent_period.seconds();
-        if period_secs == 0 {
-            // Never: cobrança não deveria ter sido emitida; no-op defensivo.
-            return actions;
-        }
-
-        if let Some(house) = self.houses.get_mut(&house_id) {
-            house.paid_until = current_time.saturating_add(period_secs);
-            house.warnings = 0;
-            actions.push(HouseAction::SavePaid {
-                house_id,
-                paid_until: house.paid_until,
-            });
-            actions.push(HouseAction::SaveWarnings {
-                house_id,
-                warnings: 0,
-            });
-        }
-
-        actions
-    }
-
-    /// Chamado pelo game_loop quando o player NÃO tem gold para pagar.
-    pub fn rent_payment_failed(&mut self, house_id: u32) -> Vec<HouseAction> {
-        let mut actions = Vec::new();
-
-        if let Some(house) = self.houses.get_mut(&house_id) {
-            house.warnings += 1;
-            let owner_guid = house.owner_guid;
-            let warnings = house.warnings;
-            actions.push(HouseAction::RentWarning {
-                house_id,
-                owner_guid,
-                warnings,
-            });
-            actions.push(HouseAction::SaveWarnings { house_id, warnings });
-        }
-
-        actions
-    }
-
-    // ── Bed Management ──────────────────────────────────────────────
-
-    /// Registra uma posição como bed numa house (chamado durante scan do mapa).
-    pub fn register_bed(&mut self, house_id: u32, position: Position) {
-        if let Some(house) = self.houses.get_mut(&house_id) {
-            // Evitar duplicatas
-            if !house.beds.iter().any(|b| b.position == position) {
-                house.beds.push(HouseBed {
-                    position,
-                    sleeper_guid: 0,
-                    sleep_start: 0,
-                });
-            }
-        }
-    }
-
-    /// Player deita na bed.
-    pub fn sleep_in_bed(
-        &mut self,
-        house_id: u32,
-        position: Position,
-        player_guid: u32,
-        player_name: &str,
-        current_tick: u64,
-    ) -> Result<(), &'static str> {
-        let house = self.houses.get_mut(&house_id).ok_or("House not found.")?;
-        house.sleep_in_bed(position, player_guid, player_name, current_tick)
-    }
-
-    /// Player acorda da bed. Retorna (position, sleep_start_tick).
-    pub fn wake_from_bed(&mut self, player_guid: u32) -> Option<(u32, Position, u64)> {
-        for house in self.houses.values_mut() {
-            if let Some((pos, start)) = house.wake_from_bed(player_guid) {
-                return Some((house.id, pos, start));
-            }
-        }
-        None
     }
 
     /// Retorna todas as houses com donos (para iteração de rent, etc).
@@ -1038,36 +689,9 @@ mod tests {
                 y: 100,
                 z: 7,
             },
-            exit_pos: None,
             bed_count: 2,
-            doors: HashMap::new(),
-            guild_id: None,
-            paid_until: 0,
-            warnings: 0,
             new_owner: -1,
-            transfer_status: 0,
-            beds: vec![
-                HouseBed {
-                    position: Position {
-                        x: 101,
-                        y: 100,
-                        z: 7,
-                    },
-                    sleeper_guid: 0,
-                    sleep_start: 0,
-                },
-                HouseBed {
-                    position: Position {
-                        x: 102,
-                        y: 100,
-                        z: 7,
-                    },
-                    sleeper_guid: 0,
-                    sleep_start: 0,
-                },
-            ],
-            guest_list: AccessList::default(),
-            subowner_list: AccessList::default(),
+            ..House::default()
         }
     }
 
@@ -1131,70 +755,6 @@ mod tests {
     }
 
     #[test]
-    fn bed_sleep_wake() {
-        let mut house = make_house(1, 100, 500);
-        house.guest_list.set_text("alice");
-
-        let bed_pos = Position {
-            x: 101,
-            y: 100,
-            z: 7,
-        };
-
-        // Owner pode dormir
-        assert!(house.sleep_in_bed(bed_pos, 100, "owner", 1000).is_ok());
-
-        // Bed ocupada
-        assert_eq!(
-            house.sleep_in_bed(bed_pos, 0, "alice", 1000),
-            Err("This bed is already occupied.")
-        );
-
-        // Não convidado não pode dormir
-        let bed_pos2 = Position {
-            x: 102,
-            y: 100,
-            z: 7,
-        };
-        assert_eq!(
-            house.sleep_in_bed(bed_pos2, 0, "charlie", 1000),
-            Err("You are not invited to this house.")
-        );
-
-        // Guest pode dormir em bed vazia
-        assert!(house.sleep_in_bed(bed_pos2, 0, "alice", 2000).is_ok());
-
-        // Wake retorna posição e start tick
-        let result = house.wake_from_bed(100);
-        assert!(result.is_some());
-        let (pos, start) = result.unwrap();
-        assert_eq!(pos, bed_pos);
-        assert_eq!(start, 1000);
-
-        // Bed agora está livre
-        assert_eq!(house.get_bed_by_position(bed_pos).unwrap().sleeper_guid, 0);
-    }
-
-    #[test]
-    fn change_owner_clears_lists_and_beds() {
-        let mut system = HouseSystem::new();
-        let mut house = make_house(1, 100, 500);
-        house.guest_list.set_text("alice");
-        house.beds[0].sleeper_guid = 200;
-        house.beds[0].sleep_start = 500;
-        system.houses.insert(1, house);
-
-        let result = system.change_owner(1, 300).unwrap();
-        assert_eq!(result.old_owner, 100);
-        assert_eq!(result.new_owner, 300);
-
-        let house = system.get_house(1).unwrap();
-        assert_eq!(house.owner_guid, 300);
-        assert!(!house.is_invited(0, "alice")); // lists cleared
-        assert_eq!(house.beds[0].sleeper_guid, 0); // beds cleared
-    }
-
-    #[test]
     fn process_edit_list_validates_permissions() {
         let mut system = HouseSystem::new();
         let house = make_house(1, 100, 500);
@@ -1207,44 +767,6 @@ mod tests {
         // Stranger não pode
         let result = system.process_edit_list(999, "stranger", 1, GUEST_LIST, "bob".to_string());
         assert!(result.is_err());
-    }
-
-    #[test]
-    fn rent_warnings_and_loss() {
-        let mut system = HouseSystem::new();
-        let mut house = make_house(1, 100, 500);
-        house.paid_until = 0; // não pago
-        system.houses.insert(1, house);
-
-        // Gerar warnings até 7
-        for i in 0..7 {
-            let actions = system.rent_payment_failed(1);
-            assert!(!actions.is_empty());
-            assert_eq!(system.get_house(1).unwrap().warnings, i + 1);
-        }
-
-        // Com 7 warnings, rent check deve perder a casa
-        let actions = system.process_rent_check(1000);
-        let has_lost = actions
-            .iter()
-            .any(|a| matches!(a, HouseAction::HouseLost { .. }));
-        assert!(has_lost);
-        assert_eq!(system.get_house(1).unwrap().owner_guid, 0);
-    }
-
-    #[test]
-    fn confirm_rent_paid_updates_paid_until() {
-        let mut system = HouseSystem::new();
-        let house = make_house(1, 100, 500);
-        system.houses.insert(1, house);
-
-        let now = 1_700_000_000u32;
-        let actions = system.confirm_rent_paid(1, now);
-        assert!(!actions.is_empty());
-
-        let house = system.get_house(1).unwrap();
-        assert_eq!(house.paid_until, now + 30 * 24 * 60 * 60);
-        assert_eq!(house.warnings, 0);
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -1313,77 +835,6 @@ mod tests {
         let ids: Vec<u32> = owned.iter().map(|(id, _)| *id).collect();
         assert!(ids.contains(&1));
         assert!(ids.contains(&3));
-    }
-
-    #[test]
-    fn test_house_system_set_owner_guid() {
-        let mut system = HouseSystem::new();
-        system.houses.insert(1, make_house(1, 100, 500));
-
-        assert!(system.set_owner_guid(1, 999));
-        assert_eq!(system.get_house(1).unwrap().owner_guid, 999);
-
-        // House nao existe
-        assert!(!system.set_owner_guid(99, 1));
-    }
-
-    #[test]
-    fn test_house_system_register_bed_no_duplicates() {
-        let mut system = HouseSystem::new();
-        let mut h = make_house(1, 100, 500);
-        h.beds.clear();
-        system.houses.insert(1, h);
-
-        let pos = Position::new(50, 50, 7);
-        system.register_bed(1, pos);
-        system.register_bed(1, pos); // duplicado
-        system.register_bed(99, pos); // house inexistente — no-op
-
-        assert_eq!(system.get_house(1).unwrap().beds.len(), 1);
-    }
-
-    #[test]
-    fn test_house_system_change_owner_to_zero_clears() {
-        let mut system = HouseSystem::new();
-        let mut h = make_house(1, 100, 500);
-        h.guest_list.set_text("alice");
-        system.houses.insert(1, h);
-
-        let result = system.change_owner(1, 0).unwrap();
-        assert_eq!(result.old_owner, 100);
-        assert_eq!(result.new_owner, 0);
-
-        // Deve ter ClearOwner action.
-        let has_clear = result.actions.iter().any(|a| matches!(a, HouseAction::ClearOwner { .. }));
-        assert!(has_clear);
-
-        // Deve ter TransferToDepot.
-        let has_xfer = result.actions.iter().any(|a| matches!(a, HouseAction::TransferToDepot { .. }));
-        assert!(has_xfer);
-
-        let house = system.get_house(1).unwrap();
-        assert_eq!(house.owner_guid, 0);
-        assert!(!house.is_invited(0, "alice"));
-    }
-
-    #[test]
-    fn test_house_system_change_owner_unowned_no_transfer() {
-        let mut system = HouseSystem::new();
-        system.houses.insert(1, make_house(1, 0, 500));
-
-        let result = system.change_owner(1, 100).unwrap();
-        assert_eq!(result.old_owner, 0);
-
-        // Sem owner antes => sem TransferToDepot.
-        let has_xfer = result.actions.iter().any(|a| matches!(a, HouseAction::TransferToDepot { .. }));
-        assert!(!has_xfer);
-    }
-
-    #[test]
-    fn test_house_system_change_owner_house_not_found() {
-        let mut system = HouseSystem::new();
-        let result = system.change_owner(99, 100);
-        assert!(result.is_err());
     }
 
     #[test]
@@ -1677,59 +1128,6 @@ mod tests {
     }
 
     #[test]
-    fn test_house_bed_position_lookup() {
-        let mut house = make_house(1, 100, 500);
-        let new_pos = Position::new(200, 200, 7);
-        house.beds.push(HouseBed {
-            position: new_pos,
-            sleeper_guid: 0,
-            sleep_start: 0,
-        });
-        assert!(house.get_bed_by_position(new_pos).is_some());
-        assert!(house
-            .get_bed_by_position(Position::new(999, 999, 7))
-            .is_none());
-    }
-
-    #[test]
-    fn test_house_get_bed_by_position_mut_updates() {
-        let mut house = make_house(1, 100, 500);
-        let bed_pos = Position::new(101, 100, 7);
-        let bed = house.get_bed_by_position_mut(bed_pos).unwrap();
-        bed.sleeper_guid = 42;
-        bed.sleep_start = 1000;
-        // Verificar via leitura
-        let bed = house.get_bed_by_position(bed_pos).unwrap();
-        assert_eq!(bed.sleeper_guid, 42);
-        assert_eq!(bed.sleep_start, 1000);
-    }
-
-    #[test]
-    fn test_house_sleep_no_bed_at_position_returns_err() {
-        let mut house = make_house(1, 100, 500);
-        let no_bed_pos = Position::new(500, 500, 7);
-        let result = house.sleep_in_bed(no_bed_pos, 100, "owner", 1000);
-        assert_eq!(result, Err("There is no bed here."));
-    }
-
-    #[test]
-    fn test_house_get_sleepers_returns_only_occupied() {
-        let mut house = make_house(1, 100, 500);
-        house.beds[0].sleeper_guid = 42;
-        // Bed[1] continua vazia
-        let sleepers = house.get_sleepers();
-        assert_eq!(sleepers.len(), 1);
-        assert_eq!(sleepers[0], 42);
-    }
-
-    #[test]
-    fn test_house_wake_from_bed_unknown_player_returns_none() {
-        let mut house = make_house(1, 100, 500);
-        // Nenhum bed ocupado
-        assert!(house.wake_from_bed(999).is_none());
-    }
-
-    #[test]
     fn test_house_system_house_count_initial_zero() {
         let system = HouseSystem::new();
         assert_eq!(system.house_count(), 0);
@@ -1771,138 +1169,12 @@ mod tests {
     }
 
     #[test]
-    fn test_house_system_sleep_in_bed_unknown_house_err() {
-        let mut system = HouseSystem::new();
-        let result = system.sleep_in_bed(99, Position::new(0, 0, 0), 100, "owner", 0);
-        assert_eq!(result, Err("House not found."));
-    }
-
-    #[test]
-    fn test_house_system_wake_from_bed_searches_all_houses() {
-        let mut system = HouseSystem::new();
-        let mut h1 = make_house(1, 100, 500);
-        let mut h2 = make_house(2, 200, 500);
-        let bed_pos = Position::new(300, 300, 7);
-        h2.beds.push(HouseBed {
-            position: bed_pos,
-            sleeper_guid: 555,
-            sleep_start: 5000,
-        });
-        // h1 sem ninguem dormindo, h2 com player 555
-        h1.beds[0].sleeper_guid = 0;
-        system.houses.insert(1, h1);
-        system.houses.insert(2, h2);
-
-        let result = system.wake_from_bed(555);
-        assert!(result.is_some());
-        let (house_id, pos, start) = result.unwrap();
-        assert_eq!(house_id, 2);
-        assert_eq!(pos, bed_pos);
-        assert_eq!(start, 5000);
-    }
-
-    #[test]
     fn test_house_system_owned_houses_empty_when_unowned() {
         let mut system = HouseSystem::new();
         system.houses.insert(1, make_house(1, 0, 500));
         system.houses.insert(2, make_house(2, 0, 500));
         let owned = system.owned_houses();
         assert!(owned.is_empty());
-    }
-
-    #[test]
-    fn test_house_system_confirm_rent_paid_unknown_house_no_actions() {
-        let mut system = HouseSystem::new();
-        let actions = system.confirm_rent_paid(99, 1_700_000_000);
-        assert!(actions.is_empty());
-    }
-
-    #[test]
-    fn test_house_system_rent_payment_failed_unknown_house_no_actions() {
-        let mut system = HouseSystem::new();
-        let actions = system.rent_payment_failed(99);
-        assert!(actions.is_empty());
-    }
-
-    #[test]
-    fn test_house_system_process_rent_check_skips_unowned_houses() {
-        let mut system = HouseSystem::new();
-        // Casa sem dono
-        system.houses.insert(1, make_house(1, 0, 500));
-        let actions = system.process_rent_check(1_700_000_000);
-        assert!(actions.is_empty());
-    }
-
-    #[test]
-    fn test_house_system_process_rent_check_skips_zero_rent() {
-        let mut system = HouseSystem::new();
-        // Casa sem rent (rent=0)
-        system.houses.insert(1, make_house(1, 100, 0));
-        let actions = system.process_rent_check(1_700_000_000);
-        assert!(actions.is_empty());
-    }
-
-    #[test]
-    fn test_house_system_process_rent_check_skips_paid_houses() {
-        let mut system = HouseSystem::new();
-        let mut h = make_house(1, 100, 500);
-        // Pago ate 1_800_000_000 — futuro
-        h.paid_until = 1_800_000_000;
-        system.houses.insert(1, h);
-        let actions = system.process_rent_check(1_700_000_000);
-        assert!(actions.is_empty());
-    }
-
-    #[test]
-    fn test_house_system_process_rent_check_emits_rent_paid_action() {
-        let mut system = HouseSystem::new();
-        let mut h = make_house(1, 100, 500);
-        h.paid_until = 0; // unpaid
-        system.houses.insert(1, h);
-        let actions = system.process_rent_check(1_700_000_000);
-        // Deve emitir RentPaid action (cobranca solicitada)
-        assert!(actions
-            .iter()
-            .any(|a| matches!(a, HouseAction::RentPaid { .. })));
-    }
-
-    #[test]
-    fn test_house_action_clone() {
-        let action = HouseAction::SaveOwner {
-            house_id: 1,
-            owner_guid: 100,
-        };
-        let cloned = action.clone();
-        if let HouseAction::SaveOwner {
-            house_id,
-            owner_guid,
-        } = cloned
-        {
-            assert_eq!(house_id, 1);
-            assert_eq!(owner_guid, 100);
-        } else {
-            panic!("expected SaveOwner");
-        }
-    }
-
-    #[test]
-    fn test_ownership_change_result_struct() {
-        let result = OwnershipChangeResult {
-            old_owner: 1,
-            new_owner: 2,
-            actions: vec![HouseAction::ClearOwner { house_id: 1 }],
-        };
-        assert_eq!(result.old_owner, 1);
-        assert_eq!(result.new_owner, 2);
-        assert_eq!(result.actions.len(), 1);
-    }
-
-    #[test]
-    fn test_house_system_register_bed_unknown_house_noop() {
-        let mut system = HouseSystem::new();
-        // House 99 nao existe — nao deve panic
-        system.register_bed(99, Position::new(50, 50, 7));
-        assert!(system.get_house(99).is_none());
     }
 
     #[test]
@@ -1925,37 +1197,6 @@ mod tests {
         // GUEST_LIST e SUBOWNER_LIST correspondem aos valores C++
         assert_eq!(GUEST_LIST, 0x100);
         assert_eq!(SUBOWNER_LIST, 0x101);
-    }
-
-    #[test]
-    fn test_house_sleep_persists_sleeper_guid() {
-        let mut house = make_house(1, 100, 500);
-        let bed_pos = Position::new(101, 100, 7);
-        assert!(house.sleep_in_bed(bed_pos, 100, "owner", 9999).is_ok());
-        assert_eq!(
-            house.get_bed_by_position(bed_pos).unwrap().sleeper_guid,
-            100
-        );
-        assert_eq!(
-            house.get_bed_by_position(bed_pos).unwrap().sleep_start,
-            9999
-        );
-    }
-
-    #[test]
-    fn test_house_wake_correct_bed_when_multiple_sleepers() {
-        let mut house = make_house(1, 100, 500);
-        // Bed 0 tem player 100, bed 1 tem player 200
-        house.beds[0].sleeper_guid = 100;
-        house.beds[0].sleep_start = 1000;
-        house.beds[1].sleeper_guid = 200;
-        house.beds[1].sleep_start = 2000;
-
-        let (pos, start) = house.wake_from_bed(200).unwrap();
-        assert_eq!(pos, house.beds[1].position);
-        assert_eq!(start, 2000);
-        // Bed do player 100 nao foi tocada
-        assert_eq!(house.beds[0].sleeper_guid, 100);
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -2015,44 +1256,6 @@ mod tests {
         assert!(house.can_open_door(Some(42), 0, "steve"));
     }
 
-    /// BUG #2: rent_period é respeitado em confirm_rent_paid e
-    /// process_rent_check (não hardcoded 30 dias).
-    #[test]
-    fn test_bug2_confirm_rent_paid_respects_weekly_period() {
-        let mut system = HouseSystem::new();
-        system.rent_period = RentPeriod::Weekly;
-        system.houses.insert(1, make_house(1, 100, 500));
-
-        let now = 1_700_000_000u32;
-        system.confirm_rent_paid(1, now);
-        let house = system.get_house(1).unwrap();
-        assert_eq!(
-            house.paid_until,
-            now + 7 * 24 * 60 * 60,
-            "Weekly = 7 dias, não 30"
-        );
-    }
-
-    /// BUG #2: rent_period Never desativa todo o sistema de cobrança.
-    #[test]
-    fn test_bug2_rent_period_never_skips_all() {
-        let mut system = HouseSystem::new();
-        system.rent_period = RentPeriod::Never;
-        let mut h = make_house(1, 100, 500);
-        h.paid_until = 0;
-        system.houses.insert(1, h);
-
-        let actions = system.process_rent_check(1_700_000_000);
-        assert!(
-            actions.is_empty(),
-            "Never deve retornar vazio (C++ Houses::payHouses early-return)"
-        );
-
-        // confirm_rent_paid também é no-op em Never
-        let actions = system.confirm_rent_paid(1, 1_700_000_000);
-        assert!(actions.is_empty());
-    }
-
     /// BUG #2: Yearly = 365 dias.
     #[test]
     fn test_bug2_rent_period_yearly_seconds() {
@@ -2073,260 +1276,64 @@ mod tests {
         assert_eq!(RentPeriod::from_config_str("garbage"), RentPeriod::Never);
     }
 
-    /// BUG #3: Inactivity eviction quando last_login passa do threshold.
     #[test]
-    fn test_bug3_inactivity_evicts_house() {
-        let mut system = HouseSystem::new();
-        system.rent_period = RentPeriod::Monthly;
-        system.lose_after_inactivity_days = 14;
-
-        let mut h = make_house(1, 100, 500);
-        h.paid_until = 2_000_000_000; // muito futuro — rent não dispararia
-        system.houses.insert(1, h);
-
-        let now = 1_700_000_000u32;
-        // Owner não loga há 30 dias
-        let mut last_logins = HashMap::new();
-        last_logins.insert(100u32, now - 30 * 24 * 60 * 60);
-
-        let actions = system.process_rent_check_with_inactivity(now, &last_logins);
-
-        let lost = actions
-            .iter()
-            .any(|a| matches!(a, HouseAction::HouseLost { old_owner: 100, .. }));
-        assert!(lost, "Casa deve ser perdida por inatividade (30d > 14d)");
-
-        // Casa agora sem dono
-        assert_eq!(system.get_house(1).unwrap().owner_guid, 0);
+    fn a_door_says_whose_house_it_is() {
+        let mut house = make_house(1, 0, 0);
+        house.name = "Mill Avenue 1".into();
+        assert!(house.door_text().starts_with("It belongs to house 'Mill Avenue 1'. Nobody owns this house."));
+        (house.owner_guid, house.owner_name, house.guildhall) = (7, "Ana".into(), true);
+        assert!(house.door_text().contains("guildhall 'Mill Avenue 1'. Ana owns this guildhall."));
+        assert_eq!([5, 1234, 1_000_000].map(with_commas), ["5", "1,234", "1,000,000"]);
     }
 
-    /// BUG #3: Owner ativo não perde casa.
     #[test]
-    fn test_bug3_active_owner_keeps_house() {
+    fn change_owner_clears_the_lists() {
         let mut system = HouseSystem::new();
-        system.rent_period = RentPeriod::Monthly;
-        system.lose_after_inactivity_days = 14;
+        let mut house = make_house(1, 100, 500);
+        house.guest_list.set_text("alice");
+        house.new_owner = 300;
+        house.paid_until = 9;
+        system.insert_house(house);
 
-        let mut h = make_house(1, 100, 500);
-        h.paid_until = 2_000_000_000;
-        system.houses.insert(1, h);
-
-        let now = 1_700_000_000u32;
-        let mut last_logins = HashMap::new();
-        last_logins.insert(100u32, now - 24 * 60 * 60); // ontem
-
-        let actions = system.process_rent_check_with_inactivity(now, &last_logins);
-        let lost = actions
-            .iter()
-            .any(|a| matches!(a, HouseAction::HouseLost { .. }));
-        assert!(!lost);
-        assert_eq!(system.get_house(1).unwrap().owner_guid, 100);
-    }
-
-    /// BUG #3: lose_after_inactivity_days = 0 desativa eviction.
-    #[test]
-    fn test_bug3_inactivity_disabled_when_zero() {
-        let mut system = HouseSystem::new();
-        system.rent_period = RentPeriod::Monthly;
-        system.lose_after_inactivity_days = 0;
-
-        let mut h = make_house(1, 100, 500);
-        h.paid_until = 2_000_000_000;
-        system.houses.insert(1, h);
-
-        let now = 1_700_000_000u32;
-        let mut last_logins = HashMap::new();
-        last_logins.insert(100u32, now - 365 * 24 * 60 * 60);
-
-        let actions = system.process_rent_check_with_inactivity(now, &last_logins);
-        let lost = actions
-            .iter()
-            .any(|a| matches!(a, HouseAction::HouseLost { .. }));
-        assert!(!lost, "Threshold 0 desabilita eviction");
-    }
-
-    /// BUG #4: ao adquirir house, paid_until = current_time + período
-    /// (concede primeiro ciclo livre, mirror C++ House::setOwner).
-    #[test]
-    fn test_bug4_change_owner_grants_first_cycle_free() {
-        let mut system = HouseSystem::new();
-        system.rent_period = RentPeriod::Monthly;
-        let h = make_house(1, 0, 500); // unowned
-        system.houses.insert(1, h);
-
-        let now = 1_700_000_000u32;
-        let result = system.change_owner_at(1, 200, now).unwrap();
-        assert_eq!(result.new_owner, 200);
-
+        let owner = HouseOwner { guid: 300, name: "Bob".into(), account: 7 };
+        system.change_owner(1, Some(owner), 1000);
         let house = system.get_house(1).unwrap();
-        assert_eq!(
-            house.paid_until,
-            now + 30 * 24 * 60 * 60,
-            "Novo dono recebe 30 dias grátis (Monthly)"
-        );
-    }
+        assert_eq!((house.owner_guid, house.state, house.new_owner), (300, HouseState::Rented, -1));
+        assert!(!house.is_invited(0, "alice"));
+        assert_eq!(system.count_by_account(7), 1);
 
-    /// BUG #4: ao perder house (new_owner = 0), paid_until volta a 0.
-    #[test]
-    fn test_bug4_change_owner_to_zero_resets_paid_until() {
-        let mut system = HouseSystem::new();
-        system.rent_period = RentPeriod::Monthly;
-        let mut h = make_house(1, 100, 500);
-        h.paid_until = 9_999_999;
-        system.houses.insert(1, h);
-
-        let now = 1_700_000_000u32;
-        let _ = system.change_owner_at(1, 0, now).unwrap();
-
+        system.change_owner(1, None, 1000);
         let house = system.get_house(1).unwrap();
-        assert_eq!(house.paid_until, 0, "House sem dono = paid_until 0");
+        assert_eq!((house.owner_guid, house.state, house.paid_until), (0, HouseState::Available, 0));
     }
 
-    /// BUG #4: rent_period Never => paid_until 0 mesmo com novo dono.
     #[test]
-    fn test_bug4_change_owner_with_never_period_zero_paid_until() {
+    fn the_xml_describes_the_houses_of_the_map() {
         let mut system = HouseSystem::new();
-        system.rent_period = RentPeriod::Never;
-        system.houses.insert(1, make_house(1, 0, 500));
-
-        let now = 1_700_000_000u32;
-        let _ = system.change_owner_at(1, 200, now).unwrap();
-        assert_eq!(system.get_house(1).unwrap().paid_until, 0);
-    }
-
-    /// BUG #5: TransferToDepot agora usa fallback_owner_guid (não owner_guid),
-    /// sinalizando que o handler resolve item.owner_id per-item.
-    /// Mirror C++ House::transferToDepot (house.cpp:307-374).
-    #[test]
-    fn test_bug5_transfer_to_depot_uses_fallback_owner_field() {
-        let mut system = HouseSystem::new();
-        let mut h = make_house(1, 100, 500);
-        h.guest_list.set_text("alice");
-        system.houses.insert(1, h);
-
-        let now = 1_700_000_000u32;
-        let result = system.change_owner_at(1, 0, now).unwrap();
-
-        let xfer = result.actions.iter().find_map(|a| match a {
-            HouseAction::TransferToDepot {
-                fallback_owner_guid,
-                house_id,
-            } => Some((*fallback_owner_guid, *house_id)),
-            _ => None,
-        });
-        assert!(xfer.is_some(), "Deve emitir TransferToDepot");
-        let (fallback, hid) = xfer.unwrap();
-        assert_eq!(fallback, 100, "fallback_owner = ex-owner");
-        assert_eq!(hid, 1);
-    }
-
-    // ════════════════════════════════════════════════════════════════════
-    // Sessao 71 — `HouseSystem::apply_xml_overrides`
-    // Wires `houses.xml` `<house exit_x exit_y exit_z>` into `house.exit_pos`.
-    // ════════════════════════════════════════════════════════════════════
-
-    use crate::io::xml::HouseXmlEntry;
-
-    fn xml_entry(id: u32, exit: Option<Position>) -> HouseXmlEntry {
-        HouseXmlEntry {
+        system.insert_house(make_house(1, 0, 500));
+        let entry = |id| crate::io::xml::HouseXmlEntry {
             id,
-            name: format!("XmlHouse{}", id),
-            entry_position: None,
-            exit_position: exit,
-            rent: 0,
-            town_id: 0,
-            size: 0,
-            beds: 0,
-            guildhall: false,
-            client_id: 0,
-        }
+            name: "Castle".into(),
+            entry_position: Some(Position::new(150, 75, 7)),
+            rent: 900,
+            town_id: 5,
+            size: 30,
+            beds: 4,
+            guildhall: true,
+            client_id: 40_112,
+            ..Default::default()
+        };
+        assert_eq!(system.apply_xml_overrides(vec![entry(1), entry(999)]), (1, vec![999]));
+        let house = system.get_house_by_client_id(40_112).unwrap();
+        assert_eq!((house.rent, house.town_id, house.size, house.guildhall), (900, 5, 30, true));
+        assert_eq!((house.name.as_str(), house.entry_pos), ("Castle", Position::new(150, 75, 7)));
+        assert_eq!(house.price(), 30 * crate::config::get_unsigned("housePriceEachSQM") + 900);
     }
 
     #[test]
-    fn test_session71_apply_xml_overrides_sets_exit_pos_when_present() {
-        let mut system = HouseSystem::new();
-        system.houses.insert(1, make_house(1, 0, 500));
-        // Sanity: exit_pos starts None.
-        assert_eq!(system.get_house(1).unwrap().exit_pos, None);
-
-        let entries = vec![xml_entry(1, Some(Position::new(150, 75, 7)))];
-        let (applied, missing) = system.apply_xml_overrides(entries);
-
-        assert_eq!(applied, 1);
-        assert!(missing.is_empty());
-        assert_eq!(
-            system.get_house(1).unwrap().exit_pos,
-            Some(Position::new(150, 75, 7))
-        );
-    }
-
-    #[test]
-    fn test_session71_apply_xml_overrides_skips_entries_without_exit_attrs() {
-        let mut system = HouseSystem::new();
-        system.houses.insert(1, make_house(1, 0, 500));
-
-        let entries = vec![xml_entry(1, None)];
-        let (applied, missing) = system.apply_xml_overrides(entries);
-
-        assert_eq!(applied, 0, "no exit attrs → no override applied");
-        assert!(missing.is_empty(), "house id IS in DB, just no exit attrs");
-        assert_eq!(system.get_house(1).unwrap().exit_pos, None);
-    }
-
-    #[test]
-    fn test_session71_apply_xml_overrides_records_missing_house_ids() {
-        let mut system = HouseSystem::new();
-        system.houses.insert(1, make_house(1, 0, 500));
-
-        // id=999 is in XML but not in DB; should be reported in `missing`.
-        let entries = vec![
-            xml_entry(1, Some(Position::new(10, 20, 7))),
-            xml_entry(999, Some(Position::new(50, 60, 7))),
-        ];
-        let (applied, missing) = system.apply_xml_overrides(entries);
-
-        assert_eq!(applied, 1);
-        assert_eq!(missing, vec![999]);
-        // The known house got the override, no panic.
-        assert_eq!(
-            system.get_house(1).unwrap().exit_pos,
-            Some(Position::new(10, 20, 7))
-        );
-    }
-
-    #[test]
-    fn test_session71_apply_xml_overrides_overwrites_previous_value() {
-        let mut system = HouseSystem::new();
-        let mut h = make_house(1, 0, 500);
-        h.exit_pos = Some(Position::new(1, 1, 1));
-        system.houses.insert(1, h);
-
-        let entries = vec![xml_entry(1, Some(Position::new(99, 99, 7)))];
-        let (applied, _) = system.apply_xml_overrides(entries);
-
-        assert_eq!(applied, 1);
-        assert_eq!(
-            system.get_house(1).unwrap().exit_pos,
-            Some(Position::new(99, 99, 7)),
-            "later XML override wins (mirror C++ setExitPos)"
-        );
-    }
-
-    #[test]
-    fn test_session71_apply_xml_overrides_empty_entries_is_noop() {
-        let mut system = HouseSystem::new();
-        system.houses.insert(1, make_house(1, 0, 500));
-
-        let (applied, missing) = system.apply_xml_overrides(Vec::new());
-
-        assert_eq!(applied, 0);
-        assert!(missing.is_empty());
-        assert_eq!(system.get_house(1).unwrap().exit_pos, None);
-    }
-
-    #[test]
-    fn test_session71_house_default_exit_pos_is_none() {
-        let h = make_house(1, 0, 500);
-        assert_eq!(h.exit_pos, None);
+    fn an_owned_house_is_never_up_for_auction() {
+        assert_eq!(HouseState::from_row(0, true), HouseState::Rented);
+        assert_eq!(HouseState::from_row(3, true), HouseState::Transfer);
+        assert_eq!(HouseState::from_row(2, false), HouseState::Available);
     }
 }

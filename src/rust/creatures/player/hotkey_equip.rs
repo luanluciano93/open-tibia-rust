@@ -3,21 +3,18 @@
 //! C++ side: `Game::playerEquipItem`. All or nothing: when something does not
 //! fit, the inventory stays as it was.
 
+use crate::creatures::player::equip_rules::NOT_ENOUGH_ROOM;
 use crate::creatures::player::Player;
 use crate::items::container::Container;
 use crate::items::item::Item;
-use crate::items::item_type::ItemType;
+use crate::items::item_type::{get_item_type, ItemType};
 
 const SLOT_BACKPACK: usize = 3;
 const SLOT_RIGHT: usize = 5;
 const SLOT_LEFT: usize = 6;
 
-/// There was no room for what had to go to the backpack.
-#[derive(Debug, PartialEq, Eq)]
-pub struct NoRoom;
-
 /// Slot where the key puts an item of this type.
-fn slot_of(it: &ItemType) -> usize {
+pub fn slot_of(it: &ItemType) -> usize {
     if it.weapon_type == ItemType::WEAPON_SHIELD {
         return SLOT_RIGHT;
     }
@@ -50,24 +47,25 @@ fn take(items: &mut Vec<Item>, wanted: &impl Fn(&Item) -> bool) -> Option<Item> 
 }
 
 /// First container with room, from the outside in.
-fn put(container: &mut Container, item: &Item) -> Result<(), NoRoom> {
+fn put(container: &mut Container, item: &Item) -> Result<(), u16> {
     if container.add_item(item.clone()).is_ok() {
         return Ok(());
     }
     let mut inside = container.items.iter_mut().filter_map(|item| item.container.as_mut());
-    inside.find_map(|container| put(container, item).ok()).ok_or(NoRoom)
+    inside.find_map(|container| put(container, item).ok()).ok_or(NOT_ENOUGH_ROOM)
 }
 
 impl Player {
-    fn to_backpack(&mut self, slot: usize) -> Result<(), NoRoom> {
+    fn to_backpack(&mut self, slot: usize) -> Result<(), u16> {
         let Some(item) = self.inventory[slot].take() else { return Ok(()) };
         let backpack = self.inventory[SLOT_BACKPACK].as_mut().and_then(|item| item.container.as_mut());
-        put(backpack.ok_or(NoRoom)?, &item)
+        put(backpack.ok_or(NOT_ENOUGH_ROOM)?, &item)
     }
 
     /// Equips the item, or takes it off when it is already in its slot. `tier`
-    /// is `None` for types without tiers. Returns the windows that must close.
-    pub fn equip_by_hotkey(&mut self, it: &ItemType, tier: Option<u8>) -> Result<Vec<u8>, NoRoom> {
+    /// is `None` for types without tiers. Returns the windows that must close, or
+    /// the `RETURNVALUE_*` of the refusal.
+    pub fn equip_by_hotkey(&mut self, it: &ItemType, tier: Option<u8>) -> Result<Vec<u8>, u16> {
         self.store_open_windows();
         let before = self.inventory.clone();
         let changed = self.swap_by_hotkey(it, tier);
@@ -92,7 +90,7 @@ impl Player {
         closed
     }
 
-    fn swap_by_hotkey(&mut self, it: &ItemType, tier: Option<u8>) -> Result<(), NoRoom> {
+    fn swap_by_hotkey(&mut self, it: &ItemType, tier: Option<u8>) -> Result<(), u16> {
         let slot = slot_of(it);
         let same_tier = |item: &Item| tier.is_none_or(|tier| item.tier == tier);
         if self.inventory[slot]
@@ -121,10 +119,10 @@ impl Player {
 
         if ammo {
             let quiver = self.inventory[SLOT_RIGHT].as_mut().and_then(|item| item.container.as_mut());
-            return quiver.ok_or(NoRoom)?.add_item(item).map(|_| ()).map_err(|_| NoRoom);
+            return quiver.ok_or(NOT_ENOUGH_ROOM)?.add_item(item).map(|_| ()).map_err(|_| NOT_ENOUGH_ROOM);
         }
         let two_handed = |item: &Item| {
-            crate::items::item_type::get_item_type(item.type_id).is_some_and(ItemType::is_two_handed)
+            get_item_type(item.type_id).is_some_and(ItemType::is_two_handed)
         };
         if slot == SLOT_LEFT && it.is_two_handed() && !has_quiver {
             self.to_backpack(SLOT_RIGHT)?;
@@ -135,6 +133,7 @@ impl Player {
         {
             self.to_backpack(SLOT_LEFT)?;
         }
+        self.equip_check(slot, get_item_type(item.type_id).unwrap_or(it))?;
         self.to_backpack(slot)?;
         self.inventory[slot] = Some(item);
         Ok(())
@@ -203,7 +202,7 @@ mod tests {
     fn a_full_backpack_changes_nothing() {
         let mut player = player_with(1, &[3031]);
         player.inventory[9] = Some(Item::from_type_with_id(0, RING, 1));
-        assert_eq!(player.equip_by_hotkey(&ring(), None), Err(NoRoom));
+        assert_eq!(player.equip_by_hotkey(&ring(), None), Err(NOT_ENOUGH_ROOM));
         assert_eq!(worn(&player, 9), Some(RING));
         assert_eq!(player.open_containers[&0].items.len(), 1);
     }
@@ -221,7 +220,7 @@ mod tests {
     fn a_two_handed_weapon_frees_the_shield_hand() {
         let bow = ItemType {
             id: 3350,
-            slot_position: ItemType::SLOTP_TWO_HAND,
+            slot_position: ItemType::SLOTP_HAND | ItemType::SLOTP_TWO_HAND,
             weapon_type: ItemType::WEAPON_DISTANCE,
             ..ItemType::default()
         };

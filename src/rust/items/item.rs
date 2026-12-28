@@ -2,7 +2,9 @@
 //!
 //! Maps to C++ `src/items/item.hpp`.
 
-use crate::enums::item::{ItemAttribute, ItemDecayState};
+use crate::game::imbuement_system::{get_imbuement, Imbuement};
+use crate::enums::item::ItemDecayState;
+pub use crate::enums::item::ItemAttribute;
 use crate::items::container::Container;
 use crate::items::item_type::get_item_type;
 use crate::utils::definitions::{CreatureId, ItemId, ItemTypeId};
@@ -16,6 +18,19 @@ pub const MAX_ITEM_TIER: u8 = 10;
 
 /// Maximum number of imbuement slots a single item can hold (C++ default).
 pub const MAX_IMBUEMENT_SLOTS: usize = 3;
+
+/// What became of an item while time passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Passed {
+    Same,
+    Another,
+    Gone,
+}
+
+/// Milliseconds a new item of a type lasts.
+fn full_duration(it: &crate::items::item_type::ItemType) -> i32 {
+    it.decay_time.saturating_mul(1000).min(i32::MAX as u32) as i32
+}
 
 /// Maximum decay duration in milliseconds (~24h). Mirrors the C++
 /// `DECAY_MAX_DURATION` ceiling so an attacker-supplied blob cannot keep
@@ -85,6 +100,17 @@ fn claim_unique_id(unique_id: u16) -> bool {
     })
 }
 
+impl Item {
+    /// A unique id that was stored; a collision only warns.
+    pub(super) fn claim_unique_id(&mut self, unique_id: u16) {
+        if self.unique_id != unique_id {
+            release_unique_id(self.unique_id);
+        }
+        claim_unique_id(unique_id);
+        self.unique_id = unique_id;
+    }
+}
+
 /// Release a previously claimed `unique_id` (item destroyed / overwritten).
 fn release_unique_id(unique_id: u16) {
     if unique_id == 0 {
@@ -98,22 +124,6 @@ fn release_unique_id(unique_id: u16) {
 #[cfg(test)]
 fn reset_unique_id_registry_for_tests() {
     unique_id_registry_with(|set| set.clear());
-}
-
-/// Reserved keys the server uses internally inside `custom_attributes`.
-///
-/// Mirrors the closure inside `serialize_attr_canary` — declared at module
-/// scope so both serialize and unserialize paths can call it (audit P0 #3).
-fn is_reserved_custom_key(key: &str) -> bool {
-    if key == "mantra" {
-        return true;
-    }
-    if let Ok(n) = key.parse::<u16>() {
-        if (500..=502).contains(&n) {
-            return true;
-        }
-    }
-    false
 }
 
 /// Dynamic attribute value variants.
@@ -199,8 +209,6 @@ pub struct Item {
     pub container: Option<Box<Container>>,
     /// Specialized item behavior (replaces C++ polymorphic subclasses).
     pub behavior: ItemBehavior,
-    /// Active imbuements on this item: slot -> (imbuement_id, duration_remaining_secs).
-    pub imbuements: Vec<Option<(u32, u32)>>,
 
     // ── Ownership (C++ Item::m_ownerId / setOwner / getOwnerId) ──
     //
@@ -211,6 +219,8 @@ pub struct Item {
     // ── Map/decay state ──
     /// Whether this item was loaded from OTBM map file (vs created at runtime).
     pub loaded_from_map: bool,
+    /// Slot in `Map::ground_items` while the item lies on a tile.
+    pub ground_slot: u8,
 }
 
 impl Item {
@@ -247,7 +257,7 @@ impl Item {
             action_id: 0,
             unique_id: 0,
             decay_state: ItemDecayState::False,
-            duration: item_type.map(|it| it.decay_time as i32).unwrap_or(0),
+            duration: item_type.map_or(0, full_duration),
             charges: 0,
             tier: 0,
             fluid_type: 0,
@@ -258,8 +268,8 @@ impl Item {
             holder: None,
             container: None,
             behavior: ItemBehavior::Normal,
-            imbuements: Vec::new(),
             loaded_from_map: false,
+            ground_slot: 0,
         };
 
         // Determine specialized behavior from item type flags
@@ -285,10 +295,6 @@ impl Item {
                 item.behavior = ItemBehavior::TrashHolder;
             } else if it.flags.depot {
                 item.behavior = ItemBehavior::DepotLocker { depot_id: 0 };
-            }
-            // Initialize imbuement slots from item type
-            if it.imbuement_slots > 0 {
-                item.imbuements = vec![None; it.imbuement_slots as usize];
             }
         }
 
@@ -316,823 +322,6 @@ impl Item {
         }
 
         item
-    }
-
-    /// Parse attributes from the Canary BLOB payload.
-    pub fn apply_attributes_blob(&mut self, blob: &[u8]) {
-        let mut pos = 0usize;
-
-        while pos < blob.len() {
-            let attr_type = blob[pos];
-            pos += 1;
-
-            if attr_type == 0 {
-                break;
-            }
-
-            match attr_type {
-                1 => pos += 8,
-                4 => {
-                    if pos + 2 > blob.len() {
-                        break;
-                    }
-                    self.action_id = u16::from_le_bytes([blob[pos], blob[pos + 1]]);
-                    pos += 2;
-                }
-                5 => {
-                    if pos + 2 > blob.len() {
-                        break;
-                    }
-                    // Audit P2 #11: register in the global unique_id map
-                    // (collision warns, never panics).
-                    let new_uid = u16::from_le_bytes([blob[pos], blob[pos + 1]]);
-                    if self.unique_id != new_uid && self.unique_id != 0 {
-                        release_unique_id(self.unique_id);
-                    }
-                    let _ = claim_unique_id(new_uid);
-                    self.unique_id = new_uid;
-                    pos += 2;
-                }
-                6 | 7 | 19 | 24 | 25 | 26 | 34 => {
-                    if pos + 2 > blob.len() {
-                        break;
-                    }
-                    let str_len = u16::from_le_bytes([blob[pos], blob[pos + 1]]) as usize;
-                    pos += 2 + str_len;
-                }
-                8 => pos += 5,
-                10 => pos += 2,
-                12 | 15 => {
-                    if pos >= blob.len() {
-                        break;
-                    }
-                    self.count = blob[pos].max(1) as u16;
-                    pos += 1;
-                }
-                14 => pos += 1,
-                16 => {
-                    if pos + 4 > blob.len() {
-                        break;
-                    }
-                    self.duration = i32::from_le_bytes([
-                        blob[pos],
-                        blob[pos + 1],
-                        blob[pos + 2],
-                        blob[pos + 3],
-                    ]);
-                    pos += 4;
-                }
-                17 => pos += 1,
-                18 => pos += 8,
-                20 | 21 => pos += 4,
-                22 => {
-                    if pos + 2 > blob.len() {
-                        break;
-                    }
-                    self.charges = u16::from_le_bytes([blob[pos], blob[pos + 1]]);
-                    pos += 2;
-                }
-                23 => break,
-                27 => {
-                    if pos + 4 > blob.len() {
-                        break;
-                    }
-                    let weight = u32::from_le_bytes([
-                        blob[pos],
-                        blob[pos + 1],
-                        blob[pos + 2],
-                        blob[pos + 3],
-                    ]);
-                    self.set_attribute_int(ItemAttribute::Weight, weight as i64);
-                    pos += 4;
-                }
-                28..=31 => pos += 4,
-                32 | 33 | 35 | 36 | 38 | 39 | 40 | 42 => {
-                    let size = match attr_type {
-                        35 | 38 => 4,
-                        39 => 2,
-                        _ => 1,
-                    };
-                    if attr_type == 40 {
-                        if pos >= blob.len() {
-                            break;
-                        }
-                        self.tier = blob[pos];
-                    }
-                    pos += size;
-                }
-                37 => break,
-                _ => {
-                    tracing::trace!(
-                        "apply_attributes_blob: unknown attribute type {}, stopping",
-                        attr_type
-                    );
-                    break;
-                }
-            }
-        }
-    }
-
-    /// Serialize the subset of attributes restored by the Rust loader.
-    pub fn serialize_attributes_blob(&self) -> Vec<u8> {
-        let mut blob = Vec::new();
-
-        if self.action_id != 0 {
-            blob.push(4);
-            blob.extend_from_slice(&self.action_id.to_le_bytes());
-        }
-
-        if self.unique_id != 0 {
-            blob.push(5);
-            blob.extend_from_slice(&self.unique_id.to_le_bytes());
-        }
-
-        if self.duration > 0 {
-            blob.push(16);
-            blob.extend_from_slice(&self.duration.to_le_bytes());
-        }
-
-        if self.charges > 0 {
-            blob.push(22);
-            blob.extend_from_slice(&self.charges.to_le_bytes());
-        }
-
-        if self.tier > 0 {
-            blob.push(40);
-            blob.push(self.tier);
-        }
-
-        if let Some(weight) = self.get_attribute_int(ItemAttribute::Weight) {
-            blob.push(27);
-            blob.extend_from_slice(&(weight as u32).to_le_bytes());
-        }
-
-        if !blob.is_empty() {
-            blob.push(0);
-        }
-
-        blob
-    }
-
-    /// Serialize attributes in Canary's `PropWriteStream` format, as produced by
-    /// C++ `Item::serializeAttr` in `items/item.cpp`. This is the blob format that
-    /// the reward-boss DB persistence (`player_rewards.attributes`) expects.
-    ///
-    /// Layout: sequence of `(ATTR_* u8, payload)` records with no terminator.
-    /// Strings are `u16 length LE` + raw bytes (`PropWriteStream::writeString`).
-    /// Numeric primitives are little-endian of native size.
-    ///
-    /// This is exposed to Lua as `Item:serializeAttributes()`.
-    pub fn serialize_attr_canary(&self) -> Vec<u8> {
-        // ATTR_* constants (C++ src/items/items_definitions.hpp).
-        const ATTR_STORE: u8 = 1;
-        const ATTR_ACTION_ID: u8 = 4;
-        const ATTR_TEXT: u8 = 6;
-        const ATTR_DESC: u8 = 7;
-        const ATTR_COUNT: u8 = 15;
-        const ATTR_DURATION: u8 = 16;
-        const ATTR_DECAYING_STATE: u8 = 17;
-        const ATTR_WRITTENDATE: u8 = 18;
-        const ATTR_WRITTENBY: u8 = 19;
-        const ATTR_CHARGES: u8 = 22;
-        const ATTR_NAME: u8 = 24;
-        const ATTR_ARTICLE: u8 = 25;
-        const ATTR_PLURALNAME: u8 = 26;
-        const ATTR_WEIGHT: u8 = 27;
-        const ATTR_ATTACK: u8 = 28;
-        const ATTR_DEFENSE: u8 = 29;
-        const ATTR_EXTRADEFENSE: u8 = 30;
-        const ATTR_ARMOR: u8 = 31;
-        const ATTR_HITCHANCE: u8 = 32;
-        const ATTR_SHOOTRANGE: u8 = 33;
-        const ATTR_SPECIAL: u8 = 34;
-        const ATTR_IMBUEMENT_SLOT: u8 = 35;
-        const ATTR_OPENCONTAINER: u8 = 36;
-        const ATTR_QUICKLOOTCONTAINER: u8 = 38;
-        const ATTR_AMOUNT: u8 = 39;
-        const ATTR_TIER: u8 = 40;
-        const ATTR_STORE_INBOX_CATEGORY: u8 = 42;
-        const ATTR_OWNER: u8 = 43;
-        const ATTR_CUSTOM: u8 = 41;
-        const ATTR_OBTAINCONTAINER: u8 = 44;
-        const ATTR_MANTRA: u8 = 45;
-
-        // CustomAttribute value type tags — mirror C++
-        // `CustomAttribute::serialize` in
-        // `src/items/functions/item/custom_attribute.cpp:88`.
-        const CUSTOM_TYPE_STRING: u8 = 1;
-        const CUSTOM_TYPE_INT: u8 = 2;
-        const CUSTOM_TYPE_DOUBLE: u8 = 3;
-        const CUSTOM_TYPE_BOOL: u8 = 4;
-
-        // Reserved custom_attributes keys the server uses internally and
-        // must NOT surface as ATTR_CUSTOM entries. The filter is shared with
-        // `unserialize_attr_canary` (module-level `is_reserved_custom_key`).
-
-        let mut out = Vec::new();
-
-        let write_string = |out: &mut Vec<u8>, s: &str| {
-            let bytes = s.as_bytes();
-            let len = (bytes.len().min(u16::MAX as usize)) as u16;
-            out.extend_from_slice(&len.to_le_bytes());
-            out.extend_from_slice(&bytes[..len as usize]);
-        };
-
-        // ATTR_STORE (int64 timestamp when player acquired from store).
-        if let Some(ts) = self.get_attribute_int(ItemAttribute::Store) {
-            out.push(ATTR_STORE);
-            out.extend_from_slice(&ts.to_le_bytes());
-        }
-
-        // ATTR_COUNT — stackable, fluid container, or splash subtype (u8).
-        // Mirrors C++ `Item::serializeAttr` check
-        // `it.stackable || it.isFluidContainer() || it.isSplash()`.
-        if let Some(it) = get_item_type(self.type_id) {
-            if it.is_stackable() {
-                out.push(ATTR_COUNT);
-                out.push(self.count.min(u8::MAX as u16) as u8);
-            } else if it.is_fluid_container() || it.is_splash() {
-                out.push(ATTR_COUNT);
-                out.push(self.fluid_type);
-            }
-        }
-
-        // ATTR_CHARGES (u16).
-        if self.charges != 0 {
-            out.push(ATTR_CHARGES);
-            out.extend_from_slice(&self.charges.to_le_bytes());
-        }
-
-        // ATTR_ACTION_ID (u16) — only when movable; we always persist if set.
-        if self.action_id != 0 {
-            out.push(ATTR_ACTION_ID);
-            out.extend_from_slice(&self.action_id.to_le_bytes());
-        }
-
-        // ATTR_TEXT (string).
-        if let Some(text) = self.get_attribute_string(ItemAttribute::Text) {
-            if !text.is_empty() {
-                out.push(ATTR_TEXT);
-                write_string(&mut out, text);
-            }
-        }
-
-        // ATTR_WRITTENDATE (u64).
-        if let Some(date) = self.get_attribute_int(ItemAttribute::Date) {
-            out.push(ATTR_WRITTENDATE);
-            out.extend_from_slice(&(date as u64).to_le_bytes());
-        }
-
-        // ATTR_WRITTENBY (string).
-        if let Some(writer) = self.get_attribute_string(ItemAttribute::Writer) {
-            if !writer.is_empty() {
-                out.push(ATTR_WRITTENBY);
-                write_string(&mut out, writer);
-            }
-        }
-
-        // ATTR_DESC (string — special description).
-        if let Some(desc) = self.get_attribute_string(ItemAttribute::Description) {
-            if !desc.is_empty() {
-                out.push(ATTR_DESC);
-                write_string(&mut out, desc);
-            }
-        }
-
-        // ATTR_DURATION (i32).
-        if self.attributes.contains_key(&ItemAttribute::Duration) || self.duration != 0 {
-            let dur = self
-                .get_attribute_int(ItemAttribute::Duration)
-                .map(|v| v as i32)
-                .unwrap_or(self.duration);
-            out.push(ATTR_DURATION);
-            out.extend_from_slice(&dur.to_le_bytes());
-        }
-
-        // ATTR_DECAYING_STATE (u8) — only when active or pending.
-        match self.decay_state {
-            ItemDecayState::True | ItemDecayState::Pending => {
-                out.push(ATTR_DECAYING_STATE);
-                out.push(self.decay_state as u8);
-            }
-            _ => {}
-        }
-
-        // ATTR_NAME / ATTR_ARTICLE / ATTR_PLURALNAME (strings).
-        if let Some(name) = self.get_attribute_string(ItemAttribute::Name) {
-            if !name.is_empty() {
-                out.push(ATTR_NAME);
-                write_string(&mut out, name);
-            }
-        }
-        if let Some(article) = self.get_attribute_string(ItemAttribute::Article) {
-            if !article.is_empty() {
-                out.push(ATTR_ARTICLE);
-                write_string(&mut out, article);
-            }
-        }
-        if let Some(plural) = self.get_attribute_string(ItemAttribute::PluralName) {
-            if !plural.is_empty() {
-                out.push(ATTR_PLURALNAME);
-                write_string(&mut out, plural);
-            }
-        }
-
-        // ATTR_WEIGHT (u32).
-        if let Some(w) = self.get_attribute_int(ItemAttribute::Weight) {
-            out.push(ATTR_WEIGHT);
-            out.extend_from_slice(&(w as u32).to_le_bytes());
-        }
-
-        // ATTR_ATTACK / ATTR_DEFENSE / ATTR_EXTRADEFENSE / ATTR_MANTRA (i32).
-        for (attr, marker) in &[
-            (ItemAttribute::Attack, ATTR_ATTACK),
-            (ItemAttribute::Defense, ATTR_DEFENSE),
-            (ItemAttribute::ExtraDefense, ATTR_EXTRADEFENSE),
-        ] {
-            if let Some(v) = self.get_attribute_int(*attr) {
-                out.push(*marker);
-                out.extend_from_slice(&(v as i32).to_le_bytes());
-            }
-        }
-        // MANTRA has no dedicated ItemAttribute variant (not in enum) —
-        // it ships via custom_attributes["mantra"] when used.
-        if let Some(AttributeValue::Int(v)) = self.custom_attributes.get("mantra") {
-            out.push(ATTR_MANTRA);
-            out.extend_from_slice(&(*v as i32).to_le_bytes());
-        }
-
-        // ATTR_IMBUEMENT_SLOT (i32) — currently stored under ItemAttribute::ImbuementSlot.
-        if let Some(v) = self.get_attribute_int(ItemAttribute::ImbuementSlot) {
-            out.push(ATTR_IMBUEMENT_SLOT);
-            out.extend_from_slice(&(v as i32).to_le_bytes());
-        }
-
-        // ATTR_OPENCONTAINER (u8).
-        if let Some(v) = self.get_attribute_int(ItemAttribute::OpenContainer) {
-            out.push(ATTR_OPENCONTAINER);
-            out.push(v as u8);
-        }
-
-        // ATTR_ARMOR (i32).
-        if let Some(v) = self.get_attribute_int(ItemAttribute::Armor) {
-            out.push(ATTR_ARMOR);
-            out.extend_from_slice(&(v as i32).to_le_bytes());
-        }
-
-        // ATTR_HITCHANCE (i8). Audit P0 #5: cast i64 → i8 → bytes via
-        // `to_le_bytes()[0]` to keep the signed-byte intent explicit and
-        // identical to the unserialize path.
-        if let Some(v) = self.get_attribute_int(ItemAttribute::HitChance) {
-            out.push(ATTR_HITCHANCE);
-            out.push((v as i8).to_le_bytes()[0]);
-        }
-
-        // ATTR_SHOOTRANGE (u8).
-        if let Some(v) = self.get_attribute_int(ItemAttribute::ShootRange) {
-            out.push(ATTR_SHOOTRANGE);
-            out.push(v as u8);
-        }
-
-        // ATTR_SPECIAL (string).
-        if let Some(s) = self.get_attribute_string(ItemAttribute::Special) {
-            if !s.is_empty() {
-                out.push(ATTR_SPECIAL);
-                write_string(&mut out, s);
-            }
-        }
-
-        // ATTR_QUICKLOOTCONTAINER (u32).
-        if let Some(v) = self.get_attribute_int(ItemAttribute::QuickLootContainer) {
-            out.push(ATTR_QUICKLOOTCONTAINER);
-            out.extend_from_slice(&(v as u32).to_le_bytes());
-        }
-
-        // ATTR_TIER (u8) — only written when stored explicitly.
-        if self.tier != 0 {
-            out.push(ATTR_TIER);
-            out.push(self.tier);
-        }
-
-        // ATTR_AMOUNT (u16).
-        if let Some(v) = self.get_attribute_int(ItemAttribute::Amount) {
-            out.push(ATTR_AMOUNT);
-            out.extend_from_slice(&(v as u16).to_le_bytes());
-        }
-
-        // ATTR_STORE_INBOX_CATEGORY (string).
-        if let Some(s) = self.get_attribute_string(ItemAttribute::StoreInboxCategory) {
-            if !s.is_empty() {
-                out.push(ATTR_STORE_INBOX_CATEGORY);
-                write_string(&mut out, s);
-            }
-        }
-
-        // ATTR_OWNER (u32). Single source of truth: ItemAttribute::Owner.
-        if let Some(v) = self.get_attribute_int(ItemAttribute::Owner) {
-            if v != 0 {
-                out.push(ATTR_OWNER);
-                out.extend_from_slice(&(v as u32).to_le_bytes());
-            }
-        }
-
-        // ATTR_CUSTOM (map<string, variant>) — C++ `Item::serializeAttr`
-        // `src/items/item.cpp:1501`. Only serialize if at least one
-        // non-reserved entry exists (mirrors C++ `hasCustomAttribute`).
-        let exported_custom: Vec<(&String, &AttributeValue)> = self
-            .custom_attributes
-            .iter()
-            .filter(|(k, _)| !is_reserved_custom_key(k))
-            .collect();
-        if !exported_custom.is_empty() {
-            out.push(ATTR_CUSTOM);
-            out.extend_from_slice(&(exported_custom.len() as u64).to_le_bytes());
-            for (key, value) in exported_custom {
-                write_string(&mut out, key);
-                match value {
-                    AttributeValue::String(s) => {
-                        out.push(CUSTOM_TYPE_STRING);
-                        write_string(&mut out, s);
-                    }
-                    AttributeValue::Int(i) => {
-                        out.push(CUSTOM_TYPE_INT);
-                        out.extend_from_slice(&i.to_le_bytes());
-                    }
-                    AttributeValue::Float(f) => {
-                        out.push(CUSTOM_TYPE_DOUBLE);
-                        out.extend_from_slice(&f.to_le_bytes());
-                    }
-                    AttributeValue::Bool(b) => {
-                        out.push(CUSTOM_TYPE_BOOL);
-                        out.push(if *b { 1 } else { 0 });
-                    }
-                }
-            }
-        }
-
-        // ATTR_OBTAINCONTAINER (u32 flags) — C++ `Item::serializeAttr`
-        // `src/items/item.cpp:1514`.
-        if let Some(flags) = self.get_attribute_int(ItemAttribute::ObtainContainer) {
-            if flags != 0 {
-                out.push(ATTR_OBTAINCONTAINER);
-                out.extend_from_slice(&(flags as u32).to_le_bytes());
-            }
-        }
-
-        out
-    }
-
-    /// Parse a Canary-format `PropWriteStream` attribute blob (as produced
-    /// by [`Item::serialize_attr_canary`] or the C++ `Item::serializeAttr`)
-    /// back into this item's attributes. Used by the reward-boss DB
-    /// restore path (exposed to Lua as `Item:unserializeAttributes(bytes)`).
-    ///
-    /// Returns `true` when the stream was consumed cleanly. Returns
-    /// `false` if an unknown attribute tag is encountered or the buffer is
-    /// malformed — matches the C++ `ATTR_READ_ERROR` contract.
-    pub fn unserialize_attr_canary(&mut self, data: &[u8]) -> bool {
-        // Tag constants mirror `serialize_attr_canary` above.
-        const ATTR_STORE: u8 = 1;
-        const ATTR_ACTION_ID: u8 = 4;
-        const ATTR_TEXT: u8 = 6;
-        const ATTR_DESC: u8 = 7;
-        const ATTR_COUNT: u8 = 15;
-        const ATTR_DURATION: u8 = 16;
-        const ATTR_DECAYING_STATE: u8 = 17;
-        const ATTR_WRITTENDATE: u8 = 18;
-        const ATTR_WRITTENBY: u8 = 19;
-        const ATTR_CHARGES: u8 = 22;
-        const ATTR_NAME: u8 = 24;
-        const ATTR_ARTICLE: u8 = 25;
-        const ATTR_PLURALNAME: u8 = 26;
-        const ATTR_WEIGHT: u8 = 27;
-        const ATTR_ATTACK: u8 = 28;
-        const ATTR_DEFENSE: u8 = 29;
-        const ATTR_EXTRADEFENSE: u8 = 30;
-        const ATTR_ARMOR: u8 = 31;
-        const ATTR_HITCHANCE: u8 = 32;
-        const ATTR_SHOOTRANGE: u8 = 33;
-        const ATTR_SPECIAL: u8 = 34;
-        const ATTR_IMBUEMENT_SLOT: u8 = 35;
-        const ATTR_OPENCONTAINER: u8 = 36;
-        const ATTR_CUSTOM_ATTRIBUTES_LEGACY: u8 = 37;
-        const ATTR_QUICKLOOTCONTAINER: u8 = 38;
-        const ATTR_AMOUNT: u8 = 39;
-        const ATTR_TIER: u8 = 40;
-        const ATTR_CUSTOM: u8 = 41;
-        const ATTR_STORE_INBOX_CATEGORY: u8 = 42;
-        const ATTR_OWNER: u8 = 43;
-        const ATTR_OBTAINCONTAINER: u8 = 44;
-        const ATTR_MANTRA: u8 = 45;
-
-        const CUSTOM_TYPE_STRING: u8 = 1;
-        const CUSTOM_TYPE_INT: u8 = 2;
-        const CUSTOM_TYPE_DOUBLE: u8 = 3;
-        const CUSTOM_TYPE_BOOL: u8 = 4;
-
-        let mut p = 0usize;
-
-        // Read helpers with bounds checking. Any underflow aborts the
-        // parse with `false` — matching C++ `ATTR_READ_ERROR`.
-        macro_rules! read_u8 {
-            () => {{
-                if p + 1 > data.len() {
-                    return false;
-                }
-                let v = data[p];
-                p += 1;
-                v
-            }};
-        }
-        macro_rules! read_u16 {
-            () => {{
-                if p + 2 > data.len() {
-                    return false;
-                }
-                let v = u16::from_le_bytes([data[p], data[p + 1]]);
-                p += 2;
-                v
-            }};
-        }
-        macro_rules! read_u32 {
-            () => {{
-                if p + 4 > data.len() {
-                    return false;
-                }
-                let v = u32::from_le_bytes([data[p], data[p + 1], data[p + 2], data[p + 3]]);
-                p += 4;
-                v
-            }};
-        }
-        macro_rules! read_u64 {
-            () => {{
-                if p + 8 > data.len() {
-                    return false;
-                }
-                let v = u64::from_le_bytes([
-                    data[p],
-                    data[p + 1],
-                    data[p + 2],
-                    data[p + 3],
-                    data[p + 4],
-                    data[p + 5],
-                    data[p + 6],
-                    data[p + 7],
-                ]);
-                p += 8;
-                v
-            }};
-        }
-        macro_rules! read_i32 {
-            () => {{ read_u32!() as i32 }};
-        }
-        macro_rules! read_i64 {
-            () => {{ read_u64!() as i64 }};
-        }
-        macro_rules! read_string {
-            () => {{
-                let len = read_u16!() as usize;
-                if p + len > data.len() {
-                    return false;
-                }
-                // Audit P1 #8: hard-fail on invalid UTF-8 — silently coercing
-                // mangled bytes via `from_utf8_lossy` could mask truncated or
-                // adversarial blobs. Match the C++ ATTR_READ_ERROR contract.
-                let s = match std::str::from_utf8(&data[p..p + len]) {
-                    Ok(s) => s.to_string(),
-                    Err(_) => return false,
-                };
-                p += len;
-                s
-            }};
-        }
-
-        while p < data.len() {
-            let attr = data[p];
-            p += 1;
-            if attr == 0 {
-                // Canary `PropStream` terminator; accept like C++.
-                break;
-            }
-            match attr {
-                ATTR_STORE => {
-                    let ts = read_i64!();
-                    self.set_attribute_int(ItemAttribute::Store, ts);
-                }
-                ATTR_COUNT => {
-                    let sub = read_u8!();
-                    if let Some(it) = get_item_type(self.type_id) {
-                        if it.is_stackable() {
-                            self.count = sub as u16;
-                        } else if it.is_fluid_container() || it.is_splash() {
-                            self.fluid_type = sub;
-                        }
-                    } else {
-                        // Unknown item type — preserve as count so callers
-                        // don't lose data.
-                        self.count = sub as u16;
-                    }
-                }
-                ATTR_CHARGES => {
-                    self.charges = read_u16!();
-                }
-                ATTR_ACTION_ID => {
-                    self.action_id = read_u16!();
-                }
-                ATTR_TEXT => {
-                    let s = read_string!();
-                    if !s.is_empty() {
-                        self.set_attribute_string(ItemAttribute::Text, s);
-                    }
-                }
-                ATTR_WRITTENDATE => {
-                    let d = read_u64!();
-                    self.set_attribute_int(ItemAttribute::Date, d as i64);
-                }
-                ATTR_WRITTENBY => {
-                    let s = read_string!();
-                    if !s.is_empty() {
-                        self.set_attribute_string(ItemAttribute::Writer, s);
-                    }
-                }
-                ATTR_DESC => {
-                    let s = read_string!();
-                    if !s.is_empty() {
-                        self.set_attribute_string(ItemAttribute::Description, s);
-                    }
-                }
-                ATTR_DURATION => {
-                    let d = read_i32!();
-                    self.duration = d;
-                    self.set_attribute_int(ItemAttribute::Duration, d as i64);
-                }
-                ATTR_DECAYING_STATE => {
-                    let state = read_u8!();
-                    // Audit P1 #6: reject states outside the C++ enum range
-                    // instead of silently coercing to False. Cardinality is
-                    // 4 (False=0, True=1, Pending=2, Stopping=3).
-                    self.decay_state = match state {
-                        0 => ItemDecayState::False,
-                        1 => ItemDecayState::True,
-                        2 => ItemDecayState::Pending,
-                        3 => ItemDecayState::Stopping,
-                        _ => return false,
-                    };
-                }
-                ATTR_NAME => {
-                    let s = read_string!();
-                    self.set_attribute_string(ItemAttribute::Name, s);
-                }
-                ATTR_ARTICLE => {
-                    let s = read_string!();
-                    self.set_attribute_string(ItemAttribute::Article, s);
-                }
-                ATTR_PLURALNAME => {
-                    let s = read_string!();
-                    self.set_attribute_string(ItemAttribute::PluralName, s);
-                }
-                ATTR_WEIGHT => {
-                    let w = read_u32!();
-                    self.set_attribute_int(ItemAttribute::Weight, w as i64);
-                }
-                ATTR_ATTACK => {
-                    let v = read_i32!();
-                    self.set_attribute_int(ItemAttribute::Attack, v as i64);
-                }
-                ATTR_DEFENSE => {
-                    let v = read_i32!();
-                    self.set_attribute_int(ItemAttribute::Defense, v as i64);
-                }
-                ATTR_EXTRADEFENSE => {
-                    let v = read_i32!();
-                    self.set_attribute_int(ItemAttribute::ExtraDefense, v as i64);
-                }
-                ATTR_MANTRA => {
-                    let v = read_i32!();
-                    self.custom_attributes
-                        .insert("mantra".to_string(), AttributeValue::Int(v as i64));
-                }
-                ATTR_IMBUEMENT_SLOT => {
-                    let v = read_i32!();
-                    self.set_attribute_int(ItemAttribute::ImbuementSlot, v as i64);
-                }
-                ATTR_OPENCONTAINER => {
-                    let v = read_u8!();
-                    self.set_attribute_int(ItemAttribute::OpenContainer, v as i64);
-                }
-                ATTR_ARMOR => {
-                    let v = read_i32!();
-                    self.set_attribute_int(ItemAttribute::Armor, v as i64);
-                }
-                ATTR_HITCHANCE => {
-                    // Audit P0 #5: ABSOLUTE consistency with serialize side.
-                    // C++ writes signed i8 via `addByte((int8_t)v)`. We read
-                    // the raw byte and reinterpret as i8 directly without the
-                    // ambiguous u8 intermediate cast (which technically
-                    // round-trips but documents the wrong intent).
-                    if p + 1 > data.len() {
-                        return false;
-                    }
-                    let v = data[p] as i8;
-                    p += 1;
-                    self.set_attribute_int(ItemAttribute::HitChance, v as i64);
-                }
-                ATTR_SHOOTRANGE => {
-                    let v = read_u8!();
-                    self.set_attribute_int(ItemAttribute::ShootRange, v as i64);
-                }
-                ATTR_SPECIAL => {
-                    let s = read_string!();
-                    if !s.is_empty() {
-                        self.set_attribute_string(ItemAttribute::Special, s);
-                    }
-                }
-                ATTR_QUICKLOOTCONTAINER => {
-                    let v = read_u32!();
-                    self.set_attribute_int(ItemAttribute::QuickLootContainer, v as i64);
-                }
-                ATTR_TIER => {
-                    // Audit P0 #1: clamp to MAX_ITEM_TIER (10). The quadratic
-                    // formulas in `get_dodge_chance/get_fatal_chance/etc.`
-                    // produce undefined behavior for tier > 10.
-                    self.tier = read_u8!().min(MAX_ITEM_TIER);
-                }
-                ATTR_AMOUNT => {
-                    let v = read_u16!();
-                    self.set_attribute_int(ItemAttribute::Amount, v as i64);
-                }
-                ATTR_STORE_INBOX_CATEGORY => {
-                    let s = read_string!();
-                    if !s.is_empty() {
-                        self.set_attribute_string(ItemAttribute::StoreInboxCategory, s);
-                    }
-                }
-                ATTR_OWNER => {
-                    // Sessao 70: storage unified on ItemAttribute::Owner. The
-                    // legacy `owner_id` typed field was removed because the
-                    // dual storage allowed silent drift between the two. The
-                    // ATTR_CUSTOM loop below still skips reserved aliases
-                    // (`is_reserved_custom_key`) so a forged blob cannot
-                    // override the owner via a late "owner" string entry.
-                    let v = read_u32!();
-                    if v != 0 {
-                        self.set_attribute_int(ItemAttribute::Owner, v as i64);
-                    }
-                }
-                ATTR_OBTAINCONTAINER => {
-                    let v = read_u32!();
-                    self.set_attribute_int(ItemAttribute::ObtainContainer, v as i64);
-                }
-                ATTR_CUSTOM | ATTR_CUSTOM_ATTRIBUTES_LEGACY => {
-                    let size = read_u64!();
-                    // Guard against absurd map sizes from malformed input.
-                    if size > 1024 {
-                        return false;
-                    }
-                    for _ in 0..size {
-                        let key = read_string!();
-                        let ty = read_u8!();
-                        let val = match ty {
-                            CUSTOM_TYPE_STRING => AttributeValue::String(read_string!()),
-                            CUSTOM_TYPE_INT => AttributeValue::Int(read_i64!()),
-                            CUSTOM_TYPE_DOUBLE => {
-                                if p + 8 > data.len() {
-                                    return false;
-                                }
-                                let bytes: [u8; 8] = match data[p..p + 8].try_into() {
-                                    Ok(b) => b,
-                                    Err(_) => return false,
-                                };
-                                p += 8;
-                                AttributeValue::Float(f64::from_le_bytes(bytes))
-                            }
-                            CUSTOM_TYPE_BOOL => AttributeValue::Bool(read_u8!() != 0),
-                            _ => return false,
-                        };
-                        // Audit P0 #3: drop reserved keys ("500".."502" and
-                        // "mantra"). An attacker blob could otherwise write
-                        // imbuement slots via custom_attributes and bypass
-                        // `set_imbuement` validation. The bytes were still
-                        // read fully so the buffer cursor stays consistent.
-                        if is_reserved_custom_key(&key) {
-                            tracing::warn!(
-                                key = %key,
-                                "Item::unserialize_attr_canary: dropping reserved custom key from ATTR_CUSTOM"
-                            );
-                            continue;
-                        }
-                        self.custom_attributes.insert(key, val);
-                    }
-                }
-                _ => {
-                    // Unknown tag — C++ returns ATTR_READ_ERROR. We do the
-                    // same: stop and report failure so callers can log.
-                    return false;
-                }
-            }
-        }
-
-        true
     }
 
     pub fn is_stackable(&self) -> bool {
@@ -1172,8 +361,8 @@ impl Item {
         let key = (500 + slot as u16).to_string();
         match self.custom_attributes.get(&key)? {
             AttributeValue::Int(encoded) if *encoded > 0 => {
-                let imbuement_id = (*encoded & 0xFFFF) as u16;
-                let duration = (*encoded >> 16) as u32;
+                let imbuement_id = (*encoded & 0xFF) as u16;
+                let duration = (*encoded >> 8) as u32;
                 if imbuement_id > 0 {
                     Some((imbuement_id, duration))
                 } else {
@@ -1190,7 +379,7 @@ impl Item {
     pub fn set_imbuement(&mut self, slot: u8, imbuement_id: u16, duration: u32) {
         let slot = slot.min((MAX_IMBUEMENT_SLOTS - 1) as u8);
         let key = (500 + slot as u16).to_string();
-        let encoded = ((duration as i64) << 16) | (imbuement_id as i64);
+        let encoded = ((duration as i64) << 8) | (imbuement_id as i64 & 0xFF);
         self.custom_attributes
             .insert(key, AttributeValue::Int(encoded));
     }
@@ -1209,22 +398,28 @@ impl Item {
         (0..MAX_IMBUEMENT_SLOTS as u8).any(|s| self.get_imbuement(s).is_some())
     }
 
-    /// Get number of imbuement slots for this item type.
+    /// The definition and the seconds left of what is in a slot.
+    pub fn active_imbuement(&self, slot: u8) -> Option<(u32, &'static Imbuement)> {
+        let (id, left) = self.get_imbuement(slot).filter(|(_, left)| *left > 0)?;
+        Some((left, get_imbuement(id.into())?))
+    }
+
+    pub fn active_imbuements(&self) -> impl Iterator<Item = (u32, &'static Imbuement)> + '_ {
+        (0..self.imbuement_slot_count()).filter_map(|slot| self.active_imbuement(slot))
+    }
+
+    /// C++ `Item::getImbuementSlot`: the item's own number before that of its type.
     pub fn imbuement_slot_count(&self) -> u8 {
-        get_item_type(self.type_id)
-            .map(|it| {
-                // Weapons and armor typically have 1-3 slots
-                if it.weapon_type > 0 || it.armor > 0 || it.defense > 0 {
-                    if it.armor > 0 {
-                        2
-                    } else {
-                        1
-                    }
-                } else {
-                    0
-                }
-            })
-            .unwrap_or(0)
+        if self.custom_attributes.is_empty() && self.attributes.is_empty() {
+            return self.type_imbuement_slots();
+        }
+        let own = self.get_attribute_int(ItemAttribute::ImbuementSlot);
+        let slots = own.unwrap_or_else(|| self.type_imbuement_slots().into());
+        slots.clamp(0, MAX_IMBUEMENT_SLOTS as i64) as u8
+    }
+
+    fn type_imbuement_slots(&self) -> u8 {
+        get_item_type(self.type_id).map_or(0, |it| it.imbuement_slots.min(MAX_IMBUEMENT_SLOTS as u8))
     }
 
     /// Decay imbuement duration by elapsed seconds.
@@ -1389,25 +584,16 @@ impl Item {
         self.attributes.insert(attr, AttributeValue::String(value));
     }
 
+    pub fn remove_attribute(&mut self, attr: ItemAttribute) {
+        self.attributes.remove(&attr);
+    }
+
     pub fn set_attribute_int(&mut self, attr: ItemAttribute, value: i64) {
         self.attributes.insert(attr, AttributeValue::Int(value));
     }
 
-    /// Set a custom attribute by string key.
-    ///
-    /// Audit P2 #14: reject reserved keys ("500".."502" / "mantra"). They live
-    /// in their own typed slots (ATTR_MANTRA, set_imbuement). Letting Lua
-    /// scripts write to them via the generic key path bypasses validation.
-    pub fn set_custom_attribute(&mut self, key: String, value: AttributeValue) -> bool {
-        if is_reserved_custom_key(&key) {
-            tracing::warn!(
-                key = %key,
-                "Item::set_custom_attribute: rejecting reserved key"
-            );
-            return false;
-        }
+    pub fn set_custom_attribute(&mut self, key: String, value: AttributeValue) {
         self.custom_attributes.insert(key, value);
-        true
     }
 
     /// Set this item's teleport destination, validating map bounds.
@@ -1591,22 +777,89 @@ impl Item {
     // P0 — Transform (C++ Item::transform) — change item to different type
     // ════════════════════════════════════════════════════════════════════════
 
-    /// Transform this item to a different type ID, preserving attributes.
-    /// C++ Item::transform(itemId, itemCount).
-    /// Returns true if successful.
-    pub fn transform(&mut self, new_type_id: u16) -> bool {
-        use crate::items::item_type::get_item_type;
-        if get_item_type(new_type_id).is_none() {
-            return false;
+    /// Become another item (C++ `Game::transformItem`): the same item with
+    /// another id when both are of one kind, otherwise a new one. False when
+    /// nothing is left of it.
+    pub fn turn_into(&mut self, new_id: u16, sub_type: Option<u16>) -> bool {
+        let current = self.get_sub_type();
+        if self.type_id == new_id && sub_type.is_none_or(|other| other == current && other != 0) {
+            return true;
         }
-        self.type_id = new_type_id;
-        // Reset container if item type is no longer a container
-        if let Some(it) = get_item_type(new_type_id) {
-            if !it.is_container() {
-                self.container = None;
+        let old = get_item_type(self.type_id);
+        let new = get_item_type(new_id);
+        if old.map(|old| old.kind()) != new.map(|new| new.kind()) {
+            self.replace_by(new_id, sub_type);
+            return true;
+        }
+        if sub_type == Some(0) && (self.is_stackable() || self.charges > 0) {
+            if self.is_stackable() {
+                return false;
             }
+            // Out of charges: what it decays to takes its place.
+            let next = if self.type_id == new_id { old.map_or(-1, |old| old.decay_to) } else { new_id.into() };
+            if next < 0 {
+                return false;
+            }
+            if next == i32::from(new_id) {
+                return self.turn_into(new_id, None);
+            }
+            self.replace_by(next as u16, None);
+            return true;
         }
+        let has_sub_type =
+            new.is_some_and(|new| new.is_fluid() || new.is_stackable() || new.charges != 0);
+        self.become_type(new_id);
+        self.set_sub_type(sub_type.filter(|_| has_sub_type).unwrap_or(current));
         true
+    }
+
+    /// C++ `Item::transform`: a new item in the place of this one.
+    fn replace_by(&mut self, new_id: u16, sub_type: Option<u16>) {
+        let count = sub_type.filter(|count| *count > 0).unwrap_or(1);
+        let mut item = Self::from_type_with_id(self.id, new_id, count);
+        item.ground_slot = self.ground_slot;
+        *self = item;
+    }
+
+    /// Let `ms` pass for an item that decays (C++ `Decay::internalDecayItem`).
+    pub fn pass_time(&mut self, ms: i32) -> Passed {
+        let Some(it) = get_item_type(self.type_id).filter(|_| self.can_decay()) else {
+            return Passed::Same;
+        };
+        if self.duration <= 0 {
+            self.duration = full_duration(it);
+        }
+        self.duration -= ms;
+        if self.duration > 0 {
+            return Passed::Same;
+        }
+        let turns_in_circles = [it.transform_equip_to, it.transform_deequip_to].contains(&it.id);
+        match u16::try_from(it.decay_to) {
+            Ok(next) if next != 0 && !turns_in_circles && self.turn_into(next, None) => Passed::Another,
+            _ => Passed::Gone,
+        }
+    }
+
+    /// C++ `Item::setID`.
+    fn become_type(&mut self, new_id: u16) {
+        let old = get_item_type(self.type_id);
+        self.type_id = new_id;
+        self.attributes.remove(&ItemAttribute::CorpseOwner);
+        let new = get_item_type(new_id);
+        let time = new.map_or(0, full_duration);
+        let stops = |it: Option<&crate::items::item_type::ItemType>| it.is_some_and(|it| it.flags.stop_duration);
+        if time > 0 {
+            // An item that only stopped goes on with the time it had left.
+            if !stops(old) || self.duration <= 0 {
+                self.duration = time;
+            }
+        } else if !stops(new) && new.is_none_or(|new| new.decay_to < 0) {
+            self.duration = 0;
+        }
+        self.decay_state = ItemDecayState::False;
+        if new.is_none_or(|new| !new.is_container()) {
+            self.container = None;
+        }
     }
 
     /// Start decay on this item (set state to decaying/pending).
@@ -1636,7 +889,7 @@ impl Item {
             if it.is_fluid() {
                 return self.fluid_type as u16;
             }
-            if it.charges > 0 {
+            if it.charges > 0 && !it.is_stackable() {
                 return self.charges;
             }
         }
@@ -1651,7 +904,7 @@ impl Item {
                 self.fluid_type = n as u8;
                 return;
             }
-            if it.charges > 0 {
+            if it.charges > 0 && !it.is_stackable() {
                 self.charges = n;
                 return;
             }
@@ -1675,15 +928,16 @@ impl Item {
         get_item_type(self.type_id).map_or(false, |it| it.flags.pickupable)
     }
 
-    /// Check if this item can be moved (not immovable and not unique-on-tile).
+    /// C++ `Item::canBeMoved`: neither fixed by its type nor by the map.
     pub fn can_be_moved(&self) -> bool {
-        self.is_movable() && self.unique_id == 0
+        const IMMOVABLE_ACTION_ID: u16 = 100;
+        self.is_movable() && self.unique_id == 0 && self.action_id != IMMOVABLE_ACTION_ID
     }
 
     /// Check if this item is a corpse (determined by corpse_type on item type).
     pub fn is_corpse(&self) -> bool {
         use crate::items::item_type::get_item_type;
-        get_item_type(self.type_id).map_or(false, |it| it.corpse_type > 0)
+        get_item_type(self.type_id).is_some_and(|it| it.flags.corpse)
     }
 
     /// Check if this item is a shield.
@@ -1719,17 +973,15 @@ impl Item {
     /// Check if this item is a quiver.
     pub fn is_quiver(&self) -> bool {
         use crate::items::item_type::get_item_type;
-        get_item_type(self.type_id).map_or(false, |it| {
-            it.weapon_type == 0 && it.flags.container && it.slot_position & 0x200 != 0
-        })
+        get_item_type(self.type_id).is_some_and(|it| it.is_quiver())
     }
 
     /// Get the gold worth of this item (gold=1, platinum=100, crystal=10000).
     pub fn get_worth(&self) -> u32 {
         match self.type_id {
-            2148 => self.count as u32,            // Gold Coin
-            2152 => self.count as u32 * 100,      // Platinum Coin
-            2160 => self.count as u32 * 10_000,   // Crystal Coin
+            3031 => self.count as u32,            // Gold Coin
+            3035 => self.count as u32 * 100,      // Platinum Coin
+            3043 => self.count as u32 * 10_000,   // Crystal Coin
             _ => 0,
         }
     }
@@ -1745,12 +997,12 @@ impl Item {
 
     /// Item property constants (C++ CONST_PROP_*).
     pub const PROP_BLOCK_SOLID: u8 = 0;
-    pub const PROP_MOVABLE: u8 = 1;
-    pub const PROP_HAS_HEIGHT: u8 = 2;
-    pub const PROP_BLOCK_PROJECTILE: u8 = 3;
-    pub const PROP_BLOCK_PATH: u8 = 4;
-    pub const PROP_IS_VERTICAL: u8 = 5;
-    pub const PROP_IS_HORIZONTAL: u8 = 6;
+    pub const PROP_HAS_HEIGHT: u8 = 1;
+    pub const PROP_BLOCK_PROJECTILE: u8 = 2;
+    pub const PROP_BLOCK_PATH: u8 = 3;
+    pub const PROP_IS_VERTICAL: u8 = 4;
+    pub const PROP_IS_HORIZONTAL: u8 = 5;
+    pub const PROP_MOVABLE: u8 = 6;
     pub const PROP_IMMOVABLE_BLOCK_SOLID: u8 = 7;
     pub const PROP_IMMOVABLE_BLOCK_PATH: u8 = 8;
     pub const PROP_IMMOVABLE_NO_FIELD_BLOCK_PATH: u8 = 9;
@@ -1774,9 +1026,9 @@ impl Item {
             Self::PROP_IMMOVABLE_BLOCK_SOLID => it.flags.block_solid && !self.can_be_moved(),
             Self::PROP_IMMOVABLE_BLOCK_PATH => it.flags.block_path && !self.can_be_moved(),
             Self::PROP_IMMOVABLE_NO_FIELD_BLOCK_PATH => {
-                !it.flags.teleport && it.flags.block_path && !self.can_be_moved()
+                !it.is_magic_field() && it.flags.block_path && !self.can_be_moved()
             }
-            Self::PROP_NO_FIELD_BLOCK_PATH => !it.flags.teleport && it.flags.block_path,
+            Self::PROP_NO_FIELD_BLOCK_PATH => !it.is_magic_field() && it.flags.block_path,
             Self::PROP_SUPPORT_HANGABLE => it.is_horizontal || it.is_vertical,
             _ => false,
         }
@@ -1867,38 +1119,39 @@ impl Item {
     // P2 — Tier-based chance formulas (quadratic polynomial)
     // ════════════════════════════════════════════════════════════════════════
 
-    /// Quadratic polynomial: a*tier² + b*tier + c
-    fn quadratic_poly(a: f64, b: f64, c: f64, tier: u8) -> f64 {
-        let t = tier as f64;
-        a * t * t + b * t + c
+    /// `a * tier² + b * tier + c`, with the factors of `<key>ChanceFormulaA/B/C`.
+    fn tier_chance(&self, key: &str) -> f64 {
+        if self.tier == 0 {
+            return 0.0;
+        }
+        let tier = f64::from(self.tier);
+        let factor = |name: &str| crate::config::get_float(&format!("{key}ChanceFormula{name}"));
+        factor("A") * tier * tier + factor("B") * tier + factor("C")
     }
 
-    /// Dodge (Ruse) chance based on item tier.
-    /// C++ Item::getDodgeChance() using RUSE_CHANCE_FORMULA.
+    /// Ruse of an armor, in percent.
     pub fn get_dodge_chance(&self) -> f64 {
-        if self.tier == 0 { return 0.0; }
-        // Default Canary config: a=0.0307, b=0.4267, c=-0.22
-        Self::quadratic_poly(0.0307, 0.4267, -0.22, self.tier).max(0.0)
+        self.tier_chance("ruse")
     }
 
-    /// Fatal (Onslaught) chance based on item tier.
+    /// Onslaught of a weapon, in percent.
     pub fn get_fatal_chance(&self) -> f64 {
-        if self.tier == 0 { return 0.0; }
-        // Default: a=0.0307, b=0.4267, c=-0.22 (same as dodge in default config)
-        Self::quadratic_poly(0.0307, 0.4267, -0.22, self.tier).max(0.0)
+        self.tier_chance("onslaught")
     }
 
-    /// Momentum chance based on item tier.
+    /// Momentum of a helmet, in percent.
     pub fn get_momentum_chance(&self) -> f64 {
-        if self.tier == 0 { return 0.0; }
-        // Default: a=0.0307, b=0.4267, c=-0.22
-        Self::quadratic_poly(0.0307, 0.4267, -0.22, self.tier).max(0.0)
+        self.tier_chance("momentum")
     }
 
-    /// Transcendence chance based on item tier.
+    /// Transcendence of legs, in percent.
     pub fn get_transcendence_chance(&self) -> f64 {
-        if self.tier == 0 { return 0.0; }
-        Self::quadratic_poly(0.0307, 0.4267, -0.22, self.tier).max(0.0)
+        self.tier_chance("transcendence")
+    }
+
+    /// Amplification of boots, in percent of the other chances.
+    pub fn get_amplification_chance(&self) -> f64 {
+        self.tier_chance("amplification")
     }
 }
 
@@ -2120,157 +1373,6 @@ mod tests {
         );
     }
 
-    // ── Canary PropWriteStream serialization round trips ──────────
-    // Mirrors C++ `Item::serializeAttr` / `Item::unserializeAttr`. These
-    // tests guard the reward-boss DB persistence path: whatever we write
-    // via `serialize_attr_canary` must read back identical through
-    // `unserialize_attr_canary`.
-
-    #[test]
-    fn test_serialize_round_trip_simple_stackable() {
-        ensure_item_registry();
-
-        let mut original = Item::from_type(3031, 42); // 42 gold coins
-        original.action_id = 123;
-        original.charges = 7;
-        original.tier = 0;
-        original.set_attribute_int(ItemAttribute::Owner, 55);
-
-        let blob = original.serialize_attr_canary();
-
-        let mut restored = Item::from_type(3031, 1);
-        assert!(restored.unserialize_attr_canary(&blob));
-        assert_eq!(restored.count, 42);
-        assert_eq!(restored.action_id, 123);
-        assert_eq!(restored.charges, 7);
-        assert_eq!(restored.get_owner_id(), 55);
-        assert_eq!(
-            restored.get_attribute_int(ItemAttribute::Owner),
-            Some(55)
-        );
-    }
-
-    #[test]
-    fn test_serialize_round_trip_custom_attributes() {
-        ensure_item_registry();
-
-        let mut original = Item::from_type(1988, 1);
-        original
-            .custom_attributes
-            .insert("quest_step".into(), AttributeValue::Int(3));
-        original
-            .custom_attributes
-            .insert("label".into(), AttributeValue::String("reward".into()));
-        original
-            .custom_attributes
-            .insert("ratio".into(), AttributeValue::Float(1.25));
-        original
-            .custom_attributes
-            .insert("opened".into(), AttributeValue::Bool(true));
-
-        let blob = original.serialize_attr_canary();
-
-        let mut restored = Item::from_type(1988, 1);
-        assert!(restored.unserialize_attr_canary(&blob));
-        assert_eq!(
-            restored.custom_attributes.get("quest_step"),
-            Some(&AttributeValue::Int(3))
-        );
-        assert_eq!(
-            restored.custom_attributes.get("label"),
-            Some(&AttributeValue::String("reward".into()))
-        );
-        assert_eq!(
-            restored.custom_attributes.get("ratio"),
-            Some(&AttributeValue::Float(1.25))
-        );
-        assert_eq!(
-            restored.custom_attributes.get("opened"),
-            Some(&AttributeValue::Bool(true))
-        );
-    }
-
-    #[test]
-    fn test_serialize_round_trip_obtain_container_and_tier() {
-        ensure_item_registry();
-
-        let mut original = Item::from_type(100, 1);
-        original.tier = 4;
-        original.set_attribute_int(ItemAttribute::ObtainContainer, 0x0A);
-        original.set_attribute_int(ItemAttribute::StoreInboxCategory, 0); // string attr, int form not used
-        original.set_attribute_string(ItemAttribute::StoreInboxCategory, "helmets".into());
-
-        let blob = original.serialize_attr_canary();
-
-        let mut restored = Item::from_type(100, 1);
-        assert!(restored.unserialize_attr_canary(&blob));
-        assert_eq!(restored.tier, 4);
-        assert_eq!(
-            restored.get_attribute_int(ItemAttribute::ObtainContainer),
-            Some(0x0A)
-        );
-        assert_eq!(
-            restored.get_attribute_string(ItemAttribute::StoreInboxCategory),
-            Some("helmets")
-        );
-    }
-
-    #[test]
-    fn test_serialize_reserved_custom_keys_not_shipped_as_attr_custom() {
-        ensure_item_registry();
-
-        let mut original = Item::from_type(100, 1);
-        // Mantra uses its own ATTR_MANTRA slot and must not leak into
-        // ATTR_CUSTOM. Imbuement slots (500..=502) are an internal encoding.
-        original
-            .custom_attributes
-            .insert("mantra".into(), AttributeValue::Int(7));
-        original.set_imbuement(0, 42, 3600);
-
-        let blob = original.serialize_attr_canary();
-
-        // Locate ATTR_CUSTOM (0x29 = 41) in the blob — must not appear.
-        assert!(
-            !blob.contains(&41u8)
-                || blob.iter().filter(|&&b| b == 41).count()
-                    <= 1 /* spurious byte from payloads is tolerated */,
-            "ATTR_CUSTOM should not be emitted for reserved-only custom map",
-        );
-
-        let mut restored = Item::from_type(100, 1);
-        assert!(restored.unserialize_attr_canary(&blob));
-        assert_eq!(
-            restored.custom_attributes.get("mantra"),
-            Some(&AttributeValue::Int(7))
-        );
-        // Imbuement round-trips via its own serializer path.
-        // (Not tested here — `set_imbuement` internals live in custom_attributes
-        // but are not part of ATTR_CUSTOM by design.)
-    }
-
-    #[test]
-    fn test_unserialize_rejects_unknown_attr_tag() {
-        ensure_item_registry();
-
-        // 0xEF is a made-up tag not handled by `unserialize_attr_canary`.
-        let blob = vec![0xEFu8];
-        let mut item = Item::from_type(100, 1);
-        assert!(!item.unserialize_attr_canary(&blob));
-    }
-
-    #[test]
-    fn test_unserialize_tolerates_null_terminator() {
-        ensure_item_registry();
-
-        // Minimal blob: ATTR_TIER=40, value 3, followed by null terminator.
-        let blob = vec![40u8, 3u8, 0u8];
-        let mut item = Item::from_type(100, 1);
-        assert!(item.unserialize_attr_canary(&blob));
-        assert_eq!(item.tier, 3);
-    }
-
-    // ── Sessao 35b — additional coverage ────────────────────────────────
-
     #[test]
     fn test_constructor_compatibility_overloads() {
         ensure_item_registry();
@@ -2430,6 +1532,47 @@ mod tests {
     }
 
     #[test]
+    fn turning_into_another_item_keeps_what_was_written_on_it() {
+        let kind = |id, kind| ItemType { id, xml_kind: kind, ..ItemType::default() };
+        let mut coin = kind(3, 40);
+        coin.flags.stackable = true;
+        let mut wand = kind(4, 21);
+        wand.charges = 10;
+        wand.decay_to = 5;
+        let mut ring = kind(6, 11);
+        ring.flags.stop_duration = true;
+        let worn = ItemType { decay_time: 600, decay_to: 0, ..kind(7, 11) };
+        crate::items::item_type::use_item_types([kind(1, 0), kind(2, 0), coin]);
+
+        let mut item = Item::from_type(1, 1);
+        item.action_id = 77;
+        assert!(item.turn_into(2, None));
+        assert_eq!((item.type_id, item.action_id), (2, 77));
+        // Another kind of item is a new one.
+        assert!(item.turn_into(3, Some(8)));
+        assert_eq!((item.type_id, item.count, item.action_id), (3, 8, 0));
+        assert!(!item.turn_into(3, Some(0)), "nothing is left");
+
+        // A ring worn, taken off and worn again.
+        crate::items::item_type::use_item_types([ring, worn]);
+        let mut ring = Item::from_type(6, 1);
+        ring.duration = 0;
+        assert!(ring.turn_into(7, None));
+        assert_eq!(ring.duration, 600_000);
+        ring.duration = 250;
+        assert!(ring.turn_into(6, None) && ring.turn_into(7, None));
+        assert_eq!(ring.duration, 250);
+        crate::items::item_type::use_item_types([wand, kind(5, 21)]);
+
+        let mut wand = Item::from_type(4, 1);
+        wand.charges = 3;
+        assert!(wand.turn_into(4, Some(2)));
+        assert_eq!(wand.charges, 2);
+        assert!(wand.turn_into(4, Some(0)), "decays when it runs out");
+        assert_eq!(wand.type_id, 5);
+    }
+
+    #[test]
     fn test_transform_changes_type_and_drops_container_when_unsuitable() {
         ensure_item_registry();
 
@@ -2439,14 +1582,9 @@ mod tests {
         assert!(bp.is_container());
 
         // Transform into a helmet (not a container) — container must be cleared.
-        assert!(bp.transform(100));
+        assert!(bp.turn_into(100, None));
         assert_eq!(bp.type_id, 100);
         assert!(bp.container.is_none());
-
-        // Unknown target: returns false, leaves unchanged.
-        let before = bp.type_id;
-        assert!(!bp.transform(0xFFEE));
-        assert_eq!(bp.type_id, before);
     }
 
     #[test]
@@ -2470,25 +1608,14 @@ mod tests {
     fn test_get_worth_for_currency_only() {
         ensure_item_registry();
 
-        // The hard-coded worth table covers gold/platinum/crystal only.
-        let mut g = Item::from_type(3031, 50); // gold-ish in tests, but
-        // worth table uses C++ constants 2148/2152/2160 which are NOT
-        // the test-registry id 3031. Documents that get_worth is keyed
-        // on the original Tibia ids, so 3031 returns 0 here.
-        assert_eq!(g.get_worth(), 0);
-
-        // Synthesize a "gold coin" by setting type_id=2148 directly.
-        // Using set_attribute via low-level fields keeps it simple.
-        g.type_id = 2148;
-        g.count = 50;
-        assert_eq!(g.get_worth(), 50);
-
-        g.type_id = 2152;
-        assert_eq!(g.get_worth(), 5_000);
-
-        g.type_id = 2160;
-        g.count = 3;
-        assert_eq!(g.get_worth(), 30_000);
+        let mut coins = Item::from_type(3031, 50);
+        assert_eq!(coins.get_worth(), 50);
+        coins.type_id = 3035;
+        assert_eq!(coins.get_worth(), 5_000);
+        coins.type_id = 3043;
+        assert_eq!(coins.get_worth(), 500_000);
+        coins.type_id = 2148;
+        assert_eq!(coins.get_worth(), 0);
     }
 
     #[test]
@@ -2526,98 +1653,6 @@ mod tests {
         assert_eq!(stack.count_by_type(25), 25);
         // Mismatch → 0.
         assert_eq!(stack.count_by_type(7), 0);
-    }
-
-    #[test]
-    fn test_serialize_count_for_stackable_emits_attr_count() {
-        ensure_item_registry();
-
-        let g = Item::from_type(3031, 99);
-        let blob = g.serialize_attr_canary();
-        // ATTR_COUNT == 15. Find it followed by 99.
-        let pos = blob
-            .iter()
-            .position(|&b| b == 15)
-            .expect("ATTR_COUNT must be present for stackable");
-        assert_eq!(blob[pos + 1], 99);
-    }
-
-    #[test]
-    fn test_serialize_owner_byte_layout() {
-        ensure_item_registry();
-
-        // ATTR_OWNER == 43, payload = u32 LE.
-        let mut item = Item::from_type(100, 1);
-        item.set_attribute_int(ItemAttribute::Owner, 0x01020304);
-
-        let blob = item.serialize_attr_canary();
-        let p = blob
-            .iter()
-            .position(|&b| b == 43)
-            .expect("ATTR_OWNER must be present");
-        assert_eq!(blob[p + 1], 0x04);
-        assert_eq!(blob[p + 2], 0x03);
-        assert_eq!(blob[p + 3], 0x02);
-        assert_eq!(blob[p + 4], 0x01);
-    }
-
-    #[test]
-    fn test_serialize_emits_strings_with_u16_length_prefix() {
-        ensure_item_registry();
-
-        // ATTR_TEXT == 6. Layout: tag, u16 LE length, raw bytes.
-        let mut item = Item::from_type(100, 1);
-        item.set_attribute_string(ItemAttribute::Text, "hi".into());
-
-        let blob = item.serialize_attr_canary();
-        let p = blob
-            .iter()
-            .position(|&b| b == 6)
-            .expect("ATTR_TEXT must be present");
-        assert_eq!(blob[p + 1], 2); // length LE low byte
-        assert_eq!(blob[p + 2], 0); // length LE high byte
-        assert_eq!(&blob[p + 3..p + 5], b"hi");
-    }
-
-    #[test]
-    fn test_unserialize_round_trip_armor_and_weight() {
-        ensure_item_registry();
-
-        let mut a = Item::from_type(100, 1);
-        a.set_attribute_int(ItemAttribute::Armor, 18);
-        a.set_attribute_int(ItemAttribute::Weight, 1450);
-        a.set_attribute_int(ItemAttribute::HitChance, -10);
-        a.set_attribute_int(ItemAttribute::ShootRange, 5);
-
-        let blob = a.serialize_attr_canary();
-        let mut b = Item::from_type(100, 1);
-        assert!(b.unserialize_attr_canary(&blob));
-        assert_eq!(b.get_attribute_int(ItemAttribute::Armor), Some(18));
-        assert_eq!(b.get_attribute_int(ItemAttribute::Weight), Some(1450));
-        assert_eq!(b.get_attribute_int(ItemAttribute::HitChance), Some(-10));
-        assert_eq!(b.get_attribute_int(ItemAttribute::ShootRange), Some(5));
-    }
-
-    #[test]
-    fn test_serialize_truncated_buffer_fails_gracefully() {
-        ensure_item_registry();
-
-        // ATTR_TEXT (6) but no length payload → unserialize must return false,
-        // never panic / index OOB.
-        let blob = vec![6u8];
-        let mut item = Item::from_type(100, 1);
-        assert!(!item.unserialize_attr_canary(&blob));
-
-        // ATTR_TEXT, length=10, but only 2 bytes provided → fail.
-        let blob2 = vec![6u8, 10, 0, b'x', b'y'];
-        let mut item2 = Item::from_type(100, 1);
-        assert!(!item2.unserialize_attr_canary(&blob2));
-
-        // ATTR_CUSTOM with absurd map size must be rejected.
-        let mut blob3 = vec![41u8];
-        blob3.extend_from_slice(&(9999u64).to_le_bytes());
-        let mut item3 = Item::from_type(100, 1);
-        assert!(!item3.unserialize_attr_canary(&blob3));
     }
 
     #[test]
@@ -2721,15 +1756,12 @@ mod tests {
         assert_eq!(item.get_transcendence_chance(), 0.0);
 
         item.tier = 1;
-        // a*1 + b*1 + c = 0.0307 + 0.4267 - 0.22 = 0.2374
-        let expected = 0.0307 + 0.4267 - 0.22;
-        assert!((item.get_dodge_chance() - expected).abs() < 1e-9);
-        assert!((item.get_fatal_chance() - expected).abs() < 1e-9);
+        assert!((item.get_dodge_chance() - 0.4974546).abs() < 1e-9);
+        assert!((item.get_fatal_chance() - 0.5).abs() < 1e-9);
+        assert!((item.get_amplification_chance() - 2.5).abs() < 1e-9);
 
-        // Negative result is clamped to 0 by .max(0.0). With default
-        // coefficients tier>=1 is positive; just sanity-check tier=10.
         item.tier = 10;
-        assert!(item.get_dodge_chance() > 0.0);
+        assert!((item.get_momentum_chance() - 24.05).abs() < 1e-9);
     }
 
     #[test]
@@ -2777,28 +1809,6 @@ mod tests {
         assert_eq!(unknown.behavior, ItemBehavior::Normal);
     }
 
-    #[test]
-    fn test_serialize_round_trip_decay_state_pending() {
-        ensure_item_registry();
-
-        let mut a = Item::from_type(500, 1);
-        a.decay_state = ItemDecayState::Pending;
-        a.duration = 12_345;
-        let blob = a.serialize_attr_canary();
-
-        // ATTR_DECAYING_STATE == 17 must appear with value 2 (Pending).
-        let p = blob
-            .iter()
-            .position(|&b| b == 17)
-            .expect("ATTR_DECAYING_STATE must be present for Pending");
-        assert_eq!(blob[p + 1], ItemDecayState::Pending as u8);
-
-        let mut b = Item::from_type(500, 1);
-        assert!(b.unserialize_attr_canary(&blob));
-        assert_eq!(b.decay_state, ItemDecayState::Pending);
-        assert_eq!(b.duration, 12_345);
-    }
-
     // ────────────────────────────────────────────────────────────────────────
     // Sessao audit (items) — coverage for the 15 audited fixes
     // ────────────────────────────────────────────────────────────────────────
@@ -2811,17 +1821,6 @@ mod tests {
         item.set_attribute("tier", AttributeValue::Int(99));
         assert_eq!(item.tier, MAX_ITEM_TIER);
         assert_eq!(MAX_ITEM_TIER, 10);
-    }
-
-    #[test]
-    fn test_audit_p0_tier_clamps_to_max_via_unserialize() {
-        ensure_item_registry();
-
-        // ATTR_TIER=40, value=200 (way above the 10 cap).
-        let blob = vec![40u8, 200u8];
-        let mut item = Item::from_type(100, 1);
-        assert!(item.unserialize_attr_canary(&blob));
-        assert_eq!(item.tier, MAX_ITEM_TIER);
     }
 
     #[test]
@@ -2841,95 +1840,6 @@ mod tests {
 
         item.clear_imbuement(99);
         assert_eq!(item.get_imbuement(2), None);
-    }
-
-    #[test]
-    fn test_audit_p0_attr_custom_rejects_imbuement_keys() {
-        ensure_item_registry();
-
-        // Build a hand-crafted ATTR_CUSTOM blob with reserved keys "500"
-        // and "mantra". The unserialize loop must reject (drop) both and
-        // never expose them via custom_attributes.
-        let mut blob = vec![41u8]; // ATTR_CUSTOM
-        let entries: u64 = 2;
-        blob.extend_from_slice(&entries.to_le_bytes());
-
-        // Entry 1: key="500", type=INT, value=0xDEADBEEF (would be a forged imbuement encoding).
-        let key1 = b"500";
-        blob.extend_from_slice(&(key1.len() as u16).to_le_bytes());
-        blob.extend_from_slice(key1);
-        blob.push(2u8); // CUSTOM_TYPE_INT
-        blob.extend_from_slice(&(0xDEADBEEFu32 as i64).to_le_bytes());
-
-        // Entry 2: key="mantra", type=INT, value=999.
-        let key2 = b"mantra";
-        blob.extend_from_slice(&(key2.len() as u16).to_le_bytes());
-        blob.extend_from_slice(key2);
-        blob.push(2u8);
-        blob.extend_from_slice(&999i64.to_le_bytes());
-
-        let mut item = Item::from_type(100, 1);
-        assert!(item.unserialize_attr_canary(&blob));
-        // Reserved keys must NOT have been inserted.
-        assert!(!item.custom_attributes.contains_key("500"));
-        assert!(!item.custom_attributes.contains_key("mantra"));
-        // No imbuement was forged into slot 0.
-        assert!(item.get_imbuement(0).is_none());
-    }
-
-    #[test]
-    fn test_audit_p0_attr_owner_takes_precedence() {
-        ensure_item_registry();
-
-        // Round-trip serialize → unserialize sets both owner_id and the typed attribute.
-        let mut original = Item::from_type(100, 1);
-        original.set_attribute_int(ItemAttribute::Owner, 4242);
-
-        let blob = original.serialize_attr_canary();
-        let mut restored = Item::from_type(100, 1);
-        assert!(restored.unserialize_attr_canary(&blob));
-        assert_eq!(restored.get_owner_id(), 4242);
-        assert_eq!(restored.get_attribute_int(ItemAttribute::Owner), Some(4242));
-    }
-
-    #[test]
-    fn test_audit_p0_hitchance_signed_round_trip() {
-        ensure_item_registry();
-
-        // Negative hit chance values must round-trip exactly (-128..=127).
-        for v in [-128i64, -56, -1, 0, 1, 50, 127] {
-            let mut a = Item::from_type(100, 1);
-            a.set_attribute_int(ItemAttribute::HitChance, v);
-            let blob = a.serialize_attr_canary();
-            let mut b = Item::from_type(100, 1);
-            assert!(b.unserialize_attr_canary(&blob));
-            assert_eq!(
-                b.get_attribute_int(ItemAttribute::HitChance),
-                Some(v),
-                "HitChance round-trip failed for {}",
-                v
-            );
-        }
-    }
-
-    #[test]
-    fn test_audit_p1_decay_state_rejects_out_of_range() {
-        ensure_item_registry();
-
-        // ATTR_DECAYING_STATE=17, value=99 must hard-fail.
-        let blob = vec![17u8, 99u8];
-        let mut item = Item::from_type(500, 1);
-        assert!(!item.unserialize_attr_canary(&blob));
-    }
-
-    #[test]
-    fn test_audit_p1_utf8_invalid_string_rejected() {
-        ensure_item_registry();
-
-        // ATTR_TEXT (6) with length=2 and invalid UTF-8 (0xFF, 0xFE).
-        let blob = vec![6u8, 2u8, 0u8, 0xFFu8, 0xFEu8];
-        let mut item = Item::from_type(100, 1);
-        assert!(!item.unserialize_attr_canary(&blob));
     }
 
     #[test]
@@ -3017,27 +1927,4 @@ mod tests {
         reset_unique_id_registry_for_tests();
     }
 
-    #[test]
-    fn test_audit_p2_set_custom_attribute_rejects_reserved_keys() {
-        ensure_item_registry();
-
-        let mut item = Item::from_type(100, 1);
-        assert!(!item.set_custom_attribute("500".into(), AttributeValue::Int(123)));
-        assert!(!item.set_custom_attribute("502".into(), AttributeValue::Int(123)));
-        assert!(!item.set_custom_attribute("mantra".into(), AttributeValue::Int(7)));
-        assert!(!item.custom_attributes.contains_key("500"));
-        assert!(!item.custom_attributes.contains_key("502"));
-        assert!(!item.custom_attributes.contains_key("mantra"));
-
-        // Non-reserved keys still flow through.
-        assert!(item.set_custom_attribute("quest_step".into(), AttributeValue::Int(5)));
-        assert_eq!(
-            item.custom_attributes.get("quest_step"),
-            Some(&AttributeValue::Int(5))
-        );
-
-        // 499 and 503 are NOT reserved (range is 500..=502).
-        assert!(item.set_custom_attribute("499".into(), AttributeValue::Int(1)));
-        assert!(item.set_custom_attribute("503".into(), AttributeValue::Int(1)));
-    }
 }

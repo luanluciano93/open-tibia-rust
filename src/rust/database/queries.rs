@@ -3,11 +3,12 @@
 //! Uses sqlx async MySQL (runtime queries, no compile-time macros).
 //! Maps to C++ `src/io/iologindata.cpp`.
 
+use crate::game::coins::Coins;
 use crate::config::world_id;
 use crate::database::appearance::PlayerAppearance;
 use crate::database::models::{
     CharacterListEntry, GuildMemberRow, GuildRow, HouseListRow, HouseRow,
-    PlayerConditionState, PlayerItemRow, PlayerPreyRow, PlayerRow, PlayerStorageRow,
+    PlayerItemRow, PlayerPreyRow, PlayerRow, PlayerStorageRow,
 };
 use crate::game::guild_system::{Guild, GuildMember, GuildRank};
 use anyhow::Result;
@@ -105,6 +106,7 @@ fn col_i8(r: &MySqlRow, col: &str) -> i8 {
 
 #[inline]
 fn col_u16(r: &MySqlRow, col: &str) -> u16 {
+    if matches!(r.try_get::<Option<u16>, _>(col), Ok(None)) { return 0; }
     if let Ok(v) = r.try_get::<u16, _>(col) { return v; }
     if let Ok(v) = r.try_get::<i16, _>(col) { return v.max(0) as u16; }
     if let Ok(v) = r.try_get::<u8, _>(col)  { return v as u16; }
@@ -228,7 +230,32 @@ pub async fn authenticate_session(
     }
     let account_id: u32 = account_id_signed as u32;
 
-    // Validate character belongs to this account
+    let player_id = character_of_account(pool, account_id, character_name).await?;
+    Ok(player_id.map(|player_id| (account_id, player_id)))
+}
+
+/// `authType = "session"`: the website keeps the SHA1 of the session key and
+/// until when it counts. C++ `AccountRepositoryDB::loadBySession`.
+pub async fn authenticate_by_session(
+    pool: &MySqlPool,
+    session_key: &str,
+    character_name: &str,
+) -> Result<Option<(u32, u32)>> {
+    let account: Option<u32> = sqlx::query_scalar(
+        "SELECT accounts.id FROM accounts \
+         INNER JOIN account_sessions ON account_sessions.account_id = accounts.id \
+         WHERE account_sessions.id = ? AND account_sessions.expires >= UNIX_TIMESTAMP()",
+    )
+    .bind(sha1_hex(session_key))
+    .fetch_optional(pool)
+    .await?;
+    let Some(account_id) = account else { return Ok(None) };
+    let player_id = character_of_account(pool, account_id, character_name).await?;
+    Ok(player_id.map(|player_id| (account_id, player_id)))
+}
+
+/// Id of the character, when it belongs to the account.
+async fn character_of_account(pool: &MySqlPool, account_id: u32, character_name: &str) -> Result<Option<u32>> {
     let player =
         sqlx::query("SELECT id FROM players WHERE account_id = ? AND name = ? AND deletion = 0 AND world_id = ?")
             .bind(account_id)
@@ -244,7 +271,7 @@ pub async fn authenticate_session(
                 .map(|v| v as u32)
                 .or_else(|_| row.try_get::<u32, _>("id"))
                 .map_err(|e| anyhow::anyhow!("decode player.id: {e}"))?;
-            Ok(Some((account_id, player_id)))
+            Ok(Some(player_id))
         }
         None => Ok(None),
     }
@@ -503,7 +530,7 @@ pub async fn load_player(pool: &MySqlPool, name: &str) -> Result<Option<PlayerRo
         lookfamiliarstype: col_i32(&r, "lookfamiliarstype"),
         randomize_mount: col_i8(&r, "randomize_mount"),
         prey_wildcard: col_i32(&r, "prey_wildcard"),
-        task_points: col_i32(&r, "task_points"),
+        task_points: col_u64(&r, "task_points"),
         boss_points: col_i32(&r, "boss_points"),
         forge_dusts: col_u64(&r, "forge_dusts"),
         forge_dust_level: col_u64(&r, "forge_dust_level"),
@@ -535,291 +562,6 @@ pub async fn save_player_lastlogin_only(
         .bind(player_id)
         .execute(pool)
         .await?;
-    Ok(())
-}
-
-/// Save player data.
-pub async fn save_player(pool: &MySqlPool, player: &PlayerRow) -> Result<()> {
-    sqlx::query(
-        "UPDATE players SET
-            group_id = ?, vocation = ?,
-            health = ?, healthmax = ?, mana = ?, manamax = ?,
-            experience = ?, level = ?, maglevel = ?, manaspent = ?, soul = ?, stamina = ?,
-            blessings = ?,
-            blessings1 = ?, blessings2 = ?, blessings3 = ?, blessings4 = ?,
-            blessings5 = ?, blessings6 = ?, blessings7 = ?, blessings8 = ?,
-            lookbody = ?, lookfeet = ?, lookhead = ?, looklegs = ?,
-            looktype = ?, lookaddons = ?,
-            lookmounthead = ?, lookmountbody = ?, lookmountlegs = ?, lookmountfeet = ?,
-            lookfamiliarstype = ?, randomize_mount = ?,
-            posx = ?, posy = ?, posz = ?, cap = ?,
-            sex = ?, pronoun = ?, town_id = ?,
-            balance = ?,
-            lastlogin = ?, lastlogout = ?, lastip = ?,
-            onlinetime = onlinetime + ?,
-            skull = ?, skulltime = ?,
-            offlinetraining_time = ?, offlinetraining_skill = ?,
-            manashield = ?, max_manashield = ?,
-            xpboost_value = ?, xpboost_stamina = ?,
-            quickloot_fallback = ?,
-            prey_wildcard = ?, task_points = ?, boss_points = ?,
-            forge_dusts = ?, forge_dust_level = ?, weapon_proficiencies = ?,
-            isreward = ?
-         WHERE id = ?",
-    )
-    .bind(player.group_id)
-    .bind(player.vocation)
-    .bind(player.health)
-    .bind(player.healthmax)
-    .bind(player.mana)
-    .bind(player.manamax)
-    .bind(player.experience)
-    .bind(player.level)
-    .bind(player.maglevel)
-    .bind(player.manaspent)
-    .bind(player.soul)
-    .bind(player.stamina)
-    .bind(player.blessings)
-    .bind(player.blessings1)
-    .bind(player.blessings2)
-    .bind(player.blessings3)
-    .bind(player.blessings4)
-    .bind(player.blessings5)
-    .bind(player.blessings6)
-    .bind(player.blessings7)
-    .bind(player.blessings8)
-    .bind(player.lookbody)
-    .bind(player.lookfeet)
-    .bind(player.lookhead)
-    .bind(player.looklegs)
-    .bind(player.looktype)
-    .bind(player.lookaddons)
-    .bind(player.lookmounthead)
-    .bind(player.lookmountbody)
-    .bind(player.lookmountlegs)
-    .bind(player.lookmountfeet)
-    .bind(player.lookfamiliarstype)
-    .bind(player.randomize_mount)
-    .bind(player.posx)
-    .bind(player.posy)
-    .bind(player.posz)
-    .bind(player.cap)
-    .bind(player.sex)
-    .bind(player.pronoun)
-    .bind(player.town_id)
-    .bind(player.balance)
-    .bind(player.lastlogin)
-    .bind(player.lastlogout)
-    .bind(player.lastip)
-    .bind(player.onlinetime)
-    .bind(player.skull)
-    .bind(player.skulltime)
-    .bind(player.offlinetraining_time)
-    .bind(player.offlinetraining_skill)
-    .bind(player.manashield)
-    .bind(player.max_manashield)
-    .bind(player.xpboost_value)
-    .bind(player.xpboost_stamina)
-    .bind(player.quickloot_fallback)
-    .bind(player.prey_wildcard)
-    .bind(player.task_points)
-    .bind(player.boss_points)
-    .bind(player.forge_dusts)
-    .bind(player.forge_dust_level)
-    .bind(&player.weapon_proficiencies)
-    .bind(player.isreward)
-    .bind(player.id)
-    .execute(pool)
-    .await?;
-
-    Ok(())
-}
-
-/// Runtime snapshot of fields available without the full `db_player` row.
-///
-/// Used by tick loop autosave + shutdown — paths that only have access to
-/// the in-memory `Player`/`Creature` and cannot reconstruct a full
-/// [`PlayerRow`] (which carries DB-only fields like `account_id`, `lastip`,
-/// `xpboost_value`, etc.). Fields not present here are preserved untouched
-/// in the database (the UPDATE statement only touches the listed columns).
-#[derive(Debug, Clone)]
-pub struct PlayerRuntimeSave {
-    pub id: i32,
-    pub group_id: i32,
-    pub vocation: i32,
-    pub health: i32,
-    pub healthmax: i32,
-    pub mana: i32,
-    pub manamax: i32,
-    pub experience: i64,
-    pub level: i32,
-    pub maglevel: i32,
-    pub manaspent: u64,
-    pub soul: u32,
-    pub stamina: u16,
-    pub blessings: i8,
-    pub blessings1: i8,
-    pub blessings2: i8,
-    pub blessings3: i8,
-    pub blessings4: i8,
-    pub blessings5: i8,
-    pub blessings6: i8,
-    pub blessings7: i8,
-    pub blessings8: i8,
-    pub lookbody: i32,
-    pub lookfeet: i32,
-    pub lookhead: i32,
-    pub looklegs: i32,
-    pub looktype: i32,
-    pub lookaddons: i32,
-    pub lookmounthead: i32,
-    pub lookmountbody: i32,
-    pub lookmountlegs: i32,
-    pub lookmountfeet: i32,
-    pub lookfamiliarstype: i32,
-    pub posx: i32,
-    pub posy: i32,
-    pub posz: i32,
-    pub cap: i32,
-    pub sex: i32,
-    pub pronoun: i32,
-    pub town_id: i32,
-    pub balance: u64,
-    pub skull: i32,
-    pub skulltime: i64,
-    pub offlinetraining_time: u16,
-    pub offlinetraining_skill: i32,
-    pub manashield: u32,
-    pub max_manashield: u32,
-    pub forge_dusts: u64,
-    pub forge_dust_level: u64,
-    pub weapon_proficiencies: Vec<u8>,
-    /// Skills [fist, club, sword, axe, dist, shielding, fishing] level + tries
-    pub skills: [(u32, u64); 7],
-    /// Crit/leech skills (7..=12): level + tries
-    pub crit_leech_skills: [(u32, u64); 6],
-}
-
-/// Save runtime-available fields of a player to the DB.
-///
-/// This is a minimal save path used by tick loop autosave + shutdown.
-/// It updates ONLY the fields available from the runtime `Player`/`Creature`
-/// state — DB-only fields (lastip, xpboost_value, prey_wildcard, etc.) are
-/// preserved unchanged.
-///
-/// Two UPDATEs are issued sequentially (no transaction): the player core
-/// fields, then the skill columns. Both are bounded by the row id, so a
-/// partial failure leaves a coherent (just slightly stale) row.
-pub async fn save_player_runtime(pool: &MySqlPool, snap: &PlayerRuntimeSave) -> Result<()> {
-    sqlx::query(
-        "UPDATE players SET
-            group_id = ?, vocation = ?,
-            health = ?, healthmax = ?, mana = ?, manamax = ?,
-            experience = ?, level = ?, maglevel = ?, manaspent = ?, soul = ?, stamina = ?,
-            blessings = ?,
-            blessings1 = ?, blessings2 = ?, blessings3 = ?, blessings4 = ?,
-            blessings5 = ?, blessings6 = ?, blessings7 = ?, blessings8 = ?,
-            lookbody = ?, lookfeet = ?, lookhead = ?, looklegs = ?,
-            looktype = ?, lookaddons = ?,
-            lookmounthead = ?, lookmountbody = ?, lookmountlegs = ?, lookmountfeet = ?,
-            lookfamiliarstype = ?,
-            posx = ?, posy = ?, posz = ?, cap = ?,
-            sex = ?, pronoun = ?, town_id = ?,
-            balance = ?,
-            skull = ?, skulltime = ?,
-            offlinetraining_time = ?, offlinetraining_skill = ?,
-            manashield = ?, max_manashield = ?,
-            forge_dusts = ?, forge_dust_level = GREATEST(forge_dust_level, ?),
-            weapon_proficiencies = ?
-         WHERE id = ?",
-    )
-    .bind(snap.group_id)
-    .bind(snap.vocation)
-    .bind(snap.health)
-    .bind(snap.healthmax)
-    .bind(snap.mana)
-    .bind(snap.manamax)
-    .bind(snap.experience)
-    .bind(snap.level)
-    .bind(snap.maglevel)
-    .bind(snap.manaspent)
-    .bind(snap.soul)
-    .bind(snap.stamina)
-    .bind(snap.blessings)
-    .bind(snap.blessings1)
-    .bind(snap.blessings2)
-    .bind(snap.blessings3)
-    .bind(snap.blessings4)
-    .bind(snap.blessings5)
-    .bind(snap.blessings6)
-    .bind(snap.blessings7)
-    .bind(snap.blessings8)
-    .bind(snap.lookbody)
-    .bind(snap.lookfeet)
-    .bind(snap.lookhead)
-    .bind(snap.looklegs)
-    .bind(snap.looktype)
-    .bind(snap.lookaddons)
-    .bind(snap.lookmounthead)
-    .bind(snap.lookmountbody)
-    .bind(snap.lookmountlegs)
-    .bind(snap.lookmountfeet)
-    .bind(snap.lookfamiliarstype)
-    .bind(snap.posx)
-    .bind(snap.posy)
-    .bind(snap.posz)
-    .bind(snap.cap)
-    .bind(snap.sex)
-    .bind(snap.pronoun)
-    .bind(snap.town_id)
-    .bind(snap.balance)
-    .bind(snap.skull)
-    .bind(snap.skulltime)
-    .bind(snap.offlinetraining_time)
-    .bind(snap.offlinetraining_skill)
-    .bind(snap.manashield)
-    .bind(snap.max_manashield)
-    .bind(snap.forge_dusts)
-    .bind(snap.forge_dust_level)
-    .bind(&snap.weapon_proficiencies)
-    .bind(snap.id)
-    .execute(pool)
-    .await?;
-
-    sqlx::query(
-        "UPDATE players SET
-            skill_fist = ?, skill_fist_tries = ?,
-            skill_club = ?, skill_club_tries = ?,
-            skill_sword = ?, skill_sword_tries = ?,
-            skill_axe = ?, skill_axe_tries = ?,
-            skill_dist = ?, skill_dist_tries = ?,
-            skill_shielding = ?, skill_shielding_tries = ?,
-            skill_fishing = ?, skill_fishing_tries = ?,
-            skill_critical_hit_chance = ?, skill_critical_hit_chance_tries = ?,
-            skill_critical_hit_damage = ?, skill_critical_hit_damage_tries = ?,
-            skill_life_leech_chance = ?, skill_life_leech_chance_tries = ?,
-            skill_life_leech_amount = ?, skill_life_leech_amount_tries = ?,
-            skill_mana_leech_chance = ?, skill_mana_leech_chance_tries = ?,
-            skill_mana_leech_amount = ?, skill_mana_leech_amount_tries = ?
-         WHERE id = ?",
-    )
-    .bind(snap.skills[0].0).bind(snap.skills[0].1)
-    .bind(snap.skills[1].0).bind(snap.skills[1].1)
-    .bind(snap.skills[2].0).bind(snap.skills[2].1)
-    .bind(snap.skills[3].0).bind(snap.skills[3].1)
-    .bind(snap.skills[4].0).bind(snap.skills[4].1)
-    .bind(snap.skills[5].0).bind(snap.skills[5].1)
-    .bind(snap.skills[6].0).bind(snap.skills[6].1)
-    .bind(snap.crit_leech_skills[0].0).bind(snap.crit_leech_skills[0].1)
-    .bind(snap.crit_leech_skills[1].0).bind(snap.crit_leech_skills[1].1)
-    .bind(snap.crit_leech_skills[2].0).bind(snap.crit_leech_skills[2].1)
-    .bind(snap.crit_leech_skills[3].0).bind(snap.crit_leech_skills[3].1)
-    .bind(snap.crit_leech_skills[4].0).bind(snap.crit_leech_skills[4].1)
-    .bind(snap.crit_leech_skills[5].0).bind(snap.crit_leech_skills[5].1)
-    .bind(snap.id)
-    .execute(pool)
-    .await?;
-
     Ok(())
 }
 
@@ -1125,11 +867,10 @@ pub async fn save_player_spells(pool: &MySqlPool, player_id: i32, spells: &[Stri
 pub async fn save_player_conditions(
     pool: &MySqlPool,
     player_id: i32,
-    conditions: &[PlayerConditionState],
+    conditions: &[u8],
 ) -> Result<()> {
-    let blob = serialize_player_conditions(conditions);
     sqlx::query("UPDATE players SET conditions = ? WHERE id = ?")
-        .bind(blob)
+        .bind(conditions)
         .bind(player_id)
         .execute(pool)
         .await?;
@@ -1151,24 +892,51 @@ pub async fn load_player_wheeldata(pool: &MySqlPool, player_id: i32) -> Result<V
     }
 }
 
-/// Save ALL player data atomically inside a single SQL transaction.
-/// If any step fails, the entire save is rolled back — no partial data loss.
-/// This replaces the old pattern of calling save_player/save_player_items/etc individually.
+/// MySQL takes 65535 values in a statement.
+const ROWS_PER_INSERT: usize = 1000;
+
+async fn replace_items(
+    tx: &mut sqlx::MySqlConnection,
+    table: &str,
+    player_id: i32,
+    items: &[PlayerItemRow],
+) -> Result<()> {
+    sqlx::query(&format!("DELETE FROM {table} WHERE player_id = ?"))
+        .bind(player_id)
+        .execute(&mut *tx)
+        .await?;
+    for part in items.chunks(ROWS_PER_INSERT) {
+        let mut insert =
+            sqlx::QueryBuilder::new(format!("INSERT INTO {table} (player_id, pid, sid, itemtype, count, attributes) "));
+        insert.push_values(part, |mut row, item| {
+            row.push_bind(player_id)
+                .push_bind(item.pid)
+                .push_bind(item.sid)
+                .push_bind(item.itemtype)
+                .push_bind(item.count)
+                .push_bind(&item.attributes);
+        });
+        insert.build().execute(&mut *tx).await?;
+    }
+    Ok(())
+}
+
+/// Write a character. The caller commits, so that nothing is half written.
+#[allow(clippy::too_many_arguments)]
 pub async fn save_player_all(
-    pool: &MySqlPool,
+    tx: &mut sqlx::MySqlConnection,
     player: &PlayerRow,
     items: &[PlayerItemRow],
     inbox_items: &[PlayerItemRow],
     storage: &[PlayerStorageRow],
     spells: &[String],
-    conditions: &[PlayerConditionState],
+    conditions: &[u8],
     depot_items: &[PlayerItemRow],
+    rewards: &[PlayerItemRow],
     wheel_data: &[u8],
     prey_rows: &[PlayerPreyRow],
     appearance: &PlayerAppearance,
 ) -> Result<()> {
-    let mut tx = pool.begin().await?;
-
     // 1. Update player row (all fields including new ones)
     sqlx::query(
         "UPDATE players SET
@@ -1179,13 +947,14 @@ pub async fn save_player_all(
             blessings1 = ?, blessings2 = ?, blessings3 = ?, blessings4 = ?,
             blessings5 = ?, blessings6 = ?, blessings7 = ?, blessings8 = ?,
             lookbody = ?, lookfeet = ?, lookhead = ?, looklegs = ?,
-            looktype = ?, lookaddons = ?,
+            looktype = COALESCE(NULLIF(?, 0), looktype), lookaddons = ?,
             lookmounthead = ?, lookmountbody = ?, lookmountlegs = ?, lookmountfeet = ?,
             lookfamiliarstype = ?, randomize_mount = ?,
             posx = ?, posy = ?, posz = ?, cap = ?,
             sex = ?, pronoun = ?, town_id = ?,
             balance = ?,
-            lastlogin = ?, lastlogout = ?, lastip = ?,
+            lastlogin = COALESCE(NULLIF(?, 0), lastlogin), lastlogout = ?,
+            lastip = COALESCE(NULLIF(?, 0), lastip),
             onlinetime = onlinetime + ?,
             skull = ?, skulltime = ?,
             offlinetraining_time = ?, offlinetraining_skill = ?,
@@ -1311,115 +1080,56 @@ pub async fn save_player_all(
     .await?;
 
     // 3. Conditions (UPDATE blob on players row)
-    let conditions_blob = serialize_player_conditions(conditions);
     sqlx::query("UPDATE players SET conditions = ? WHERE id = ?")
-        .bind(conditions_blob)
+        .bind(conditions)
         .bind(player.id)
         .execute(&mut *tx)
         .await?;
 
-    // 4. Items (DELETE + batch INSERT)
-    sqlx::query("DELETE FROM player_items WHERE player_id = ?")
-        .bind(player.id)
-        .execute(&mut *tx)
-        .await?;
+    // 4. What the character has and knows
+    replace_items(&mut *tx, "player_items", player.id, items).await?;
+    replace_items(&mut *tx, "player_inboxitems", player.id, inbox_items).await?;
+    replace_items(&mut *tx, "player_depotitems", player.id, depot_items).await?;
+    replace_items(&mut *tx, "player_rewards", player.id, rewards).await?;
 
-    for item in items {
-        sqlx::query(
-            "INSERT INTO player_items (player_id, pid, sid, itemtype, count, attributes)
-             VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(player.id)
-        .bind(item.pid)
-        .bind(item.sid)
-        .bind(item.itemtype)
-        .bind(item.count)
-        .bind(&item.attributes)
-        .execute(&mut *tx)
-        .await?;
-    }
-
-    // 5. Inbox items (DELETE + INSERT)
-    sqlx::query("DELETE FROM player_inboxitems WHERE player_id = ?")
-        .bind(player.id)
-        .execute(&mut *tx)
-        .await?;
-
-    for item in inbox_items {
-        sqlx::query(
-            "INSERT INTO player_inboxitems (player_id, pid, sid, itemtype, count, attributes)
-             VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(player.id)
-        .bind(item.pid)
-        .bind(item.sid)
-        .bind(item.itemtype)
-        .bind(item.count)
-        .bind(&item.attributes)
-        .execute(&mut *tx)
-        .await?;
-    }
-
-    // 6. Storage (DELETE + INSERT)
     sqlx::query("DELETE FROM player_storage WHERE player_id = ?")
         .bind(player.id)
         .execute(&mut *tx)
         .await?;
-
-    for entry in storage {
-        sqlx::query("INSERT INTO player_storage (player_id, `key`, value) VALUES (?, ?, ?)")
-            .bind(player.id)
-            .bind(entry.key)
-            .bind(entry.value)
-            .execute(&mut *tx)
-            .await?;
+    for part in storage.chunks(ROWS_PER_INSERT) {
+        let mut insert = sqlx::QueryBuilder::new("INSERT INTO player_storage (player_id, `key`, value) ");
+        insert.push_values(part, |mut row, entry| {
+            row.push_bind(player.id).push_bind(entry.key).push_bind(entry.value);
+        });
+        insert.build().execute(&mut *tx).await?;
     }
 
-    // 7. Spells (DELETE + INSERT)
     sqlx::query("DELETE FROM player_spells WHERE player_id = ?")
         .bind(player.id)
         .execute(&mut *tx)
         .await?;
-
-    for spell in spells {
-        sqlx::query("INSERT INTO player_spells (player_id, name) VALUES (?, ?)")
-            .bind(player.id)
-            .bind(spell)
-            .execute(&mut *tx)
-            .await?;
+    for part in spells.chunks(ROWS_PER_INSERT) {
+        let mut insert = sqlx::QueryBuilder::new("INSERT INTO player_spells (player_id, name) ");
+        insert.push_values(part, |mut row, spell| {
+            row.push_bind(player.id).push_bind(spell);
+        });
+        insert.build().execute(&mut *tx).await?;
     }
 
-    // 8. Depot items (DELETE + INSERT)
-    sqlx::query("DELETE FROM player_depotitems WHERE player_id = ?")
-        .bind(player.id)
-        .execute(&mut *tx)
-        .await?;
-
-    for item in depot_items {
+    // 5. Wheel of Destiny blob (upsert). Empty when it failed to load: what is
+    // in the database stays.
+    if !wheel_data.is_empty() {
         sqlx::query(
-            "INSERT INTO player_depotitems (player_id, pid, sid, itemtype, count, attributes) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO player_wheeldata (player_id, slot) VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE slot = VALUES(slot)",
         )
         .bind(player.id)
-        .bind(item.pid)
-        .bind(item.sid)
-        .bind(item.itemtype)
-        .bind(item.count)
-        .bind(&item.attributes)
+        .bind(wheel_data)
         .execute(&mut *tx)
         .await?;
     }
 
-    // 9. Wheel of Destiny blob (upsert)
-    sqlx::query(
-        "INSERT INTO player_wheeldata (player_id, slot) VALUES (?, ?)
-         ON DUPLICATE KEY UPDATE slot = VALUES(slot)",
-    )
-    .bind(player.id)
-    .bind(wheel_data)
-    .execute(&mut *tx)
-    .await?;
-
-    // 10. Prey slots (DELETE + INSERT)
+    // 6. Prey slots (DELETE + INSERT)
     sqlx::query("DELETE FROM player_prey WHERE player_id = ?")
         .bind(player.id)
         .execute(&mut *tx)
@@ -1447,7 +1157,7 @@ pub async fn save_player_all(
         .await?;
     }
 
-    // 11. Outfits, montarias e montaria em uso
+    // 7. Outfits, montarias e montaria em uso
     sqlx::query("UPDATE players SET currentmount = ? WHERE id = ?")
         .bind(appearance.current_mount)
         .bind(player.id)
@@ -1474,105 +1184,20 @@ pub async fn save_player_all(
         });
         insert.build().execute(&mut *tx).await?;
     }
-
-    // COMMIT — all or nothing
-    tx.commit().await?;
     Ok(())
-}
-
-fn serialize_player_conditions(conditions: &[PlayerConditionState]) -> Vec<u8> {
-    if conditions.is_empty() {
-        return Vec::new();
-    }
-
-    let mut blob = Vec::with_capacity(6 + conditions.len() * 17);
-    blob.extend_from_slice(b"RCON");
-    blob.extend_from_slice(&(conditions.len() as u16).to_le_bytes());
-
-    for condition in conditions {
-        blob.push(condition.condition_type);
-        blob.extend_from_slice(&condition.ticks_remaining.to_le_bytes());
-        blob.extend_from_slice(&condition.tick_interval.to_le_bytes());
-        blob.extend_from_slice(&condition.damage_per_tick.to_le_bytes());
-        blob.extend_from_slice(&condition.ticks_until_next.to_le_bytes());
-    }
-
-    blob
-}
-
-/// Deserialize player conditions from RCON blob (loaded from DB `players.conditions`).
-pub fn deserialize_player_conditions(blob: &[u8]) -> Vec<PlayerConditionState> {
-    if blob.len() < 6 {
-        return Vec::new();
-    }
-    // Check magic header "RCON"
-    if &blob[0..4] != b"RCON" {
-        return Vec::new();
-    }
-    let count = u16::from_le_bytes([blob[4], blob[5]]) as usize;
-    let mut conditions = Vec::with_capacity(count);
-    let mut offset = 6;
-
-    for _ in 0..count {
-        if offset + 17 > blob.len() {
-            break;
-        }
-        let condition_type = blob[offset];
-        let ticks_remaining = u32::from_le_bytes([
-            blob[offset + 1],
-            blob[offset + 2],
-            blob[offset + 3],
-            blob[offset + 4],
-        ]);
-        let tick_interval = u32::from_le_bytes([
-            blob[offset + 5],
-            blob[offset + 6],
-            blob[offset + 7],
-            blob[offset + 8],
-        ]);
-        let damage_per_tick = i32::from_le_bytes([
-            blob[offset + 9],
-            blob[offset + 10],
-            blob[offset + 11],
-            blob[offset + 12],
-        ]);
-        let ticks_until_next = u32::from_le_bytes([
-            blob[offset + 13],
-            blob[offset + 14],
-            blob[offset + 15],
-            blob[offset + 16],
-        ]);
-
-        conditions.push(PlayerConditionState {
-            condition_type,
-            ticks_remaining,
-            tick_interval,
-            damage_per_tick,
-            ticks_until_next,
-        });
-        offset += 17;
-    }
-
-    conditions
 }
 
 /// Load player conditions blob from DB.
 pub async fn load_player_conditions(
     pool: &MySqlPool,
     player_id: i32,
-) -> Result<Vec<PlayerConditionState>> {
+) -> Result<Vec<u8>> {
     let row = sqlx::query("SELECT conditions FROM players WHERE id = ?")
         .bind(player_id)
         .fetch_optional(pool)
         .await?;
 
-    match row {
-        Some(r) => {
-            let blob: Vec<u8> = r.get("conditions");
-            Ok(deserialize_player_conditions(&blob))
-        }
-        None => Ok(Vec::new()),
-    }
+    Ok(row.map_or_else(Vec::new, |row| row.get("conditions")))
 }
 
 // ---------------------------------------------------------------------------
@@ -1581,8 +1206,18 @@ pub async fn load_player_conditions(
 
 /// Carrega todas as guilds com ranks e membros em um snapshot de inicializacao.
 pub async fn load_guilds(pool: &MySqlPool) -> Result<Vec<Guild>> {
-    let guild_rows = sqlx::query("SELECT id, name, ownerid, motd, balance FROM guilds WHERE world_id = ? ORDER BY id ASC")
+    read_guilds(pool, None).await
+}
+
+/// Uma guild so, como esta no banco agora.
+pub async fn load_guild_state(pool: &MySqlPool, guild_id: u32) -> Result<Option<Guild>> {
+    Ok(read_guilds(pool, Some(guild_id)).await?.pop())
+}
+
+async fn read_guilds(pool: &MySqlPool, only: Option<u32>) -> Result<Vec<Guild>> {
+    let guild_rows = sqlx::query("SELECT id, name, ownerid, motd, balance FROM guilds WHERE world_id = ? AND id = COALESCE(?, id) ORDER BY id ASC")
         .bind(world_id())
+        .bind(only)
         .fetch_all(pool)
         .await?;
 
@@ -1613,8 +1248,10 @@ pub async fn load_guilds(pool: &MySqlPool) -> Result<Vec<Guild>> {
     let rank_rows = sqlx::query(
         "SELECT id, guild_id, name, level
          FROM guild_ranks
+         WHERE guild_id = COALESCE(?, guild_id)
          ORDER BY guild_id ASC, level DESC, id ASC",
     )
+    .bind(only)
     .fetch_all(pool)
     .await?;
 
@@ -1635,8 +1272,10 @@ pub async fn load_guilds(pool: &MySqlPool) -> Result<Vec<Guild>> {
         "SELECT gm.player_id, gm.guild_id, gm.rank_id, gm.nick, p.name AS player_name
          FROM guild_membership gm
          INNER JOIN players p ON p.id = gm.player_id
+         WHERE gm.guild_id = COALESCE(?, gm.guild_id)
          ORDER BY gm.guild_id ASC, p.name ASC",
     )
+    .bind(only)
     .fetch_all(pool)
     .await?;
 
@@ -1795,10 +1434,11 @@ pub async fn load_guild_members(pool: &MySqlPool, guild_id: i32) -> Result<Vec<G
 /// Mesmo padrao do Canary C++ em iomapserialize.cpp.
 pub async fn load_houses(pool: &MySqlPool) -> Result<Vec<HouseRow>> {
     let rows = sqlx::query(
-        "SELECT id, owner, new_owner, paid, warnings, name, rent, town_id, size,
-                guildid, beds, bidder, bidder_name, highest_bid, internal_bid,
-                bid_end_date, state, transfer_status
-         FROM houses WHERE world_id = ?",
+        "SELECT h.id, h.owner, h.new_owner, h.paid, h.warnings, h.name, h.rent, h.town_id, h.size,
+                h.guildid, h.beds, h.bidder, h.bidder_name, h.highest_bid, h.internal_bid,
+                h.bid_end_date, h.state, h.transfer_status,
+                p.name AS owner_name, CAST(p.account_id AS SIGNED) AS owner_account
+         FROM houses h LEFT JOIN players p ON p.id = h.owner WHERE h.world_id = ?",
     )
     .bind(world_id())
     .fetch_all(pool)
@@ -1824,7 +1464,9 @@ pub async fn load_houses(pool: &MySqlPool) -> Result<Vec<HouseRow>> {
             internal_bid: col_u64(&r, "internal_bid"),
             bid_end_date: r.get("bid_end_date"),
             state: r.get("state"),
-            transfer_status: r.get("transfer_status"),
+            transfer_status: r.get::<Option<i8>, _>("transfer_status").unwrap_or(0),
+            owner_name: r.get("owner_name"),
+            owner_account: r.get::<Option<i64>, _>("owner_account").map(|id| id as u32),
         })
         .collect();
 
@@ -1850,17 +1492,6 @@ pub async fn load_house_lists(pool: &MySqlPool) -> Result<Vec<HouseListRow>> {
     Ok(lists)
 }
 
-/// Atualiza o owner de uma house.
-pub async fn save_house_owner(pool: &MySqlPool, house_id: u32, owner_guid: u32) -> Result<()> {
-    sqlx::query("UPDATE houses SET owner = ? WHERE id = ? AND world_id = ?")
-        .bind(owner_guid as i32)
-        .bind(house_id as i32)
-        .bind(world_id())
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
 /// Salva (upsert) uma access list de house (guest, subowner, ou door).
 pub async fn save_house_access_list(
     pool: &MySqlPool,
@@ -1878,60 +1509,136 @@ pub async fn save_house_access_list(
     Ok(())
 }
 
-/// Atualiza o campo paid (timestamp até quando o aluguel está pago).
-pub async fn save_house_paid(pool: &MySqlPool, house_id: u32, paid_until: u32) -> Result<()> {
-    sqlx::query("UPDATE houses SET paid = ? WHERE id = ? AND world_id = ?")
-        .bind(paid_until)
-        .bind(house_id as i32)
-        .bind(world_id())
-        .execute(pool)
-        .await?;
+/// Write the rows of these houses (C++ `IOMapSerialize::saveHouseInfo`).
+pub async fn save_houses(pool: &MySqlPool, houses: &[&crate::game::house_system::House]) -> Result<()> {
+    let world = world_id();
+    let mut tx = pool.begin().await?;
+    for some in houses.chunks(500) {
+        let mut insert = sqlx::QueryBuilder::new(
+            "INSERT INTO houses (id, owner, new_owner, paid, warnings, name, town_id, rent, size, beds, bidder,
+                                 bidder_name, highest_bid, internal_bid, bid_end_date, state, transfer_status,
+                                 world_id) ",
+        );
+        insert.push_values(some, |mut row, house| {
+            row.push_bind(house.id)
+                .push_bind(house.owner_guid)
+                .push_bind(house.new_owner)
+                .push_bind(house.paid_until)
+                .push_bind(house.warnings)
+                .push_bind(&house.name)
+                .push_bind(house.town_id)
+                .push_bind(house.rent)
+                .push_bind(house.size)
+                .push_bind(house.bed_count)
+                .push_bind(house.bidder)
+                .push_bind(&house.bidder_name)
+                .push_bind(house.highest_bid)
+                .push_bind(house.internal_bid)
+                .push_bind(house.bid_end_date)
+                .push_bind(house.state as u16)
+                .push_bind(house.transfer_accepted)
+                .push_bind(world);
+        });
+        insert.push(
+            " ON DUPLICATE KEY UPDATE owner = VALUES(owner), new_owner = VALUES(new_owner), paid = VALUES(paid),
+              warnings = VALUES(warnings), name = VALUES(name), town_id = VALUES(town_id), rent = VALUES(rent),
+              size = VALUES(size), beds = VALUES(beds), bidder = VALUES(bidder), bidder_name = VALUES(bidder_name),
+              highest_bid = VALUES(highest_bid), internal_bid = VALUES(internal_bid),
+              bid_end_date = VALUES(bid_end_date), state = VALUES(state), transfer_status = VALUES(transfer_status)",
+        );
+        insert.build().execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
-/// Atualiza warnings de aluguel atrasado.
-pub async fn save_house_warnings(pool: &MySqlPool, house_id: u32, warnings: i32) -> Result<()> {
-    sqlx::query("UPDATE houses SET warnings = ? WHERE id = ? AND world_id = ?")
-        .bind(warnings)
-        .bind(house_id as i32)
-        .bind(world_id())
-        .execute(pool)
+/// C++ `savePlayerNamesAndChangeName`: the first name stays in every line.
+pub async fn rename_player(pool: &MySqlPool, player_id: u32, name: &str, old_name: &str) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    let former: Option<String> =
+        sqlx::query_scalar("SELECT former_name FROM player_oldnames WHERE player_id = ? LIMIT 1")
+            .bind(player_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    sqlx::query(
+        "INSERT INTO player_oldnames (player_id, former_name, name, old_name, date)
+         VALUES (?, ?, ?, ?, UNIX_TIMESTAMP())",
+    )
+    .bind(player_id)
+    .bind(former.as_deref().unwrap_or(old_name))
+    .bind(name)
+    .bind(old_name)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE players SET name = ? WHERE id = ?")
+        .bind(name)
+        .bind(player_id)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(())
 }
 
-/// Configura transferência de casa (new_owner + transfer_status).
-pub async fn save_house_transfer(
-    pool: &MySqlPool,
-    house_id: u32,
-    new_owner: i32,
-    transfer_status: i8,
-) -> Result<()> {
-    sqlx::query("UPDATE houses SET new_owner = ?, transfer_status = ? WHERE id = ? AND world_id = ?")
-        .bind(new_owner)
-        .bind(transfer_status)
-        .bind(house_id as i32)
-        .bind(world_id())
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
-/// Limpa owner e access lists de uma house (ao perder a casa).
-pub async fn clear_house_owner(pool: &MySqlPool, house_id: u32) -> Result<()> {
-    sqlx::query("UPDATE houses SET owner = 0, new_owner = -1, paid = 0, warnings = 0, transfer_status = 0 WHERE id = ? AND world_id = ?")
-        .bind(house_id as i32)
-        .bind(world_id())
-        .execute(pool)
-        .await?;
-
+pub async fn delete_house_lists(pool: &MySqlPool, house_id: u32) -> Result<()> {
     sqlx::query("DELETE FROM house_lists WHERE house_id = ? AND world_id = ?")
-        .bind(house_id as i32)
+        .bind(house_id)
         .bind(world_id())
         .execute(pool)
         .await?;
-
     Ok(())
+}
+
+/// What the houses need to know about a character.
+#[derive(Debug, Clone)]
+pub struct HouseCandidate {
+    pub id: u32,
+    pub name: String,
+    pub account_id: u32,
+    pub vocation: u32,
+    /// Unix seconds.
+    pub premium_ends: i64,
+    pub last_login: i64,
+}
+
+pub async fn load_house_candidate(pool: &MySqlPool, player_id: u32) -> Result<Option<HouseCandidate>> {
+    let row = sqlx::query(
+        "SELECT p.name, p.account_id, p.vocation, CAST(a.lastday AS SIGNED) AS premium_ends,
+                CAST(p.lastlogin AS SIGNED) AS last_login
+         FROM players p INNER JOIN accounts a ON a.id = p.account_id WHERE p.id = ?",
+    )
+    .bind(player_id)
+    .fetch_optional(pool)
+    .await?;
+    row.map(|row| {
+        Ok(HouseCandidate {
+            id: player_id,
+            name: row.try_get("name")?,
+            account_id: col_u32(&row, "account_id"),
+            vocation: col_u32(&row, "vocation"),
+            premium_ends: row.try_get("premium_ends")?,
+            last_login: row.try_get("last_login")?,
+        })
+    })
+    .transpose()
+}
+
+/// Items for the inbox of a character that is offline.
+pub async fn append_inbox_items(pool: &MySqlPool, player_id: u32, items: &[PlayerItemRow]) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    deliver_offline(&mut tx, player_id, items, 0).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// `false`, and nothing taken, when the balance is not enough.
+pub async fn debit_bank_balance(pool: &MySqlPool, player_id: u32, amount: u64) -> Result<bool> {
+    let done = sqlx::query("UPDATE players SET balance = balance - ? WHERE id = ? AND balance >= ?")
+        .bind(amount)
+        .bind(player_id)
+        .bind(amount)
+        .execute(pool)
+        .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// Carrega todos os blobs serializados de houses (tile_store).
@@ -2117,335 +1824,6 @@ mod tests {
         assert_ne!(h2, h3);
     }
 
-    // ════════════════════════════════════════════════════════════════════════
-    // Fase 9k — pure-function tests (no DB pool needed)
-    // ════════════════════════════════════════════════════════════════════════
-    //
-    // queries.rs has many functions that hit MySqlPool, but the serializers
-    // for the persisted RCON blob (player conditions) are pure data — perfect
-    // for round-trip / boundary testing without any infrastructure.
-
-    fn cond(t: u8, ticks: u32, interval: u32, dmg: i32, until_next: u32) -> PlayerConditionState {
-        PlayerConditionState {
-            condition_type: t,
-            ticks_remaining: ticks,
-            tick_interval: interval,
-            damage_per_tick: dmg,
-            ticks_until_next: until_next,
-        }
-    }
-
-    // ─── serialize_player_conditions / deserialize_player_conditions ──────
-
-    #[test]
-    fn rcon_serialize_empty_returns_empty_blob() {
-        let blob = serialize_player_conditions(&[]);
-        assert!(blob.is_empty(),
-            "empty input must produce empty blob (no header), got {} bytes",
-            blob.len());
-    }
-
-    #[test]
-    fn rcon_deserialize_empty_blob_returns_empty_vec() {
-        let result = deserialize_player_conditions(&[]);
-        assert!(result.is_empty());
-    }
-
-    #[test]
-    fn rcon_deserialize_short_blob_returns_empty_vec() {
-        // Less than header (6 bytes) should not panic, just give empty.
-        let result = deserialize_player_conditions(&[0x52]);
-        assert!(result.is_empty());
-        let result = deserialize_player_conditions(&[0x52, 0x43, 0x4F, 0x4E, 0x01]);
-        assert!(result.is_empty());
-    }
-
-    #[test]
-    fn rcon_deserialize_wrong_magic_returns_empty_vec() {
-        // Bad magic header should be rejected silently.
-        let blob = vec![b'X', b'X', b'X', b'X', 0x00, 0x00];
-        assert!(deserialize_player_conditions(&blob).is_empty());
-    }
-
-    #[test]
-    fn rcon_serialize_writes_magic_header() {
-        let blob = serialize_player_conditions(&[cond(1, 100, 1000, 5, 0)]);
-        assert!(blob.len() >= 6);
-        assert_eq!(&blob[0..4], b"RCON");
-    }
-
-    #[test]
-    fn rcon_serialize_writes_count_le() {
-        let conds = vec![cond(1, 1, 1, 1, 1), cond(2, 2, 2, 2, 2), cond(3, 3, 3, 3, 3)];
-        let blob = serialize_player_conditions(&conds);
-        let count = u16::from_le_bytes([blob[4], blob[5]]);
-        assert_eq!(count, 3);
-    }
-
-    #[test]
-    fn rcon_round_trip_single_condition() {
-        let conds = vec![cond(7, 50_000, 2_000, -250, 4_000)];
-        let blob = serialize_player_conditions(&conds);
-        let back = deserialize_player_conditions(&blob);
-        assert_eq!(back.len(), 1);
-        assert_eq!(back[0].condition_type, 7);
-        assert_eq!(back[0].ticks_remaining, 50_000);
-        assert_eq!(back[0].tick_interval, 2_000);
-        assert_eq!(back[0].damage_per_tick, -250);
-        assert_eq!(back[0].ticks_until_next, 4_000);
-    }
-
-    #[test]
-    fn rcon_round_trip_multiple_conditions_preserve_order() {
-        let conds = vec![
-            cond(1, 1000, 100, 10, 100),
-            cond(2, 2000, 200, 20, 200),
-            cond(3, 3000, 300, 30, 300),
-            cond(4, 4000, 400, 40, 400),
-            cond(5, 5000, 500, 50, 500),
-        ];
-        let blob = serialize_player_conditions(&conds);
-        let back = deserialize_player_conditions(&blob);
-        assert_eq!(back.len(), 5);
-        for (i, c) in back.iter().enumerate() {
-            assert_eq!(c.condition_type as u32, (i + 1) as u32);
-        }
-    }
-
-    #[test]
-    fn rcon_round_trip_zeros() {
-        let conds = vec![cond(0, 0, 0, 0, 0)];
-        let blob = serialize_player_conditions(&conds);
-        let back = deserialize_player_conditions(&blob);
-        assert_eq!(back.len(), 1);
-        assert_eq!(back[0].condition_type, 0);
-        assert_eq!(back[0].ticks_remaining, 0);
-        assert_eq!(back[0].damage_per_tick, 0);
-    }
-
-    #[test]
-    fn rcon_round_trip_max_values() {
-        let conds = vec![cond(u8::MAX, u32::MAX, u32::MAX, i32::MIN, u32::MAX)];
-        let blob = serialize_player_conditions(&conds);
-        let back = deserialize_player_conditions(&blob);
-        assert_eq!(back.len(), 1);
-        assert_eq!(back[0].condition_type, u8::MAX);
-        assert_eq!(back[0].ticks_remaining, u32::MAX);
-        assert_eq!(back[0].tick_interval, u32::MAX);
-        assert_eq!(back[0].damage_per_tick, i32::MIN);
-        assert_eq!(back[0].ticks_until_next, u32::MAX);
-    }
-
-    #[test]
-    fn rcon_round_trip_negative_damage_signed_preserved() {
-        let conds = vec![cond(2, 100, 100, -42, 50)];
-        let blob = serialize_player_conditions(&conds);
-        let back = deserialize_player_conditions(&blob);
-        assert_eq!(back[0].damage_per_tick, -42);
-    }
-
-    #[test]
-    fn rcon_blob_length_matches_count() {
-        // Blob layout: 4 (magic) + 2 (count) + N * 17 bytes.
-        for n in 1..=10 {
-            let mut conds = Vec::new();
-            for i in 0..n {
-                conds.push(cond(i as u8, i as u32, 1, 0, 0));
-            }
-            let blob = serialize_player_conditions(&conds);
-            assert_eq!(blob.len(), 6 + n * 17,
-                "expected {} bytes for {} conditions, got {}",
-                6 + n * 17, n, blob.len());
-        }
-    }
-
-    #[test]
-    fn rcon_each_record_is_17_bytes() {
-        // type(1) + ticks_remaining(4) + tick_interval(4) + damage(4) + until_next(4) = 17.
-        let conds = vec![cond(1, 0, 0, 0, 0)];
-        let blob = serialize_player_conditions(&conds);
-        assert_eq!(blob.len() - 6, 17);
-    }
-
-    #[test]
-    fn rcon_deserialize_truncated_record_stops_early() {
-        // Header says 5 records but only data for 1 → should yield 1.
-        let mut blob = Vec::new();
-        blob.extend_from_slice(b"RCON");
-        blob.extend_from_slice(&5u16.to_le_bytes());
-        // single record (17 bytes)
-        blob.push(99); // condition_type
-        blob.extend_from_slice(&123u32.to_le_bytes());
-        blob.extend_from_slice(&456u32.to_le_bytes());
-        blob.extend_from_slice(&(-7i32).to_le_bytes());
-        blob.extend_from_slice(&789u32.to_le_bytes());
-        let back = deserialize_player_conditions(&blob);
-        assert_eq!(back.len(), 1);
-        assert_eq!(back[0].condition_type, 99);
-        assert_eq!(back[0].damage_per_tick, -7);
-    }
-
-    #[test]
-    fn rcon_deserialize_count_zero_returns_empty() {
-        let mut blob = Vec::new();
-        blob.extend_from_slice(b"RCON");
-        blob.extend_from_slice(&0u16.to_le_bytes());
-        let back = deserialize_player_conditions(&blob);
-        assert!(back.is_empty());
-    }
-
-    #[test]
-    fn rcon_serialize_endianness_le() {
-        // Verify 17-byte record encodes ints little-endian.
-        let conds = vec![cond(0xAB, 0x01020304, 0x05060708, 0x090A0B0Ci32, 0x0D0E0F10)];
-        let blob = serialize_player_conditions(&conds);
-        // [magic 4][count 2][type 1][ticks 4 LE][interval 4 LE][damage 4 LE][until 4 LE]
-        assert_eq!(blob[6], 0xAB);
-        assert_eq!(&blob[7..11], &[0x04, 0x03, 0x02, 0x01]);
-        assert_eq!(&blob[11..15], &[0x08, 0x07, 0x06, 0x05]);
-        assert_eq!(&blob[15..19], &[0x0C, 0x0B, 0x0A, 0x09]);
-        assert_eq!(&blob[19..23], &[0x10, 0x0F, 0x0E, 0x0D]);
-    }
-
-    #[test]
-    fn rcon_round_trip_100_random_conditions() {
-        // Larger batch round-trip exercises capacity + offset arithmetic.
-        let mut conds = Vec::with_capacity(100);
-        for i in 0..100u32 {
-            conds.push(cond(
-                (i % 256) as u8,
-                i.wrapping_mul(7),
-                i.wrapping_mul(11),
-                (i as i32).wrapping_mul(-3),
-                i.wrapping_mul(13),
-            ));
-        }
-        let blob = serialize_player_conditions(&conds);
-        let back = deserialize_player_conditions(&blob);
-        assert_eq!(back.len(), 100);
-        for (orig, dec) in conds.iter().zip(back.iter()) {
-            assert_eq!(orig.condition_type, dec.condition_type);
-            assert_eq!(orig.ticks_remaining, dec.ticks_remaining);
-            assert_eq!(orig.tick_interval, dec.tick_interval);
-            assert_eq!(orig.damage_per_tick, dec.damage_per_tick);
-            assert_eq!(orig.ticks_until_next, dec.ticks_until_next);
-        }
-    }
-
-    #[test]
-    fn rcon_deserialize_garbage_after_valid_records_ignored() {
-        // Header says 1 record, blob has 1 record + extra garbage.
-        let mut blob = Vec::new();
-        blob.extend_from_slice(b"RCON");
-        blob.extend_from_slice(&1u16.to_le_bytes());
-        blob.push(5);
-        blob.extend_from_slice(&100u32.to_le_bytes());
-        blob.extend_from_slice(&50u32.to_le_bytes());
-        blob.extend_from_slice(&10i32.to_le_bytes());
-        blob.extend_from_slice(&20u32.to_le_bytes());
-        // Garbage tail
-        blob.extend_from_slice(&[0xDE, 0xAD, 0xBE, 0xEF]);
-        let back = deserialize_player_conditions(&blob);
-        assert_eq!(back.len(), 1);
-        assert_eq!(back[0].condition_type, 5);
-    }
-
-    #[test]
-    fn rcon_deserialize_almost_complete_record_rejected() {
-        // 1 record header, but 16 bytes of data instead of 17 → no records yielded.
-        let mut blob = Vec::new();
-        blob.extend_from_slice(b"RCON");
-        blob.extend_from_slice(&1u16.to_le_bytes());
-        blob.extend_from_slice(&[0u8; 16]); // one byte short
-        let back = deserialize_player_conditions(&blob);
-        assert!(back.is_empty());
-    }
-
-    #[test]
-    fn rcon_serialize_capacity_hint_does_not_overallocate_garbage() {
-        // The function pre-allocates 6 + 17 * N. Verify the actual output is exactly that.
-        let conds = vec![cond(1, 1, 1, 1, 1), cond(2, 2, 2, 2, 2)];
-        let blob = serialize_player_conditions(&conds);
-        assert_eq!(blob.len(), 6 + 2 * 17);
-    }
-
-    // ─── MARKET_OFFER_DURATION constant ───────────────────────────────────
-
-    #[test]
-    fn market_offer_duration_is_thirty_days_in_seconds() {
-        assert_eq!(MARKET_OFFER_DURATION, 30 * 24 * 60 * 60);
-        assert_eq!(MARKET_OFFER_DURATION, 2_592_000);
-    }
-
-    // ─── PlayerConditionState struct sanity ───────────────────────────────
-
-    #[test]
-    fn player_condition_state_clone_preserves_fields() {
-        let original = cond(11, 22, 33, -44, 55);
-        let cloned = original.clone();
-        assert_eq!(cloned.condition_type, 11);
-        assert_eq!(cloned.ticks_remaining, 22);
-        assert_eq!(cloned.tick_interval, 33);
-        assert_eq!(cloned.damage_per_tick, -44);
-        assert_eq!(cloned.ticks_until_next, 55);
-    }
-
-    // ─── property: round trip is total inverse on empty input ─────────────
-    use proptest::prelude::*;
-
-    proptest! {
-        #![proptest_config(ProptestConfig {
-            cases: 128,
-            max_shrink_iters: 64,
-            .. ProptestConfig::default()
-        })]
-
-        /// Property: round-trip on any vector of conditions returns identical data.
-        #[test]
-        fn prop_rcon_round_trip_preserves_all_fields(
-            conds in proptest::collection::vec(
-                (any::<u8>(), any::<u32>(), any::<u32>(), any::<i32>(), any::<u32>()),
-                0..32,
-            )
-        ) {
-            let conds: Vec<PlayerConditionState> = conds.into_iter()
-                .map(|(t, a, b, c, d)| cond(t, a, b, c, d))
-                .collect();
-            let blob = serialize_player_conditions(&conds);
-            let back = deserialize_player_conditions(&blob);
-            prop_assert_eq!(back.len(), conds.len());
-            for (orig, dec) in conds.iter().zip(back.iter()) {
-                prop_assert_eq!(orig.condition_type, dec.condition_type);
-                prop_assert_eq!(orig.ticks_remaining, dec.ticks_remaining);
-                prop_assert_eq!(orig.tick_interval, dec.tick_interval);
-                prop_assert_eq!(orig.damage_per_tick, dec.damage_per_tick);
-                prop_assert_eq!(orig.ticks_until_next, dec.ticks_until_next);
-            }
-        }
-
-        /// Property: deserialize never panics on any blob.
-        #[test]
-        fn prop_rcon_deserialize_never_panics(
-            blob in proptest::collection::vec(any::<u8>(), 0..1024)
-        ) {
-            let _ = deserialize_player_conditions(&blob);
-        }
-
-        /// Property: arbitrary blobs starting with "RCON" header but bad payload
-        /// never panic and never produce more records than declared.
-        #[test]
-        fn prop_rcon_deserialize_respects_count(
-            count in any::<u16>(),
-            payload in proptest::collection::vec(any::<u8>(), 0..256),
-        ) {
-            let mut blob = Vec::with_capacity(6 + payload.len());
-            blob.extend_from_slice(b"RCON");
-            blob.extend_from_slice(&count.to_le_bytes());
-            blob.extend_from_slice(&payload);
-            let back = deserialize_player_conditions(&blob);
-            prop_assert!(back.len() <= count as usize);
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2515,6 +1893,31 @@ pub async fn load_player_inbox_items(
 ) -> Result<Vec<PlayerItemRow>> {
     let rows = sqlx::query(
         "SELECT pid, sid, itemtype, count, attributes FROM player_inboxitems WHERE player_id = ? ORDER BY sid DESC",
+    )
+    .bind(player_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|r| PlayerItemRow {
+            player_id,
+            pid: r.get("pid"),
+            sid: r.get("sid"),
+            itemtype: r.get("itemtype"),
+            count: r.get("count"),
+            attributes: r.get("attributes"),
+        })
+        .collect())
+}
+
+/// What a player has in the reward chest.
+pub async fn load_player_reward_items(
+    pool: &MySqlPool,
+    player_id: i32,
+) -> Result<Vec<PlayerItemRow>> {
+    let rows = sqlx::query(
+        "SELECT pid, sid, itemtype, count, attributes FROM player_rewards WHERE player_id = ? ORDER BY sid DESC",
     )
     .bind(player_id)
     .fetch_all(pool)
@@ -2636,8 +2039,10 @@ pub struct MarketHistoryRow {
     pub tier: u8,
 }
 
-/// Market offer duration in seconds (30 days).
-pub const MARKET_OFFER_DURATION: u64 = 30 * 24 * 60 * 60;
+/// For how many seconds an offer of the market stands (`marketOfferDuration`).
+pub fn market_offer_duration() -> u64 {
+    crate::config::get_unsigned("marketOfferDuration")
+}
 
 /// The most offers that one list of the market shows.
 const MAX_LISTED_MARKET_OFFERS: u32 = 1500;
@@ -2669,6 +2074,37 @@ pub async fn load_market_offers_by_player(
     .await?;
 
     Ok(rows.iter().map(market_offer_from_row).collect())
+}
+
+/// What the items are worth in the market (C++ `Game::loadItemsPrice`): the mean
+/// of the purchases, or the best open purchase offer when it is higher.
+pub async fn load_market_prices(pool: &MySqlPool) -> Result<crate::game::item_prices::Prices> {
+    const PURCHASE: u8 = 0;
+    const ACCEPTED: u8 = 3;
+    let mut prices = crate::game::item_prices::Prices::new();
+    let bought = sqlx::query(
+        "SELECT itemtype, tier, CAST(SUM(price) DIV COUNT(price) AS UNSIGNED) AS price
+         FROM market_history WHERE sale = ? AND state = ? AND world_id = ?
+         GROUP BY itemtype, tier",
+    )
+    .bind(PURCHASE)
+    .bind(ACCEPTED)
+    .bind(world_id())
+    .fetch_all(pool)
+    .await?;
+    let wanted = sqlx::query(
+        "SELECT itemtype, tier, MAX(price) AS price FROM market_offers
+         WHERE sale = ? AND world_id = ? GROUP BY itemtype, tier",
+    )
+    .bind(PURCHASE)
+    .bind(world_id())
+    .fetch_all(pool)
+    .await?;
+    for row in bought.iter().chain(&wanted) {
+        let price = prices.entry((col_u16(row, "itemtype"), col_u8(row, "tier"))).or_default();
+        *price = col_u64(row, "price").max(*price);
+    }
+    Ok(prices)
 }
 
 /// Load own market history for a player.
@@ -2711,7 +2147,7 @@ pub async fn get_market_offer_by_counter(
     timestamp: u32,
     counter: u16,
 ) -> Result<Option<MarketOfferRow>> {
-    let created = u64::from(timestamp).saturating_sub(MARKET_OFFER_DURATION);
+    let created = u64::from(timestamp).saturating_sub(market_offer_duration());
     let row = sqlx::query(
         "SELECT mo.id, mo.player_id, mo.sale, mo.itemtype, mo.amount, mo.price, mo.created, mo.anonymous, mo.tier, p.name as player_name
          FROM market_offers mo
@@ -2789,6 +2225,306 @@ pub async fn load_player_account(pool: &MySqlPool, player_id: u32) -> Result<Opt
     Ok(account.map(|id| id as u32))
 }
 
+/// Row of `market_web_orders`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebOrder {
+    pub id: u64,
+    pub offer_id: u32,
+    pub buyer_id: u32,
+    pub buyer_account_id: u32,
+    pub seller_id: u32,
+    pub seller_account_id: u32,
+    /// 0, like the amount, when the row has a value that does not fit.
+    pub item_type: u16,
+    pub amount: u16,
+    /// Of the whole order.
+    pub price: u64,
+    pub tier: u8,
+    pub currency: String,
+}
+
+impl WebOrder {
+    pub fn in_gold(&self) -> bool {
+        self.currency == "gold"
+    }
+
+    fn in_coins(&self) -> bool {
+        self.currency == "tibia_coin"
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WebOrderOutcome {
+    Completed,
+    /// Somebody else took it, or the site cancelled it.
+    Taken,
+    Failed(String),
+}
+
+pub async fn load_web_orders(pool: &MySqlPool) -> Result<Vec<WebOrder>> {
+    let rows = sqlx::query(
+        "SELECT id, offer_id, buyer_id, buyer_account_id, seller_id, seller_account_id, itemtype, amount, price,
+                tier, currency_type
+         FROM market_web_orders WHERE status = 'PENDING' AND world_id = ? ORDER BY id LIMIT 20",
+    )
+    .bind(world_id())
+    .fetch_all(pool)
+    .await?;
+    rows.iter()
+        .map(|row| {
+            let short = |column| row.try_get::<i32, _>(column).map(|value| u16::try_from(value).unwrap_or(0));
+            Ok(WebOrder {
+                id: row.try_get("id")?,
+                offer_id: col_u32(row, "offer_id"),
+                buyer_id: col_u32(row, "buyer_id"),
+                buyer_account_id: col_u32(row, "buyer_account_id"),
+                seller_id: col_u32(row, "seller_id"),
+                seller_account_id: col_u32(row, "seller_account_id"),
+                item_type: short("itemtype")?,
+                amount: short("amount")?,
+                price: row.try_get("price")?,
+                tier: row.try_get("tier")?,
+                currency: row.try_get("currency_type")?,
+            })
+        })
+        .collect()
+}
+
+/// C++ `CoinType`.
+const COIN_NORMAL: u8 = 1;
+const COIN_TRANSFERABLE: u8 = 3;
+const COINS_ADDED: u8 = 1;
+const COINS_REMOVED: u8 = 2;
+
+async fn log_coins(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    account_id: u32,
+    coin: u8,
+    action: u8,
+    amount: u64,
+    description: &str,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO coins_transactions (account_id, type, coin_type, amount, description) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(account_id)
+    .bind(action)
+    .bind(coin)
+    .bind(amount)
+    .bind(description)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+fn coins_from_row(row: &MySqlRow) -> Coins {
+    Coins {
+        normal: u64::from(col_u32(row, "coins")),
+        transferable: u64::from(col_u32(row, "coins_transferable")),
+    }
+}
+
+pub async fn load_coins(pool: &MySqlPool, account_id: u32) -> Result<Coins> {
+    let row = sqlx::query("SELECT coins, coins_transferable FROM accounts WHERE id = ?")
+        .bind(account_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.as_ref().map(coins_from_row).unwrap_or_default())
+}
+
+/// `None`, and nothing changed, when `change` refuses or the account is gone.
+pub async fn change_coins(
+    pool: &MySqlPool,
+    account_id: u32,
+    detail: &str,
+    change: impl Fn(Coins) -> Option<Coins>,
+) -> Result<Option<Coins>> {
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query("SELECT coins, coins_transferable FROM accounts WHERE id = ? FOR UPDATE")
+        .bind(account_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some(before) = row.as_ref().map(coins_from_row) else { return Ok(None) };
+    let Some(after) = change(before) else { return Ok(None) };
+    sqlx::query("UPDATE accounts SET coins = ?, coins_transferable = ? WHERE id = ?")
+        .bind(after.normal)
+        .bind(after.transferable)
+        .bind(account_id)
+        .execute(&mut *tx)
+        .await?;
+    let changes = [
+        (COIN_TRANSFERABLE, before.transferable, after.transferable),
+        (COIN_NORMAL, before.normal, after.normal),
+    ];
+    for (coin, before, after) in changes {
+        if before != after && !detail.is_empty() {
+            let action = if after > before { COINS_ADDED } else { COINS_REMOVED };
+            log_coins(&mut tx, account_id, coin, action, after.abs_diff(before), detail).await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(Some(after))
+}
+
+/// Take the coins of a web order: transferable ones first, else the normal ones.
+async fn charge_coins(tx: &mut sqlx::Transaction<'_, sqlx::MySql>, order: &WebOrder, account: u32) -> Result<bool> {
+    let transferable = sqlx::query(
+        "UPDATE accounts SET coins_transferable = coins_transferable - ? WHERE id = ? AND coins_transferable >= ?",
+    )
+    .bind(order.price)
+    .bind(account)
+    .bind(order.price)
+    .execute(&mut **tx)
+    .await?;
+    if transferable.rows_affected() == 1 {
+        log_coins(tx, account, COIN_TRANSFERABLE, COINS_REMOVED, order.price, "Web Market Purchase").await?;
+        return Ok(true);
+    }
+    let normal = sqlx::query("UPDATE accounts SET coins = coins - ? WHERE id = ? AND coins >= ?")
+        .bind(order.price)
+        .bind(order.buyer_account_id)
+        .bind(order.price)
+        .execute(&mut **tx)
+        .await?;
+    Ok(normal.rows_affected() == 1)
+}
+
+/// Settle an order at once: the offer, both sides and the history (C++
+/// `IOMarket::processWebOrders`). `buyer_balance` is the one of a buyer who is
+/// online; the caller charges and delivers to who is online after it completes.
+pub async fn settle_web_order(
+    pool: &MySqlPool,
+    order: &WebOrder,
+    valid_item: bool,
+    buyer_balance: Option<u64>,
+    seller_online: bool,
+    items: &[PlayerItemRow],
+) -> Result<WebOrderOutcome> {
+    let mut tx = pool.begin().await?;
+    let claimed = sqlx::query("UPDATE market_web_orders SET status = 'PROCESSING' WHERE id = ? AND status = 'PENDING'")
+        .bind(order.id)
+        .execute(&mut *tx)
+        .await?;
+    if claimed.rows_affected() != 1 {
+        return Ok(WebOrderOutcome::Taken);
+    }
+    let refused = match exchange_web_order(&mut tx, order, valid_item, buyer_balance, seller_online, items).await? {
+        None => {
+            sqlx::query(
+                "UPDATE market_web_orders SET status = 'COMPLETED', processed_at = UNIX_TIMESTAMP() WHERE id = ?",
+            )
+            .bind(order.id)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            return Ok(WebOrderOutcome::Completed);
+        }
+        Some(reason) => reason,
+    };
+    tx.rollback().await?;
+    fail_web_order(pool, order.id, &refused).await?;
+    Ok(WebOrderOutcome::Failed(refused))
+}
+
+pub async fn fail_web_order(pool: &MySqlPool, order_id: u64, reason: &str) -> Result<()> {
+    sqlx::query(
+        "UPDATE market_web_orders SET status = 'FAILED', fail_reason = ?, processed_at = UNIX_TIMESTAMP()
+         WHERE id = ? AND status = 'PENDING'",
+    )
+    .bind(reason)
+    .bind(order_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// `Some` with the reason when the order is refused.
+async fn exchange_web_order(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    order: &WebOrder,
+    valid_item: bool,
+    buyer_balance: Option<u64>,
+    seller_online: bool,
+    items: &[PlayerItemRow],
+) -> Result<Option<String>> {
+    let refuse = |reason: &str| Ok(Some(reason.to_string()));
+    if order.item_type == 0 || (order.amount > 0 && !valid_item) {
+        return refuse("Invalid item type id");
+    }
+    let offer = sqlx::query("SELECT * FROM market_offers WHERE id = ? AND world_id = ? FOR UPDATE")
+        .bind(order.offer_id)
+        .bind(world_id())
+        .fetch_optional(&mut **tx)
+        .await?;
+    let Some(offer) = offer.as_ref().map(market_offer_from_row) else {
+        return refuse("Market offer no longer available on market");
+    };
+    // The C++ trusts the site about the side and the owner of the offer.
+    if (offer.item_type, offer.tier, offer.sale, offer.player_id)
+        != (order.item_type, order.tier, true, order.seller_id)
+        || order.amount == 0
+        || offer.amount < order.amount
+    {
+        return refuse("Market offer quantity, item or tier mismatch");
+    }
+    let account: Option<i64> = sqlx::query_scalar("SELECT CAST(account_id AS SIGNED) FROM players WHERE id = ?")
+        .bind(order.buyer_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let Some(account) = account else { return refuse("Buyer character not found") };
+
+    let charged = if order.in_coins() {
+        charge_coins(tx, order, account as u32).await?
+    } else if !order.in_gold() {
+        return Ok(Some(format!("Unsupported currency type: {}", order.currency)));
+    } else if let Some(balance) = buyer_balance {
+        balance >= order.price
+    } else {
+        let paid = sqlx::query("UPDATE players SET balance = balance - ? WHERE id = ? AND balance >= ?")
+            .bind(order.price)
+            .bind(order.buyer_id)
+            .bind(order.price)
+            .execute(&mut **tx)
+            .await?;
+        // An update that changes nothing affects no row.
+        paid.rows_affected() == 1 || order.price == 0
+    };
+    if !charged {
+        return refuse("Buyer has insufficient balance/coins");
+    }
+    deliver_offline(tx, order.buyer_id, items, 0).await?;
+
+    if order.in_gold() {
+        let gold = if seller_online { 0 } else { order.price };
+        deliver_offline(tx, order.seller_id, &[], gold).await?;
+    } else {
+        // Who is offline gets normal coins, as in the C++.
+        let column = if seller_online { "coins_transferable" } else { "coins" };
+        sqlx::query(&format!("UPDATE accounts SET {column} = {column} + ? WHERE id = ?"))
+            .bind(order.price)
+            .bind(order.seller_account_id)
+            .execute(&mut **tx)
+            .await?;
+        if seller_online {
+            let (account, coin) = (order.seller_account_id, COIN_TRANSFERABLE);
+            log_coins(tx, account, coin, COINS_ADDED, order.price, "Web Market Sale").await?;
+        }
+    }
+
+    sqlx::query("UPDATE market_offers SET amount = amount - ? WHERE id = ?")
+        .bind(order.amount)
+        .bind(offer.id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM market_offers WHERE id = ? AND amount = 0").bind(offer.id).execute(&mut **tx).await?;
+    // The history of web orders has the total price.
+    let sold = MarketOfferRow { price: order.price, ..offer };
+    let now = now_seconds();
+    append_market_history(tx, order.buyer_id, false, &sold, order.amount, now, 255).await?;
+    append_market_history(tx, order.seller_id, true, &sold, order.amount, now, 3).await?;
+    Ok(None)
+}
+
 /// What goes to a player who is offline, inside the transaction of the offer.
 async fn deliver_offline(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
@@ -2852,7 +2588,7 @@ pub async fn close_market_offer(
         offer.sale,
         offer,
         offer.amount,
-        offer.created + MARKET_OFFER_DURATION,
+        offer.created + market_offer_duration(),
         state,
     )
     .await?;
@@ -2963,6 +2699,80 @@ pub async fn create_market_offer_full(
     Ok(())
 }
 
+/// Oldest first.
+pub async fn load_forge_history(
+    pool: &MySqlPool,
+    player_id: u32,
+) -> Result<Vec<crate::creatures::player::forge::ForgeRecord>> {
+    use crate::enums::item::ForgeAction;
+    let rows = sqlx::query(
+        "SELECT action_type, description, done_at, is_success FROM forge_history WHERE player_id = ? ORDER BY id",
+    )
+    .bind(player_id)
+    .fetch_all(pool)
+    .await?;
+    let record = |row: &sqlx::mysql::MySqlRow| -> Result<_> {
+        Ok(crate::creatures::player::forge::ForgeRecord {
+            action: match row.try_get::<i32, _>("action_type")? {
+                0 => ForgeAction::Fusion,
+                1 => ForgeAction::Transfer,
+                _ => ForgeAction::DustToSlivers,
+            },
+            description: row.try_get("description")?,
+            created_at: row.try_get::<i64, _>("done_at")?.max(0) as u64,
+            success: row.try_get::<i8, _>("is_success")? != 0,
+            bonus: 0,
+        })
+    };
+    rows.iter().map(record).collect()
+}
+
+pub async fn insert_forge_history(
+    pool: &MySqlPool,
+    player_id: u32,
+    record: &crate::creatures::player::forge::ForgeRecord,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO forge_history (player_id, action_type, description, done_at, is_success) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(player_id)
+    .bind(record.action as u8)
+    .bind(&record.description)
+    .bind(record.created_at)
+    .bind(record.success)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Id of a character of this world, for the bank.
+pub async fn find_bank_account(pool: &MySqlPool, name: &str) -> Result<Option<u32>> {
+    let row = sqlx::query("SELECT id FROM players WHERE name = ? AND world_id = ? AND deletion = 0")
+        .bind(name)
+        .bind(world_id())
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map(|row| col_u32(&row, "id")))
+}
+
+/// Balance, name and town of a character.
+pub async fn load_bank_account(pool: &MySqlPool, player_id: u32) -> Result<Option<(u64, String, u32)>> {
+    let row = sqlx::query("SELECT balance, name, town_id FROM players WHERE id = ?")
+        .bind(player_id)
+        .fetch_optional(pool)
+        .await?;
+    row.map(|row| Ok((col_u64(&row, "balance"), row.try_get("name")?, col_u32(&row, "town_id")))).transpose()
+}
+
+pub async fn set_bank_balance(pool: &MySqlPool, player_id: u32, balance: u64) -> Result<()> {
+    sqlx::query("UPDATE players SET balance = ? WHERE id = ?")
+        .bind(balance)
+        .bind(player_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// Increase bank balance for an offline player.
 pub async fn increase_bank_balance(pool: &MySqlPool, player_id: u32, amount: u64) -> Result<()> {
     sqlx::query("UPDATE players SET balance = balance + ? WHERE id = ?")
@@ -2982,24 +2792,21 @@ pub async fn get_player_name(pool: &MySqlPool, player_id: u32) -> Result<Option<
     Ok(row.map(|r| r.get::<String, _>("name")))
 }
 
-/// Save player stash (DELETE + batch INSERT).
 pub async fn save_player_stash(
-    pool: &MySqlPool,
+    tx: &mut sqlx::MySqlConnection,
     player_id: i32,
     stash_items: &[(u16, u32)],
 ) -> Result<()> {
     sqlx::query("DELETE FROM player_stash WHERE player_id = ?")
         .bind(player_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
-
-    for &(item_id, count) in stash_items {
-        sqlx::query("INSERT INTO player_stash (player_id, item_id, item_count) VALUES (?, ?, ?)")
-            .bind(player_id)
-            .bind(item_id as i32)
-            .bind(count as i32)
-            .execute(pool)
-            .await?;
+    for part in stash_items.chunks(ROWS_PER_INSERT) {
+        let mut insert = sqlx::QueryBuilder::new("INSERT INTO player_stash (player_id, item_id, item_count) ");
+        insert.push_values(part, |mut row, &(item_id, count)| {
+            row.push_bind(player_id).push_bind(i32::from(item_id)).push_bind(count as i32);
+        });
+        insert.build().execute(&mut *tx).await?;
     }
     Ok(())
 }
@@ -3112,32 +2919,6 @@ pub async fn load_player_prey(pool: &MySqlPool, player_id: i32) -> Result<Vec<Pl
 }
 
 // ---------------------------------------------------------------------------
-// Player Bosstiary (table: player_bosstiary)
-// ---------------------------------------------------------------------------
-
-/// Load player bosstiary entries.
-pub async fn load_player_bosstiary(pool: &MySqlPool, player_id: i32) -> Result<Vec<(u32, u32)>> {
-    let rows = sqlx::query(
-        "SELECT bossIdSlotOne, bossIdSlotTwo FROM player_bosstiary WHERE player_id = ?",
-    )
-    .bind(player_id)
-    .fetch_all(pool)
-    .await;
-    match rows {
-        Ok(rows) => Ok(rows
-            .into_iter()
-            .map(|r| {
-                (
-                    r.get::<i32, _>("bossIdSlotOne") as u32,
-                    r.get::<i32, _>("bossIdSlotTwo") as u32,
-                )
-            })
-            .collect()),
-        Err(_) => Ok(Vec::new()),
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Account VIP List (table: account_viplist)
 // ---------------------------------------------------------------------------
 
@@ -3186,174 +2967,22 @@ pub async fn remove_vip(pool: &MySqlPool, account_id: i32, player_id: i32) -> Re
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Account Bans (table: account_bans)
-// ---------------------------------------------------------------------------
-
-/// Check if account is banned.
-pub async fn is_account_banned(pool: &MySqlPool, account_id: i32) -> Result<bool> {
-    let row = sqlx::query("SELECT COUNT(*) as cnt FROM account_bans WHERE account_id = ? AND expires_at > UNIX_TIMESTAMP()")
-        .bind(account_id)
-        .fetch_optional(pool)
-        .await?;
-    Ok(row.map(|r| r.get::<i64, _>("cnt") > 0).unwrap_or(false))
+/// The most players there have been in this world.
+pub async fn load_players_record(pool: &MySqlPool) -> Result<u32> {
+    let value: Option<String> = sqlx::query_scalar(
+        "SELECT `value` FROM `server_config` WHERE `config` = 'players_record' AND `world_id` = ?",
+    )
+    .bind(world_id())
+    .fetch_optional(pool)
+    .await?;
+    Ok(value.and_then(|value| value.parse().ok()).unwrap_or(0))
 }
 
-/// Ban an account.
-pub async fn ban_account(
-    pool: &MySqlPool,
-    account_id: i32,
-    reason: &str,
-    duration_days: u32,
-) -> Result<()> {
-    let expires = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-        + (duration_days as u64 * 86400);
-    sqlx::query("INSERT INTO account_bans (account_id, reason, banned_at, expires_at, banned_by) VALUES (?, ?, UNIX_TIMESTAMP(), ?, 0)")
-        .bind(account_id)
-        .bind(reason)
-        .bind(expires as i64)
+pub async fn save_players_record(pool: &MySqlPool, record: u32) -> Result<()> {
+    sqlx::query("REPLACE INTO `server_config` (`world_id`, `config`, `value`) VALUES (?, 'players_record', ?)")
+        .bind(world_id())
+        .bind(record.to_string())
         .execute(pool)
         .await?;
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------
-// Player Bounty Tasks (table: player_bounty_tasks)
-//
-// Mirrors C++ `iologindata_save_player.cpp:savePlayerBountyTasks` and
-// `iologindata_load_player.cpp:loadPlayerBountyTasks`. Schema lives in
-// `schema.sql` (Winter Update 2025 block).
-// ---------------------------------------------------------------------------
-
-/// Snapshot of bounty task state used for DB save/load. Carries only the
-/// fields persisted in `player_bounty_tasks`.
-#[derive(Debug, Clone, Default)]
-pub struct PlayerBountyTasksRow {
-    pub state: u8,
-    pub difficulty: u8,
-    pub bounty_points: u32,
-    pub reroll_tokens: u8,
-    pub free_reroll: i64, // OTSYS_TIME-style milliseconds
-    pub active_raceid: u16,
-    pub active_kills: u16,
-    pub active_required_kills: u16,
-    pub active_reward_exp: u32,
-    pub active_reward_points: u8,
-    pub active_task_grade: u8,
-    pub active_task_difficulty: u8,
-    pub talisman_damage_level: u8,
-    pub talisman_lifeleech_level: u8,
-    pub talisman_loot_level: u8,
-    pub talisman_bestiary_level: u8,
-    pub preferred_lists: Vec<u8>,
-    pub current_creatures_list: Vec<u8>,
-}
-
-/// Load a player's bounty tasks row. Returns `None` if the row is missing.
-/// Tolerates the table being absent (fresh datapack) by returning `None`.
-pub async fn load_player_bounty_tasks(
-    pool: &MySqlPool,
-    player_id: i32,
-) -> Result<Option<PlayerBountyTasksRow>> {
-    let row = sqlx::query(
-        "SELECT state, difficulty, bounty_points, reroll_tokens, free_reroll,
-                active_raceid, active_kills, active_required_kills,
-                active_reward_exp, active_reward_points, active_task_grade,
-                active_task_difficulty,
-                talisman_damage_level, talisman_lifeleech_level,
-                talisman_loot_level, talisman_bestiary_level,
-                preferred_lists, current_creatures_list
-         FROM player_bounty_tasks WHERE player_id = ?",
-    )
-    .bind(player_id)
-    .fetch_optional(pool)
-    .await;
-
-    match row {
-        Ok(Some(r)) => Ok(Some(PlayerBountyTasksRow {
-            state: col_u8(&r, "state"),
-            difficulty: col_u8(&r, "difficulty"),
-            bounty_points: col_u32(&r, "bounty_points"),
-            reroll_tokens: col_u8(&r, "reroll_tokens"),
-            free_reroll: r.try_get::<i64, _>("free_reroll").unwrap_or(0),
-            active_raceid: col_u32(&r, "active_raceid").min(u16::MAX as u32) as u16,
-            active_kills: col_u32(&r, "active_kills").min(u16::MAX as u32) as u16,
-            active_required_kills: col_u32(&r, "active_required_kills").min(u16::MAX as u32) as u16,
-            active_reward_exp: col_u32(&r, "active_reward_exp"),
-            active_reward_points: col_u8(&r, "active_reward_points"),
-            active_task_grade: col_u8(&r, "active_task_grade"),
-            active_task_difficulty: col_u8(&r, "active_task_difficulty"),
-            talisman_damage_level: col_u8(&r, "talisman_damage_level"),
-            talisman_lifeleech_level: col_u8(&r, "talisman_lifeleech_level"),
-            talisman_loot_level: col_u8(&r, "talisman_loot_level"),
-            talisman_bestiary_level: col_u8(&r, "talisman_bestiary_level"),
-            preferred_lists: r.try_get::<Vec<u8>, _>("preferred_lists").unwrap_or_default(),
-            current_creatures_list: r.try_get::<Vec<u8>, _>("current_creatures_list").unwrap_or_default(),
-        })),
-        Ok(None) => Ok(None),
-        Err(_) => Ok(None), // table missing → behave like empty row
-    }
-}
-
-/// Insert/update a player's bounty tasks row. Mirrors C++ `savePlayerBountyTasks`
-/// (single INSERT … ON DUPLICATE KEY UPDATE).
-pub async fn save_player_bounty_tasks(
-    pool: &MySqlPool,
-    player_id: i32,
-    row: &PlayerBountyTasksRow,
-) -> Result<()> {
-    sqlx::query(
-        "INSERT INTO player_bounty_tasks (
-            player_id, state, difficulty, bounty_points, reroll_tokens, free_reroll,
-            active_raceid, active_kills, active_required_kills,
-            active_reward_exp, active_reward_points, active_task_grade, active_task_difficulty,
-            talisman_damage_level, talisman_lifeleech_level,
-            talisman_loot_level, talisman_bestiary_level,
-            preferred_lists, current_creatures_list
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE
-            state = VALUES(state),
-            difficulty = VALUES(difficulty),
-            bounty_points = VALUES(bounty_points),
-            reroll_tokens = VALUES(reroll_tokens),
-            free_reroll = VALUES(free_reroll),
-            active_raceid = VALUES(active_raceid),
-            active_kills = VALUES(active_kills),
-            active_required_kills = VALUES(active_required_kills),
-            active_reward_exp = VALUES(active_reward_exp),
-            active_reward_points = VALUES(active_reward_points),
-            active_task_grade = VALUES(active_task_grade),
-            active_task_difficulty = VALUES(active_task_difficulty),
-            talisman_damage_level = VALUES(talisman_damage_level),
-            talisman_lifeleech_level = VALUES(talisman_lifeleech_level),
-            talisman_loot_level = VALUES(talisman_loot_level),
-            talisman_bestiary_level = VALUES(talisman_bestiary_level),
-            preferred_lists = VALUES(preferred_lists),
-            current_creatures_list = VALUES(current_creatures_list)",
-    )
-    .bind(player_id)
-    .bind(row.state as i32)
-    .bind(row.difficulty as i32)
-    .bind(row.bounty_points as i64)
-    .bind(row.reroll_tokens as i32)
-    .bind(row.free_reroll)
-    .bind(row.active_raceid as i32)
-    .bind(row.active_kills as i32)
-    .bind(row.active_required_kills as i32)
-    .bind(row.active_reward_exp as i64)
-    .bind(row.active_reward_points as i32)
-    .bind(row.active_task_grade as i32)
-    .bind(row.active_task_difficulty as i32)
-    .bind(row.talisman_damage_level as i32)
-    .bind(row.talisman_lifeleech_level as i32)
-    .bind(row.talisman_loot_level as i32)
-    .bind(row.talisman_bestiary_level as i32)
-    .bind(&row.preferred_lists[..])
-    .bind(&row.current_creatures_list[..])
-    .execute(pool)
-    .await?;
     Ok(())
 }

@@ -1,66 +1,70 @@
 //! Protocol Status — server info queries (port 7171, identifier 0xFF).
 //!
-//! Two sub-protocols:
-//! 1. XML info: first byte 0xFF + "info" string → responds with XML status
-//! 2. Binary info: first byte 0x01 + u16 bitmask → responds with binary fields
+//! The client sends one framed message, without encryption: `u16` length, the
+//! protocol identifier and the query. Two exist:
+//! 1. `0xFF` + "info": XML, sent raw.
+//! 2. `0x01` + `u16` bitmask: binary fields.
 //!
-//! No XTEA, no checksums, raw TCP.
 //! Maps to C++ `src/server/network/protocol/protocolstatus.cpp`.
 
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use quick_xml::escape::escape;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tracing::debug;
 
 use crate::config::config_manager::ServerConfig;
+use crate::utils::constants::CLIENT_VERSION;
 
-// ════════════════════════════════════════════════════════════════════════════════
-// Global state (updated by tick loop, read by status handler)
-// ════════════════════════════════════════════════════════════════════════════════
+const SOFTWARE: &str = "Open Tibia Rust";
+/// Who does nothing for longer is not counted.
+const IDLE_MS: u64 = 15 * 60 * 1000;
+/// Characters of one address that count.
+const COUNTED_PER_IP: u32 = 4;
 
-/// Players currently online (updated by tick loop).
-pub static PLAYERS_ONLINE: AtomicU32 = AtomicU32::new(0);
-/// Peak players record.
-pub static PLAYERS_RECORD: AtomicU32 = AtomicU32::new(0);
-/// Monsters online.
-pub static MONSTERS_ONLINE: AtomicU32 = AtomicU32::new(0);
-/// NPCs online.
-pub static NPCS_ONLINE: AtomicU32 = AtomicU32::new(0);
-/// Server start time.
-pub static SERVER_START: OnceLock<Instant> = OnceLock::new();
+/// What the answers say about the world; the tick loop writes it once a second.
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    pub players: Vec<OnlinePlayer>,
+    pub record: u32,
+    pub monsters: usize,
+    pub npcs: usize,
+    pub map_size: (u16, u16),
+}
+
+#[derive(Debug, Clone)]
+pub struct OnlinePlayer {
+    pub name: String,
+    pub level: u32,
+    pub ip: u32,
+    pub idle_ms: u64,
+}
+
+static SNAPSHOT: Mutex<Snapshot> = Mutex::new(Snapshot {
+    players: Vec::new(),
+    record: 0,
+    monsters: 0,
+    npcs: 0,
+    map_size: (0, 0),
+});
+static SERVER_START: OnceLock<Instant> = OnceLock::new();
 
 /// Initialize server start time (call once at startup).
 pub fn init_start_time() {
     SERVER_START.get_or_init(Instant::now);
 }
 
-/// Update player counts (call from tick loop).
-pub fn update_counts(players: u32, monsters: u32, npcs: u32) {
-    PLAYERS_ONLINE.store(players, Ordering::Relaxed);
-    let prev_record = PLAYERS_RECORD.load(Ordering::Relaxed);
-    if players > prev_record {
-        PLAYERS_RECORD.store(players, Ordering::Relaxed);
-    }
-    MONSTERS_ONLINE.store(monsters, Ordering::Relaxed);
-    NPCS_ONLINE.store(npcs, Ordering::Relaxed);
+pub fn update(snapshot: Snapshot) {
+    *SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()) = snapshot;
 }
 
 fn uptime_secs() -> u64 {
-    SERVER_START
-        .get()
-        .map(|s| s.elapsed().as_secs())
-        .unwrap_or(0)
+    SERVER_START.get().map_or(0, |start| start.elapsed().as_secs())
 }
-
-// ════════════════════════════════════════════════════════════════════════════════
-// Rate limiting
-// ════════════════════════════════════════════════════════════════════════════════
-
-use std::sync::Mutex;
 
 /// Periodic GC trigger: every N inserts we walk the map and evict expired
 /// entries. Prevents unbounded growth from one-shot scanners (e.g. masscan
@@ -91,11 +95,11 @@ fn get_ip_map() -> &'static Mutex<RateLimitState> {
     })
 }
 
-/// Evict expired entries (older than `timeout_secs * 2` — double the rate
+/// Evict expired entries (older than `timeout_ms * 2` — double the rate
 /// limit window to keep some headroom for ban-extension semantics) and, if
 /// still oversized, drop the oldest half by `Instant`.
-fn gc_rate_limit_map(state: &mut RateLimitState, timeout_secs: u32) {
-    let cutoff = Duration::from_secs((timeout_secs as u64).saturating_mul(2));
+fn gc_rate_limit_map(state: &mut RateLimitState, timeout_ms: u32) {
+    let cutoff = Duration::from_millis(u64::from(timeout_ms) * 2);
     state.map.retain(|_, last| last.elapsed() < cutoff);
 
     if state.map.len() > RATE_LIMIT_MAX_ENTRIES {
@@ -108,238 +112,209 @@ fn gc_rate_limit_map(state: &mut RateLimitState, timeout_secs: u32) {
     }
 }
 
-fn is_rate_limited(addr: &SocketAddr, timeout_secs: u32) -> bool {
-    let ip_u32 = match addr.ip() {
-        std::net::IpAddr::V4(v4) => u32::from(v4),
-        _ => return false,
-    };
-
-    // Localhost always allowed
-    if ip_u32 == 0x7F000001 {
+fn is_rate_limited(addr: &SocketAddr, own_ip: &str, timeout_ms: u32) -> bool {
+    let ip = addr.ip().to_canonical();
+    let std::net::IpAddr::V4(v4) = ip else { return false };
+    if v4 == std::net::Ipv4Addr::LOCALHOST || v4.to_string() == own_ip {
         return false;
     }
 
     let mut state = get_ip_map().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(last) = state.map.get(&ip_u32) {
-        if last.elapsed().as_secs() < timeout_secs as u64 {
+    if let Some(last) = state.map.get(&u32::from(v4)) {
+        if last.elapsed() < Duration::from_millis(timeout_ms.into()) {
             return true;
         }
     }
-    state.map.insert(ip_u32, Instant::now());
+    state.map.insert(u32::from(v4), Instant::now());
     state.inserts_since_gc = state.inserts_since_gc.saturating_add(1);
 
     if state.inserts_since_gc >= RATE_LIMIT_GC_EVERY {
         state.inserts_since_gc = 0;
-        gc_rate_limit_map(&mut state, timeout_secs);
+        gc_rate_limit_map(&mut state, timeout_ms);
     }
     false
 }
 
-// ════════════════════════════════════════════════════════════════════════════════
-// Status handler
-// ════════════════════════════════════════════════════════════════════════════════
-
 /// Handle a status protocol connection (raw TCP, no XTEA).
 /// Called from the status listener on port 7171.
 pub async fn handle_status(mut stream: TcpStream, addr: SocketAddr, config: &ServerConfig) {
-    if is_rate_limited(&addr, config.status_timeout) {
+    if is_rate_limited(&addr, &config.ip, config.status_timeout) {
         debug!("Status query rate-limited from {}", addr);
         let _ = stream.shutdown().await;
         return;
     }
-
-    // Read first byte (protocol identifier)
-    let mut buf = [0u8; 1024];
-    let n = match tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut buf))
-        .await
-    {
-        Ok(Ok(n)) if n > 0 => n,
-        _ => {
-            let _ = stream.shutdown().await;
-            return;
+    if let Ok(Ok(query)) = tokio::time::timeout(Duration::from_secs(5), read_message(&mut stream)).await {
+        let snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(response) = answer(&query, &snapshot, config) {
+            let _ = stream.write_all(&response).await;
         }
-    };
-
-    match buf[0] {
-        // XML info protocol: 0xFF + "info"
-        0xFF => {
-            if n >= 5 && &buf[1..5] == b"info" {
-                let xml = build_status_xml(config);
-                let _ = stream.write_all(xml.as_bytes()).await;
-            }
-        }
-
-        // Binary info protocol: 0x01 + u16 requestedInfo
-        0x01 => {
-            if n >= 3 {
-                let requested = u16::from_le_bytes([buf[1], buf[2]]);
-                let character_name = if requested & REQUEST_PLAYER_STATUS_INFO != 0 && n > 3 {
-                    // Read string: u16 len + data
-                    if n >= 5 {
-                        let len = u16::from_le_bytes([buf[3], buf[4]]) as usize;
-                        if n >= 5 + len {
-                            String::from_utf8_lossy(&buf[5..5 + len]).to_string()
-                        } else {
-                            String::new()
-                        }
-                    } else {
-                        String::new()
-                    }
-                } else {
-                    String::new()
-                };
-
-                let response = build_info_response(requested, &character_name, config);
-                let _ = stream.write_all(&response).await;
-            }
-        }
-
-        _ => {}
     }
-
     let _ = stream.shutdown().await;
 }
 
-// ════════════════════════════════════════════════════════════════════════════════
-// Request info bitmask flags (C++ enum)
-// ════════════════════════════════════════════════════════════════════════════════
-
-const REQUEST_BASIC_SERVER_INFO: u16 = 1 << 0; // 0x01
-const REQUEST_OWNER_SERVER_INFO: u16 = 1 << 1; // 0x02
-const REQUEST_MISC_SERVER_INFO: u16 = 1 << 2; // 0x04
-const REQUEST_PLAYERS_INFO: u16 = 1 << 3; // 0x08
-const REQUEST_MAP_INFO: u16 = 1 << 4; // 0x10
-const REQUEST_EXT_PLAYERS_INFO: u16 = 1 << 5; // 0x20
-const REQUEST_PLAYER_STATUS_INFO: u16 = 1 << 6; // 0x40
-const REQUEST_SERVER_SOFTWARE_INFO: u16 = 1 << 7; // 0x80
-
-// ════════════════════════════════════════════════════════════════════════════════
-// XML response (0xFF + "info")
-// ════════════════════════════════════════════════════════════════════════════════
-
-fn build_status_xml(config: &ServerConfig) -> String {
-    let online = PLAYERS_ONLINE.load(Ordering::Relaxed);
-    let peak = PLAYERS_RECORD.load(Ordering::Relaxed);
-    let monsters = MONSTERS_ONLINE.load(Ordering::Relaxed);
-    let npcs = NPCS_ONLINE.load(Ordering::Relaxed);
-
-    format!(
-        concat!(
-            r#"<?xml version="1.0"?>"#,
-            r#"<tsqp version="1.0">"#,
-            r#"<serverinfo uptime="{uptime}" ip="{ip}" servername="{name}" port="{port}" "#,
-            r#"location="" url="" server="Open Tibia Rust" version="0.1.0" client="15.23"/>"#,
-            r#"<owner name="" email=""/>"#,
-            r#"<players online="{online}" max="{max}" peak="{peak}"/>"#,
-            r#"<monsters total="{monsters}"/>"#,
-            r#"<npcs total="{npcs}"/>"#,
-            r#"<rates experience="{rate_exp}" skill="{rate_skill}" loot="{rate_loot}" "#,
-            r#"magic="{rate_magic}" spawn="{rate_spawn}"/>"#,
-            r#"<map name="{map_name}" author="{map_author}" width="0" height="0"/>"#,
-            r#"<motd>{motd}</motd>"#,
-            r#"</tsqp>"#,
-        ),
-        uptime = uptime_secs(),
-        ip = config.ip,
-        name = config.server_name,
-        port = config.game_port,
-        online = online,
-        max = config.max_players,
-        peak = peak,
-        monsters = monsters,
-        npcs = npcs,
-        rate_exp = config.rate_exp,
-        rate_skill = config.rate_skill,
-        rate_loot = config.rate_loot,
-        rate_magic = config.rate_magic,
-        rate_spawn = config.rate_spawn,
-        map_name = config.map_name,
-        map_author = config.map_author,
-        motd = config.motd,
-    )
+/// The message after its length.
+async fn read_message(stream: &mut TcpStream) -> std::io::Result<Vec<u8>> {
+    let length = stream.read_u16_le().await?;
+    let mut message = vec![0; usize::from(length.min(1024))];
+    stream.read_exact(&mut message).await?;
+    Ok(message)
 }
 
-// ════════════════════════════════════════════════════════════════════════════════
-// Binary response (0x01 + bitmask)
-// ════════════════════════════════════════════════════════════════════════════════
+fn answer(query: &[u8], world: &Snapshot, config: &ServerConfig) -> Option<Vec<u8>> {
+    match query {
+        [0xFF, 0xFF, b'i', b'n', b'f', b'o', ..] => Some(status_xml(world, config).into_bytes()),
+        [0xFF, 0x01, low, high, name @ ..] => {
+            let name = match name {
+                [low, high, text @ ..] => text.get(..usize::from(u16::from_le_bytes([*low, *high]))),
+                _ => None,
+            };
+            let name = String::from_utf8_lossy(name.unwrap_or_default());
+            let body = info_response(u16::from_le_bytes([*low, *high]), &name, world, config);
+            // C++ `writeMessageLength`: the length in blocks of the encryption.
+            let blocks = (body.len().saturating_sub(4) / 8) as u16;
+            Some([&blocks.to_le_bytes()[..], &body].concat())
+        }
+        _ => None,
+    }
+}
 
-fn build_info_response(requested: u16, _character_name: &str, config: &ServerConfig) -> Vec<u8> {
+fn client_version() -> String {
+    format!("{}.{}", CLIENT_VERSION / 100, CLIENT_VERSION % 100)
+}
+
+/// Active characters, at most four of each address, and the addresses.
+fn count_players(players: &[OnlinePlayer]) -> (u32, usize) {
+    let mut by_ip: HashMap<u32, u32> = HashMap::new();
+    for player in players.iter().filter(|player| player.ip != 0 && player.idle_ms <= IDLE_MS) {
+        *by_ip.entry(player.ip).or_default() += 1;
+    }
+    (by_ip.values().map(|count| count.min(&COUNTED_PER_IP)).sum(), by_ip.len())
+}
+
+// ── XML response (0xFF + "info") ────────────────────────────────────────────
+
+fn status_xml(world: &Snapshot, config: &ServerConfig) -> String {
+    let (online, unique) = count_players(&world.players);
+    let text = crate::config::get_string;
+    let elements: [(&str, Vec<(&str, String)>); 7] = [
+        ("serverinfo", vec![
+            ("uptime", uptime_secs().to_string()),
+            ("ip", config.ip.clone()),
+            ("servername", config.server_name.clone()),
+            ("port", config.login_port.to_string()),
+            ("location", text("location")),
+            ("url", text("url")),
+            ("server", SOFTWARE.into()),
+            ("version", env!("CARGO_PKG_VERSION").into()),
+            ("client", client_version()),
+        ]),
+        ("owner", vec![("name", text("ownerName")), ("email", config.owner_email.clone())]),
+        ("players", vec![
+            ("online", online.to_string()),
+            ("unique", unique.to_string()),
+            ("max", config.max_players.to_string()),
+            ("peak", world.record.to_string()),
+        ]),
+        ("monsters", vec![("total", world.monsters.to_string())]),
+        ("npcs", vec![("total", world.npcs.to_string())]),
+        ("rates", vec![
+            ("experience", config.rate_exp.to_string()),
+            ("skill", config.rate_skill.to_string()),
+            ("loot", config.rate_loot.to_string()),
+            ("magic", config.rate_magic.to_string()),
+            ("spawn", config.rate_spawn.to_string()),
+        ]),
+        ("map", vec![
+            ("name", config.map_name.clone()),
+            ("author", config.map_author.clone()),
+            ("width", world.map_size.0.to_string()),
+            ("height", world.map_size.1.to_string()),
+        ]),
+    ];
+    let mut xml = String::from(r#"<?xml version="1.0"?><tsqp version="1.0">"#);
+    for (element, attributes) in elements {
+        let _ = write!(xml, "<{element}");
+        for (name, value) in attributes {
+            let _ = write!(xml, " {name}=\"{}\"", escape(value.as_str()));
+        }
+        xml.push_str("/>");
+    }
+    let _ = write!(xml, "<motd>{}</motd></tsqp>", escape(config.motd.as_str()));
+    xml
+}
+
+// ── Binary response (0x01 + bitmask) ────────────────────────────────────────
+
+const REQUEST_BASIC_SERVER_INFO: u16 = 1 << 0;
+const REQUEST_OWNER_SERVER_INFO: u16 = 1 << 1;
+const REQUEST_MISC_SERVER_INFO: u16 = 1 << 2;
+const REQUEST_PLAYERS_INFO: u16 = 1 << 3;
+const REQUEST_MAP_INFO: u16 = 1 << 4;
+const REQUEST_EXT_PLAYERS_INFO: u16 = 1 << 5;
+const REQUEST_PLAYER_STATUS_INFO: u16 = 1 << 6;
+const REQUEST_SERVER_SOFTWARE_INFO: u16 = 1 << 7;
+
+fn info_response(requested: u16, character_name: &str, world: &Snapshot, config: &ServerConfig) -> Vec<u8> {
     let mut buf = Vec::with_capacity(256);
+    let text = crate::config::get_string;
 
     if requested & REQUEST_BASIC_SERVER_INFO != 0 {
         buf.push(0x10);
         write_string(&mut buf, &config.server_name);
         write_string(&mut buf, &config.ip);
-        write_string(&mut buf, &config.game_port.to_string());
+        write_string(&mut buf, &config.login_port.to_string());
     }
-
     if requested & REQUEST_OWNER_SERVER_INFO != 0 {
         buf.push(0x11);
-        write_string(&mut buf, ""); // owner name
-        write_string(&mut buf, ""); // owner email
+        write_string(&mut buf, &text("ownerName"));
+        write_string(&mut buf, &config.owner_email);
     }
-
     if requested & REQUEST_MISC_SERVER_INFO != 0 {
         buf.push(0x12);
         write_string(&mut buf, &config.motd);
-        write_string(&mut buf, ""); // location
-        write_string(&mut buf, ""); // url
+        write_string(&mut buf, &text("location"));
+        write_string(&mut buf, &text("url"));
         buf.extend_from_slice(&uptime_secs().to_le_bytes());
     }
-
     if requested & REQUEST_PLAYERS_INFO != 0 {
         buf.push(0x20);
-        // Force u32 LE for all three fields. Even though `PLAYERS_ONLINE` is
-        // already AtomicU32, being explicit guards against a future refactor
-        // that widens the underlying type and silently changes the on-wire
-        // size — the binary status protocol expects exactly 4 bytes per field.
-        let online: u32 = PLAYERS_ONLINE.load(Ordering::Relaxed);
-        let record: u32 = PLAYERS_RECORD.load(Ordering::Relaxed);
-        let max: u32 = config.max_players;
-        buf.extend_from_slice(&online.to_le_bytes());
-        buf.extend_from_slice(&max.to_le_bytes());
-        buf.extend_from_slice(&record.to_le_bytes());
+        for count in [world.players.len() as u32, config.max_players, world.record] {
+            buf.extend_from_slice(&count.to_le_bytes());
+        }
     }
-
     if requested & REQUEST_MAP_INFO != 0 {
         buf.push(0x30);
         write_string(&mut buf, &config.map_name);
         write_string(&mut buf, &config.map_author);
-        // Width/height are placeholder zeros today (we don't expose real map
-        // bounds). Cast to u16 explicitly so the wire size is fixed.
-        let width: u16 = 0;
-        let height: u16 = 0;
-        buf.extend_from_slice(&width.to_le_bytes());
-        buf.extend_from_slice(&height.to_le_bytes());
+        buf.extend_from_slice(&world.map_size.0.to_le_bytes());
+        buf.extend_from_slice(&world.map_size.1.to_le_bytes());
     }
-
     if requested & REQUEST_EXT_PLAYERS_INFO != 0 {
         buf.push(0x21);
-        // Player list — enviar vazio por agora (não temos acesso ao GameWorld aqui)
-        let count: u32 = 0;
-        buf.extend_from_slice(&count.to_le_bytes()); // 0 players listed
+        buf.extend_from_slice(&(world.players.len() as u32).to_le_bytes());
+        for player in &world.players {
+            write_string(&mut buf, &player.name);
+            buf.extend_from_slice(&player.level.to_le_bytes());
+        }
     }
-
     if requested & REQUEST_PLAYER_STATUS_INFO != 0 {
         buf.push(0x22);
-        buf.push(0x00); // player offline (não temos acesso direto)
+        let is_online = world.players.iter().any(|player| player.name.eq_ignore_ascii_case(character_name));
+        buf.push(u8::from(is_online));
     }
-
     if requested & REQUEST_SERVER_SOFTWARE_INFO != 0 {
         buf.push(0x23);
-        write_string(&mut buf, "Open Tibia Rust");
-        write_string(&mut buf, "0.1.0");
-        write_string(&mut buf, "15.23");
+        write_string(&mut buf, SOFTWARE);
+        write_string(&mut buf, env!("CARGO_PKG_VERSION"));
+        write_string(&mut buf, &client_version());
     }
-
     buf
 }
 
 /// Write a length-prefixed string (u16 LE + bytes) to a buffer.
 fn write_string(buf: &mut Vec<u8>, s: &str) {
-    let bytes = s.as_bytes();
-    buf.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
-    buf.extend_from_slice(bytes);
+    buf.extend_from_slice(&(s.len() as u16).to_le_bytes());
+    buf.extend_from_slice(s.as_bytes());
 }
 
 #[cfg(test)]
@@ -355,7 +330,7 @@ mod tests {
     #[test]
     fn rate_limit_localhost_always_allowed() {
         for _ in 0..3 {
-            assert!(!is_rate_limited(&local_v4(0x7F000001), 60));
+            assert!(!is_rate_limited(&local_v4(0x7F000001), "", 60_000));
         }
     }
 
@@ -367,9 +342,9 @@ mod tests {
         // the static map.
         let ip = local_v4(0x0A000001);
         // First hit: allowed.
-        assert!(!is_rate_limited(&ip, 60));
+        assert!(!is_rate_limited(&ip, "", 60_000));
         // Second hit immediately after: blocked.
-        assert!(is_rate_limited(&ip, 60));
+        assert!(is_rate_limited(&ip, "", 60_000));
     }
 
     /// Periodic GC must keep the map bounded even after many distinct IPs.
@@ -384,7 +359,7 @@ mod tests {
         let base: u32 = 0x0B000000;
         for i in 0..=(RATE_LIMIT_GC_EVERY as u32) {
             let ip = local_v4(base + i);
-            let _ = is_rate_limited(&ip, 0);
+            let _ = is_rate_limited(&ip, "", 0);
         }
         // After the GC trigger, with a 0-sec window all entries (whose
         // `elapsed() < 0` is always false) should have been evicted modulo
@@ -399,36 +374,55 @@ mod tests {
             "map exceeded hard cap: {}", state.map.len());
     }
 
-    /// `build_info_response` honors the wire layout: u32 little-endian for
-    /// player counts, u16 little-endian for map width/height, and never
-    /// truncates `max_players` even at the u32 ceiling.
-    #[test]
-    fn binary_response_player_field_is_u32_le() {
-        let mut cfg = ServerConfig::default();
-        cfg.max_players = u32::MAX;
-        PLAYERS_ONLINE.store(7, Ordering::Relaxed);
-        PLAYERS_RECORD.store(42, Ordering::Relaxed);
+    fn world() -> Snapshot {
+        let player = |name: &str, ip, idle_ms| OnlinePlayer { name: name.into(), level: 8, ip, idle_ms };
+        let mut players: Vec<OnlinePlayer> = (0..6).map(|i| player(&format!("Bot {i}"), 9, 0)).collect();
+        players.push(player("Ana", 7, 0));
+        players.push(player("Parada", 8, IDLE_MS + 1));
+        Snapshot { players, record: 42, monsters: 3, npcs: 2, map_size: (2048, 1024) }
+    }
 
-        let resp = build_info_response(REQUEST_PLAYERS_INFO, "", &cfg);
-        // Layout: [0x20][online u32 LE][max u32 LE][record u32 LE] = 1 + 12 = 13 bytes
-        assert_eq!(resp.len(), 13);
-        assert_eq!(resp[0], 0x20);
-        assert_eq!(&resp[1..5], &7u32.to_le_bytes());
-        assert_eq!(&resp[5..9], &u32::MAX.to_le_bytes());
-        assert_eq!(&resp[9..13], &42u32.to_le_bytes());
+    fn config() -> ServerConfig {
+        let mut config = ServerConfig::default();
+        config.motd = "Oi & \"tchau\"".into();
+        (config.map_name, config.map_author) = ("mapname".into(), "author".into());
+        config
     }
 
     #[test]
-    fn binary_response_map_dimensions_are_u16_le() {
-        let mut cfg = ServerConfig::default();
-        cfg.map_name = "mapname".to_string();
-        cfg.map_author = "author".to_string();
-        let resp = build_info_response(REQUEST_MAP_INFO, "", &cfg);
-        // [0x30][u16 len="mapname"][7B][u16 len="author"][6B][u16 width][u16 height]
-        // = 1 + 2 + 7 + 2 + 6 + 2 + 2 = 22 bytes
-        assert_eq!(resp.len(), 22);
-        assert_eq!(resp[0], 0x30);
-        // Trailing 4 bytes = 2 zero u16s.
-        assert_eq!(&resp[18..22], &[0, 0, 0, 0]);
+    fn the_xml_counts_four_per_address_and_escapes() {
+        let xml = String::from_utf8(answer(b"\xFF\xFFinfo", &world(), &config()).unwrap()).unwrap();
+        assert!(xml.contains(r#"<players online="5" unique="2" "#), "{xml}");
+        assert!(xml.contains(r#"peak="42"/>"#) && xml.contains(r#"width="2048" height="1024"/>"#), "{xml}");
+        assert!(xml.contains("<motd>Oi &amp; &quot;tchau&quot;</motd>"), "{xml}");
+        assert!(xml.contains(r#"client="15.30""#), "{xml}");
+    }
+
+    #[test]
+    fn the_binary_answer_has_the_layout_of_cpp() {
+        let (world, config) = (world(), config());
+        let body = |requested, name| info_response(requested, name, &world, &config);
+        let players = body(REQUEST_PLAYERS_INFO, "");
+        assert_eq!(players[..5], [0x20, 8, 0, 0, 0]);
+        assert_eq!(players[5..], [config.max_players.to_le_bytes(), 42u32.to_le_bytes()].concat());
+        assert!(body(REQUEST_MAP_INFO, "").ends_with(&[0, 8, 0, 4]));
+        assert_eq!(body(REQUEST_PLAYER_STATUS_INFO, "ana"), [0x22, 1]);
+        assert_eq!(body(REQUEST_PLAYER_STATUS_INFO, "Bia"), [0x22, 0]);
+        assert_eq!(body(REQUEST_EXT_PLAYERS_INFO, "")[..5], [0x21, 8, 0, 0, 0]);
+
+        let framed = answer(&[0xFF, 0x01, 0x40, 0, 3, 0, b'A', b'n', b'a'], &world, &config);
+        assert_eq!(framed.unwrap(), [0, 0, 0x22, 1]);
+        assert!(answer(b"\xFFinfo", &world, &config).is_none());
+        // A name longer than the message.
+        assert!(answer(&[0xFF, 0x01, 0x40, 0, 200, 0, b'A'], &world, &config).is_some());
+    }
+
+    #[tokio::test]
+    async fn the_message_has_its_length_first() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let (mut server, _) = listener.accept().await.unwrap();
+        client.write_all(b"\x06\x00\xFF\xFFinfo").await.unwrap();
+        assert_eq!(read_message(&mut server).await.unwrap(), b"\xFF\xFFinfo");
     }
 }

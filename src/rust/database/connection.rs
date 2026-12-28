@@ -136,17 +136,25 @@ pub async fn init_pool(
     user: &str,
     password: &str,
     database: &str,
+    socket: &str,
 ) -> Result<MySqlPool> {
     validate_database_name(database)?;
 
-    let connect_opts = build_connect_options(host, port, user, password, Some(database));
+    let mut connect_opts = build_connect_options(host, port, user, password, Some(database));
+    // As the C client of MySQL: the socket only counts on this machine.
+    if !socket.is_empty() && host == "localhost" {
+        connect_opts = connect_opts.socket(socket);
+    }
 
     // Try connecting; if the database doesn't exist, create it and retry
     let pool = match build_pool_options().connect_with(connect_opts.clone()).await {
         Ok(pool) => pool,
         Err(e) if e.to_string().contains("1049") => {
             info!("Database '{}' not found, creating it...", database);
-            let admin_opts = build_connect_options(host, port, user, password, None);
+            let mut admin_opts = build_connect_options(host, port, user, password, None);
+            if !socket.is_empty() && host == "localhost" {
+                admin_opts = admin_opts.socket(socket);
+            }
             let admin_pool = MySqlPoolOptions::new()
                 .max_connections(1)
                 .connect_with(admin_opts)

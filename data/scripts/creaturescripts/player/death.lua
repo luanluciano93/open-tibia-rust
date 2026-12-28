@@ -15,7 +15,7 @@ local function getKillerInfo(killer)
 			end
 		end
 
-		killerName = killer:isMonster() and killer:getType():getNameDescription() or killer:getName()
+		killerName = killer:isMonster() and killer:getType():nameDescription() or killer:getName()
 	else
 		killerName = "field item"
 	end
@@ -38,7 +38,7 @@ local function getMostDamageInfo(mostDamageKiller)
 			end
 		end
 
-		mostDamageKillerName = mostDamageKiller:isMonster() and mostDamageKiller:getType():getNameDescription() or mostDamageKiller:getName()
+		mostDamageKillerName = mostDamageKiller:isMonster() and mostDamageKiller:getType():nameDescription() or mostDamageKiller:getName()
 	else
 		mostDamageKillerName = "field item"
 	end

@@ -13,9 +13,10 @@ pub enum CreatureType {
 }
 
 /// Skull type. Values match C++ Skulls_t.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Skull {
+    #[default]
     None = 0,
     Yellow = 1,
     Green = 2,
@@ -23,6 +24,21 @@ pub enum Skull {
     Red = 4,
     Black = 5,
     Orange = 6,
+}
+
+impl Skull {
+    /// `SKULL_*`; an unknown number is no skull.
+    pub fn from_u8(value: u8) -> Self {
+        match value {
+            1 => Self::Yellow,
+            2 => Self::Green,
+            3 => Self::White,
+            4 => Self::Red,
+            5 => Self::Black,
+            6 => Self::Orange,
+            _ => Self::None,
+        }
+    }
 }
 
 /// Party shield icon. Values match C++ PartyShields_t.
@@ -44,9 +60,10 @@ pub enum PartyShield {
 }
 
 /// Race type (blood/body type). Values match C++ RaceType_t.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum RaceType {
+    #[default]
     None = 0,
     Venom = 1,
     Blood = 2,
@@ -216,6 +233,19 @@ pub enum PlayerPronoun {
     He = 3,
     Ze = 4,
     Name = 5,
+}
+
+impl PlayerPronoun {
+    pub fn from_u8(value: u8) -> Self {
+        match value {
+            1 => Self::They,
+            2 => Self::She,
+            3 => Self::He,
+            4 => Self::Ze,
+            5 => Self::Name,
+            _ => Self::Unset,
+        }
+    }
 }
 
 #[cfg(test)]

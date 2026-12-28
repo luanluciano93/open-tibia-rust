@@ -213,6 +213,230 @@ pub fn find_path(
     None
 }
 
+/// What [`find_path_matching`] accepts as an arrival (C++ `FindPathParams`).
+#[derive(Debug, Clone, Copy)]
+pub struct Arrival {
+    pub min_distance: i32,
+    pub max_distance: i32,
+    pub full_search: bool,
+    pub clear_sight: bool,
+    /// How far from the start the search may go; 0 searches 100 tiles at most.
+    pub search_range: i32,
+}
+
+impl Default for Arrival {
+    fn default() -> Self {
+        Self { min_distance: 0, max_distance: 1, full_search: true, clear_sight: true, search_range: 0 }
+    }
+}
+
+impl Arrival {
+    /// C++ `FrozenPathingConditionCall::isInRange`.
+    fn in_range(&self, start: Position, tile: Position, target: Position) -> bool {
+        let fits = |start: u16, tile: u16, target: u16| {
+            let side = i32::from(start) - i32::from(target);
+            let offset = i32::from(tile) - i32::from(target);
+            let above = if self.full_search || side >= 0 { self.max_distance } else { 0 };
+            let below = if self.full_search || side <= 0 { self.max_distance } else { 0 };
+            (-below..=above).contains(&offset)
+        };
+        fits(start.x, tile.x, target.x) && fits(start.y, tile.y, target.y)
+    }
+
+    /// Whether the search may end here; `best` is 0 when nothing beats it.
+    fn accepts(&self, distance: i32, best: &mut i32) -> bool {
+        if distance < self.min_distance || distance > self.max_distance {
+            return false;
+        }
+        if self.max_distance == 1 {
+            return true;
+        }
+        if distance == self.max_distance {
+            *best = 0;
+            return true;
+        }
+        let better = distance > *best;
+        if better {
+            *best = distance;
+        }
+        better
+    }
+}
+
+struct SearchNode {
+    position: Position,
+    parent: Option<usize>,
+    cost: i32,
+    estimate: i32,
+    tile_cost: i32,
+    open: bool,
+}
+
+/// Path to a tile that suits `arrival`, and not to the target itself (C++
+/// `Map::getPathMatching` and `getPathMatchingCond`).
+///
+/// `tile_cost` is the extra cost of a tile, or `None` when it cannot be walked;
+/// `sees` tells whether the target is in sight from a tile.
+pub fn find_path_matching(
+    from: Position,
+    target: Position,
+    arrival: &Arrival,
+    tile_cost: impl Fn(Position) -> Option<i32>,
+    sees: impl Fn(Position) -> bool,
+) -> Option<Vec<Direction>> {
+    const NODES: usize = 512;
+    const CLOSED: usize = 100;
+    const AROUND: [Direction; 8] = [
+        Direction::West,
+        Direction::South,
+        Direction::East,
+        Direction::North,
+        Direction::NorthWest,
+        Direction::NorthEast,
+        Direction::SouthEast,
+        Direction::SouthWest,
+    ];
+    let apart = |a: Position, b: Position| {
+        ((i32::from(a.x) - i32::from(b.x)).abs(), (i32::from(a.y) - i32::from(b.y)).abs())
+    };
+    let (start_x, start_y) = apart(target, from);
+
+    let mut nodes =
+        vec![SearchNode { position: from, parent: None, cost: 0, estimate: 0, tile_cost: 0, open: true }];
+    let mut known = HashMap::from([(from, 0usize)]);
+    let (mut found, mut best, mut closed) = (None, 0, 0);
+
+    'search: while arrival.search_range != 0 || closed < CLOSED {
+        let next = nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| node.open)
+            .min_by_key(|(_, node)| node.cost + node.estimate)
+            .map(|(index, _)| index);
+        let Some(current) = next else { break };
+        let position = nodes[current].position;
+
+        // Without a range C++ compares the tile with itself instead of the start.
+        let start = if arrival.search_range == 0 { position } else { from };
+        let (dx, dy) = apart(target, position);
+        if arrival.in_range(start, position, target)
+            && (!arrival.clear_sight || sees(position))
+            && arrival.accepts(dx.max(dy), &mut best)
+        {
+            found = Some(current);
+            if best == 0 {
+                break;
+            }
+        }
+
+        for direction in AROUND {
+            let neighbor = position + direction;
+            let (from_x, from_y) = apart(neighbor, from);
+            if arrival.search_range != 0 && from_x.max(from_y) > arrival.search_range {
+                continue;
+            }
+            let seen = known.get(&neighbor).copied();
+            let extra = match seen {
+                Some(index) => nodes[index].tile_cost,
+                None => match tile_cost(neighbor) {
+                    Some(extra) => extra,
+                    None => continue,
+                },
+            };
+            let step = MAP_NORMALWALKCOST + if direction.is_diagonal() { MAP_DIAGONALWALKCOST } else { 0 };
+            let cost = nodes[current].cost + step + extra;
+            if let Some(index) = seen {
+                if nodes[index].cost > cost {
+                    nodes[index].cost = cost;
+                    nodes[index].parent = Some(current);
+                    nodes[index].open = true;
+                }
+                continue;
+            }
+            if nodes.len() >= NODES {
+                break 'search;
+            }
+            let (dx, dy) = apart(target, neighbor);
+            known.insert(neighbor, nodes.len());
+            nodes.push(SearchNode {
+                position: neighbor,
+                parent: Some(current),
+                cost,
+                estimate: ((dx - start_x) + (dy - start_y) + dx.max(dy)) * 8,
+                tile_cost: extra,
+                open: true,
+            });
+        }
+        nodes[current].open = false;
+        closed += 1;
+    }
+
+    let mut path = Vec::new();
+    let mut current = found?;
+    while let Some(parent) = nodes[current].parent {
+        let (step, came_from) = (nodes[current].position, nodes[parent].position);
+        path.extend(AROUND.into_iter().find(|&direction| came_from + direction == step));
+        current = parent;
+    }
+    path.reverse();
+    Some(path)
+}
+
+/// Path to a tile between `range` steps of `target` that `accepts` takes, over
+/// any tile that exists (C++ `Map::getPathMatching` without a creature).
+pub fn path_to_range(
+    from: Position,
+    target: Position,
+    (min, max): (i32, i32),
+    map: &Map,
+    accepts: impl Fn(Position) -> bool,
+) -> Option<Vec<Direction>> {
+    const MAX_CLOSED: usize = 100;
+    let distance = |at: Position| i32::from(at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)));
+    let mut open = BinaryHeap::from([Node { position: from, g_cost: 0, f_cost: distance(from) * 8 }]);
+    let mut nodes: HashMap<(u16, u16), (i32, Option<Direction>)> = HashMap::from([((from.x, from.y), (0, None))]);
+    // The farthest one that serves is the best, up to `max`.
+    let mut found: Option<Position> = None;
+    let mut closed = 0;
+    while let Some(Node { position, g_cost, .. }) = open.pop() {
+        if nodes[&(position.x, position.y)].0 < g_cost {
+            continue;
+        }
+        let here = distance(position);
+        let better = found.is_none_or(|found| here > distance(found));
+        if (min..=max).contains(&here) && better && accepts(position) {
+            found = Some(position);
+            if here == max || max == 1 {
+                break;
+            }
+        }
+        closed += 1;
+        if closed >= MAX_CLOSED {
+            break;
+        }
+        for (directions, cost) in [(CARDINAL, MAP_NORMALWALKCOST), (DIAGONAL, MAP_DIAGONALWALKCOST)] {
+            for direction in directions {
+                let next = position + direction;
+                let cost = g_cost + cost;
+                let known = nodes.get(&(next.x, next.y)).is_some_and(|(known, _)| *known <= cost);
+                if known || map.get_tile(&next).is_none() {
+                    continue;
+                }
+                nodes.insert((next.x, next.y), (cost, Some(direction)));
+                open.push(Node { position: next, g_cost: cost, f_cost: cost + distance(next) * 8 });
+            }
+        }
+    }
+    let mut at = found?;
+    let mut path = Vec::new();
+    while let Some(direction) = nodes[&(at.x, at.y)].1 {
+        path.push(direction);
+        at = at + direction.opposite();
+    }
+    path.reverse();
+    Some(path)
+}
+
 /// Cross-floor pathfinding — finds a path from `from` to the nearest floor-change
 /// tile (ladder, stairs, hole) on the source floor that transitions towards
 /// `to.z`, then returns the path *up to that transition tile*.
@@ -370,6 +594,38 @@ mod tests {
             map.set_tile(tile);
         }
         map
+    }
+
+    fn open_field(position: Position) -> Option<i32> {
+        ((90..=110).contains(&position.x) && (90..=110).contains(&position.y)).then_some(0)
+    }
+
+    fn walk(from: Position, path: &[Direction]) -> Position {
+        path.iter().fold(from, |at, &direction| at + direction)
+    }
+
+    #[test]
+    fn a_path_ends_next_to_the_target() {
+        let (from, to) = (Position::new(100, 100, 7), Position::new(105, 100, 7));
+        let path = find_path_matching(from, to, &Arrival::default(), open_field, |_| true);
+        assert_eq!(walk(from, &path.unwrap()).distance_to(&to), 1);
+
+        let onto = Arrival { min_distance: 0, max_distance: 0, ..Arrival::default() };
+        let path = find_path_matching(from, to, &onto, open_field, |_| true).unwrap();
+        assert_eq!(walk(from, &path), to);
+    }
+
+    #[test]
+    fn a_path_goes_around_walls_or_does_not_exist() {
+        let (from, to) = (Position::new(100, 100, 7), Position::new(104, 100, 7));
+        let gap = |at: Position| (at.x != 102 || at.y == 103).then(|| open_field(at)).flatten();
+        let path = find_path_matching(from, to, &Arrival::default(), gap, |_| true).unwrap();
+        assert!((0..=path.len()).any(|steps| walk(from, &path[..steps]).y == 103));
+
+        let wall = |at: Position| (at.x != 102).then(|| open_field(at)).flatten();
+        assert!(find_path_matching(from, to, &Arrival::default(), wall, |_| true).is_none());
+        let blind = find_path_matching(from, to, &Arrival::default(), open_field, |_| false);
+        assert!(blind.is_none());
     }
 
     #[test]

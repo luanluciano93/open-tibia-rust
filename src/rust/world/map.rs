@@ -13,11 +13,9 @@ pub type TileItemKey = (u16, u16, u8, u16);
 /// The game world map.
 #[derive(Clone)]
 pub struct Map {
-    tiles: FxHashMap<(u16, u16, u8), Tile>,
+    pub(crate) tiles: FxHashMap<(u16, u16, u8), Tile>,
     width: u16,
     height: u16,
-    /// Tiles that have been modified since load (for map serialization).
-    pub dirty_tiles: std::collections::HashSet<(u16, u16, u8)>,
     /// Sidecar for rich OTBM attributes on tile items (teleport dest, depot id, charges, duration).
     /// Keyed by `(x, y, z, item_index)`. Maps to C++ `BasicItem` extra fields.
     pub tile_item_extras: FxHashMap<TileItemKey, TileItemExtras>,
@@ -26,6 +24,10 @@ pub struct Map {
     /// in `src/map/mapcache.hpp`. Only containers that actually carry
     /// editor-placed contents get an entry — keeps memory minimal.
     pub tile_item_contents: FxHashMap<TileItemKey, Vec<NestedItem>>,
+    /// State of the items on the ground that a `TileItem` does not hold.
+    pub ground_items: crate::world::ground_items::GroundItems,
+    /// Tile of each unique id. They do not move, but a script may take them.
+    pub unique_items: FxHashMap<u16, Position>,
     /// Dynamic zones from OTBM `OTBM_TILE_ZONE` nodes and Lua scripts.
     /// Maps zone id → set of tile positions belonging to the zone.
     /// Maps to C++ `Zone` (`src/map/zones/zones.cpp`).
@@ -64,9 +66,10 @@ impl Map {
             tiles: FxHashMap::default(),
             width: 0,
             height: 0,
-            dirty_tiles: std::collections::HashSet::new(),
             tile_item_extras: FxHashMap::default(),
             tile_item_contents: FxHashMap::default(),
+            ground_items: Default::default(),
+            unique_items: FxHashMap::default(),
             zones: FxHashMap::default(),
             tile_zones: FxHashMap::default(),
             zones_by_name: FxHashMap::default(),
@@ -200,6 +203,12 @@ impl Map {
         id
     }
 
+    /// Name a zone the map file has by number (C++ `Zone::addZone`).
+    pub fn name_zone(&mut self, id: u16, name: &str) {
+        self.zones_by_name.insert(name.to_string(), id);
+        self.zone_names.insert(id, name.to_string());
+    }
+
     /// Look up the zone id for `name` without allocating.
     pub fn get_zone_id(&self, name: &str) -> Option<u16> {
         self.zones_by_name.get(name).copied()
@@ -208,16 +217,6 @@ impl Map {
     /// Return the name assigned to a zone id (named zones only).
     pub fn get_zone_name(&self, zone_id: u16) -> Option<&str> {
         self.zone_names.get(&zone_id).map(String::as_str)
-    }
-
-    /// Mark a tile as modified (for save tracking).
-    pub fn mark_dirty(&mut self, x: u16, y: u16, z: u8) {
-        self.dirty_tiles.insert((x, y, z));
-    }
-
-    /// Get count of dirty tiles.
-    pub fn dirty_count(&self) -> usize {
-        self.dirty_tiles.len()
     }
 
     pub fn tile_count(&self) -> usize {
@@ -264,6 +263,16 @@ impl Map {
                     && tile.position.z == center.z
             })
             .collect()
+    }
+
+    /// Width and height, as the map file says.
+    pub fn dimensions(&self) -> (u16, u16) {
+        (self.width, self.height)
+    }
+
+    /// The size once another map file joins this one.
+    pub fn grow_to(&mut self, width: u16, height: u16) {
+        self.set_dimensions(self.width.max(width), self.height.max(height));
     }
 
     pub fn set_dimensions(&mut self, width: u16, height: u16) {
@@ -328,6 +337,52 @@ impl Map {
             }
         }
         out
+    }
+}
+
+/// Sight between two tiles.
+impl Map {
+    /// Nothing between the tiles stops a shot (C++ `Map::isSightClear` with the
+    /// floor check). Neighbours always see each other.
+    pub fn is_sight_clear(&self, from: Position, to: Position) -> bool {
+        from.z == to.z
+            && (from.x.abs_diff(to.x) <= 1 && from.y.abs_diff(to.y) <= 1
+                // Around corners the ray differs by direction.
+                || self.is_ray_clear(from, to)
+                || self.is_ray_clear(to, from))
+    }
+
+    /// C++ `Map::checkSightLine`: walks the tiles closest to the straight line.
+    fn is_ray_clear(&self, from: Position, to: Position) -> bool {
+        let (mut x, mut y) = (i64::from(from.x), i64::from(from.y));
+        let (end_x, end_y) = (i64::from(to.x), i64::from(to.y));
+        let (step_x, step_y) = ((end_x - x).signum(), (end_y - y).signum());
+
+        let a = end_y - y;
+        let b = x - end_x;
+        let c = -(a * end_x + b * end_y);
+        let off_line = |x: i64, y: i64| (a * x + b * y + c).abs();
+
+        while (x, y) != (end_x, end_y) {
+            let horizontal = off_line(x + step_x, y);
+            let vertical = off_line(x, y + step_y);
+            let diagonal = off_line(x + step_x, y + step_y);
+            // The second test already sees the new `y`, as in C++.
+            if y != end_y && (x == end_x || horizontal > vertical || horizontal > diagonal) {
+                y += step_y;
+            }
+            if x != end_x && (y == end_y || vertical > horizontal || vertical > diagonal) {
+                x += step_x;
+            }
+            if (x, y) == (end_x, end_y) {
+                break;
+            }
+            let position = Position::new(x as u16, y as u16, from.z);
+            if self.get_tile(&position).is_some_and(Tile::blocks_projectile) {
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -500,17 +555,6 @@ mod tests {
     }
 
     #[test]
-    fn test_map_dirty_tile_tracking() {
-        let mut map = Map::new();
-        assert_eq!(map.dirty_count(), 0);
-
-        map.mark_dirty(10, 20, 7);
-        map.mark_dirty(11, 20, 7);
-        map.mark_dirty(10, 20, 7); // duplicado: hashset
-        assert_eq!(map.dirty_count(), 2);
-    }
-
-    #[test]
     fn test_map_dimensions() {
         let mut map = Map::new();
         map.set_dimensions(2048, 2048);
@@ -615,7 +659,6 @@ mod tests {
         let m1 = Map::default();
         let m2 = Map::new();
         assert_eq!(m1.tile_count(), m2.tile_count());
-        assert_eq!(m1.dirty_count(), m2.dirty_count());
         assert_eq!(m1.zone_count(), m2.zone_count());
     }
 
@@ -789,15 +832,6 @@ mod tests {
         map.set_tile(Tile::new(Position::new(0, 0, 7)));
         let tiles = map.get_tiles_in_range(Position::new(0, 0, 7), 5, 5);
         assert_eq!(tiles.len(), 1);
-    }
-
-    #[test]
-    fn test_map_dirty_distinct_floors_distinct_entries() {
-        let mut map = Map::new();
-        map.mark_dirty(10, 20, 7);
-        map.mark_dirty(10, 20, 8);
-        map.mark_dirty(10, 20, 6);
-        assert_eq!(map.dirty_count(), 3);
     }
 
     #[test]

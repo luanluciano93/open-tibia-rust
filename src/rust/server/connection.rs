@@ -173,6 +173,15 @@ impl Connection {
         self.addr
     }
 
+    /// Address of the client as C++ `Connection::getIP` gives it, with the first
+    /// octet in the lowest byte. 0 when it is not IPv4.
+    pub fn ipv4(&self) -> u32 {
+        match self.addr.ip().to_canonical() {
+            std::net::IpAddr::V4(ip) => u32::from_le_bytes(ip.octets()),
+            std::net::IpAddr::V6(_) => 0,
+        }
+    }
+
     /// Reset the per-second packet counter. Called after login handshake so
     /// that the rate limiter clock starts from the moment the player enters
     /// the game, not from the TCP accept (which may include a long setup
@@ -638,11 +647,12 @@ impl Connection {
         let mut payload = msg.as_bytes().to_vec();
 
         // Compress with zlib deflate if enabled and payload >= 128 bytes
-        let compressed = if self.compression_enabled && payload.len() >= 128 {
+        let level = crate::config::get_integer("packetCompressionLevel").clamp(0, 9) as u32;
+        let compressed = if level > 0 && self.compression_enabled && payload.len() >= 128 {
             use flate2::write::DeflateEncoder;
             use flate2::Compression;
             use std::io::Write;
-            let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+            let mut encoder = DeflateEncoder::new(Vec::new(), Compression::new(level));
             encoder.write_all(&payload)?;
             let compressed = encoder.finish()?;
             if compressed.len() < payload.len() {

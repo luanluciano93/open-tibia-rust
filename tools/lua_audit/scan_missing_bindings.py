@@ -76,7 +76,6 @@ RE_LUA_CLASS_DECL = re.compile(
 
 LUA_LIB_ROOTS = [
     "data/libs",
-    "data/lib",
     "data-otservbr-global/lib",
 ]
 

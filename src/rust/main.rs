@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
 use mimalloc::MiMalloc;
 use std::sync::{Arc, Mutex};
@@ -85,6 +85,7 @@ async fn main() -> Result<()> {
 
     // ── Phase 1: Load configuration ─────────────────────────────
     let config_path = std::path::Path::new(&args.config);
+    open_tibia_rust::config::set_path(config_path);
     if config_path.exists() {
         let config = open_tibia_rust::config::load_config(config_path)?;
         open_tibia_rust::config::set_config(config.clone());
@@ -105,6 +106,7 @@ async fn main() -> Result<()> {
         &config.mysql_user,
         &config.mysql_pass,
         &config.mysql_db,
+        &config.mysql_sock,
     )
     .await;
 
@@ -128,6 +130,11 @@ async fn main() -> Result<()> {
     let db_version = open_tibia_rust::database::migrations::run(&db_pool, &migrations_dir).await?;
     info!("Database schema at version {}", db_version);
     open_tibia_rust::database::worlds::ensure_current_world(&db_pool, &config).await?;
+    if config.optimize_database {
+        open_tibia_rust::database::maintenance::optimize_tables(&db_pool).await;
+    }
+    let record = open_tibia_rust::database::queries::load_players_record(&db_pool).await?;
+    open_tibia_rust::game::game_state::set_record(record);
 
     let _ = open_tibia_rust::database::DB_POOL.set(db_pool.clone());
     open_tibia_rust::game::kv_store::init();
@@ -187,9 +194,7 @@ async fn main() -> Result<()> {
     info!("Lua VM initialized (GC incremental-tuned)");
 
     // Set directory globals for Lua scripts
-    // Canary C++: DATA_DIRECTORY aponta para o datapack e CORE_DIRECTORY para os scripts base.
-    // global.lua usa DATA_DIRECTORY para carregar DATA_DIRECTORY/lib/lib.lua que inclui
-    // storages.lua (GlobalStorage), constants.lua (FLUID_*, etc) e quests.
+    // DATA_DIRECTORY is the datapack and CORE_DIRECTORY the scripts every one uses.
     lua.globals()
         .set("DATA_DIRECTORY", config.data_pack_directory.clone())
         .map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -232,183 +237,43 @@ async fn main() -> Result<()> {
         }
     }
 
-    // Pre-scan items.xml for ladder/door IDs BEFORE Lua scripts load.
-    // Lua scripts like `ladder_up.lua` call `Game.getLadderIds()` at load time,
-    // so the ladder registry must be populated before scripts run.
+    // The item types come before the scripts, which ask for them when loading.
     {
-        let items_path = core_dir.join("items").join("items.xml");
-        if items_path.exists() {
-            match open_tibia_rust::io::xml::prescan_items_types(&items_path) {
-                Ok((ladders, doors)) => {
-                    info!(
-                        "Pre-scan items.xml: {} ladders, {} doors registered",
-                        ladders, doors
-                    );
-                }
-                Err(e) => tracing::warn!("Failed to pre-scan items.xml: {}", e),
+        let path = core_dir.join("items").join("appearances.dat");
+        if path.exists() {
+            match open_tibia_rust::io::load_appearances(&path) {
+                Ok(count) => info!("Appearances loaded: {} items with flags", count),
+                Err(e) => tracing::warn!("Failed to load appearances: {}", e),
             }
+        } else {
+            tracing::warn!("appearances.dat not found (items on map will be invisible)");
         }
     }
 
-    // Load datapack scripts (same order as Canary C++)
+    {
+        let items_path = core_dir.join("items").join("items.xml");
+        if items_path.exists() {
+            match open_tibia_rust::io::xml::load_items_xml(&items_path) {
+                Ok(count) => info!("Item types loaded: {}", count),
+                Err(e) => tracing::warn!("Failed to load items.xml: {}", e),
+            }
+        } else {
+            tracing::warn!("items.xml not found at {}", items_path.display());
+        }
+    }
+
     {
         let start = std::time::Instant::now();
-        let mut total_scripts = 0u32;
-        let mut errors = 0u32;
-
-        // 1) Core library (data/global.lua loads data/lib/lib.lua)
-        let global_lua = core_dir.join("global.lua");
-        if global_lua.exists() {
-            match lua
-                .load(&std::fs::read_to_string(&global_lua)?)
-                .set_name(global_lua.to_string_lossy().as_ref())
-                .exec()
-            {
-                Ok(()) => {
-                    total_scripts += 1;
-                    info!("Loaded data/global.lua");
-                }
-                Err(e) => {
-                    tracing::warn!("Error in global.lua: {}", e);
-                    errors += 1;
-                }
-            }
-        }
-
-        // 2) Utility libraries (data/libs/)
-        let libs_dir = core_dir.join("libs");
-        if libs_dir.exists() {
-            match open_tibia_rust::lua::load_scripts(&lua, &libs_dir) {
-                Ok((n, e)) => {
-                    total_scripts += n;
-                    errors += e;
-                }
-                Err(e) => {
-                    tracing::warn!("Error loading libs: {}", e);
-                    errors += 1;
-                }
-            }
-        }
-
-        // 3) Game scripts (data/scripts/ — spells, actions, events, etc.)
-        let scripts_dir = core_dir.join("scripts");
-        if scripts_dir.exists() {
-            match open_tibia_rust::lua::load_scripts(&lua, &scripts_dir) {
-                Ok((n, e)) => {
-                    total_scripts += n;
-                    errors += e;
-                }
-                Err(e) => {
-                    tracing::warn!("Error loading scripts: {}", e);
-                    errors += 1;
-                }
-            }
-        }
-
-        // 4) OTServBR datapack scripts (data-otservbr-global/scripts/)
-        let otservbr_scripts = data_dir.join("scripts");
-        if otservbr_scripts.exists() {
-            match open_tibia_rust::lua::load_scripts(&lua, &otservbr_scripts) {
-                Ok((n, e)) => {
-                    total_scripts += n;
-                    errors += e;
-                }
-                Err(e) => {
-                    tracing::warn!("Error loading OTServBR scripts: {}", e);
-                    errors += 1;
-                }
-            }
-        }
-
-        // 5) Monster type definitions (data-otservbr-global/monster/)
-        let monster_scripts = data_dir.join("monster");
-        if monster_scripts.exists() {
-            match open_tibia_rust::lua::load_scripts(&lua, &monster_scripts) {
-                Ok((n, e)) => {
-                    total_scripts += n;
-                    errors += e;
-                    info!("Monster scripts: {} loaded ({} errors)", n, e);
-                }
-                Err(e) => {
-                    tracing::warn!("Error loading monster scripts: {}", e);
-                    errors += 1;
-                }
-            }
-        }
-
-        // 6) NPC library (deve ser carregada ANTES dos scripts de NPC)
-        let npclib_load = core_dir.join("npclib").join("load.lua");
-        if npclib_load.exists() {
-            match lua
-                .load(&std::fs::read_to_string(&npclib_load).unwrap_or_default())
-                .set_name(npclib_load.to_string_lossy().as_ref())
-                .exec()
-            {
-                Ok(()) => {
-                    total_scripts += 1;
-                    info!("NPC library loaded");
-                }
-                Err(e) => {
-                    tracing::warn!("Error loading npclib: {}", e);
-                    errors += 1;
-                }
-            }
-        }
-
-        // 7) NPC type definitions (data-otservbr-global/npc/)
-        let npc_scripts = data_dir.join("npc");
-        if npc_scripts.exists() {
-            match open_tibia_rust::lua::load_scripts(&lua, &npc_scripts) {
-                Ok((n, e)) => {
-                    total_scripts += n;
-                    errors += e;
-                    info!("NPC scripts: {} loaded ({} errors)", n, e);
-                }
-                Err(e) => {
-                    tracing::warn!("Error loading NPC scripts: {}", e);
-                    errors += 1;
-                }
-            }
-        }
-
-        // 8) Modules system (data/modules/modules.xml — Store, Daily Reward, etc.)
-        {
-            let modules_dir = std::path::Path::new("data").join("modules");
-            let modules_lib = modules_dir.join("lib").join("modules.lua");
-            if modules_lib.exists() {
-                if let Ok(src) = std::fs::read_to_string(&modules_lib) {
-                    if let Err(e) = lua
-                        .load(&src)
-                        .set_name(modules_lib.to_string_lossy().as_ref())
-                        .exec()
-                    {
-                        tracing::warn!("Error loading modules lib: {}", e);
-                    } else {
-                        total_scripts += 1;
-                    }
-                }
-            }
-            let modules_xml = modules_dir.join("modules.xml");
-            if modules_xml.exists() {
-                match open_tibia_rust::lua::load_modules(&lua, &modules_xml) {
-                    Ok(count) => {
-                        total_scripts += count;
-                        info!("Modules loaded: {} opcode handlers", count);
-                    }
-                    Err(e) => {
-                        tracing::warn!("Failed to load modules: {}", e);
-                        errors += 1;
-                    }
-                }
-            }
-        }
-
+        let loaded = open_tibia_rust::lua::datapack::load(&lua, core_dir, data_dir);
         info!(
             "Lua datapack loaded in {:.2}s: {} scripts ({} errors)",
             start.elapsed().as_secs_f64(),
-            total_scripts,
-            errors
+            loaded.scripts,
+            loaded.errors
         );
+
+        open_tibia_rust::game::events_scheduler::load(&lua, core_dir);
+        open_tibia_rust::game::special_tiles::load(core_dir);
 
         // ── Defensive type-check overrides ──────────────────────────
         // data/libs/functions/creature.lua defines defaults like
@@ -451,32 +316,8 @@ async fn main() -> Result<()> {
             tracing::warn!("type-overrides snippet: {}", e);
         }
 
-        info!("[startup] extraindo spells do Lua...");
-        // Extrair spells registrados do Lua para HashMap Rust
-        if let Ok(spells_table) = lua.globals().get::<mlua::Table>("__spells") {
-            let mut count = 0u32;
-            for pair in spells_table.pairs::<String, mlua::Table>() {
-                if let Ok((words, spell)) = pair {
-                    let name = spell.get::<String>("_name").unwrap_or_default();
-                    let mana = spell.get::<u32>("_mana").unwrap_or(0);
-                    let level = spell.get::<u32>("_level").unwrap_or(0);
-                    let cooldown = spell.get::<u32>("_cooldown").unwrap_or(1000);
-                    // Guardar no OnceLock global
-                    open_tibia_rust::game::spell_registry::register_spell(
-                        words.clone(),
-                        name,
-                        mana,
-                        level,
-                        cooldown,
-                    );
-                    count += 1;
-                }
-            }
-            info!("Spells registered: {}", count);
-        }
-        open_tibia_rust::game::spell_registry::finalize();
-        open_tibia_rust::game::spell_registry::classify_spells();
-        info!("[startup] spells ok");
+        let (instants, runes) = open_tibia_rust::game::spell_registry::counts();
+        info!("Spells registered: {instants} instants, {runes} runes");
     }
 
     info!("[startup] extraindo monster types do Lua...");
@@ -533,15 +374,6 @@ async fn main() -> Result<()> {
         data
     };
 
-    let runtime_monster_types = open_tibia_rust::creatures::monster::monster::extract_monster_types(&lua);
-    if !runtime_monster_types.is_empty() {
-        let count = runtime_monster_types.len();
-        match open_tibia_rust::creatures::monster::monster::MONSTER_TYPES.set(runtime_monster_types) {
-            Ok(()) => info!("Monster runtime data extracted: {} types", count),
-            Err(_) => tracing::warn!("MONSTER_TYPES was already initialized"),
-        }
-    }
-
     info!("[startup] monster types ok, extraindo NPC types...");
     // Extrair NPC type data do Lua (outfit, name)
     let npc_type_data: std::collections::HashMap<String, (u16, u8, u8, u8, u8, u8)> = {
@@ -594,30 +426,26 @@ async fn main() -> Result<()> {
         }
     }
 
-    // ── Phase 4c: Load appearances (item flags from client protobuf) ──
     {
-        let path = core_dir.join("items").join("appearances.dat");
-        if path.exists() {
-            match open_tibia_rust::io::load_appearances(&path) {
-                Ok(count) => info!("Appearances loaded: {} items with flags", count),
-                Err(e) => tracing::warn!("Failed to load appearances: {}", e),
-            }
-        } else {
-            tracing::warn!("appearances.dat not found (items on map will be invisible)");
+        use open_tibia_rust::creatures::player::systems::weapon_proficiency::load_proficiencies;
+        let path = core_dir.join("json").join("proficiencies.json");
+        match load_proficiencies(&path) {
+            Ok(count) => info!("Weapon proficiencies loaded: {count}"),
+            Err(e) => tracing::error!("Failed to load {}: {e}", path.display()),
         }
     }
 
-    // ── Phase 4d: Load item types (names/weights from items.xml) ──
-    {
-        let items_path = core_dir.join("items").join("items.xml");
-        if items_path.exists() {
-            match open_tibia_rust::io::xml::load_items_xml(&items_path) {
-                Ok(count) => info!("Item types loaded: {}", count),
-                Err(e) => tracing::warn!("Failed to load items.xml: {}", e),
-            }
-        } else {
-            tracing::warn!("items.xml not found at {}", items_path.display());
+    let bags_path = core_dir.join("items").join("bags.xml");
+    if bags_path.exists() {
+        match open_tibia_rust::items::surprise_bags::load(&bags_path) {
+            Ok(count) => info!("Surprise bags loaded: {}", count),
+            Err(e) => tracing::warn!("{e:?}"),
         }
+    }
+
+    match open_tibia_rust::game::daily_reward::load(&core_dir.join("XML").join("dailyrewards.xml")) {
+        Ok(count) => info!("Daily rewards loaded: {}", count),
+        Err(e) => tracing::error!("{e:?}"),
     }
 
     // ── Phase 4d2: Load outfits.xml and mounts.xml ──────────────────
@@ -644,6 +472,17 @@ async fn main() -> Result<()> {
                 Err(e) => tracing::warn!("Failed to load mounts.xml: {}", e),
             }
         }
+        match open_tibia_rust::io::xml::load_familiars(&core_dir.join("XML").join("familiars.xml")) {
+            Ok(familiars) => {
+                info!("Familiars loaded: {}", familiars.len());
+                let _ = open_tibia_rust::io::xml::FAMILIARS.set(familiars);
+            }
+            Err(e) => tracing::error!("{e:?}"),
+        }
+        match open_tibia_rust::io::xml::load_storages(&core_dir.join("XML").join("storages.xml")) {
+            Ok(count) => info!("Storage names loaded: {}", count),
+            Err(e) => tracing::warn!("Failed to load storages.xml: {}", e),
+        }
         // Sessao 71: imbuements.xml registry. Populates the global
         // `IMBUEMENTS` OnceLock used by the inventory imbuement display
         // (0x5D), stats_extended icons, and the imbuement system runtime.
@@ -656,61 +495,15 @@ async fn main() -> Result<()> {
         }
     }
 
-    // ── Phase 4e: Extract monster loot + corpse data from Lua ──────
-    // (items.xml ja esta carregado; get_item_id_by_name funciona aqui)
-    let monster_loot_data: std::collections::HashMap<
-        String,
-        (
-            u16,
-            u64,
-            Vec<open_tibia_rust::creatures::monster::monster::LootEntry>,
-        ),
-    > = {
-        let mut data = std::collections::HashMap::new();
-        if let Ok(registry) = lua.globals().get::<mlua::Table>("__monsterTypes") {
-            for pair in registry.pairs::<String, mlua::Table>() {
-                if let Ok((name, mtype)) = pair {
-                    let corpse_id = mtype.get::<u16>("corpse").unwrap_or(0);
-                    let experience = mtype.get::<u64>("experience").unwrap_or(0);
-                    let loot_entries = if let Ok(loot_table) = mtype.get::<mlua::Table>("loot") {
-                        let mut entries = Vec::new();
-                        for item in loot_table.sequence_values::<mlua::Table>() {
-                            if let Ok(entry) = item {
-                                let item_id: u16 = if let Ok(id) = entry.get::<u16>("id") {
-                                    id
-                                } else if let Ok(iname) = entry.get::<String>("name") {
-                                    open_tibia_rust::items::item_type::get_item_id_by_name(&iname)
-                                        .unwrap_or(0)
-                                } else {
-                                    0
-                                };
-                                if item_id == 0 {
-                                    continue;
-                                }
-                                let chance = entry.get::<u32>("chance").unwrap_or(0);
-                                let count_max = entry.get::<u16>("maxCount").unwrap_or(1).max(1);
-                                entries.push(open_tibia_rust::creatures::monster::monster::LootEntry {
-                                    item_id,
-                                    count_max,
-                                    chance,
-                                    sub_type: 1,
-                                });
-                            }
-                        }
-                        entries
-                    } else {
-                        Vec::new()
-                    };
-                    data.insert(name.to_lowercase(), (corpse_id, experience, loot_entries));
-                }
-            }
+    // The loot names need items.xml.
+    let runtime_monster_types = open_tibia_rust::creatures::monster::monster::extract_monster_types(&lua);
+    if !runtime_monster_types.is_empty() {
+        let count = runtime_monster_types.len();
+        match open_tibia_rust::creatures::monster::monster::MONSTER_TYPES.set(runtime_monster_types) {
+            Ok(()) => info!("Monster runtime data extracted: {} types", count),
+            Err(_) => tracing::warn!("MONSTER_TYPES was already initialized"),
         }
-        info!(
-            "Monster loot data extracted: {} types with loot tables",
-            data.len()
-        );
-        data
-    };
+    }
 
     // ── Phase 5: Initialize game world (actor channels) ────────
     let (world_sender, world_receiver) = tokio::sync::mpsc::unbounded_channel();
@@ -726,8 +519,24 @@ async fn main() -> Result<()> {
     };
     let mut world = open_tibia_rust::game::GameWorld::new(world_receiver);
     world.guild_system = open_tibia_rust::game::guild_system::GuildSystem::from_guilds(loaded_guilds);
-    world.monster_loot = monster_loot_data;
     world.monster_spawn_data = monster_type_data.clone();
+    if let Err(e) =
+        open_tibia_rust::game::bosstiary::load_boosted_boss(&db_pool, &monster_type_data).await
+    {
+        tracing::error!("Failed to load the boosted boss: {e}");
+    }
+    if let Err(e) = open_tibia_rust::game::bosstiary::load_boosted_creature(&db_pool).await {
+        tracing::error!("Failed to load the boosted creature: {e}");
+    }
+    match open_tibia_rust::game::task_board::TaskBoard::load(&lua) {
+        Ok(board) => {
+            if let Err(e) = board.close_past_week(&db_pool).await {
+                tracing::error!("Failed to close the week of the tasks: {e}");
+            }
+            world.task_board = board;
+        }
+        Err(e) => tracing::error!("Failed to load the task board: {e}"),
+    }
     world.lua = Some(open_tibia_rust::game::SendLua::new(lua)); // Lua VM wrapped para Send (single-thread access)
     let scheduler = Arc::new(Mutex::new(open_tibia_rust::game::Scheduler::new()));
     let metrics = Arc::new(open_tibia_rust::metrics::ServerMetrics::new());
@@ -745,10 +554,10 @@ async fn main() -> Result<()> {
     );
     info!("Game world initialized (metrics dumper every 5s)");
 
-    // Optional: Prometheus exporter (HTTP /metrics). Enable by setting
-    // CANARY_PROMETHEUS_BIND=host:port (e.g. 127.0.0.1:9090). Not started
-    // when unset to keep production deployments minimal-by-default.
-    if let Ok(bind) = std::env::var("CANARY_PROMETHEUS_BIND") {
+    // Optional: Prometheus exporter (HTTP /metrics). `metricsEnablePrometheus`
+    // turns it on; CANARY_PROMETHEUS_BIND=host:port does too, and wins.
+    let configured = config.metrics_enable_prometheus.then(|| config.metrics_prometheus_address.clone());
+    if let Some(bind) = std::env::var("CANARY_PROMETHEUS_BIND").ok().or(configured) {
         tokio::spawn(async move {
             if let Err(e) = open_tibia_rust::metrics::prometheus::serve(bind).await {
                 tracing::warn!("[prometheus] exporter exited: {}", e);
@@ -789,10 +598,21 @@ async fn main() -> Result<()> {
             tracing::warn!("Main map not found: {}", map_path.display());
         }
 
+        let zones_path = data_dir.join("world").join(format!("{}-zones.xml", config.map_name));
+        if zones_path.exists() {
+            match open_tibia_rust::io::xml::load_zones_xml(&zones_path) {
+                Ok(zones) => {
+                    info!("Zones of the map named: {}", zones.len());
+                    zones.iter().for_each(|(id, name)| map.name_zone(*id, name));
+                }
+                Err(e) => tracing::error!("Failed to load zones: {e:#}"),
+            }
+        }
+
         // 2) Custom maps — overlay on top of main map (tiles overwrite existing positions)
         //    Town IDs from custom maps are renumbered sequentially after the last main map town.
         let custom_dir = data_dir.join("world").join("custom");
-        if custom_dir.exists() {
+        if custom_dir.exists() && open_tibia_rust::config::get_boolean("toggleMapCustom") {
             let mut custom_count = 0u32;
             let mut next_town_id = all_towns.iter().map(|t| t.id).max().unwrap_or(0) + 1;
             let main_name = format!("{}.otbm", config.map_name);
@@ -849,24 +669,7 @@ async fn main() -> Result<()> {
             }
         }
 
-        match open_tibia_rust::database::queries::load_all_tile_store_rows(&db_pool).await {
-            Ok(tile_store_rows) => {
-                if !tile_store_rows.is_empty() {
-                    match open_tibia_rust::io::map_serialize::apply_house_tile_store_rows(
-                        &mut map,
-                        &tile_store_rows,
-                    ) {
-                        Ok(applied) => info!(
-                            "House tile store loaded: {} rows applied from {} blobs",
-                            applied,
-                            tile_store_rows.len()
-                        ),
-                        Err(e) => tracing::warn!("Failed to apply house tile store: {}", e),
-                    }
-                }
-            }
-            Err(e) => tracing::warn!("Failed to load tile_store rows: {}", e),
-        }
+        info!("Containers of the map with contents: {}", map.adopt_loaded_contents());
 
         info!(
             "All maps loaded in {:.2}s: {} tiles, {} towns, {} waypoints",
@@ -893,7 +696,7 @@ async fn main() -> Result<()> {
     };
 
     // ── Phase 5c: Load monster/NPC spawns ──────────────────────
-    let spawn_data = {
+    let mut spawn_data = {
         let mut monster_spawns = Vec::new();
         let mut npc_spawns = Vec::new();
 
@@ -933,7 +736,7 @@ async fn main() -> Result<()> {
 
         // Custom map spawns
         let custom_dir = data_dir.join("world").join("custom");
-        if custom_dir.exists() {
+        if custom_dir.exists() && open_tibia_rust::config::get_boolean("toggleMapCustom") {
             if let Ok(entries) = std::fs::read_dir(custom_dir) {
                 for entry in entries.flatten() {
                     let path = entry.path();
@@ -964,6 +767,13 @@ async fn main() -> Result<()> {
         spawn_data.1.len()
     );
 
+    // The map comes first: a creature is also kept in its tile.
+    info!("[startup] compartilhando mapa com GameWorld ({} tiles)...", shared_map.read().tile_count());
+    world.map = shared_map.clone();
+
+    let mixed = open_tibia_rust::config::get_boolean("randomMonsterSpawn");
+    world.spawn_kinds = open_tibia_rust::game::spawn_kinds::SpawnKinds::take_from(&mut spawn_data.0, mixed);
+
     // ── Phase 5d: Instantiate creatures from spawns (direto no GameWorld) ──
     {
         use open_tibia_rust::creatures::creature::Creature;
@@ -975,11 +785,19 @@ async fn main() -> Result<()> {
         let mut monster_count = 0u32;
 
         // Spawn monsters — aplicar outfit/health/speed dos Lua monster types
+        let by_day = open_tibia_rust::game::world_clock::is_day();
         for area in &spawn_data.0 {
             for entry in &area.entries {
+                let name = world.spawn_kinds.choose(entry.position, &entry.name);
+                let kind = open_tibia_rust::creatures::monster::monster::get_monster_type(&name);
+                if kind.is_some_and(|kind| !kind.respawn.allows(entry.position, by_day)) {
+                    let wait = entry.spawntime.max(1);
+                    open_tibia_rust::game::creature_control::schedule_respawn(&mut world, name, entry.position, wait);
+                    continue;
+                }
                 let id = next_id;
                 next_id += 1;
-                let mut creature = Creature::new(id, entry.name.clone(), CreatureType::Monster);
+                let mut creature = Creature::new(id, name.clone(), CreatureType::Monster);
                 creature.position = entry.position;
 
                 if let Some(&(
@@ -992,7 +810,7 @@ async fn main() -> Result<()> {
                     look_type_ex,
                     health,
                     speed,
-                )) = monster_type_data.get(&entry.name.to_lowercase())
+                )) = monster_type_data.get(&name.to_lowercase())
                 {
                     creature.outfit.look_type = look_type;
                     creature.outfit.look_head = head;
@@ -1016,21 +834,18 @@ async fn main() -> Result<()> {
                 }
 
                 if let Some(monster_type) =
-                    open_tibia_rust::creatures::monster::monster::get_monster_type(&entry.name)
+                    open_tibia_rust::creatures::monster::monster::get_monster_type(&name)
                 {
-                    creature.attack_speed = monster_type.attack_speed_ms();
-                    creature.armor = monster_type.armor.max(0) as u16;
-                    creature.defense = monster_type.defense.max(0) as u16;
-                    creature.light.level = monster_type.light_level;
-                    creature.light.color = monster_type.light_color;
+                    open_tibia_rust::game::rates::apply_monster_type(&mut creature, &monster_type);
                 }
 
-                let mut monster = Monster::new(id, entry.name.clone());
+                let mut monster = Monster::new(id, name.clone());
                 monster.spawn_position = entry.position;
                 monster.respawn_time = entry.spawntime.max(1);
                 world.monsters.insert(id, monster);
 
                 world.add_creature(creature);
+                world.note_spawn(id);
                 monster_count += 1;
             }
         }
@@ -1044,8 +859,9 @@ async fn main() -> Result<()> {
                 next_id += 1;
                 let mut creature = Creature::new(id, entry.name.clone(), CreatureType::Npc);
                 creature.position = entry.position;
-                creature.health = 100;
-                creature.health_max = 100;
+                let health = open_tibia_rust::config::get_float("rateNpcHealth").max(0.01) * 100.0;
+                creature.health = health as i32;
+                creature.health_max = health as i32;
                 creature.speed = 0;
                 creature.base_speed = 0;
                 creature.speech_bubble = 1;
@@ -1066,6 +882,7 @@ async fn main() -> Result<()> {
                 }
 
                 world.add_creature(creature);
+                world.register_npc(id);
                 npc_count += 1;
             }
         }
@@ -1076,111 +893,102 @@ async fn main() -> Result<()> {
         );
     }
 
-    // ── Phase 5e: Compartilhar o mapa com o GameWorld ───────────
-    // Arc::clone baratíssimo — GameWorld e listener apontam para o MESMO
-    // Arc<RwLock<Map>>. Sem deep copy: os 18.2M tiles existem uma única vez.
-    info!(
-        "[startup] compartilhando mapa com GameWorld ({} tiles)...",
-        shared_map.read().tile_count()
-    );
-    world.map = shared_map.clone();
-    info!("[startup] mapa compartilhado ok");
-    match (
-        open_tibia_rust::database::queries::load_houses(&db_pool).await,
-        open_tibia_rust::database::queries::load_house_lists(&db_pool).await,
-    ) {
-        (Ok(house_rows), Ok(house_list_rows)) => {
-            let map_guard = world.map.read();
-            world.house_system = open_tibia_rust::game::HouseSystem::from_rows(
-                &*map_guard,
-                &all_towns,
-                house_rows,
-                house_list_rows,
-            );
-            drop(map_guard);
-            info!(
-                "House system loaded: {} houses, {} towns",
-                world.house_system.house_count(),
-                world.house_system.town_count()
-            );
+    // ── Phase 5e: Zones, houses and items of the map ─────────────
+    if let Some(lua) = &world.lua {
+        open_tibia_rust::lua::functions::zone_functions::apply_declared(&lua.0, &world);
+    }
+    {
+        use open_tibia_rust::database::queries;
+        // Without them the next save would empty the houses.
+        let house_rows = queries::load_houses(&db_pool).await.context("houses")?;
+        let house_list_rows = queries::load_house_lists(&db_pool).await.context("house_lists")?;
+        let stored = queries::load_all_tile_store_rows(&db_pool).await.context("tile_store")?;
+        let keeps_items = open_tibia_rust::config::get_boolean("togglehouseTransferOnRestart");
+        let owned = house_rows.iter().filter(|house| house.owner > 0 || keeps_items);
+        let owned = owned.map(|house| house.id as u32).collect();
+        let applied = {
+            let mut map = world.map.write();
+            open_tibia_rust::io::map_serialize::apply_house_tile_store_rows(&mut map, &stored, &owned)
+        };
+        info!("House items loaded: {} of {} tiles", applied, stored.len());
+        let decaying = world.decay_system.add_map_items(&shared_map.read());
+        info!("Items of the map with decay: {}", decaying);
 
-            // Sessao 71: overlay the optional XML exit override on top of the
-            // DB-loaded houses. Mirrors C++ `Houses::loadHousesXML` (called
-            // after `IOMapSerialize::loadHouseInfo`). Tries the standard
-            // datapack location (`<dataPackDirectory>/world/otservbr-house.xml`)
-            // first, then the legacy `data/world/houses.xml` fallback.
-            let candidate_xml_paths = [
-                std::path::PathBuf::from(&config.data_pack_directory)
-                    .join("world")
-                    .join("otservbr-house.xml"),
-                std::path::PathBuf::from(&config.data_pack_directory)
-                    .join("world")
-                    .join("houses.xml"),
-                std::path::PathBuf::from("data").join("world").join("houses.xml"),
-            ];
-            let xml_path = candidate_xml_paths
-                .iter()
-                .find(|p| p.exists())
-                .cloned();
-            match xml_path {
-                Some(path) => match open_tibia_rust::io::xml::load_houses_xml(&path) {
-                    Ok(entries) => {
-                        let total = entries.len();
-                        let with_exit = entries
-                            .iter()
-                            .filter(|e| e.exit_position.is_some())
-                            .count();
-                        let (applied, missing) =
-                            world.house_system.apply_xml_overrides(entries);
-                        info!(
-                            "Houses XML overlay loaded from {}: {} entries ({} with exit), \
-                             {} exit overrides applied, {} XML ids not in DB",
-                            path.display(),
-                            total,
-                            with_exit,
-                            applied,
-                            missing.len()
-                        );
-                        if !missing.is_empty() {
-                            // Cap log length to avoid flooding when XML and DB
-                            // diverge significantly. The first 16 ids cover the
-                            // common "missed migration" case.
-                            let preview: Vec<String> = missing
-                                .iter()
-                                .take(16)
-                                .map(|id| id.to_string())
-                                .collect();
-                            tracing::warn!(
-                                "Houses XML defines {} houseid(s) not present in the \
-                                 runtime HouseSystem; first ids: [{}]",
-                                missing.len(),
-                                preview.join(", ")
-                            );
-                        }
-                        if total > 0 && with_exit == 0 {
-                            info!(
-                                "Houses XML has no `exit_x`/`exit_y`/`exit_z` attrs; \
-                                 all houses fall back to town temple as before."
-                            );
-                        }
-                    }
-                    Err(e) => tracing::warn!(
-                        "Failed to parse houses XML at {}: {}",
+        let map_guard = world.map.read();
+        world.house_system = open_tibia_rust::game::HouseSystem::from_rows(
+            &*map_guard,
+            &all_towns,
+            house_rows,
+            house_list_rows,
+        );
+        drop(map_guard);
+        info!(
+            "House system loaded: {} houses, {} towns",
+            world.house_system.house_count(),
+            world.house_system.town_count()
+        );
+
+        // C++ `Houses::loadHousesXML`: the XML describes the houses and the
+        // database keeps who has them.
+        let candidate_xml_paths = [
+            std::path::PathBuf::from(&config.data_pack_directory)
+                .join("world")
+                .join("otservbr-house.xml"),
+            std::path::PathBuf::from(&config.data_pack_directory)
+                .join("world")
+                .join("houses.xml"),
+            std::path::PathBuf::from("data").join("world").join("houses.xml"),
+        ];
+        let xml_path = candidate_xml_paths
+            .iter()
+            .find(|p| p.exists())
+            .cloned();
+        match xml_path {
+            Some(path) => match open_tibia_rust::io::xml::load_houses_xml(&path) {
+                Ok(entries) => {
+                    let (applied, missing) =
+                        world.house_system.apply_xml_overrides(entries);
+                    info!(
+                        "Houses XML loaded from {}: {} houses, {} ids not in the map",
                         path.display(),
-                        e
-                    ),
-                },
-                None => tracing::warn!(
-                    "No houses XML found in any of: {:?} — exit_pos will fall back to town temple",
-                    candidate_xml_paths
-                        .iter()
-                        .map(|p| p.display().to_string())
-                        .collect::<Vec<_>>()
+                        applied,
+                        missing.len()
+                    );
+                    if !missing.is_empty() {
+                        // Cap log length to avoid flooding when XML and DB
+                        // diverge significantly. The first 16 ids cover the
+                        // common "missed migration" case.
+                        let preview: Vec<String> = missing
+                            .iter()
+                            .take(16)
+                            .map(|id| id.to_string())
+                            .collect();
+                        tracing::warn!(
+                            "Houses XML defines {} houseid(s) not present in the map; first ids: [{}]",
+                            missing.len(),
+                            preview.join(", ")
+                        );
+                    }
+                }
+                Err(e) => tracing::warn!(
+                    "Failed to parse houses XML at {}: {}",
+                    path.display(),
+                    e
                 ),
-            }
+            },
+            None => tracing::warn!(
+                "No houses XML found in any of: {:?} — the houses keep the data of the database",
+                candidate_xml_paths
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+            ),
         }
-        (Err(e), _) => tracing::warn!("Failed to load houses: {}", e),
-        (_, Err(e)) => tracing::warn!("Failed to load house access lists: {}", e),
+    }
+
+    match open_tibia_rust::game::raids::load(&mut world, std::path::Path::new(&config.data_pack_directory)) {
+        Ok(count) => info!("Raids loaded: {}", count),
+        Err(e) => tracing::error!("{e:?}"),
     }
 
     // ── Phase 5: Dry run check ──────────────────────────────────
@@ -1189,6 +997,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
+    open_tibia_rust::game::game_state::open();
     // ── Phase 6: Start game tick loop (GameWorld owned by tick thread) ──
     let (shutdown_tx, shutdown_rx) = tokio::sync::mpsc::channel(1);
     let scheduler_tick = scheduler.clone();
@@ -1209,7 +1018,10 @@ async fn main() -> Result<()> {
 
     // ── Phase 7a: Start status protocol listener (port 7171) ────
     open_tibia_rust::server::protocol::status::init_start_time();
-    let status_addr = format!("{}:{}", config.ip, config.status_port);
+    // Behind a NAT the machine does not have the address the client is told.
+    let only_own = open_tibia_rust::config::get_boolean("bindOnlyGlobalAddress");
+    let bind_ip = if only_own { config.ip.clone() } else { "0.0.0.0".to_string() };
+    let status_addr = format!("{bind_ip}:{}", config.status_port);
     let status_config = config.clone();
     let status_listener = tokio::spawn(async move {
         let listener = match tokio::net::TcpListener::bind(&status_addr).await {
@@ -1244,7 +1056,7 @@ async fn main() -> Result<()> {
     // Login is handled externally by Znote AAC (PHP/HTTP).
     // The OTClient POSTs to login.php which returns session + game server IP:port.
     // We only need the game protocol listener on port 7172.
-    let game_addr = format!("{}:{}", config.ip, config.game_port);
+    let game_addr = format!("{bind_ip}:{}", config.game_port);
 
     let rsa_game = rsa.clone();
     let map_for_listener = shared_map.clone();
@@ -1331,8 +1143,9 @@ async fn main() -> Result<()> {
 
     info!("Server startup complete — accepting connections");
 
-    // ── Wait for shutdown (Ctrl+C) ──────────────────────────────
-    tokio::signal::ctrl_c().await?;
+    // ── Wait for shutdown (Ctrl+C, SIGTERM, or a script) ────────
+    tokio::spawn(open_tibia_rust::game::game_state::listen_to_requests());
+    open_tibia_rust::game::game_state::closed().await;
     info!("Shutdown signal received...");
 
     // Signal game tick loop to stop
@@ -1345,6 +1158,9 @@ async fn main() -> Result<()> {
     game_listener.abort();
     status_listener.abort();
 
+    if config.mysql_db_backup {
+        open_tibia_rust::database::maintenance::backup(&config);
+    }
     info!("Server shutdown complete");
     Ok(())
 }

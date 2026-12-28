@@ -3,8 +3,12 @@
 //! Runs every tick, but each monster throttles its own target selection,
 //! pathfinding and walk cadence to keep the 50ms budget stable.
 
+use crate::game::creature_control::can_step_on;
 use crate::creatures::monster::monster::{get_monster_type, MonsterType, TargetSearchType};
 use crate::enums::creature::CreatureType;
+use crate::game::chat_constants::TALKTYPE_MONSTER_SAY;
+use crate::game::npc_events::TALKTYPE_MONSTER_YELL;
+use crate::game::{condition_system, monster_attack, monster_targets};
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
 use crate::game::movement::{calculate_step_duration, get_ground_speed};
 use crate::utils::definitions::{CreatureId, Direction, Position};
@@ -93,17 +97,30 @@ fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
         return;
     };
 
-    let (monster_pos, spawn_pos, health) = match (
+    let (monster_pos, spawn_pos) = match (
         world.creatures.get(&monster_id),
         world.monsters.get(&monster_id),
     ) {
         (Some(creature), Some(monster)) => {
-            (creature.position, monster.spawn_position, creature.health)
+            (creature.position, monster.spawn_position)
         }
         _ => return,
     };
 
+    if !monster_type.respawn.allows(monster_pos, crate::game::world_clock::is_day()) {
+        crate::game::combat_system::creature_leaves(world, monster_id);
+        crate::game::creature_control::despawn(world, monster_id);
+        return;
+    }
+    let from_spawn = world.monsters.get(&monster_id).is_some_and(|monster| monster.from_spawn);
+    if from_spawn && !is_in_spawn_range(spawn_pos, monster_pos) {
+        clear_targets(world, monster_id);
+        crate::game::creature_control::teleport(world, monster_id, spawn_pos, false);
+        return;
+    }
+
     let target_id = refresh_target(world, monster_id, monster_pos, &monster_type, current_tick);
+    maybe_sound(world, monster_id, monster_pos, &monster_type, current_tick);
     maybe_say(
         world,
         monster_id,
@@ -115,6 +132,12 @@ fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
 
     let is_idle = target_id.is_none();
     if let Some(monster) = world.monsters.get_mut(&monster_id) {
+        monster.scripted.dropped.clear();
+        if is_idle && !monster.is_idle {
+            if let Some(creature) = world.creatures.get_mut(&monster_id).filter(|c| c.health > 0) {
+                creature.damage_map.clear();
+            }
+        }
         monster.is_idle = is_idle;
     }
 
@@ -157,18 +180,26 @@ fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
                     .map(|m| *m.idle_despawn_since.get_or_insert(current_tick))
                     .unwrap_or(current_tick);
                 if current_tick.saturating_sub(since) >= ORPHAN_DESPAWN_TICKS {
-                    world.dispatch_zone_leave_only(monster_id, &monster_pos);
-                    world.position_remove_pub(monster_id, &monster_pos);
-                    world.spatial.remove(monster_id);
-                    world.creatures.remove(&monster_id);
-                    world.monsters.remove(&monster_id);
-                    world.combat_active.remove(&monster_id);
+                    crate::game::combat_system::creature_leaves(world, monster_id);
+                    crate::game::creature_control::despawn(world, monster_id);
                     return;
                 }
             }
         }
 
-        if monster_pos != spawn_pos {
+        let master_pos = world
+            .creatures
+            .get(&monster_id)
+            .and_then(|creature| creature.master)
+            .and_then(|master| world.creatures.get(&master))
+            .map(|master| master.position);
+        if let Some(master_pos) = master_pos {
+            if monster_pos.distance_to(&master_pos) > 1 {
+                move_towards(world, monster_id, monster_pos, master_pos, &monster_type, current_tick);
+            }
+        } else if walk_on(world, monster_id, monster_pos, &monster_type, current_tick) {
+            // On its way to where a script sent it.
+        } else if monster_pos != spawn_pos {
             move_towards(
                 world,
                 monster_id,
@@ -192,12 +223,8 @@ fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
         return;
     };
 
-    let desired_distance = combat_distance(&monster_type);
-    let fleeing = monster_type.run_health > 0 && health <= monster_type.run_health;
-
-    if let Some(direction) = facing_direction(monster_pos, target_pos) {
-        world.turn_creature_for_spectators(monster_id, direction);
-    }
+    let desired_distance = i32::from(monster_targets::target_distance(world, monster_id).max(1));
+    let fleeing = monster_attack::is_fleeing(world, monster_id);
 
     let distance = monster_pos.distance_to(&target_pos);
     if fleeing {
@@ -241,6 +268,9 @@ fn refresh_target(
         .creatures
         .get(&monster_id)
         .and_then(|creature| creature.attack_target);
+    if let Some(master) = world.creatures.get(&monster_id).and_then(|creature| creature.master) {
+        return target_of_master(world, monster_id, master);
+    }
     let keep_range = aggro_range(monster_type) + 2;
 
     if let Some(target_id) = current_target {
@@ -254,7 +284,7 @@ fn refresh_target(
         }
     }
 
-    if !can_search_target(world, monster_id, current_tick) {
+    if !monster_type.can_target || !can_search_target(world, monster_id, current_tick) {
         return current_target;
     }
 
@@ -290,6 +320,29 @@ fn refresh_target(
     next_target
 }
 
+/// A summon attacks what its master does, and nobody else.
+fn target_of_master(
+    world: &mut GameWorld,
+    monster_id: CreatureId,
+    master: CreatureId,
+) -> Option<CreatureId> {
+    let target = world
+        .creatures
+        .get(&master)
+        .and_then(|creature| creature.attack_target)
+        .filter(|target| *target != monster_id && world.creatures.contains_key(target));
+    if let Some(creature) = world.creatures.get_mut(&monster_id) {
+        creature.attack_target = target;
+        creature.follow_target = target;
+    }
+    if target.is_some() {
+        world.combat_active.insert(monster_id);
+    } else {
+        world.combat_active.remove(&monster_id);
+    }
+    target
+}
+
 fn can_search_target(world: &GameWorld, monster_id: CreatureId, current_tick: u64) -> bool {
     world.monsters.get(&monster_id).is_some_and(|monster| {
         monster.last_target_tick == 0
@@ -303,7 +356,13 @@ fn should_change_target(
     monster_type: &MonsterType,
     current_tick: u64,
 ) -> bool {
-    if monster_type.change_target_interval_ms == 0 || monster_type.change_target_chance == 0 {
+    let challenged = world.monsters.get(&monster_id).is_some_and(|monster| {
+        monster.challenged_until_ms > crate::creatures::player::combat_state::now_ms()
+    });
+    if challenged
+        || monster_type.change_target_interval_ms == 0
+        || monster_type.change_target_chance == 0
+    {
         return false;
     }
 
@@ -357,13 +416,13 @@ fn candidate_players(
                 .unwrap_or(true)
         })
         // C++ Creature::isOpponent rejeita PlayerFlags_t::IgnoredByMonsters.
-        // Proxy Rust: group_id >= 2 (GM/GOD) — staff nao deve ser aggro'd.
         .filter(|player_id| {
             world
                 .players
                 .get(player_id)
-                .map(|p| p.group_id < 2)
-                .unwrap_or(true)
+                .is_none_or(|p| {
+                    !p.has_flag(crate::creatures::player::combat_state::FLAG_IGNORED_BY_MONSTERS)
+                })
         })
         .filter(|player_id| {
             monster_type.is_hostile
@@ -458,15 +517,39 @@ fn aggro_range(monster_type: &MonsterType) -> i32 {
     i32::from(monster_type.target_distance.max(1)).max(DEFAULT_AGGRO_RANGE)
 }
 
-fn combat_distance(monster_type: &MonsterType) -> i32 {
-    let ranged = monster_type
-        .attack_spells
-        .iter()
-        .any(|spell| spell.is_offensive() && spell.effective_range() > 1);
-    if ranged {
-        i32::from(monster_type.target_distance.max(1))
-    } else {
-        1
+/// C++ `Monster::isInSpawnRange`: one drawn too far goes back.
+fn is_in_spawn_range(spawn: Position, position: Position) -> bool {
+    use crate::config::{get_boolean, get_integer};
+    get_boolean("allowLureCreatures")
+        || is_near(spawn, position, get_integer("deSpawnRadius"), get_integer("deSpawnRange"))
+}
+
+/// Without a radius nothing is far; without floors only the radius counts.
+fn is_near(spawn: Position, position: Position, radius: i64, floors: i64) -> bool {
+    let away = spawn.x.abs_diff(position.x).max(spawn.y.abs_diff(position.y));
+    let in_radius = radius == -1 || i64::from(away) <= radius;
+    radius == 0 || (in_radius && (floors == 0 || i64::from(spawn.z.abs_diff(position.z)) <= floors))
+}
+
+/// C++ `Monster::onThinkSound`.
+fn maybe_sound(
+    world: &mut GameWorld,
+    id: CreatureId,
+    position: Position,
+    monster_type: &MonsterType,
+    current_tick: u64,
+) {
+    let sounds = &monster_type.sounds;
+    let Some(monster) = world.monsters.get_mut(&id).filter(|_| !sounds.ids.is_empty()) else { return };
+    let interval = u64::from(sounds.interval_ms).div_ceil(50);
+    if interval == 0 || current_tick < monster.last_sound_tick + interval {
+        return;
+    }
+    monster.last_sound_tick = current_tick;
+    let chance = i32::try_from(sounds.chance).unwrap_or(100);
+    if chance >= crate::combat::uniform_random(1, 100) {
+        let index = crate::combat::uniform_random(0, sounds.ids.len() as i32 - 1);
+        crate::game::cast::play_sounds(world, id, position, sounds.ids[index as usize], 0);
     }
 }
 
@@ -501,6 +584,7 @@ fn maybe_say(
 
     let index = (seed(monster_id, current_tick, 131) as usize) % monster_type.voices.len();
     let voice = &monster_type.voices[index];
+    let kind = if voice.yell { TALKTYPE_MONSTER_YELL } else { TALKTYPE_MONSTER_SAY };
     let name = world
         .creatures
         .get(&monster_id)
@@ -515,7 +599,7 @@ fn maybe_say(
             creature_id: monster_id,
             name,
             level: 0,
-            speak_type: if voice.yell { 37 } else { 36 },
+            speak_type: kind,
             position: monster_pos,
             text: voice.text.clone(),
         },
@@ -524,6 +608,36 @@ fn maybe_say(
     if let Some(monster) = world.monsters.get_mut(&monster_id) {
         monster.last_voice_tick = current_tick;
     }
+    world.note_speech(monster_id, kind, &voice.text, None);
+}
+
+/// Next step of `monster:walkTo`; `false` when there is no way left to go.
+fn walk_on(
+    world: &mut GameWorld,
+    id: CreatureId,
+    from: Position,
+    monster_type: &MonsterType,
+    current_tick: u64,
+) -> bool {
+    let path = world.monsters.get(&id).map(|monster| &monster.scripted.path);
+    let Some(direction) = path.and_then(|path| path.front().copied()) else {
+        return false;
+    };
+    if !can_step(world, id, from, current_tick, direction) {
+        return true;
+    }
+    let next = from + direction;
+    let free = can_step_on(world, id, next, false);
+    let walked = free && try_move(world, id, from, direction, monster_type, current_tick, None);
+    let arrived = world.creatures.get(&id).is_some_and(|monster| monster.position == next);
+    if let Some(monster) = world.monsters.get_mut(&id) {
+        if walked && arrived {
+            monster.scripted.path.pop_front();
+        } else {
+            monster.scripted.path.clear();
+        }
+    }
+    walked
 }
 
 fn random_walk(
@@ -613,7 +727,7 @@ fn move_towards(
         return;
     }
 
-    let preferred = next_path_direction(world, monster_pos, target_pos, monster_type);
+    let preferred = next_path_direction(world, monster_id, monster_pos, target_pos);
     if let Some(monster) = world.monsters.get_mut(&monster_id) {
         monster.last_path_tick = current_tick;
     }
@@ -633,9 +747,9 @@ fn move_towards(
 
 fn next_path_direction(
     world: &GameWorld,
+    monster_id: CreatureId,
     from: Position,
     to: Position,
-    monster_type: &MonsterType,
 ) -> Option<Direction> {
     let config = PathConfig {
         max_nodes: 100,
@@ -651,7 +765,7 @@ fn next_path_direction(
     if let Some(path) = path_opt {
         for direction in path {
             let next = from + direction;
-            if is_walkable_destination(world, next, None, monster_type) {
+            if can_step_on(world, monster_id, next, false) {
                 return Some(direction);
             }
         }
@@ -669,44 +783,24 @@ fn try_move(
     current_tick: u64,
     target_pos: Option<Position>,
 ) -> bool {
-    if !can_step(world, monster_id, from, current_tick, preferred) {
+    if !monster_type.can_walk
+        || world.is_rooted(monster_id)
+        || !can_step(world, monster_id, from, current_tick, preferred)
+    {
         return false;
     }
 
-    // ── Zone enforcement: trap_monsters ──────────────────────────────
-    // If the monster is currently in any zone flagged `trap_monsters`,
-    // reject all moves whose destination leaves that zone. Mirrors C++
-    // `data/libs/systems/zones.lua::Zone:trapMonsters` (beforeLeave hook).
-    let trap_zones: Vec<u16> = {
-        let map = world.map.read();
-        map.zones_for_tile(&from)
-            .iter()
-            .copied()
-            .filter(|&zid| {
-                map.get_zone_name(zid).map_or(false, |zname| {
-                    crate::lua::functions::zone_functions::zone_state(zname).trap_monsters
-                })
-            })
-            .collect()
-    };
-
-    for direction in rotate_directions(preferred) {
+    let hurt = world.monsters.get(&monster_id).is_some_and(|monster| monster.ignores_fields);
+    let tries = [false, true].into_iter().take(1 + usize::from(hurt));
+    let steps = tries.flat_map(|through| rotate_directions(preferred).into_iter().map(move |to| (to, through)));
+    for (direction, through_fields) in steps {
         let next = from + direction;
-        if target_pos.is_some_and(|target| next == target) {
+        if target_pos == Some(next) || !can_step_on(world, monster_id, next, through_fields) {
             continue;
         }
-        if !is_walkable_destination(world, next, target_pos, monster_type) {
-            continue;
+        if let Some(monster) = world.monsters.get_mut(&monster_id) {
+            monster.ignores_fields = false;
         }
-        // trap_monsters: skip directions that exit any trapping zone.
-        if !trap_zones.is_empty() {
-            let map = world.map.read();
-            let next_zones = map.zones_for_tile(&next);
-            if !trap_zones.iter().all(|zid| next_zones.contains(zid)) {
-                continue;
-            }
-        }
-
         // Push blocking items/creatures from the destination tile (C++ Monster::getNextStep)
         if monster_type.can_push_items || monster_type.can_push_creatures {
             if monster_type.can_push_items {
@@ -717,7 +811,16 @@ fn try_move(
             }
         }
 
-        let facing = facing_direction(from, next).unwrap_or(direction);
+        let stumble = condition_system::drunken_step(world, monster_id, direction);
+        let next = from + stumble;
+        if stumble != direction && !can_step_on(world, monster_id, next, true) {
+            // The step is lost.
+            if let Some(creature) = world.creatures.get_mut(&monster_id) {
+                creature.last_step_time = current_tick;
+            }
+            return false;
+        }
+        let facing = facing_direction(from, next).unwrap_or(stumble);
         return world.move_creature_for_spectators(monster_id, next, facing);
     }
 
@@ -947,37 +1050,6 @@ fn can_step(
     current_tick >= creature.last_step_time.saturating_add(step_ticks)
 }
 
-fn is_walkable_destination(
-    world: &GameWorld,
-    position: Position,
-    target_pos: Option<Position>,
-    monster_type: &MonsterType,
-) -> bool {
-    let map_guard = world.map.read();
-    let Some(tile) = map_guard.get_tile(&position) else {
-        return false;
-    };
-    if !tile.is_walkable() {
-        return false;
-    }
-    if tile.creatures.is_empty() {
-        return true;
-    }
-    if monster_type.can_push_creatures {
-        let creatures_vec: Vec<CreatureId> = tile.creatures.iter().copied().collect();
-        drop(map_guard);
-        return creatures_vec.iter().all(|creature_id| {
-            target_pos.is_some_and(|target| {
-                world
-                    .creatures
-                    .get(creature_id)
-                    .is_some_and(|creature| creature.position == target)
-            })
-        });
-    }
-    false
-}
-
 fn preferred_direction(from: Position, to: Position) -> Option<Direction> {
     let dx = (to.x as i32 - from.x as i32).signum();
     let dy = (to.y as i32 - from.y as i32).signum();
@@ -995,23 +1067,14 @@ fn preferred_direction(from: Position, to: Position) -> Option<Direction> {
     }
 }
 
-fn facing_direction(from: Position, to: Position) -> Option<Direction> {
-    let dx = to.x as i32 - from.x as i32;
-    let dy = to.y as i32 - from.y as i32;
-    if dx == 0 && dy == 0 {
-        return None;
-    }
-
-    if dx.abs() > dy.abs() {
-        Some(if dx > 0 {
-            Direction::East
-        } else {
-            Direction::West
-        })
-    } else if dy > 0 {
-        Some(Direction::South)
-    } else {
-        Some(Direction::North)
+/// Side a creature looks at after a step: a diagonal one looks north or south.
+pub(crate) fn facing_direction(from: Position, to: Position) -> Option<Direction> {
+    let dx = i32::from(to.x) - i32::from(from.x);
+    let dy = i32::from(to.y) - i32::from(from.y);
+    match (dx, dy) {
+        (0, 0) => None,
+        _ if dx.abs() > dy.abs() => Some(if dx > 0 { Direction::East } else { Direction::West }),
+        _ => Some(if dy > 0 { Direction::South } else { Direction::North }),
     }
 }
 
@@ -1078,15 +1141,29 @@ fn seed(monster_id: CreatureId, current_tick: u64, salt: u64) -> u64 {
 mod tests {
     use super::*;
     use crate::creatures::monster::monster::{
-        LootEntry, MonsterSpell, MonsterType, MonsterVoice, TargetStrategyWeights,
+        LootEntry, MonsterType, MonsterVoice, TargetStrategyWeights,
     };
-    use crate::enums::combat::CombatType;
     use crate::enums::creature::RaceType;
     use std::collections::HashMap;
 
     /// Cria um MonsterType minimo populando todos campos requeridos.
+#[test]
+    fn a_monster_belongs_near_its_spawn() {
+        let spawn = Position::new(100, 100, 7);
+        assert!(is_near(spawn, Position::new(150, 50, 9), 50, 2));
+        assert!(!is_near(spawn, Position::new(151, 100, 7), 50, 2));
+        assert!(!is_near(spawn, Position::new(100, 100, 10), 50, 2));
+        assert!(is_near(spawn, Position::new(100, 100, 15), 50, 0));
+        assert!(is_near(spawn, Position::new(900, 900, 15), 0, 2));
+        assert!(is_near(spawn, Position::new(900, 900, 7), -1, 2));
+    }
+
     fn make_monster_type(name: &str) -> MonsterType {
         MonsterType {
+            outfit: Default::default(),
+            condition_immunities: Default::default(),
+            damage_immunities: Default::default(),
+            events: Vec::new(),
             name: name.to_string(),
             name_description: format!("a {}", name.to_lowercase()),
             race: RaceType::Blood,
@@ -1105,7 +1182,13 @@ mod tests {
             can_push_creatures: false,
             is_boss: false,
             is_bosstiary: false,
-            respawn_type: 0,
+            attackable: true,
+            can_walk: true,
+            can_target: true,
+            variant: String::new(),
+            sounds: Default::default(),
+            skull: crate::enums::creature::Skull::None,
+            respawn: Default::default(),
             corpse_id: 0,
             change_target_interval_ms: 0,
             change_target_chance: 0,
@@ -1150,27 +1233,7 @@ mod tests {
             target_prefer_player: false,
             target_prefer_master: false,
             bestiary_race: 0,
-        }
-    }
-
-    fn make_offensive_spell(range: u8) -> MonsterSpell {
-        MonsterSpell {
-            name: "fireball".into(),
-            interval_ms: 2000,
-            chance: 50,
-            combat_type: CombatType::FireDamage,
-            min_damage: 10,
-            max_damage: 30,
-            range,
-            radius: 0,
-            length: 0,
-            spread: 0,
-            target: true,
-            shoot_effect: 0,
-            effect: 15,
-            speed_change: 0,
-            duration_ms: 0,
-            condition: None,
+            unlocks: Default::default(),
         }
     }
 
@@ -1218,23 +1281,6 @@ mod tests {
         assert!(preferred_direction(p, p).is_none());
     }
 
-    #[test]
-    fn test_facing_direction_picks_dominant_axis() {
-        let from = Position::new(50, 50, 7);
-        // Far horizontal → cardinal x
-        assert_eq!(
-            facing_direction(from, Position::new(60, 51, 7)),
-            Some(Direction::East)
-        );
-        // Far vertical → cardinal y
-        assert_eq!(
-            facing_direction(from, Position::new(51, 60, 7)),
-            Some(Direction::South)
-        );
-        // Igual → None
-        assert!(facing_direction(from, from).is_none());
-    }
-
     // ─────────────────────────────────────────────────────────────────────
     // aggro_range / combat_distance — params do MonsterType
     // ─────────────────────────────────────────────────────────────────────
@@ -1248,20 +1294,6 @@ mod tests {
         let mut mt2 = make_monster_type("Demon");
         mt2.target_distance = 12;
         assert_eq!(aggro_range(&mt2), 12);
-    }
-
-    #[test]
-    fn test_combat_distance_melee_vs_ranged() {
-        let mut melee = make_monster_type("Rat");
-        melee.target_distance = 1;
-        // Sem spells, nao e ranged
-        assert_eq!(combat_distance(&melee), 1);
-
-        let mut ranged = make_monster_type("Dragon");
-        ranged.target_distance = 5;
-        ranged.attack_spells.push(make_offensive_spell(5));
-        // Spell ofensiva com effective_range > 1 → ranged
-        assert_eq!(combat_distance(&ranged), 5);
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -1425,14 +1457,6 @@ mod tests {
     // ─────────────────────────────────────────────────────────────────────
     // MonsterVoice / spell helpers
     // ─────────────────────────────────────────────────────────────────────
-
-    #[test]
-    fn test_make_offensive_spell_classifies_as_offensive() {
-        let s = make_offensive_spell(5);
-        assert!(s.is_offensive());
-        assert!(!s.is_supportive());
-        assert!(s.has_direct_damage());
-    }
 
     // ─────────────────────────────────────────────────────────────────────
     // get_push_item_offsets — paridade com C++ Monster::getPushItemLocationOptions

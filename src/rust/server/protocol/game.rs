@@ -13,7 +13,7 @@
 use crate::crypto::rsa_cipher::{RsaManager, RSA_BLOCK_SIZE};
 use crate::crypto::xtea::XteaKey;
 use crate::database::connection::DB_POOL;
-use crate::database::queries;
+use crate::database::{bans, queries};
 use crate::network::message::NetworkMessage;
 use crate::network::output::OutputMessage;
 use crate::server::connection::Connection;
@@ -175,7 +175,8 @@ async fn handle_game_login_inner(
         &buf[..end]
     );
 
-    finalize_login(parse_login_payload(&mut msg, conn, rsa, &challenge)?).await
+    let login = parse_login_payload(&mut msg, conn, rsa, &challenge)?;
+    finalize_login(login, conn.ipv4()).await
 }
 
 /// Parse the login payload (works for both old and new protocol formats).
@@ -322,22 +323,37 @@ fn parse_session_key(session_key: &str) -> (String, String) {
     }
 }
 
-async fn finalize_login(login: PendingGameLogin) -> Result<GameLoginResult> {
+async fn finalize_login(login: PendingGameLogin, ip: u32) -> Result<GameLoginResult> {
     let pool = DB_POOL
         .get()
         .context("database pool not initialized for game login")?;
 
-    let (account_id, player_id) = queries::authenticate_session(
-        pool,
-        &login.account_descriptor,
-        &login.password,
-        &login.character_name,
-    )
-    .await?
-    .ok_or_else(|| refused("Your email or password is not correct."))?;
+    if let Some(ban) = bans::of_ip(pool, ip).await? {
+        return Err(refused(ban.message("IP")));
+    }
 
-    if queries::is_account_banned(pool, account_id as i32).await? {
-        return Err(refused("Your account has been banned."));
+    let (found, wrong) = if crate::config::get_string("authType") == "session" {
+        let found = queries::authenticate_by_session(pool, &login.session_key, &login.character_name).await?;
+        (found, "Your session has expired. Please log in again.")
+    } else {
+        let found = queries::authenticate_session(
+            pool,
+            &login.account_descriptor,
+            &login.password,
+            &login.character_name,
+        )
+        .await?;
+        (found, "Your email or password is not correct.")
+    };
+    let (account_id, player_id) = found.ok_or_else(|| refused(wrong))?;
+
+    if bans::is_name_locked(pool, player_id).await? {
+        return Err(refused("Your character has been namelocked."));
+    }
+    if let Some(ban) = bans::of_account(pool, account_id).await? {
+        if !bans::is_exempt(pool, player_id).await? {
+            return Err(refused(ban.message("account")));
+        }
     }
 
     if crate::config::get_boolean("togglePlayerLock") {

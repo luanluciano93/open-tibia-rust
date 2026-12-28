@@ -2,11 +2,14 @@
 //!
 //! So rodam com `OTR_TEST_DATABASES`, uma lista de servidores separados por espaco
 //! (`mysql://root:senha@127.0.0.1:3306`). Cada teste cria e apaga os proprios bancos
-//! (`otr_test_*`), e nao toca em nenhum outro.
+//! (`otr_test_*`, ou o prefixo de `OTR_TEST_PREFIX`), e nao toca em nenhum outro.
 
+use crate::database::highscores::{HighscoreQuery, Place};
+use crate::game::highscores::CATEGORIES;
+use crate::game::coins::Coins;
 use super::appearance::PlayerAppearance;
 use super::socials::{self, Change};
-use super::{migrations, queries, worlds};
+use super::{guilds, migrations, queries, worlds};
 use crate::config::ServerConfig;
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
 use sqlx::{Connection, Executor, MySqlConnection, MySqlPool, Row};
@@ -75,7 +78,8 @@ struct TestDatabase {
 
 impl TestDatabase {
     async fn create(server: &MySqlConnectOptions, name: &str, dump: &str) -> Self {
-        let name = format!("otr_test_{name}");
+        let prefix = std::env::var("OTR_TEST_PREFIX").unwrap_or_else(|_| "otr_test".into());
+        let name = format!("{prefix}_{name}");
         let mut admin = MySqlConnection::connect_with(server).await.unwrap();
         for sql in [
             format!("DROP DATABASE IF EXISTS `{name}`"),
@@ -444,11 +448,18 @@ fn queries_work_on_the_migrated_database_and_see_only_their_world() {
         assert_eq!((history[0].price, history[0].state), (7, 3));
         queries::create_market_offer_full(pool, 100, false, 3035, 2, 10, 0, true).await.unwrap();
         assert_eq!(queries::get_player_offer_count(pool, 100).await.unwrap(), 2);
+        db.run(
+            "INSERT INTO market_history (player_id, sale, itemtype, amount, price, expires_at, inserted, state) VALUES
+             (100, 0, 3043, 1, 7, 1, 1, 3), (100, 0, 3043, 1, 10, 1, 1, 3), (100, 0, 3043, 1, 999, 1, 1, 2);",
+        )
+        .await;
+        let prices = queries::load_market_prices(pool).await.unwrap();
+        assert_eq!((prices[&(3043, 0)], prices[&(3035, 0)], prices.len()), (8, 10, 2));
         let counts = queries::count_market_offers(pool, 100, 3031, 2, true).await.unwrap();
         assert_eq!((counts.own, counts.own_side, counts.item_side), (2, 1, 1));
         assert_eq!(queries::load_player_account(pool, 100).await.unwrap(), Some(10));
         let counter = queries::market_offer_counter(8);
-        let timestamp = (1_700_000_000 + queries::MARKET_OFFER_DURATION) as u32;
+        let timestamp = (1_700_000_000 + queries::market_offer_duration()) as u32;
         let found = queries::get_market_offer_by_counter(pool, timestamp, counter).await.unwrap();
         let offer = found.unwrap();
         assert_eq!(offer.id, 8);
@@ -461,6 +472,51 @@ fn queries_work_on_the_migrated_database_and_see_only_their_world() {
         assert_eq!(db.rows("balance", "players WHERE id = 100").await, [(before + 7).to_string()]);
         assert_eq!(db.rows("amount", "market_offers WHERE id = 8").await, ["39000"]);
         assert_eq!(db.rows("player_id", "market_history WHERE amount = 1000 ORDER BY sale").await, ["101", "100"]);
+
+        // Pedidos do site: 101 compra da oferta de 100
+        db.run(
+            "UPDATE players SET balance = 5000 WHERE id = 101;
+             INSERT INTO market_web_orders (id, offer_id, buyer_id, buyer_account_id, seller_id, seller_account_id,
+                                            itemtype, amount, price, tier, currency_type, world_id, created_at) VALUES
+             (1, 8, 101, 10, 100, 10, 3031, 10, 3000, 2, 'gold', 1, 1),
+             (2, 8, 101, 10, 100, 10, 3031, 10, 3000, 2, 'gold', 1, 1),
+             (3, 8, 101, 11, 100, 10, 3031, 10, 4, 2, 'tibia_coin', 1, 1),
+             (4, 8, 101, 10, 100, 10, 3031, 10, 3000, 1, 'gold', 1, 1),
+             (5, 99, 101, 10, 100, 10, 3031, 10, 3000, 2, 'gold', 1, 1),
+             (6, 8, 101, 10, 100, 10, 3031, 10, 3000, 2, 'beans', 1, 1),
+             (7, 8, 101, 10, 100, 10, 3031, 10, 3000, 2, 'gold', 2, 1);
+             UPDATE accounts SET coins = 0, coins_transferable = 6;",
+        )
+        .await;
+        let orders = queries::load_web_orders(pool).await.unwrap();
+        assert_eq!(orders.iter().map(|order| order.id).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
+        let mut outcomes = Vec::new();
+        for order in &orders {
+            outcomes.push(queries::settle_web_order(pool, order, true, None, false, &[]).await.unwrap());
+        }
+        let failed = |reason: &str| queries::WebOrderOutcome::Failed(reason.into());
+        let expected = [
+            queries::WebOrderOutcome::Completed,
+            failed("Buyer has insufficient balance/coins"),
+            queries::WebOrderOutcome::Completed,
+            failed("Market offer quantity, item or tier mismatch"),
+            failed("Market offer no longer available on market"),
+            failed("Unsupported currency type: beans"),
+        ];
+        assert_eq!(outcomes, expected);
+        let again = queries::settle_web_order(pool, &orders[0], true, None, false, &[]).await.unwrap();
+        assert_eq!(again, queries::WebOrderOutcome::Taken);
+        assert_eq!(db.rows("balance", "players WHERE id = 101").await, ["2000"]);
+        assert_eq!(db.rows("balance", "players WHERE id = 100").await, [(before + 3007).to_string()]);
+        assert_eq!(db.rows("coins_transferable", "accounts WHERE id = 11").await, ["2"]);
+        assert_eq!(db.rows("coins", "accounts WHERE id = 10").await, ["4"]);
+        assert_eq!(db.rows("amount", "market_offers WHERE id = 8").await, ["38980"]);
+        assert_eq!(db.rows("status", "market_web_orders WHERE id = 2").await, ["FAILED"]);
+        db.run(
+            "UPDATE players SET balance = balance - 3000 WHERE id = 100;
+             UPDATE market_offers SET amount = 39000 WHERE id = 8;",
+        )
+        .await;
 
         // Cancelar com a quantidade antiga nao vale; com a atual devolve tudo ao inbox.
         let item = |count| crate::database::models::PlayerItemRow {
@@ -482,8 +538,43 @@ fn queries_work_on_the_migrated_database_and_see_only_their_world() {
         assert_eq!(queries::load_house_lists(pool).await.unwrap()[0].list, "Ana");
         queries::replace_all_tile_store_rows(pool, &[(5, vec![9])]).await.unwrap();
         assert_eq!(queries::load_all_tile_store_rows(pool).await.unwrap(), [(5, vec![9])]);
-        queries::clear_house_owner(pool, 5).await.unwrap();
+        assert_eq!((houses[0].owner_name.as_deref(), houses[0].owner_account), (Some("Ana"), Some(10)));
+        let house = |id, owner_guid, bidder_name: &str| crate::game::house_system::House {
+            id,
+            owner_guid,
+            bidder_name: bidder_name.into(),
+            highest_bid: 9_000_000_000,
+            new_owner: -1,
+            ..Default::default()
+        };
+        let (sold, unknown) = (house(5, 0, "Bia"), house(77, 0, ""));
+        queries::save_houses(pool, &[&sold, &unknown]).await.unwrap();
+        queries::delete_house_lists(pool, 5).await.unwrap();
+        assert!(queries::load_house_lists(pool).await.unwrap().iter().all(|row| row.house_id != 5));
         assert_eq!(db.rows("owner", "houses WHERE id = 5 ORDER BY world_id").await, ["0", "200"]);
+        assert_eq!(db.rows("bidder_name", "houses WHERE id = 5 AND world_id = 1").await, ["Bia"]);
+        assert_eq!(db.rows("highest_bid", "houses WHERE id = 77").await, ["9000000000"]);
+        let ana = queries::load_house_candidate(pool, 100).await.unwrap().unwrap();
+        assert_eq!((ana.name.as_str(), ana.account_id), ("Ana", 10));
+        assert!(queries::load_house_candidate(pool, 9999).await.unwrap().is_none());
+        assert!(queries::debit_bank_balance(pool, 100, 7).await.unwrap());
+        assert!(!queries::debit_bank_balance(pool, 100, u64::from(u32::MAX) * 100_000).await.unwrap());
+        assert_eq!(db.rows("balance", "players WHERE id = 100").await, [before.to_string()]);
+        queries::append_inbox_items(pool, 100, &items).await.unwrap();
+        assert_eq!(db.rows("sid", "player_inboxitems WHERE player_id = 100").await.len(), had + 4);
+
+        // Forja
+        let known = queries::load_forge_history(pool, 100).await.unwrap();
+        let record = crate::creatures::player::forge::ForgeRecord {
+            action: crate::enums::item::ForgeAction::Transfer,
+            description: "feito".into(),
+            created_at: 1_700_000_500,
+            success: true,
+            bonus: 0,
+        };
+        queries::insert_forge_history(pool, 100, &record).await.unwrap();
+        let history = queries::load_forge_history(pool, 100).await.unwrap();
+        assert_eq!((history.len(), history.last()), (known.len() + 1, Some(&record)));
 
         // Guildas e VIP
         assert_eq!(queries::load_guilds(pool).await.unwrap()[0].bank_balance, 9_000_000_000);
@@ -491,6 +582,17 @@ fn queries_work_on_the_migrated_database_and_see_only_their_world() {
         queries::add_vip(pool, 10, 100).await.unwrap();
         queries::remove_vip(pool, 10, 101).await.unwrap();
         assert_eq!(queries::load_account_viplist(pool, 10).await.unwrap(), [(100, "Ana".to_string())]);
+
+        // Moedas da conta: tudo ou nada, com o extrato
+        db.run("UPDATE accounts SET coins = 10, coins_transferable = 5 WHERE id = 10; DELETE FROM coins_transactions;").await;
+        let paid = queries::change_coins(pool, 10, "REMOVE Coins", |coins| coins.without_any(12)).await.unwrap();
+        assert_eq!(paid, Some(Coins { normal: 3, transferable: 0 }));
+        assert_eq!(queries::change_coins(pool, 10, "", |coins| coins.without_any(4)).await.unwrap(), None);
+        assert_eq!(queries::load_coins(pool, 10).await.unwrap(), Coins { normal: 3, transferable: 0 });
+        assert_eq!(
+            db.rows("type, coin_type, amount, description", "coins_transactions ORDER BY coin_type").await,
+            ["2|1|7|REMOVE Coins", "2|3|5|REMOVE Coins"]
+        );
 
         // Bloqueio do site
         assert_eq!(queries::active_player_lock(pool, 100, 60).await.unwrap(), None);
@@ -515,11 +617,93 @@ fn queries_work_on_the_migrated_database_and_see_only_their_world() {
             },
             PlayerAppearance::default(),
         ] {
-            queries::save_player_all(pool, &player, &[], &[], &[], &[], &[], &[], &[], &[], &appearance)
+            let mut tx = pool.begin().await.unwrap();
+            queries::save_player_all(&mut tx, &player, &[], &[], &[], &[], &[], &[], &[], &[], &[], &appearance)
                 .await
                 .unwrap();
+            tx.commit().await.unwrap();
             assert_eq!(queries::load_player_appearance(pool, 100).await.unwrap(), appearance);
         }
+        db.drop().await;
+    });
+}
+
+/// The same save for the logout, the periodic one and `player:save()`.
+#[test]
+fn an_online_character_is_saved_whole() {
+    use crate::creatures::creature::Creature;
+    use crate::creatures::player::player::Player;
+    use crate::enums::creature::CreatureType;
+    use crate::game::condition_blob;
+    use crate::items::item_type::{use_item_types, ItemType};
+    use crate::server::protocol::character_load;
+    use crate::game::condition_system::{Condition, ConditionType};
+    use crate::game::player_save::PlayerSave;
+    use crate::items::item::Item;
+    use crate::utils::definitions::Position;
+
+    on_each_server(|server| async move {
+        let db = TestDatabase::create(&server, "whole", SCHEMA).await;
+        let pool = &db.pool;
+        db.run("INSERT INTO accounts (id, name, email, password, type) VALUES (10, 'ana', 'ana@exemplo', 'x', 1);
+                INSERT INTO players (id, name, account_id, conditions, looktype, lastlogin, lastip) VALUES (100, 'Ana', 10, '', 136, 7, 8);")
+            .await;
+        let mut reward = ItemType::new(19202);
+        (reward.flags.container, reward.max_items) = (true, 32);
+        use_item_types([reward, ItemType::new(2853), ItemType::new(3264)]);
+        let mut creature = Creature::new(0x1000_0001, "Ana".into(), CreatureType::Player);
+        let mut player = Player::new(0x1000_0001, 10);
+        player.id = 100;
+        player.save = 1;
+        player.stash_items.insert(3031, 7);
+        player.set_storage(50, 9);
+        player.inventory[3] = Some(Item::from_type(2853, 1));
+        creature.position = Position::new(100, 101, 7);
+        creature.outfit.look_type = 0;
+        (creature.health, creature.health_max) = (30, 200);
+        creature.conditions = vec![Condition::new(ConditionType::Haste, 400)];
+        let temple = Position::new(1, 2, 3);
+
+        let before = PlayerSave::of(&mut player, &creature, temple);
+        player.dead = true;
+        player.inventory[3] = None;
+        PlayerSave::of(&mut player, &creature, temple).write(pool).await.unwrap();
+        let columns = "posx, posy, posz, health, looktype, lastlogin, lastip";
+        assert_eq!(db.rows(columns, "players WHERE id = 100").await, ["1|2|3|200|136|7|8"]);
+        // An older save that arrives late changes nothing.
+        before.write(pool).await.unwrap();
+        assert_eq!(db.rows(columns, "players WHERE id = 100").await, ["1|2|3|200|136|7|8"]);
+        assert!(queries::load_player_items(pool, 100).await.unwrap().is_empty());
+
+        player.dead = false;
+        player.inventory[3] = Some(Item::from_type(2853, 1));
+        let fight = crate::creatures::player::combat_state::now_ms();
+        for (id, swords) in [(fight, 2), (fight - 1, 0), (fight - 2, 1)] {
+            player.add_reward(id);
+            let reward = player.reward_mut(id).unwrap().container.as_mut().unwrap();
+            reward.items = (0..swords).map(|_| Item::from_type(3264, 1)).collect();
+        }
+        (player.session_started_at, player.last_ip) = (70, 80);
+        PlayerSave::of(&mut player, &creature, temple).write(pool).await.unwrap();
+        assert_eq!(db.rows(columns, "players WHERE id = 100").await, ["100|101|7|30|136|70|80"]);
+        assert_eq!(db.rows("pid, itemtype", "player_items").await, ["3|2853"]);
+        let row = queries::load_player(pool, &creature.name).await.unwrap().unwrap();
+        let loaded = character_load::load(Some(pool), 1, &creature.name, Some(&row)).await.unwrap().player;
+        let counts = |player: &Player| -> Vec<(i64, usize)> {
+            let count = |item: &Item| item.container.as_ref().unwrap().items.len();
+            player.rewards.iter().map(|item| (crate::game::rewards::id_of(item), count(item))).collect()
+        };
+        assert_eq!(counts(&loaded).into_iter().collect::<BTreeMap<_, _>>(), BTreeMap::from([(fight, 2), (fight - 2, 1)]));
+        assert_eq!(db.rows("`key`, value", "player_storage").await, ["50|9"]);
+        assert_eq!(db.rows("item_id, item_count", "player_stash").await, ["3031|7"]);
+        let blob = queries::load_player_conditions(pool, 100).await.unwrap();
+        assert_eq!(condition_blob::deserialize(&blob).len(), 1);
+
+        // Sample characters stay as they are.
+        player.save = 0;
+        player.stash_items.clear();
+        PlayerSave::of(&mut player, &creature, temple).write(pool).await.unwrap();
+        assert_eq!(db.rows("item_id, item_count", "player_stash").await, ["3031|7"]);
         db.drop().await;
     });
 }
@@ -552,6 +736,157 @@ fn the_world_row_follows_the_config_until_someone_edits_it() {
         db.run("DELETE FROM worlds;").await;
         worlds::ensure_current_world(&db.pool, &config).await.unwrap();
         assert_eq!(db.rows("id, name", "worlds").await, ["1|Outro Nome"]);
+        db.drop().await;
+    });
+}
+
+#[test]
+fn highscores_rank_and_page() {
+    on_each_server(|server| async move {
+        let db = TestDatabase::create(&server, "highscores", SCHEMA).await;
+        db.run("DELETE FROM players; UPDATE worlds SET name = 'Um';
+                INSERT INTO worlds SELECT 2, 'Dois', type, motd, location, ip, port, port_status, creation FROM worlds;
+                INSERT INTO accounts (id, name, email, password, type) VALUES (10, 'ana', 'ana@exemplo', 'x', 1);
+                INSERT INTO players (id, name, account_id, conditions, world_id, vocation, experience, group_id) VALUES
+                (101, 'A', 10, '', 1, 4, 500, 1), (102, 'B', 10, '', 1, 8, 500, 1), (103, 'C', 10, '', 1, 1, 400, 1),
+                (104, 'D', 10, '', 2, 4, 900, 1), (105, 'Staff', 10, '', 1, 4, 999, 4), (106, 'F', 10, '', 1, 4, 300, 1);
+                INSERT INTO player_bounty_tasks (player_id, bounty_points) VALUES (103, 7);
+                INSERT INTO player_weekly_tasks (player_id, completed_kill_tasks, completed_delivery_tasks) VALUES (106, 3, 2);").await;
+        let query = |category, vocations: &[u16], world: &str, place, per_page| HighscoreQuery {
+            category,
+            vocations: vocations.to_vec(),
+            world: world.into(),
+            place,
+            per_page,
+        };
+        let show = |query: HighscoreQuery| {
+            let pool = db.pool.clone();
+            async move {
+                let found = query.run(&pool).await.unwrap()?;
+                let lines: Vec<_> =
+                    found.entries.iter().map(|entry| format!("{} {} {}", entry.rank, entry.name, entry.points)).collect();
+                Some((found.page, found.pages, lines.join(", ")))
+            }
+        };
+        let page = |page, pages, lines: &str| Some((page, pages, lines.to_string()));
+        assert_eq!(show(query(0, &[], "Um", Place::Page(1), 3)).await, page(1, 2, "1 A 500, 1 B 500, 2 C 400"));
+        assert_eq!(show(query(0, &[], "Um", Place::Of(106), 3)).await, page(2, 2, "3 F 300"));
+        assert_eq!(show(query(0, &[4, 8], "", Place::Page(1), 5)).await, page(1, 1, "1 D 900, 2 A 500, 2 B 500, 3 F 300"));
+        assert_eq!(show(query(0, &[], "Um", Place::Page(9), 5)).await, None);
+        assert_eq!(show(query(15, &[1], "", Place::Page(1), 5)).await, page(1, 1, "1 C 7"));
+        assert_eq!(show(query(16, &[4], "Um", Place::Page(1), 5)).await, page(1, 1, "1 F 5, 2 A 0"));
+        for (category, _) in CATEGORIES {
+            assert!(show(query(category, &[], "", Place::Page(1), 5)).await.is_some(), "{category}");
+        }
+        db.drop().await;
+    });
+}
+
+#[test]
+fn guilds_are_managed_from_the_game() {
+    on_each_server(|server| async move {
+        let db = TestDatabase::create(&server, "guilds", SCHEMA).await;
+        let pool = &db.pool;
+        db.run("INSERT INTO accounts (id, name, email, password, type) VALUES (10, 'ana', 'ana@exemplo', 'x', 1);
+                INSERT INTO players (id, name, account_id, conditions) VALUES (100, 'Ana', 10, ''), (101, 'Bia', 10, ''), (102, 'Cid', 10, '');")
+            .await;
+
+        let guild = guilds::create(pool, "Azul", "Ana").await.unwrap().unwrap();
+        assert_eq!(guilds::create(pool, "azul", "Bia").await.unwrap(), None);
+        assert_eq!(guilds::create(pool, "Verde", "Ana").await.unwrap(), None);
+        assert_eq!(guilds::create(pool, "Verde", "Ninguem").await.unwrap(), None);
+        assert_eq!(db.rows("level", "guild_ranks ORDER BY level").await, ["1", "2", "3"]);
+
+        // So entra quem foi convidado, uma vez.
+        assert_eq!(guilds::join(pool, "Azul", "Bia").await.unwrap(), None);
+        assert!(guilds::invite(pool, guild, "Bia").await.unwrap());
+        assert!(!guilds::invite(pool, guild, "Bia").await.unwrap());
+        assert!(!guilds::invite(pool, guild, "Ana").await.unwrap());
+        assert_eq!(guilds::join(pool, "Azul", "Bia").await.unwrap(), Some(guild));
+        assert!(db.rows("player_id", "guild_invites").await.is_empty());
+
+        // Promover para no vice, rebaixar para no membro.
+        assert!(guilds::promote(pool, guild, "Bia").await.unwrap());
+        assert!(!guilds::promote(pool, guild, "Bia").await.unwrap());
+        assert!(guilds::demote(pool, guild, "Bia").await.unwrap());
+        assert!(!guilds::demote(pool, guild, "Bia").await.unwrap());
+        assert!(!guilds::promote(pool, guild, "Cid").await.unwrap());
+
+        assert!(!guilds::pass_leadership(pool, guild, "Cid").await.unwrap());
+        assert!(guilds::pass_leadership(pool, guild, "Bia").await.unwrap());
+        guilds::set_nick(pool, guild, "Ana", "avo").await.unwrap();
+        guilds::set_rank_name(pool, guild, 3, "Chefe").await.unwrap();
+        let state = queries::load_guild_state(pool, guild).await.unwrap().unwrap();
+        assert_eq!((state.name.as_str(), state.owner_id, state.members.len()), ("Azul", 101, 2));
+        assert_eq!((state.member_rank_level(100), state.member_rank_level(101)), (Some(2), Some(3)));
+        assert_eq!(state.get_member(100).unwrap().nick, "avo");
+        assert_eq!(state.get_rank_by_level(3).unwrap().name, "Chefe");
+
+        assert!(guilds::remove_member(pool, guild, "Ana").await.unwrap());
+        guilds::disband(pool, guild).await.unwrap();
+        assert!(queries::load_guild_state(pool, guild).await.unwrap().is_none());
+        assert!(db.rows("player_id", "guild_membership").await.is_empty());
+        db.drop().await;
+    });
+}
+
+#[test]
+fn daily_reward_keeps_its_history_and_the_last_server_save() {
+    use crate::game::daily_reward::db as rewards;
+    on_each_server(|server| async move {
+        let db = TestDatabase::create(&server, "daily_reward", SCHEMA).await;
+        let pool = &db.pool;
+        db.run("INSERT INTO accounts (id, name, email, password, type) VALUES (10, 'ana', 'ana@exemplo', 'x', 1);
+                INSERT INTO players (id, name, account_id, conditions) VALUES (100, 'Ana', 10, '');")
+            .await;
+        assert_eq!(rewards::server_save(pool).await.unwrap(), None);
+        for timestamp in [1_700_000_000, 1_700_086_400] {
+            rewards::save_server_save(pool, timestamp).await.unwrap();
+            assert_eq!(rewards::server_save(pool).await.unwrap(), Some(timestamp));
+        }
+        assert!(rewards::history(pool, 100).await.unwrap().is_empty());
+        rewards::add_history(pool, 100, 3, "Claimed reward no. 4.").await.unwrap();
+        let rows = rewards::history(pool, 100).await.unwrap();
+        assert_eq!((rows[0].0.as_deref(), rows[0].2), (Some("Claimed reward no. 4."), 3));
+        db.drop().await;
+    });
+}
+
+#[test]
+fn bans_hold_until_they_expire() {
+    use super::bans;
+    on_each_server(|server| async move {
+        let db = TestDatabase::create(&server, "bans", SCHEMA).await;
+        let pool = &db.pool;
+        db.run("INSERT INTO accounts (id, name, email, password, type) VALUES (10, 'a', 'a@x', 'x', 1), (11, 'b', 'b@x', 'x', 1), (12, 'c', 'c@x', 'x', 1);
+                INSERT INTO players (id, name, account_id, conditions, group_id) VALUES (100, 'Ana', 10, '', 1), (101, 'Bia', 11, '', 6);
+                INSERT INTO account_bans VALUES (10, 'Bot', 5, 0, 101), (11, '', 5, UNIX_TIMESTAMP() + 1000, 101), (12, 'Velho', 5, 6, 101);
+                INSERT INTO ip_bans VALUES (16777343, 'Spam', 5, 0, 101), (33554559, '', 5, 6, 101);
+                INSERT INTO player_namelocks VALUES (100, 'Nome', 5, 101);
+                INSERT INTO account_sessions VALUES (SHA1('chave'), 10, UNIX_TIMESTAMP() + 1000), (SHA1('velha'), 10, 5);")
+            .await;
+
+        let forever = bans::of_account(pool, 10).await.unwrap().unwrap();
+        assert_eq!((forever.reason.as_str(), forever.expires_at, forever.banned_by.as_str()), ("Bot", 0, "Bia"));
+        assert!(bans::of_account(pool, 11).await.unwrap().is_some());
+        assert_eq!(bans::of_account(pool, 12).await.unwrap(), None);
+        assert_eq!(db.rows("account_id, reason, expired_at", "account_ban_history").await, ["12|Velho|6"]);
+        assert_eq!(db.rows("COUNT(*)", "account_bans").await, ["2"]);
+
+        // 127.0.0.1 as C++ writes it: the first octet is the lowest byte.
+        assert!(bans::of_ip(pool, u32::from_le_bytes([127, 0, 0, 1])).await.unwrap().is_some());
+        assert_eq!(bans::of_ip(pool, u32::from_le_bytes([127, 0, 0, 2])).await.unwrap(), None);
+        assert_eq!(db.rows("ip", "ip_bans").await, ["16777343"]);
+
+        assert!(bans::is_name_locked(pool, 100).await.unwrap());
+        assert!(!bans::is_name_locked(pool, 101).await.unwrap());
+        assert!(!bans::is_exempt(pool, 100).await.unwrap());
+        assert!(bans::is_exempt(pool, 101).await.unwrap());
+
+        let login = |key: &'static str, name: &'static str| queries::authenticate_by_session(pool, key, name);
+        assert_eq!(login("chave", "Ana").await.unwrap(), Some((10, 100)));
+        assert_eq!(login("chave", "Bia").await.unwrap(), None);
+        assert_eq!(login("velha", "Ana").await.unwrap(), None);
         db.drop().await;
     });
 }

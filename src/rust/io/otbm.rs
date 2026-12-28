@@ -3,6 +3,8 @@
 //! Binary format for Open Tibia map files.
 //! Maps to C++ `src/io/iomap.cpp`.
 
+use crate::io::appearances::get_appearance_flags;
+use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
 use crate::io::text::decode_cp1252;
 use crate::utils::definitions::Position;
@@ -264,6 +266,11 @@ fn decompress_map(raw: Vec<u8>, allowed: bool) -> Result<Vec<u8>> {
 
 /// Load an OTBM map file and populate the Map.
 pub fn load_otbm(path: &Path, map: &mut Map) -> Result<(Vec<Town>, Vec<Waypoint>)> {
+    load_otbm_at(path, map, Position::new(0, 0, 0))
+}
+
+/// The same, with every tile moved by `offset`.
+pub fn load_otbm_at(path: &Path, map: &mut Map, offset: Position) -> Result<(Vec<Town>, Vec<Waypoint>)> {
     let raw = std::fs::read(path)
         .with_context(|| format!("Failed to read OTBM file: {}", path.display()))?;
     let raw = decompress_map(raw, crate::config::get_boolean("toggleCompressedMap"))
@@ -287,6 +294,10 @@ pub fn load_otbm(path: &Path, map: &mut Map) -> Result<(Vec<Town>, Vec<Waypoint>
 
     // Process root node
     for root in &nodes {
+        // Version, then the size of the map.
+        if let [_, _, _, _, w0, w1, h0, h1, ..] = root.data[..] {
+            map.grow_to(u16::from_le_bytes([w0, w1]), u16::from_le_bytes([h0, h1]));
+        }
         for map_data in &root.children {
             if map_data.node_type != OTBM_MAP_DATA {
                 continue;
@@ -323,9 +334,9 @@ pub fn load_otbm(path: &Path, map: &mut Map) -> Result<(Vec<Town>, Vec<Waypoint>
                                 .read_u8()
                                 .context("OTBM TILE truncated reading offset_y")?
                                 as u16;
-                            let tile_x = base_x + offset_x;
-                            let tile_y = base_y + offset_y;
-                            let tile_pos = Position::new(tile_x, tile_y, base_z);
+                            let tile_x = (base_x + offset_x).wrapping_add(offset.x);
+                            let tile_y = (base_y + offset_y).wrapping_add(offset.y);
+                            let tile_pos = Position::new(tile_x, tile_y, base_z.wrapping_add(offset.z));
 
                             let mut tile = Tile::new(tile_pos);
 
@@ -373,7 +384,7 @@ pub fn load_otbm(path: &Path, map: &mut Map) -> Result<(Vec<Town>, Vec<Waypoint>
                                                 attr_offset, tile_pos
                                             )
                                         })?;
-                                        if tile.ground.is_none() {
+                                        if is_ground(item_type_id, tile.ground.is_none()) {
                                             tile.ground = Some(item_type_id as u32);
                                         } else {
                                             tile.add_tile_item(TileItem::new(item_type_id));
@@ -398,6 +409,7 @@ pub fn load_otbm(path: &Path, map: &mut Map) -> Result<(Vec<Town>, Vec<Waypoint>
                             // Parse item/zone children
                             let mut pending_extras: Vec<(u16, TileItemExtras)> = Vec::new();
                             let mut pending_contents: Vec<(u16, Vec<NestedItem>)> = Vec::new();
+                            let mut pending_floor: Option<Item> = None;
                             for item_node in &tile_node.children {
                                 match item_node.node_type {
                                     OTBM_ITEM => {
@@ -405,6 +417,16 @@ pub fn load_otbm(path: &Path, map: &mut Map) -> Result<(Vec<Town>, Vec<Waypoint>
                                         let item_type_id = ir.read_u16().unwrap_or(0);
                                         let (tile_item, extras) =
                                             parse_item_attributes(&mut ir, item_type_id);
+
+                                        // The editor writes a ground with attributes as an item.
+                                        if is_ground(item_type_id, false) {
+                                            let mut floor = Item::new(0, item_type_id);
+                                            floor.action_id = tile_item.action_id;
+                                            floor.unique_id = tile_item.unique_id;
+                                            tile.ground = Some(u32::from(item_type_id));
+                                            pending_floor = Some(floor);
+                                            continue;
+                                        }
 
                                         // Record item and remember its index for the extras sidecar.
                                         let idx = tile.items.len() as u16;
@@ -445,6 +467,9 @@ pub fn load_otbm(path: &Path, map: &mut Map) -> Result<(Vec<Town>, Vec<Waypoint>
                             }
 
                             map.set_tile(tile);
+                            if pending_floor.is_some() {
+                                map.set_floor(&tile_pos, pending_floor);
+                            }
                             for (idx, extras) in pending_extras {
                                 map.set_tile_item_extras(tile_pos, idx, extras);
                             }
@@ -650,6 +675,11 @@ fn parse_nested_item_payload(ir: &mut BinaryReader, type_id: u16) -> (NestedItem
         }
     }
     (item, true)
+}
+
+/// C++ `ItemType::isGroundTile`; `unknown` is the answer without appearances.
+fn is_ground(type_id: u16, unknown: bool) -> bool {
+    get_appearance_flags(type_id).map_or(unknown, |flags| flags.bank)
 }
 
 /// Deep count of items in a nested-item tree.

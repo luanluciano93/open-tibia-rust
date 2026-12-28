@@ -106,6 +106,7 @@ pub enum ImbuementEffect {
 pub struct Imbuement {
     pub id: u32,
     pub name: String,
+    pub description: String,
     pub tier: ImbuementTier,
     pub category: ImbuementCategory,
     pub effect: ImbuementEffect,
@@ -128,6 +129,39 @@ pub struct Imbuement {
     /// condition; non-aggressive ones decay regardless of combat state but
     /// still skip PZ.
     pub aggressive: bool,
+    /// `<category>` of `imbuements.xml`.
+    pub category_id: u16,
+    pub premium: bool,
+    /// Storage of who learned it, 0 when everybody knows it.
+    pub storage: u32,
+    /// Scroll that holds it, 0 without one.
+    pub scroll_id: u16,
+}
+
+impl Imbuement {
+    /// What the tier costs and how long it lasts.
+    pub fn base(&self) -> Option<&'static BaseImbuement> {
+        IMBUEMENTS.get()?.bases.iter().find(|base| base.id == self.tier as u16)
+    }
+
+    pub fn full_name(&self) -> String {
+        let tier = match self.tier {
+            ImbuementTier::Basic => "Basic",
+            ImbuementTier::Intricate => "Intricate",
+            ImbuementTier::Powerful => "Powerful",
+        };
+        format!("{tier} {}", self.name)
+    }
+}
+
+/// `<base>` of `imbuements.xml`: what the imbuements of a tier cost.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BaseImbuement {
+    pub id: u16,
+    pub name: String,
+    pub price: u32,
+    pub remove_cost: u32,
+    pub duration: u32,
 }
 
 /// Active imbuement on an item slot.
@@ -142,14 +176,13 @@ pub struct ActiveImbuement {
 pub struct ImbuementRegistry {
     pub imbuements: HashMap<u32, Imbuement>,
     pub categories: HashMap<ImbuementCategory, Vec<u32>>,
+    pub bases: Vec<BaseImbuement>,
+    pub category_names: HashMap<u16, String>,
 }
 
 impl ImbuementRegistry {
     pub fn new() -> Self {
-        Self {
-            imbuements: HashMap::new(),
-            categories: HashMap::new(),
-        }
+        Self::default()
     }
 
     pub fn register(&mut self, imbuement: Imbuement) {
@@ -178,15 +211,6 @@ impl ImbuementRegistry {
 /// Get the global imbuement registry.
 pub fn get_imbuement(id: u32) -> Option<&'static Imbuement> {
     IMBUEMENTS.get()?.get(id)
-}
-
-/// Lookup an `Imbuement` definition by id from the global registry. Alias for
-/// [`get_imbuement`], named to match the call sites that build the `0x5D`
-/// inventory imbuement packet and the cyclopedia inspection equipment list,
-/// where readers expect a "definition" semantic over the raw `(id, duration)`
-/// pair stored on items.
-pub fn get_imbuement_definition(id: u32) -> Option<&'static Imbuement> {
-    get_imbuement(id)
 }
 
 /// Apply imbuement effect to player abilities (called when recalculating equipment).
@@ -244,8 +268,9 @@ pub fn apply_imbuement_to_abilities(
             // Stat index 3 = STAT_MAGICPOINTS
             abilities.stats[3] += *amount;
         }
-        ImbuementEffect::ParalyzeDeflection { .. } => {
-            // Implemented via condition immunity
+        ImbuementEffect::ParalyzeDeflection { chance } => {
+            let chance = (*chance).clamp(0, 100) as u8;
+            abilities.deflect_paralyze = abilities.deflect_paralyze.max(chance);
         }
     }
 }
@@ -259,12 +284,17 @@ mod tests {
         Imbuement {
             id,
             name: format!("Test{}", id),
+            description: String::new(),
             tier: ImbuementTier::Basic,
             category,
             effect,
             base_price: 100,
             required_items: Vec::new(),
             protection_cost: 0,
+            category_id: 0,
+            premium: false,
+            storage: 0,
+            scroll_id: 0,
             // Default mirrors C++: aggressive=true (the XML default for
             // <category agressive="true">) — most categories are combat-only.
             aggressive: true,
@@ -535,14 +565,6 @@ mod tests {
     }
 
     #[test]
-    fn test_get_imbuement_global_lookup_returns_none_when_not_initialized() {
-        // IMBUEMENTS e' static OnceLock — sem .get_or_init, tudo retorna None.
-        // Nao podemos garantir state em isolamento, so' o tipo do retorno.
-        let _: Option<&'static Imbuement> = get_imbuement(99999);
-        // sem panic = ok
-    }
-
-    #[test]
     fn test_active_imbuement_construction() {
         let active = ActiveImbuement {
             imbuement_id: 7,
@@ -788,12 +810,17 @@ mod tests {
         let imb = Imbuement {
             id: 1,
             name: "T".into(),
+            description: String::new(),
             tier: ImbuementTier::Basic,
             category: ImbuementCategory::Speed,
             effect: ImbuementEffect::Speed { amount: 10 },
             base_price: 0,
             required_items: vec![(2160, 5), (3000, 2)],
             protection_cost: 50,
+            category_id: 0,
+            premium: false,
+            storage: 0,
+            scroll_id: 0,
             aggressive: true,
             icon_id: 1,
         };
@@ -900,15 +927,6 @@ mod tests {
             ImbuementEffect::ParalyzeDeflection { chance } => assert_eq!(*chance, 99),
             _ => panic!("expected ParalyzeDeflection"),
         }
-    }
-
-    #[test]
-    fn test_get_imbuement_returns_none_for_uninit_static() {
-        // Sem .get_or_init, IMBUEMENTS retorna None.
-        // Apenas sanity — nao panica.
-        let _ = get_imbuement(1);
-        let _ = get_imbuement(0);
-        let _ = get_imbuement(u32::MAX);
     }
 
     #[test]
@@ -1302,16 +1320,6 @@ mod tests {
         imb.icon_id = 1234;
         let c = imb.clone();
         assert_eq!(c.icon_id, 1234);
-    }
-
-    #[test]
-    fn test_get_imbuement_definition_is_alias_for_get_imbuement() {
-        // Sem inicializacao do OnceLock global, ambos retornam None
-        // para qualquer id. Apenas confirma o tipo do retorno e que a
-        // funcao existe + nao panica.
-        let a: Option<&'static Imbuement> = get_imbuement(7);
-        let b: Option<&'static Imbuement> = get_imbuement_definition(7);
-        assert_eq!(a.is_none(), b.is_none());
     }
 
     #[test]

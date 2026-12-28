@@ -59,6 +59,11 @@ pub struct WorldClock {
     forced: ForcedLight,
 }
 
+/// Between six in the morning and six in the evening.
+pub fn is_day() -> bool {
+    (6 * 60..=18 * 60).contains(&now().minutes)
+}
+
 static CLOCK: Mutex<WorldClock> = Mutex::new(WorldClock::new());
 
 impl WorldClock {

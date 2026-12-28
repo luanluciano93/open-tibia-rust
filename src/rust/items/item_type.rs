@@ -3,6 +3,7 @@
 //! Stored in OnceLock after startup loading.
 //! Maps to C++ `src/items/items.hpp` Items/ItemType classes.
 
+use crate::enums::creature::PlayerSex;
 use crate::enums::item::ObjectCategory;
 use crate::io::appearances::{get_appearance_flags, AppearanceItemFlags};
 use crate::items::abilities::Abilities;
@@ -36,6 +37,25 @@ pub fn register_door_id(id: u16) {
             doors.push(id);
         }
     }
+}
+
+/// Exercise dummies and their training rate in percent (`type="dummy"` in
+/// items.xml). C++ `Items::addDummyId`.
+static DUMMIES: Mutex<Vec<(u16, u16)>> = Mutex::new(Vec::new());
+
+pub fn register_dummy(id: u16, rate: u16) {
+    if let Ok(mut dummies) = DUMMIES.lock() {
+        dummies.retain(|(other, _)| *other != id);
+        dummies.push((id, rate));
+    }
+}
+
+pub fn dummies() -> Vec<(u16, u16)> {
+    DUMMIES.lock().map(|d| d.clone()).unwrap_or_default()
+}
+
+pub fn is_dummy(id: u16) -> bool {
+    DUMMIES.lock().is_ok_and(|d| d.iter().any(|(dummy, _)| *dummy == id))
 }
 
 /// Check if an item ID is a ladder.
@@ -83,6 +103,20 @@ pub struct ItemFlags {
     pub wrapable: bool,
     /// `weaponType="spellbook"`: a shield slot item that is not a real shield.
     pub spellbook: bool,
+    /// Magic field no other field takes the place of.
+    pub fixed_field: bool,
+    /// Used on something else: the client asks for a target.
+    pub multi_use: bool,
+    /// Body of a creature, by the client data.
+    pub corpse: bool,
+    /// `showcharges`, `showattributes` and `allowdistread`: what looking at it tells.
+    pub show_charges: bool,
+    pub show_attributes: bool,
+    pub read_from_afar: bool,
+    /// The time left is kept while the item is this type (`stopduration`).
+    pub stop_duration: bool,
+    /// Whom the house has as a guest may use it (`usedbyhouseguests`).
+    pub used_by_guests: bool,
 }
 
 /// Direção de mudança de andar (floorchange).
@@ -110,6 +144,26 @@ pub enum FloorChange {
     EastAlt,  // sobe ao leste, dx+=2
 }
 
+/// One half of a bed. Ids of 0 are none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BedType {
+    /// The half that is used.
+    pub pillow: bool,
+    pub part_of: u16,
+    /// Step to the other half.
+    pub partner: (i8, i8),
+    /// What it is while somebody sleeps there.
+    pub male: u16,
+    pub female: u16,
+    pub free: u16,
+}
+
+impl BedType {
+    pub fn used_by(&self, sex: PlayerSex) -> u16 {
+        if sex == PlayerSex::Female { self.female } else { self.male }
+    }
+}
+
 /// Item type definition (static data loaded from items.xml).
 #[derive(Debug, Clone)]
 pub struct ItemType {
@@ -127,13 +181,25 @@ pub struct ItemType {
     pub extra_defense: i16,
     pub armor: i16,
     pub hit_chance: i8,
+    pub max_hit_chance: u8,
+    /// Damage the monk gear takes off elemental hits.
+    pub mantra: i32,
     /// `meleeAttackEffect` as the weapon type of the swing (0 = by weapon).
     pub melee_swing: u8,
     pub shoot_range: u8,
+    /// Friction of the ground; the bonus of an equipment is in the abilities.
     pub speed: i16,
     pub slot_position: u32,
     pub weapon_type: u8,
     pub ammo_type: u8,
+    /// Distance effect of a shot (C++ `ShootType_t`).
+    pub shoot_type: u8,
+    /// Requirements to wear it and how the weapon hits.
+    pub script: Option<Box<crate::items::item_script::ItemScript>>,
+    /// Bonuses for single spells.
+    pub augments: Vec<crate::items::item_script::Augment>,
+    /// Imbuements it takes: lower case name and highest tier.
+    pub imbuement_types: Vec<(String, u8)>,
     pub max_items: u16, // For containers
 
     // Light
@@ -144,11 +210,16 @@ pub struct ItemType {
     pub decay_to: i32,
     pub decay_time: u32,
     pub show_duration: bool,
+    /// Action id of the door for level zero.
+    pub level_door: u16,
 
     // Classification
     pub category: ObjectCategory,
     /// `ItemTypes_t` given by `items.xml`, 0 when it does not say. See [`Self::kind`].
     pub xml_kind: u8,
+    /// `effect` of a teleport or trash holder.
+    pub magic_effect: u16,
+    pub bed: BedType,
 
     // Flags
     pub flags: ItemFlags,
@@ -171,6 +242,10 @@ pub struct ItemType {
 
     // Market
     pub ware_id: u16,
+    /// `primarytype` "soul cores".
+    pub soul_core: bool,
+    /// Category in the store inbox, see `store_category`.
+    pub store_category: Option<u8>,
 
     // ── P0 fields ──
     /// Corpse race type: 0=none, 1=venom, 2=blood, 3=undead, 4=fire, 5=energy.
@@ -204,8 +279,18 @@ pub struct ItemType {
     pub group: u8,
     /// Combat type for magic fields/runes.
     pub combat_type: u8,
+    /// Condition the magic field puts on who steps in it.
+    pub field: Option<Box<crate::game::condition_system::Condition>>,
     /// Max stack size (default 100).
     pub stack_size: u8,
+    /// Longest text that can be written on it.
+    pub max_text_len: u16,
+    /// What it becomes once written, 0 to stay the same.
+    pub write_once_to: u16,
+    /// `Fluids_t` a container filled here gets, 0 when there is none.
+    pub fluid_source: u8,
+    /// Element of the weapon as `items.xml` names it.
+    pub elemental_bond: String,
     /// Item is a vertical wall piece (for hangable support check).
     pub is_vertical: bool,
     /// Item is a horizontal wall piece.
@@ -227,21 +312,30 @@ impl Default for ItemType {
             extra_defense: 0,
             armor: 0,
             hit_chance: 0,
+            max_hit_chance: 0,
+            mantra: 0,
             melee_swing: 0,
             shoot_range: 0,
             speed: 0,
             slot_position: 0,
             weapon_type: 0,
             ammo_type: 0,
+            shoot_type: 0,
+            script: None,
+            augments: Vec::new(),
+            imbuement_types: Vec::new(),
             max_items: 0,
             light_level: 0,
             light_color: 0,
             decay_to: -1,
             decay_time: 0,
             show_duration: false,
+            level_door: 0,
             category: ObjectCategory::None,
             xml_kind: 0,
-            flags: ItemFlags::default(),
+            magic_effect: 0,
+            bed: BedType::default(),
+            flags: ItemFlags { show_count: true, ..ItemFlags::default() },
             charges: 0,
             transform_to: 0,
             abilities: None,
@@ -249,6 +343,8 @@ impl Default for ItemType {
             min_req_level: 0,
             min_req_magic_level: 0,
             ware_id: 0,
+            store_category: None,
+            soul_core: false,
             corpse_type: 0,
             rotate_to: 0,
             transform_equip_to: 0,
@@ -263,7 +359,12 @@ impl Default for ItemType {
             upgrade_classification: 0,
             group: 0,
             combat_type: 0,
+            field: None,
             stack_size: 100,
+            max_text_len: 0,
+            write_once_to: 0,
+            fluid_source: 0,
+            elemental_bond: String::new(),
             is_vertical: false,
             is_horizontal: false,
         }
@@ -331,6 +432,17 @@ impl ItemType {
         self.flags.wrapable || self.appearance_flags().wrapable
     }
 
+    /// C++ `ItemType::getPluralName`.
+    pub fn plural_name(&self) -> String {
+        if !self.plural.is_empty() {
+            self.plural.clone()
+        } else if !self.flags.show_count {
+            self.name.clone()
+        } else {
+            format!("{}s", self.name)
+        }
+    }
+
     pub fn has_decay(&self) -> bool {
         self.decay_time > 0 || self.decay_to > 0
     }
@@ -358,7 +470,8 @@ impl ItemType {
     pub const SLOTP_FEET: u32 = 1 << 7;
     pub const SLOTP_RING: u32 = 1 << 8;
     pub const SLOTP_AMMO: u32 = 1 << 9;
-    pub const SLOTP_TWO_HAND: u32 = Self::SLOTP_LEFT | Self::SLOTP_RIGHT;
+    pub const SLOTP_HAND: u32 = Self::SLOTP_LEFT | Self::SLOTP_RIGHT;
+    pub const SLOTP_TWO_HAND: u32 = 1 << 11;
 
     /// Weapon type constants (C++ WeaponType_t).
     pub const WEAPON_NONE: u8 = 0;
@@ -432,7 +545,46 @@ impl ItemType {
         self.weapon_type == Self::WEAPON_AMMO
     }
 
-    /// Check if this is a rune (has rune_spell_name set).
+    /// C++ `Game::getObjectCategory`, for an item that is not a coin.
+    pub fn object_category(&self) -> ObjectCategory {
+        const WEAPON_MISSILE: u8 = 8;
+        const WEAPON_FIST: u8 = 9;
+        match self.weapon_type {
+            Self::WEAPON_NONE => {}
+            Self::WEAPON_SWORD => return ObjectCategory::Swords,
+            Self::WEAPON_CLUB => return ObjectCategory::Clubs,
+            Self::WEAPON_AXE => return ObjectCategory::Axes,
+            Self::WEAPON_SHIELD => return ObjectCategory::Shields,
+            Self::WEAPON_DISTANCE | WEAPON_MISSILE => return ObjectCategory::DistanceWeapons,
+            Self::WEAPON_WAND => return ObjectCategory::Wands,
+            Self::WEAPON_AMMO => return ObjectCategory::Ammo,
+            WEAPON_FIST => return ObjectCategory::Fists,
+            _ => return ObjectCategory::Default,
+        }
+        // Weapons and shields are gone: what still says "hand" is a plain item.
+        if self.slot_position != Self::SLOTP_HAND {
+            let slots = [
+                (Self::SLOTP_HEAD, ObjectCategory::Helmets),
+                (Self::SLOTP_NECKLACE, ObjectCategory::Necklaces),
+                (Self::SLOTP_BACKPACK, ObjectCategory::Containers),
+                (Self::SLOTP_ARMOR, ObjectCategory::Armors),
+                (Self::SLOTP_LEGS, ObjectCategory::Legs),
+                (Self::SLOTP_FEET, ObjectCategory::Boots),
+                (Self::SLOTP_RING, ObjectCategory::Rings),
+            ];
+            let found = slots.into_iter().find(|(slot, _)| self.slot_position & slot != 0);
+            return found.map_or(ObjectCategory::Default, |(_, category)| category);
+        }
+        match ITEM_KINDS.get(usize::from(self.kind())).copied() {
+            Some("RUNE") => ObjectCategory::Runes,
+            Some("CREATUREPRODUCT") => ObjectCategory::CreatureProducts,
+            Some("FOOD") => ObjectCategory::Food,
+            Some("VALUABLE") => ObjectCategory::Valuables,
+            Some("POTION") => ObjectCategory::Potions,
+            _ => ObjectCategory::Others,
+        }
+    }
+
     /// C++ `ItemType::type`, one of the `ITEM_TYPE_*` of the scripts.
     pub fn kind(&self) -> u8 {
         match self.xml_kind {
@@ -441,18 +593,29 @@ impl ItemType {
         }
     }
 
+    /// Check if this is a rune (has rune_spell_name set).
     pub fn is_rune(&self) -> bool {
-        !self.rune_spell_name.is_empty()
+        const KIND_RUNE: u8 = 12;
+        self.kind() == KIND_RUNE
+    }
+
+    pub fn is_key(&self) -> bool {
+        Some(self.kind()) == kind_by_xml_name("key")
+    }
+
+    pub fn is_potion(&self) -> bool {
+        const KIND_POTION: u8 = 10;
+        self.kind() == KIND_POTION
     }
 
     /// Check if this is a two-handed weapon.
     pub fn is_two_handed(&self) -> bool {
-        self.slot_position & Self::SLOTP_TWO_HAND == Self::SLOTP_TWO_HAND
+        self.slot_position & Self::SLOTP_TWO_HAND != 0
     }
 
-    /// Check if this is a quiver (container in ammo slot).
+    /// The modern quivers go in the shield hand, so the slot does not tell.
     pub fn is_quiver(&self) -> bool {
-        self.flags.container && self.slot_position & Self::SLOTP_AMMO != 0
+        self.flags.container && (self.kind() == KIND_QUIVER || self.slot_position & Self::SLOTP_AMMO != 0)
     }
 
     /// Check if this is a door item.
@@ -462,8 +625,8 @@ impl ItemType {
 
     /// Check if this is a magic field.
     pub fn is_magic_field(&self) -> bool {
-        self.flags.teleport // magic fields use teleport flag in some implementations
-            || self.combat_type > 0
+        const KIND_MAGIC_FIELD: u8 = 32;
+        self.xml_kind == KIND_MAGIC_FIELD || self.field.is_some()
     }
 
     /// Check if this is a bed.
@@ -499,17 +662,50 @@ impl ItemType {
 
 /// Get an item type by ID.
 pub fn get_item_type(id: ItemTypeId) -> Option<&'static ItemType> {
-    ITEM_TYPES.get()?.get(&id)
+    all_item_types()?.get(&id)
+}
+
+#[cfg(not(test))]
+fn all_item_types() -> Option<&'static HashMap<ItemTypeId, ItemType>> {
+    ITEM_TYPES.get()
+}
+
+#[cfg(test)]
+fn all_item_types() -> Option<&'static HashMap<ItemTypeId, ItemType>> {
+    TEST_ITEM_TYPES.get().or_else(|| ITEM_TYPES.get())
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_ITEM_TYPES: std::cell::Cell<Option<&'static HashMap<ItemTypeId, ItemType>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Item types for the test in this thread; `ITEM_TYPES` belongs to whichever
+/// test fills it first.
+#[cfg(test)]
+pub(crate) fn use_item_types(types: impl IntoIterator<Item = ItemType>) {
+    let types = types.into_iter().map(|it| (it.id, it)).collect();
+    TEST_ITEM_TYPES.set(Some(Box::leak(Box::new(types))));
+}
+
+/// Ids by lower case name; of the items with the same name, the one that counts.
+static ITEM_NAMES: OnceLock<HashMap<String, ItemTypeId>> = OnceLock::new();
+
+/// Set the item types and the index of their names, once.
+pub fn set_item_types(types: HashMap<ItemTypeId, ItemType>, names: HashMap<String, ItemTypeId>) {
+    let _ = ITEM_TYPES.set(types);
+    let _ = ITEM_NAMES.set(names);
 }
 
 /// Get item ID by name (case-insensitive search).
 pub fn get_item_id_by_name(name: &str) -> Option<u16> {
     let lower = name.to_lowercase();
-    ITEM_TYPES
-        .get()?
-        .values()
-        .find(|it| it.name.to_lowercase() == lower)
-        .map(|it| it.id)
+    if let Some(names) = ITEM_NAMES.get() {
+        return names.get(&lower).copied();
+    }
+    let same_name = all_item_types()?.values().filter(|it| it.name.to_lowercase() == lower);
+    same_name.map(|it| it.id).min()
 }
 
 #[cfg(test)]
@@ -644,20 +840,6 @@ mod tests {
     }
 
     #[test]
-    fn test_two_handed_requires_both_hand_bits() {
-        let mut weapon = ItemType::new(16);
-        weapon.slot_position = ItemType::SLOTP_LEFT;
-        assert!(!weapon.is_two_handed());
-
-        weapon.slot_position = ItemType::SLOTP_TWO_HAND;
-        assert!(weapon.is_two_handed());
-
-        // Setting only RIGHT must NOT classify as two-handed.
-        weapon.slot_position = ItemType::SLOTP_RIGHT;
-        assert!(!weapon.is_two_handed());
-    }
-
-    #[test]
     fn test_is_weapon_excludes_shield_and_ammo() {
         let mut sword = ItemType::new(17);
         sword.weapon_type = ItemType::WEAPON_SWORD;
@@ -717,14 +899,6 @@ mod tests {
         assert!(it.matches_inventory_slot(1));
         assert!(it.matches_inventory_slot(9));
         assert!(!it.matches_inventory_slot(2));
-    }
-
-    #[test]
-    fn test_is_rune_via_spell_name_presence() {
-        let mut r = ItemType::new(25);
-        assert!(!r.is_rune());
-        r.rune_spell_name = "adori vita vis".into();
-        assert!(r.is_rune());
     }
 
     #[test]
@@ -922,32 +1096,6 @@ mod tests {
     }
 
     #[test]
-    fn test_slot_position_constants_are_distinct_bits() {
-        // Each SLOTP_* must be a distinct power-of-two bit (except TWO_HAND).
-        let bits = [
-            ItemType::SLOTP_HEAD,
-            ItemType::SLOTP_NECKLACE,
-            ItemType::SLOTP_BACKPACK,
-            ItemType::SLOTP_ARMOR,
-            ItemType::SLOTP_RIGHT,
-            ItemType::SLOTP_LEFT,
-            ItemType::SLOTP_LEGS,
-            ItemType::SLOTP_FEET,
-            ItemType::SLOTP_RING,
-            ItemType::SLOTP_AMMO,
-        ];
-        for b in &bits {
-            assert!(b.count_ones() == 1, "bit {b:#x} not single power-of-two");
-        }
-        // TWO_HAND is OR of LEFT + RIGHT.
-        assert_eq!(
-            ItemType::SLOTP_TWO_HAND,
-            ItemType::SLOTP_LEFT | ItemType::SLOTP_RIGHT
-        );
-        assert_eq!(ItemType::SLOTP_TWO_HAND.count_ones(), 2);
-    }
-
-    #[test]
     fn test_weapon_constants_have_expected_repr() {
         assert_eq!(ItemType::WEAPON_NONE, 0);
         assert_eq!(ItemType::WEAPON_SWORD, 1);
@@ -1008,22 +1156,6 @@ mod tests {
     }
 
     #[test]
-    fn test_is_magic_field_via_combat_type() {
-        let mut it = ItemType::new(124);
-        assert!(!it.is_magic_field());
-        it.combat_type = 3; // fire
-        assert!(it.is_magic_field());
-    }
-
-    #[test]
-    fn test_is_magic_field_via_teleport_flag() {
-        // Surprising: implementation classifies teleport as magic field too.
-        let mut it = ItemType::new(125);
-        it.flags.teleport = true;
-        assert!(it.is_magic_field());
-    }
-
-    #[test]
     fn test_matches_inventory_slot_zero_invalid() {
         let mut it = ItemType::new(126);
         it.slot_position = ItemType::SLOTP_HEAD;
@@ -1059,17 +1191,6 @@ mod tests {
         for slot in 0..=11u8 {
             assert!(!it.matches_inventory_slot(slot));
         }
-    }
-
-    #[test]
-    fn test_is_two_handed_requires_both_bits() {
-        let mut it = ItemType::new(130);
-        // Only LEFT — not two-handed.
-        it.slot_position = ItemType::SLOTP_LEFT;
-        assert!(!it.is_two_handed());
-        // LEFT + RIGHT + extras — still two-handed.
-        it.slot_position = ItemType::SLOTP_TWO_HAND | ItemType::SLOTP_AMMO;
-        assert!(it.is_two_handed());
     }
 
     #[test]
@@ -1259,6 +1380,8 @@ pub const ITEM_KINDS: [&str; 44] = [
     "BED", "KEY", "SUPPLY", "REWARDCHEST", "CARPET", "RETRIEVE", "GOLD", "UNASSIGNED", "LADDER",
     "DUMMY",
 ];
+
+const KIND_QUIVER: u8 = 25;
 
 /// Kind named by the `type` attribute of `items.xml`.
 pub fn kind_by_xml_name(name: &str) -> Option<u8> {

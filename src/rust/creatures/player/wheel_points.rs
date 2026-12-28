@@ -9,8 +9,6 @@ use super::wheel::{PlayerWheel, WHEEL_MIN_LEVEL, WHEEL_SLOT_COUNT};
 use crate::game::kv_store::{self, KvValue};
 
 const MONK_QUEST_POINTS: u16 = 10;
-/// Highest grade of a gem modifier, worth one wheel point.
-const MAX_GRADE: u8 = 3;
 
 /// Promotion scrolls: item id, KV name and points.
 const PROMOTION_SCROLLS: [(u16, &str, u8); 5] = [
@@ -88,7 +86,7 @@ impl PlayerWheel {
     pub fn level_points(&self, level: u32) -> u16 {
         level
             .saturating_sub(WHEEL_MIN_LEVEL)
-            .saturating_mul(u32::from(self.points_per_level))
+            .saturating_mul(crate::config::get_unsigned("wheelPointsPerLevel") as u32)
             .min(u32::from(u16::MAX)) as u16
     }
 
@@ -112,13 +110,7 @@ impl PlayerWheel {
         if points == 0 {
             return 0;
         }
-        let graded = self
-            .basic_grades
-            .iter()
-            .chain(&self.supreme_grades)
-            .filter(|&&grade| grade == MAX_GRADE)
-            .count();
-        points.saturating_add(graded as u16)
+        points.saturating_add(self.mods_max_grade)
     }
 
     pub fn total_spent_points(&self) -> u16 {
@@ -242,7 +234,7 @@ impl PlayerWheel {
     }
 }
 
-fn kv_scope(player_id: u32) -> kv_store::KvScope {
+pub(super) fn kv_scope(player_id: u32) -> kv_store::KvScope {
     kv_store::scoped("player").scoped(&player_id.to_string())
 }
 

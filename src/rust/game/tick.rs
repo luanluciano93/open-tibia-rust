@@ -7,7 +7,6 @@ use crate::game::game::GameWorld;
 use crate::game::scheduler::Scheduler;
 use crate::metrics::ServerMetrics;
 use crate::utils::constants::SERVER_BEAT;
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -25,19 +24,12 @@ pub fn run_tick_loop(
     let tick_duration = Duration::from_millis(SERVER_BEAT as u64);
     let mut tick_count: u64 = 0;
 
+    world.start_houses();
+
     // Wall-clock gap between consecutive ticks: if this jumps to 1s+ while
     // every other phase stays low, the OS paused our process (AV scan,
     // pagefile swap, disk flush, etc). `None` on the very first tick.
     let mut last_tick_end: Option<Instant> = None;
-
-    // Per-player wall-clock millis of the last imbuement decay tick. Used so
-    // that decay duration shrinks by REAL elapsed seconds, not the number of
-    // 20-tick boundaries we hit (which under-counts whenever ticks overrun).
-    // Players are removed lazily when they no longer exist in `world.players`
-    // (cleanup loop runs every 6000 ticks alongside the other periodic
-    // memory-cleanup work below).
-    let mut last_imbuement_decay_ms: HashMap<crate::utils::definitions::CreatureId, u64> =
-        HashMap::new();
 
     // Drift-free tick scheduling: we anchor each iteration to a wall-clock
     // deadline computed from `loop_start + tick_count * SERVER_BEAT` rather
@@ -62,7 +54,13 @@ pub fn run_tick_loop(
         let lua_opt = world.lua.take();
         crate::lua::world_bridge::set_world(&mut world);
         if let Some(ref lua) = lua_opt {
+            if let Err(error) =
+                crate::lua::functions::action_functions::create_items(&lua.0, &mut world)
+            {
+                tracing::error!("items of the actions: {error:?}");
+            }
             crate::lua::event_dispatch::dispatch_global_event(lua, "startup");
+            crate::game::offline_players::forget(&mut world);
             info!("GlobalEvent onStartup dispatched");
         }
         crate::lua::world_bridge::clear_world();
@@ -104,7 +102,10 @@ pub fn run_tick_loop(
         // ── Phase 1: Processar mensagens dos jogadores ─────────────
         let t_incoming = Instant::now();
         world.process_incoming();
-        crate::game::combat_system::process_script_damage(&mut world);
+        if let Some(lua) = world.lua.as_ref().map(|lua| lua.0.clone()) {
+            crate::lua::functions::db_functions::run_async_callbacks(&lua);
+        }
+        crate::game::cast::process_script_casts(&mut world);
         let incoming_elapsed = t_incoming.elapsed();
         metrics.record_phase_us("incoming", incoming_elapsed.as_micros() as u64);
         metrics.record_incoming(incoming_elapsed.as_micros() as u64);
@@ -123,25 +124,31 @@ pub fn run_tick_loop(
         }
 
         // ── Phase 2: Sistemas de jogo (combate, AI, decay) ───────────
+        crate::game::forge_monsters::process(&mut world);
+        crate::game::daily_reward::process(&mut world);
+        crate::game::raids::process(&mut world);
         // Combate — processa ataques tick-based
         let t_combat = Instant::now();
         crate::game::combat_system::process_combat(&mut world);
-        crate::game::combat_system::process_script_damage(&mut world);
+        crate::game::cast::process_script_casts(&mut world);
         let combat_elapsed = t_combat.elapsed();
         metrics.record_phase_us("combat", combat_elapsed.as_micros() as u64);
         let t_cond = Instant::now();
+        crate::game::use_target::run_delayed(&mut world);
+        crate::game::push::run_delayed(&mut world);
+        world.check_trades();
+        crate::game::party_list::update(&mut world);
+        crate::game::party_analyzer::update(&mut world);
+        crate::game::item_prices::refresh(&mut world);
+        crate::game::player_moves::process(&mut world);
+        if tick_count % 20 == 0 {
+            crate::game::monk::update(&mut world);
+        }
+        crate::game::magic_field::process_steps(&mut world);
+        crate::game::steps::process(&mut world);
         crate::game::condition_system::process_conditions(&mut world);
         let cond_elapsed = t_cond.elapsed();
         metrics.record_phase_us("conditions", cond_elapsed.as_micros() as u64);
-
-        // Drain pending combat/condition queues to prevent OOM.
-        // These queues are populated by process_combat/process_conditions above.
-        // In production, the events are already processed inline — the queues
-        // exist for the test framework but leak memory if never drained.
-        let _ = crate::combat::drain_pending_damage();
-        let _ = crate::combat::drain_pending_death();
-        let _ = crate::combat::drain_pending_respawn();
-        let _ = crate::combat::drain_condition_ticks();
 
         // Autowalk queue processing — per-creature walk delay (C++ addEventWalk pattern)
         let t_autowalk = Instant::now();
@@ -160,9 +167,13 @@ pub fn run_tick_loop(
         crate::game::monster_ai::process_monster_ai(&mut world);
         let ai_elapsed = t_ai.elapsed();
         metrics.record_phase_us("monster_ai", ai_elapsed.as_micros() as u64);
-        // NPC conversation timeouts (a cada 60 ticks = 3s)
-        if tick_count % 60 == 0 {
-            crate::game::npc_system::process_npc_timeouts(&mut world.npc_system, tick_count);
+        crate::game::steps::process(&mut world);
+        world.process_npc_witnesses();
+        world.process_monster_witnesses();
+        world.process_loot_sales();
+        if tick_count % 20 == 0 {
+            world.process_npc_think();
+            crate::lua::monster_events::process_think(&mut world);
         }
 
         let t_decay = Instant::now();
@@ -176,101 +187,19 @@ pub fn run_tick_loop(
             crate::game::world_clock::advance(&world);
         }
 
-        // Imbuement duration decay — every second (20 ticks) for equipped items.
-        // C++ Imbuement::canDecayImbuement (imbuements.cpp:475-499):
-        //   - Player em PZ → nao decai (anti-troll de stationary depot grinding)
-        //   - Items em backpack nao decaem (Rust ja: loop so itera inventory
-        //     equipados; container interno NAO entra)
-        //   - Aggressive imbuements (damage/leech/crit/skillboost): decaem
-        //     APENAS se player tem CONDITION_INFIGHT — implementado via
-        //     `Imbuement.aggressive` (sessao atual). Non-aggressive (Speed,
-        //     Capacity, Paralysis Deflection) decaem fora de PZ
-        //     independentemente de combate.
         let t_imbu = Instant::now();
         if tick_count % 20 == 0 {
-            use crate::game::condition_system::ConditionType;
-            // Snapshot per-player flags: PZ + InFight. Both are read off the
-            // creature/map; doing it in one pass avoids re-locking the map
-            // inside the mutating loop below.
-            let mut in_pz_players: std::collections::HashSet<crate::utils::definitions::CreatureId> =
-                std::collections::HashSet::new();
-            let mut in_fight_players: std::collections::HashSet<crate::utils::definitions::CreatureId> =
-                std::collections::HashSet::new();
-            {
-                let map_guard = world.map.read();
-                for (id, _) in world.players.iter() {
-                    if let Some(creature) = world.creatures.get(id) {
-                        if let Some(tile) = map_guard.get_tile(&creature.position) {
-                            if tile.flags.protection_zone {
-                                in_pz_players.insert(*id);
-                            }
-                        }
-                        if creature.has_active_condition(ConditionType::InFight) {
-                            in_fight_players.insert(*id);
-                        }
-                    }
-                }
-            };
-
-            // Drift-resistant decay: shrink durations by REAL elapsed seconds
-            // since the last decay step, not by the fixed `1` per 20-tick
-            // boundary. If the tick thread stalls for several seconds (Lua
-            // GC pause, save burst, OS preemption), the next decay tick will
-            // observe the full elapsed wall-clock time and consume that many
-            // duration seconds — so a 4h imbuement actually expires at 4h
-            // wall-clock instead of 4h+drift.
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-
-            for (player_id, player) in world.players.iter_mut() {
-                // Skip decay para players em PZ — refresh last_decay so the
-                // post-PZ tick doesn't suddenly burn the entire PZ duration.
-                if in_pz_players.contains(player_id) {
-                    last_imbuement_decay_ms.insert(*player_id, now_ms);
-                    continue;
-                }
-                let prev_ms = *last_imbuement_decay_ms
-                    .entry(*player_id)
-                    .or_insert(now_ms);
-                let elapsed_secs = if now_ms > prev_ms {
-                    ((now_ms - prev_ms) / 1000) as u32
-                } else {
-                    0
-                };
-                if elapsed_secs == 0 {
-                    continue; // Less than 1s since last decay — wait.
-                }
-                last_imbuement_decay_ms.insert(*player_id, now_ms);
-
-                let in_fight = in_fight_players.contains(player_id);
-                for slot_item in player.inventory.iter_mut().flatten() {
-                    for imbu in slot_item.imbuements.iter_mut() {
-                        if let Some((id, ref mut dur)) = imbu {
-                            // Look up the imbuement to decide if its category
-                            // is aggressive. Missing definitions fall back to
-                            // "decay normally" (back-compat with decay registry).
-                            let is_aggressive =
-                                crate::game::imbuement_system::get_imbuement(*id)
-                                    .map(|im| im.aggressive)
-                                    .unwrap_or(false);
-                            // Aggressive imbuements only decay during combat.
-                            if is_aggressive && !in_fight {
-                                continue;
-                            }
-                            if *dur > 0 {
-                                *dur = dur.saturating_sub(elapsed_secs);
-                                if *dur == 0 {
-                                    *imbu = None; // Imbuement expired
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            crate::game::imbuing::pass_time(&mut world);
         }
         let imbu_elapsed = t_imbu.elapsed();
+        if tick_count % 20 == 0 {
+            crate::game::equipment::pass_time(&mut world, 1000);
+            world.think_sessions();
+            world.think_wheels();
+            crate::game::tier_triggers::think(&mut world);
+            world.send_changed_skills();
+            crate::game::game_state::once_a_second(&mut world);
+        }
 
         // ── Anti-flood MessageBuffer decay ──────────────────────────────
         // C++ Player::onThink: `MessageBufferTicks += interval; if (>=1500)
@@ -320,15 +249,6 @@ pub fn run_tick_loop(
             }
         }
 
-        // Soul recovery — 1 soul per 2 minutes (2400 ticks) up to max 200
-        if tick_count % 2400 == 0 {
-            for player in world.players.values_mut() {
-                if player.soul < 200 {
-                    player.soul += 1;
-                }
-            }
-        }
-
         // Auto-save all players every 10 minutes (12000 ticks at 50ms)
         let t_autosave_block = Instant::now();
         if tick_count % 12000 == 0 && tick_count > 0 {
@@ -345,78 +265,7 @@ pub fn run_tick_loop(
                 );
             }
 
-            let player_count = world.players.len();
-            if player_count > 0 {
-                info!("Auto-saving {} players...", player_count);
-                // Build runtime snapshots under the tick thread (cheap clone of
-                // a few scalar fields per player), then dispatch async DB
-                // writes to tokio. The tick thread is NEVER blocked by SQL.
-                let snap_start = Instant::now();
-                let mut snapshots: Vec<crate::database::queries::PlayerRuntimeSave> =
-                    Vec::with_capacity(player_count);
-                let player_ids: Vec<u32> = world.players.keys().copied().collect();
-                for &pid in &player_ids {
-                    let (Some(player), Some(creature)) = (
-                        world.players.get(&pid),
-                        world.creatures.get(&pid),
-                    ) else {
-                        continue;
-                    };
-                    snapshots.push(build_player_runtime_save(player, creature));
-                }
-                let snap_elapsed = snap_start.elapsed();
-                if snap_elapsed > Duration::from_millis(20) {
-                    warn!(
-                        "Autosave: building {} runtime snapshots took {}ms",
-                        snapshots.len(),
-                        snap_elapsed.as_millis()
-                    );
-                }
-
-                // Fire-and-forget DB writes. Each save runs concurrently on
-                // tokio with deadlock retry; the tick loop returns to its
-                // 50ms heartbeat immediately.
-                if let (Some(pool), Some(handle)) = (
-                    crate::database::DB_POOL.get().cloned(),
-                    crate::database::connection::TOKIO_HANDLE.get(),
-                ) {
-                    let snapshot_count = snapshots.len();
-                    for snap in snapshots {
-                        let pool = pool.clone();
-                        handle.spawn(async move {
-                            let player_id = snap.id;
-                            let result = crate::database::with_deadlock_retry_anyhow(|| {
-                                let pool = pool.clone();
-                                let snap = snap.clone();
-                                async move {
-                                    crate::database::queries::save_player_runtime(&pool, &snap)
-                                        .await
-                                }
-                            })
-                            .await;
-                            if let Err(e) = result {
-                                warn!(
-                                    "Autosave failed for player id={}: {}",
-                                    player_id, e
-                                );
-                            }
-                        });
-                    }
-                    info!(
-                        "Auto-save dispatched {} async DB writes (tick thread NOT blocked)",
-                        snapshot_count
-                    );
-                } else {
-                    warn!("Autosave: DB pool or tokio handle unavailable — skipping");
-                }
-            }
-
-            // Autosave: fire-and-forget — DB write runs on a tokio task so the
-            // tick thread never blocks. Snapshot is cheap (collect rows under
-            // map read lock); the expensive DELETE+INSERT happens async.
-            // See `persist_house_tile_store` for the blocking variant used on
-            // shutdown (where we need to wait for the write to complete).
-            spawn_persist_house_tile_store(&world, "autosave");
+            world.save_in_background("autosave");
         }
         let autosave_block_elapsed = t_autosave_block.elapsed();
         if autosave_block_elapsed > Duration::from_millis(20) {
@@ -466,47 +315,24 @@ pub fn run_tick_loop(
             world.channels.retain(|_, members| !members.is_empty());
 
             // Drop imbuement-decay timestamps for players that logged out.
-            last_imbuement_decay_ms.retain(|pid, _| world.players.contains_key(pid));
         }
 
-        // Cleanup expired market offers every 60 minutes (72000 ticks at 50ms)
-        if tick_count % 72000 == 36000 && tick_count > 0 {
+        world.check_web_orders();
+
+        // 0 checks them only at the start.
+        let market_check = crate::config::get_unsigned("checkExpiredMarketOffersEachMinutes") * 60 * 20;
+        if tick_count == 1 || (market_check > 0 && tick_count % market_check == 0) {
             world.cleanup_expired_market_offers();
         }
 
-        // House rent check every 10 minutes (12000 ticks), offset from auto-save
-        let t_rent = Instant::now();
-        if tick_count % 12000 == 6000 && tick_count > 0 {
-            let current_time = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs() as u32;
-            let actions = world.house_system.process_rent_check(current_time);
-            for action in actions {
-                match action {
-                    crate::game::house_system::HouseAction::RentPaid { house_id, owner_guid, amount } => {
-                        // Debit rent from owner's bank balance
-                        if let Some(player) = world.players.values_mut().find(|p| p.id == owner_guid) {
-                            if player.balance >= amount as u64 {
-                                player.balance -= amount as u64;
-                                info!("House {} rent paid: {} gold from player {}", house_id, amount, player.name);
-                            }
-                        }
-                    }
-                    crate::game::house_system::HouseAction::HouseLost { house_id, old_owner } => {
-                        warn!("House {} lost by player {} (evicted)", house_id, old_owner);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        let rent_elapsed = t_rent.elapsed();
-        if rent_elapsed > Duration::from_millis(20) {
-            warn!(
-                "House rent check took {}ms at tick {}",
-                rent_elapsed.as_millis(),
-                tick_count
-            );
+        // Auctions and transfers of houses that ended. When ownership only changes
+        // on restart, that is done by `start_houses`.
+        if tick_count % 12000 == 6000
+            && tick_count > 0
+            && !crate::config::get_boolean("togglehouseTransferOnRestart")
+            && world.settle_houses(crate::game::house_system::unix_now(), false) > 0
+        {
+            spawn_persist_house_tile_store(&world, "house transfer");
         }
 
         // ── Phase 3: Eventos agendados (single-threaded) ───────────
@@ -564,7 +390,7 @@ pub fn run_tick_loop(
             // atomic max), so that stress runs can identify which phase caused
             // the overrun. Threshold of >budget (50ms) catches the long tail.
             warn!(
-                "Tick {} took {}ms (budget: {}ms) — OVERRUN | incoming={}us combat={}us cond={}us ai={}us sched={}us lua={}us autowalk={}us chase={}us decay={}us imbu={}us think={}us gc={}us rent={}us autosave={}us msgs={} creatures={} players={}",
+                "Tick {} took {}ms (budget: {}ms) — OVERRUN | incoming={}us combat={}us cond={}us ai={}us sched={}us lua={}us autowalk={}us chase={}us decay={}us imbu={}us think={}us gc={}us autosave={}us msgs={} creatures={} players={}",
                 tick_count,
                 elapsed.as_millis(),
                 SERVER_BEAT,
@@ -580,7 +406,6 @@ pub fn run_tick_loop(
                 imbu_elapsed.as_micros(),
                 think_elapsed.as_micros(),
                 gc_elapsed.as_micros(),
-                rent_elapsed.as_micros(),
                 autosave_block_elapsed.as_micros(),
                 metrics.messages_processed.load(Ordering::Relaxed),
                 world.creatures.len(),
@@ -591,11 +416,6 @@ pub fn run_tick_loop(
         // Atualizar contadores globais para status protocol (a cada 20 ticks = 1s)
         if tick_count % 20 == 0 {
             let real_player_count = world.player_count();
-            crate::server::protocol::status::update_counts(
-                real_player_count as u32,
-                world.monsters.len() as u32,
-                world.npcs.len() as u32,
-            );
             // ── players_online gauge: store real count, eliminating drift ──
             // Previous design used fetch_add/fetch_sub in register/unregister
             // paths. Edge cases (double unregister via duplicate-login path
@@ -679,67 +499,13 @@ pub fn run_tick_loop(
         last_tick_end = Some(Instant::now());
     }
 
-    // ── GlobalEvent onShutdown dispatch ──
-    {
-        let lua_opt = world.lua.take();
-        crate::lua::world_bridge::set_world(&mut world);
-        if let Some(ref lua) = lua_opt {
-            crate::lua::event_dispatch::dispatch_global_event(lua, "shutdown");
-            info!("GlobalEvent onShutdown dispatched");
-        }
-        crate::lua::world_bridge::clear_world();
-        world.lua = lua_opt;
+    crate::lua::world_bridge::set_world(&mut world);
+    if let Some(lua) = world.lua.as_ref() {
+        crate::lua::event_dispatch::dispatch_global_event(lua, "shutdown");
+        info!("GlobalEvent onShutdown dispatched");
     }
-
-    // ── Persist online players synchronously before exit ────────────
-    // We are already on the shutdown path; blocking the tick thread is OK
-    // and required so the process doesn't exit before DB writes complete.
-    // Use the same runtime-save shim as the periodic autosave — the connection
-    // tasks may still issue the full save_player_all on logout, but if the
-    // process is killed (Ctrl+C, watchdog) we want at least the runtime
-    // fields persisted so progress isn't lost.
-    if let (Some(pool), Some(handle)) = (
-        crate::database::DB_POOL.get(),
-        crate::database::connection::TOKIO_HANDLE.get(),
-    ) {
-        let player_ids: Vec<u32> = world.players.keys().copied().collect();
-        let player_count = player_ids.len();
-        if player_count > 0 {
-            info!("Shutdown: saving {} online players synchronously...", player_count);
-            let mut snapshots: Vec<crate::database::queries::PlayerRuntimeSave> =
-                Vec::with_capacity(player_count);
-            for pid in &player_ids {
-                if let (Some(player), Some(creature)) = (
-                    world.players.get(pid),
-                    world.creatures.get(pid),
-                ) {
-                    snapshots.push(build_player_runtime_save(player, creature));
-                }
-            }
-            let mut saved = 0usize;
-            let mut failed = 0usize;
-            for snap in &snapshots {
-                let pid = snap.id;
-                let res = handle.block_on(async {
-                    crate::database::queries::save_player_runtime(pool, snap).await
-                });
-                match res {
-                    Ok(()) => saved += 1,
-                    Err(e) => {
-                        failed += 1;
-                        warn!("Shutdown save failed for player id={}: {}", pid, e);
-                    }
-                }
-            }
-            info!(
-                "Shutdown player save complete: {} saved, {} failed",
-                saved, failed
-            );
-        }
-    } else {
-        warn!("Shutdown: DB pool or tokio handle unavailable — skipping player save");
-    }
-
+    world.log_everybody_out();
+    crate::lua::world_bridge::clear_world();
     persist_house_tile_store(&world, "shutdown");
 
     info!("Game tick loop stopped after {} ticks", tick_count);
@@ -983,7 +749,7 @@ fn execute_scheduled_events(lua: &mlua::Lua, _tick_count: u64) {
 /// Used on shutdown, where blocking the tick thread for 2–3 seconds is fine
 /// because the server is going down anyway. Do NOT call this from the
 /// periodic autosave path — use [`spawn_persist_house_tile_store`] instead.
-fn persist_house_tile_store(world: &GameWorld, reason: &str) {
+pub(crate) fn persist_house_tile_store(world: &GameWorld, reason: &str) {
     let Some(pool) = crate::database::DB_POOL.get() else {
         return;
     };
@@ -1020,7 +786,7 @@ fn persist_house_tile_store(world: &GameWorld, reason: &str) {
 ///
 /// This is the hot path for the 10-minute autosave with 300+ players, where
 /// a synchronous `block_on` was freezing the tick loop for ~3s per cycle.
-fn spawn_persist_house_tile_store(world: &GameWorld, reason: &'static str) {
+pub(crate) fn spawn_persist_house_tile_store(world: &GameWorld, reason: &'static str) {
     let Some(pool) = crate::database::DB_POOL.get().cloned() else {
         return;
     };
@@ -1091,104 +857,6 @@ fn spawn_persist_house_tile_store(world: &GameWorld, reason: &'static str) {
     });
 }
 
-/// Build a runtime DB save snapshot from the in-memory `Player` + `Creature`.
-///
-/// This is the snapshot used by the periodic autosave path and the synchronous
-/// shutdown save. It only captures fields that live in the runtime structs —
-/// DB-only fields (lastip, xpboost_value, prey_wildcard, task_points,
-/// boss_points, randomize_mount, isreward) are NOT touched
-/// by the corresponding UPDATE so the existing DB values are preserved.
-fn build_player_runtime_save(
-    player: &crate::creatures::player::player::Player,
-    creature: &crate::creatures::creature::Creature,
-) -> crate::database::queries::PlayerRuntimeSave {
-    use crate::database::queries::PlayerRuntimeSave;
-
-    // Validate looktype: bogus values (0 / huge) get clamped to a sensible
-    // default. Mirrors the same guard in game_loop.rs's logout save.
-    let looktype = creature.outfit.look_type as i32;
-    let safe_looktype = if (1..=10000).contains(&looktype) {
-        looktype
-    } else {
-        128 // Default citizen male; preserves char from being un-renderable
-    };
-
-    PlayerRuntimeSave {
-        id: player.id as i32,
-        group_id: player.group_id as i32,
-        vocation: player.vocation as i32,
-        health: creature.health,
-        healthmax: creature.health_max,
-        mana: creature.mana,
-        manamax: creature.mana_max,
-        experience: player.experience as i64,
-        level: player.level as i32,
-        maglevel: player.magic_level as i32,
-        manaspent: player.magic_level_tries,
-        soul: player.soul,
-        stamina: player.stamina,
-        blessings: player.blessings.len().min(i8::MAX as usize) as i8,
-        blessings1: player.blessing_count(1) as i8,
-        blessings2: player.blessing_count(2) as i8,
-        blessings3: player.blessing_count(3) as i8,
-        blessings4: player.blessing_count(4) as i8,
-        blessings5: player.blessing_count(5) as i8,
-        blessings6: player.blessing_count(6) as i8,
-        blessings7: player.blessing_count(7) as i8,
-        blessings8: player.blessing_count(8) as i8,
-        lookbody: creature.outfit.look_body as i32,
-        lookfeet: creature.outfit.look_feet as i32,
-        lookhead: creature.outfit.look_head as i32,
-        looklegs: creature.outfit.look_legs as i32,
-        looktype: safe_looktype,
-        lookaddons: creature.outfit.look_addons as i32,
-        lookmounthead: creature.outfit.look_mount_head as i32,
-        lookmountbody: creature.outfit.look_mount_body as i32,
-        lookmountlegs: creature.outfit.look_mount_legs as i32,
-        lookmountfeet: creature.outfit.look_mount_feet as i32,
-        lookfamiliarstype: player.active_familiar as i32,
-        posx: creature.position.x as i32,
-        posy: creature.position.y as i32,
-        posz: creature.position.z as i32,
-        cap: player.capacity as i32,
-        sex: player.sex as i32,
-        pronoun: player.pronoun as i32,
-        town_id: player.town_id as i32,
-        balance: player.balance,
-        skull: player.skull as i32,
-        skulltime: player.skull_time as i64,
-        // C++ Canary stores ms in-memory, DB in seconds.
-        offlinetraining_time: (player.offline_training_time / 1000)
-            .min(u16::MAX as u32) as u16,
-        offlinetraining_skill: player.offline_training_skill as i32,
-        manashield: creature.mana_shield,
-        max_manashield: creature.max_mana_shield,
-        forge_dusts: player.forge.dust,
-        forge_dust_level: player.forge.dust_limit,
-        weapon_proficiencies:
-            crate::creatures::player::systems::proficiency_shape::proficiencies_to_blob(
-                &player.weapon_proficiencies,
-            ),
-        skills: [
-            (player.skills[0].level as u32, player.skills[0].tries),
-            (player.skills[1].level as u32, player.skills[1].tries),
-            (player.skills[2].level as u32, player.skills[2].tries),
-            (player.skills[3].level as u32, player.skills[3].tries),
-            (player.skills[4].level as u32, player.skills[4].tries),
-            (player.skills[5].level as u32, player.skills[5].tries),
-            (player.skills[6].level as u32, player.skills[6].tries),
-        ],
-        crit_leech_skills: [
-            (player.skills[7].level as u32, player.skills[7].tries),
-            (player.skills[8].level as u32, player.skills[8].tries),
-            (player.skills[9].level as u32, player.skills[9].tries),
-            (player.skills[10].level as u32, player.skills[10].tries),
-            (player.skills[11].level as u32, player.skills[11].tries),
-            (player.skills[12].level as u32, player.skills[12].tries),
-        ],
-    }
-}
-
 // ════════════════════════════════════════════════════════════════════════
 // Pure tick helpers (Sessao 9c) — extracted constants from the inline tick
 // scheduling logic above. These are intentionally tiny + pure so they can be
@@ -1206,8 +874,6 @@ pub const AUTOSAVE_TICK_INTERVAL: u64 = 10 * 60 * TICKS_PER_SECOND;
 pub const DECAY_TICK_INTERVAL: u64 = 5;
 /// World light + Tibia time broadcast every 200 ticks (10 seconds).
 pub const WORLD_LIGHT_TICK_INTERVAL: u64 = 200;
-/// Soul recovery: +1 soul per 2 minutes.
-pub const SOUL_REGEN_TICK_INTERVAL: u64 = 2 * 60 * TICKS_PER_SECOND;
 
 /// Whether `tick` is on a 1-second boundary (every 20 ticks).
 #[inline]
@@ -1446,11 +1112,6 @@ fn dispatch_global_period_change(lua: &mlua::Lua) {
             }
         }
     }
-    // NOTE: onRecord (new server-record dispatch) is event-driven, not tick-
-    // driven — the right place to fire it is `register_player` when a new
-    // online player count exceeds the previous record. Tracked as a TODO for
-    // a future iteration since it requires plumbing through GameWorld state
-    // rather than simple tick polling.
 }
 
 #[cfg(test)]
@@ -1466,8 +1127,6 @@ mod tests {
         assert_eq!(AUTOSAVE_TICK_INTERVAL, 12_000);
         // World light cadence
         assert_eq!(WORLD_LIGHT_TICK_INTERVAL, 200);
-        // Soul regen — 2 min = 120s = 2400 ticks
-        assert_eq!(SOUL_REGEN_TICK_INTERVAL, 2_400);
     }
 
     #[test]

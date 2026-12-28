@@ -3,9 +3,11 @@
 //! Conecta os registries Lua (__registered_talkactions, __registered_actions,
 //! __registered_moveevents, __creature_events) aos pontos de execução do jogo.
 
-use crate::lua::functions::item_functions::push_item_ref;
+use crate::items::item::Item;
+use crate::lua::event_index::{self, Ids};
+use crate::lua::functions::item_ref;
 use crate::lua::functions::network_functions::LuaNetworkMessage;
-use crate::lua::refs::{LuaCreatureRef, LuaPlayerRef};
+use crate::lua::refs::LuaPlayerRef;
 use crate::utils::definitions::{CreatureId, Position};
 use mlua::prelude::*;
 use std::collections::HashMap;
@@ -19,6 +21,8 @@ pub fn dispatch_talkaction(
     player_id: CreatureId,
     text: &str,
     player_group_id: u8,
+    speak_type: u8,
+    channel_id: u16,
 ) -> bool {
     let events: LuaResult<LuaTable> = lua.named_registry_value("__registered_talkactions");
     let events = match events {
@@ -77,10 +81,19 @@ pub fn dispatch_talkaction(
             // Falha silenciosa; player nao sabe do comando.
             continue;
         }
-        // Flag _access: requer access player (group_id >= 2). Equivalente a
+        // Flag _access: requer access player. Equivalente a
         // C++ TalkAction::needAccess() / Player::isAccessPlayer.
         let needs_access: bool = event.get::<bool>("_access").unwrap_or(false);
-        if needs_access && player_group_id < 2 {
+        let staff = || {
+            crate::creatures::player::groups::group(player_group_id)
+                .is_some_and(|group| group.access)
+        };
+        if needs_access && !staff() {
+            continue;
+        }
+
+        let channel = event.get::<Option<i64>>("_channel").ok().flatten().unwrap_or(-1);
+        if channel != -1 && channel != i64::from(channel_id) {
             continue;
         }
 
@@ -97,7 +110,7 @@ pub fn dispatch_talkaction(
             // efetivamente fazia o primeiro talkaction cujo padrao casasse
             // engolir o say mesmo quando o script Lua sinalizou rejeicao.
             // Fix HIGH (audit chat): so true consome; false faz continue.
-            match handler.call::<bool>((player_ref, text.to_string(), param)) {
+            match handler.call::<bool>((player_ref, text.to_string(), param, speak_type, channel_id)) {
                 Ok(true) => return true, // handler consumiu o say
                 Ok(false) => continue,   // handler declinou — tenta proximo
                 Err(e) => {
@@ -118,213 +131,57 @@ pub fn dispatch_talkaction(
     false
 }
 
-/// Dispara Actions registradas para um item usado.
-/// Retorna true se algum handler consumiu o uso.
-pub fn dispatch_action(
-    lua: &Lua,
-    player_id: CreatureId,
-    item_id: u16,
-    pos: (u16, u16, u8),
-) -> bool {
-    dispatch_action_with_ids(lua, player_id, item_id, pos, 0, 0)
+/// Run the action of an item. False when it has none or the script refused, and
+/// then the item does what it does on its own (C++ `Actions::internalUseItem`).
+pub(crate) fn dispatch_action(lua: &Lua, player_id: CreatureId, ids: Ids, position: Position) -> bool {
+    let Some(event) = event_index::find_action(lua, ids, position) else { return false };
+    let item = make_item_ref(lua, player_id, ids.item, position);
+    use_item(lua, &event, player_id, (item, position), (LuaNil, position), false)
 }
 
-/// Dispara Actions registradas para um item usado (com action_id e unique_id do tile item).
-pub fn dispatch_action_with_ids(
+/// What an item is used with.
+#[derive(Debug, Clone, Copy)]
+pub enum UseTarget {
+    Creature(CreatureId),
+    Item(u16),
+    Floor,
+}
+
+/// Run the action of an item used with something else (C++ `Actions::useItemEx`).
+pub(crate) fn dispatch_action_ex(
     lua: &Lua,
     player_id: CreatureId,
-    item_id: u16,
-    pos: (u16, u16, u8),
-    action_id: u16,
-    unique_id: u16,
+    ids: Ids,
+    (from, to): (Position, Position),
+    target: UseTarget,
+    is_hotkey: bool,
 ) -> bool {
-    let events: LuaResult<LuaTable> = lua.named_registry_value("__registered_actions");
-    let events = match events {
-        Ok(t) => t,
-        Err(_) => return false,
+    let Some(event) = event_index::find_action(lua, ids, from) else { return false };
+    let item = make_item_ref(lua, player_id, ids.item, from);
+    let target = match target {
+        UseTarget::Creature(id) => make_creature_ref(lua, id),
+        UseTarget::Item(id) => make_item_ref(lua, player_id, id, to),
+        UseTarget::Floor => make_pos_table(lua, to),
     };
-
-    let mut checked = 0u32;
-    let mut matched = 0u32;
-    // Snapshot first — see dispatch_talkaction (top of file) for SIGABRT rationale.
-    let entries: Vec<(LuaInteger, LuaTable)> = events
-        .pairs::<LuaInteger, LuaTable>()
-        .filter_map(Result::ok)
-        .collect();
-    for (_idx, event) in entries {
-        checked += 1;
-
-        let matches = matches_item_filter(&event, item_id, action_id, unique_id);
-        if !matches {
-            continue;
-        }
-        matched += 1;
-
-        if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            let player_ref = make_player_ref(lua, player_id);
-            let item_ref = make_item_ref(lua, item_id, pos);
-            // onUse(player, item, fromPosition, target, toPosition, isHotkey)
-            // C++ Canary passes `pos` twice (from=to) for single-item use.
-            let from_pos = make_pos_table(lua, pos.0, pos.1, pos.2);
-            let to_pos = make_pos_table(lua, pos.0, pos.1, pos.2);
-            match handler.call::<bool>((player_ref, item_ref, from_pos, LuaNil, to_pos, false)) {
-                Ok(true) => return true, // handler consumed the event
-                Ok(false) => continue,   // handler declined, try next or fallback
-                Err(e) => {
-                    // Regra global: nunca esconder erros Lua — logar com {:?}
-                    // para preservar traceback completo (LuaError::CallbackError
-                    // inclui traceback no Debug fmt).
-                    tracing::error!(
-                        "Action onUse Lua error (player={}, item_id={}): {e:?}",
-                        player_id,
-                        item_id
-                    );
-                    continue; // on error, try next handler
-                }
-            }
-        }
-    }
-
-    tracing::debug!(
-        "dispatch_action: item_id={} checked={} matched={}",
-        item_id,
-        checked,
-        matched
-    );
-    false
+    use_item(lua, &event, player_id, (item, from), (target, to), is_hotkey)
 }
 
-/// Dispara Actions registradas para UseItemEx (item on position/creature).
-/// Retorna true se algum handler consumiu o uso.
-pub fn dispatch_action_ex(
+/// onUse(player, item, fromPosition, target, toPosition, isHotkey)
+fn use_item(
     lua: &Lua,
+    event: &LuaTable,
     player_id: CreatureId,
-    item_id: u16,
-    from_pos: (u16, u16, u8),
-    to_pos: (u16, u16, u8),
-    target_creature: Option<CreatureId>,
+    (item, from): (LuaValue, Position),
+    (target, to): (LuaValue, Position),
     is_hotkey: bool,
 ) -> bool {
-    dispatch_action_ex_full(
-        lua,
-        player_id,
-        item_id,
-        from_pos,
-        to_pos,
-        target_creature,
-        None,
-        is_hotkey,
-        0,
-        0,
-    )
-}
-
-/// Dispara Actions registradas para UseItemEx com action_id/unique_id.
-pub fn dispatch_action_ex_with_ids(
-    lua: &Lua,
-    player_id: CreatureId,
-    item_id: u16,
-    from_pos: (u16, u16, u8),
-    to_pos: (u16, u16, u8),
-    target_creature: Option<CreatureId>,
-    is_hotkey: bool,
-    action_id: u16,
-    unique_id: u16,
-) -> bool {
-    dispatch_action_ex_full(
-        lua,
-        player_id,
-        item_id,
-        from_pos,
-        to_pos,
-        target_creature,
-        None,
-        is_hotkey,
-        action_id,
-        unique_id,
-    )
-}
-
-/// Dispara Actions registradas para UseItemEx — versão completa.
-///
-/// C++ equivalent: `Actions::useItemEx` em `creatures/players/actions.cpp`.
-/// O argumento `target` no handler Lua deve ser:
-/// - **Creature userdata** se `target_creature` é Some (item usado em criatura)
-/// - **Item userdata** se `target_item_id` é Some (item usado em item no tile)
-/// - **Position table** caso contrário (tile vazio, só ground)
-///
-/// Antes esta função sempre passava Position table como target, quebrando
-/// scripts de skinning/cooking que chamam `target:getId()`, `target:remove()`.
-pub fn dispatch_action_ex_full(
-    lua: &Lua,
-    player_id: CreatureId,
-    item_id: u16,
-    from_pos: (u16, u16, u8),
-    to_pos: (u16, u16, u8),
-    target_creature: Option<CreatureId>,
-    target_item_id: Option<u16>,
-    is_hotkey: bool,
-    action_id: u16,
-    unique_id: u16,
-) -> bool {
-    let events: LuaResult<LuaTable> = lua.named_registry_value("__registered_actions");
-    let events = match events {
-        Ok(t) => t,
-        Err(_) => return false,
-    };
-
-    // Snapshot first — see dispatch_talkaction (top of file) for SIGABRT rationale.
-    let entries: Vec<(LuaInteger, LuaTable)> = events
-        .pairs::<LuaInteger, LuaTable>()
-        .filter_map(Result::ok)
-        .collect();
-    for (_idx, event) in entries {
-
-        let matches = matches_item_filter(&event, item_id, action_id, unique_id);
-        if !matches {
-            continue;
-        }
-
-        if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            let player_ref = make_player_ref(lua, player_id);
-            let item_ref = make_item_ref(lua, item_id, from_pos);
-            let from_pos_tbl = make_pos_table(lua, from_pos.0, from_pos.1, from_pos.2);
-            let to_pos_tbl = make_pos_table(lua, to_pos.0, to_pos.1, to_pos.2);
-            let target = if let Some(cid) = target_creature {
-                make_creature_ref(lua, cid)
-            } else if let Some(tid) = target_item_id {
-                // Item-based target: create Item userdata so scripts can call
-                // target:getId(), target:remove(), target:transform(), etc.
-                // (skinning, cooking, repair, fertilize, etc.)
-                make_item_ref(lua, tid, to_pos)
-            } else {
-                // Position-based target: create a Position table as target
-                make_pos_table(lua, to_pos.0, to_pos.1, to_pos.2)
-            };
-            // onUse(player, item, fromPosition, target, toPosition, isHotkey)
-            match handler.call::<bool>((
-                player_ref,
-                item_ref,
-                from_pos_tbl,
-                target,
-                to_pos_tbl,
-                is_hotkey,
-            )) {
-                Ok(true) => return true,
-                Ok(false) => continue,
-                Err(e) => {
-                    tracing::error!(
-                        "Action onUseEx Lua error (player={}, item_id={}): {e:?}",
-                        player_id,
-                        item_id
-                    );
-                    continue; // on error, try next handler
-                }
-            }
-        }
-    }
-
-    false
+    let Ok(handler) = event.raw_get::<LuaFunction>("_handler") else { return false };
+    let player = make_player_ref(lua, player_id);
+    let (from, to) = (make_pos_table(lua, from), make_pos_table(lua, to));
+    handler.call((player, item, from, target, to, is_hotkey)).unwrap_or_else(|error| {
+        tracing::error!("Action of {} (player {player_id}): {error:?}", event_index::script_of(event));
+        false
+    })
 }
 
 /// Look up the indexed bucket for `event_type` from the registry named
@@ -384,447 +241,77 @@ fn event_matches_creature(event: &LuaTable, registered: &Option<LuaTable>) -> bo
     )
 }
 
-/// Dispara MoveEvents registrados para step in/out.
-/// event_type: "stepin" ou "stepout"
-pub fn dispatch_moveevent(
+/// Run the script of an item that a player puts on, takes off or, with
+/// `is_check`, wants to put on. True when there is none.
+///
+/// onEquip(player, item, slot, isCheck)
+pub(crate) fn dispatch_wear(
     lua: &Lua,
+    moment: &str,
     player_id: CreatureId,
-    item_id: u16,
-    pos: (u16, u16, u8),
-    event_type: &str,
-) -> bool {
-    let events = match bucket_by_type(lua, "__moveevents_by_type", event_type) {
-        Some(t) => t,
-        None => return false,
-    };
-
-    // Resolve the tile's stepped-on item action_id/unique_id so that
-    // MoveEvents registered with `:aid(X)` / `:uid(X)` (and not just `:itemId`)
-    // are matched correctly. The previous implementation hard-coded both to 0,
-    // silently dropping every aid/uid-only registration. Mirrors C++
-    // `MoveEvents::onCreatureMove(creature, tile, fromTile, eventType)` which
-    // matches by item id, action id, OR unique id on the tile.
-    let (resolved_aid, resolved_uid) = crate::lua::world_bridge::with_world(|world| {
-        let p = crate::utils::definitions::Position {
-            x: pos.0,
-            y: pos.1,
-            z: pos.2,
-        };
-        let map = world.map.read();
-        if let Some(tile) = map.get_tile(&p) {
-            // Find the tile item matching item_id and pull its aid/uid. If
-            // multiple stack entries share the type_id, pick the first that
-            // has a non-zero aid/uid (most specific) and fall back to the
-            // first match. C++ Tile::moveCreature scans top-to-bottom; we
-            // mirror that ordering by walking `tile.items` in order.
-            let mut fallback: Option<(u16, u16)> = None;
-            for ti in &tile.items {
-                if ti.type_id != item_id {
-                    continue;
-                }
-                if ti.action_id != 0 || ti.unique_id != 0 {
-                    return (ti.action_id, ti.unique_id);
-                }
-                fallback.get_or_insert((ti.action_id, ti.unique_id));
-            }
-            return fallback.unwrap_or((0, 0));
-        }
-        (0, 0)
-    })
-    .unwrap_or((0, 0));
-
-    // Snapshot first — see dispatch_talkaction (top of file) for SIGABRT rationale.
-    let entries: Vec<(LuaInteger, LuaTable)> = events
-        .pairs::<LuaInteger, LuaTable>()
-        .filter_map(Result::ok)
-        .collect();
-    for (_idx, event) in entries {
-
-        let matches = matches_item_filter(&event, item_id, resolved_aid, resolved_uid);
-        if !matches {
-            continue;
-        }
-
-        if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            let creature_ref = make_creature_ref(lua, player_id);
-            let item_ref = make_item_ref(lua, item_id, pos);
-            let pos_table = make_pos_table(lua, pos.0, pos.1, pos.2);
-            match handler.call::<bool>((creature_ref, item_ref, pos_table)) {
-                Ok(true) => return true,
-                Ok(false) => continue,
-                Err(e) => {
-                    // Regra global: nunca esconder erros Lua. Antes era
-                    // tracing::trace! que e suprimido em release — bug se
-                    // perdia silenciosamente.
-                    tracing::error!(
-                        "MoveEvent {} Lua error (creature={}, item_id={}): {e:?}",
-                        event_type,
-                        player_id,
-                        item_id
-                    );
-                    continue;
-                }
-            }
-        }
-    }
-
-    false
-}
-
-/// Dispara MoveEvents de equip registrados para um item equipado.
-/// Matches C++: MoveEvents::onPlayerEquip(player, item, slot, isCheck)
-/// Lua callback signature: function(player, item, slot, isCheck) -> bool
-/// Returns true if the equip is allowed (or no handler matched).
-/// Returns false if a handler rejected the equip (isCheck=true scenario).
-pub fn dispatch_moveevent_equip(
-    lua: &Lua,
-    player_id: CreatureId,
-    item_id: u16,
-    slot: u8,
+    item: (Ids, LuaValue),
+    slot: usize,
     is_check: bool,
 ) -> bool {
-    let events = match bucket_by_type(lua, "__moveevents_by_type", "equip") {
-        Some(t) => t,
-        None => return true, // no events = allow
-    };
-
-    // Resolve aid/uid from the equipped item in the player's inventory slot.
-    // Previously hard-coded to 0, dropping every MoveEvent registered with
-    // `:aid(X)` / `:uid(X)` for equipment. Mirrors C++
-    // `MoveEvents::onPlayerEquip(player, item, slot, isCheck)` which reads
-    // `item->getActionId()` and `item->getUniqueId()` for the dispatch.
-    let (resolved_aid, resolved_uid) = crate::lua::world_bridge::with_world(|world| {
-        let player = world.players.get(&player_id)?;
-        let inv_slot = slot as usize;
-        if inv_slot >= player.inventory.len() {
-            return None;
-        }
-        let item = player.inventory[inv_slot].as_ref()?;
-        Some((item.action_id, item.unique_id))
+    let (ids, item) = item;
+    let Some(event) = event_index::find_for_slot(lua, moment, ids, slot) else { return true };
+    let Ok(handler) = event.raw_get::<LuaFunction>("_handler") else { return true };
+    handler.call((make_player_ref(lua, player_id), item, slot, is_check)).unwrap_or_else(|error| {
+        tracing::error!(
+            "MoveEvent {moment} of {} (player {player_id}, slot {slot}): {error:?}",
+            event_index::script_of(&event)
+        );
+        false
     })
-    .flatten()
-    .unwrap_or((0, 0));
-
-    // Snapshot first — see dispatch_talkaction (top of file) for SIGABRT rationale.
-    let entries: Vec<(LuaInteger, LuaTable)> = events
-        .pairs::<LuaInteger, LuaTable>()
-        .filter_map(Result::ok)
-        .collect();
-    for (_idx, event) in entries {
-
-        // Match by item_id filter (with aid/uid resolved above)
-        if !matches_item_filter(&event, item_id, resolved_aid, resolved_uid) {
-            continue;
-        }
-
-        // Check slot filter if present (C++ slotp bitmask: slot_bit = 1 << (slot-1))
-        if let Ok(slot_filter) = event.get::<String>("_slot") {
-            let slot_name = match slot {
-                1 => "head",
-                2 => "necklace",
-                3 => "backpack",
-                4 => "armor",
-                5 => "right-hand",
-                6 => "left-hand",
-                7 => "legs",
-                8 => "feet",
-                9 => "ring",
-                10 => "ammo",
-                _ => "",
-            };
-            if !slot_filter.is_empty() && slot_filter != slot_name {
-                continue;
-            }
-        }
-
-        if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            let player_ref = make_player_ref(lua, player_id);
-            let item_ref = make_item_ref(lua, item_id, (0xFFFF, 0xFFFF, slot));
-            match handler.call::<bool>((player_ref, item_ref, slot as u32, is_check)) {
-                Ok(true) => {} // allowed, continue checking
-                Ok(false) => {
-                    if is_check {
-                        return false; // handler rejected equip
-                    }
-                }
-                Err(e) => {
-                    tracing::error!(
-                        "MoveEvent equip Lua error (player={}, item_id={}, slot={}): {e:?}",
-                        player_id,
-                        item_id,
-                        slot
-                    );
-                }
-            }
-        }
-    }
-
-    true // all handlers allowed (or none matched)
 }
 
-/// Dispara MoveEvents de deequip registrados para um item desequipado.
-/// Matches C++: MoveEvents::onPlayerDeEquip(player, item, slot)
-/// Lua callback signature: function(player, item, slot, isCheck=false) -> bool
-pub fn dispatch_moveevent_deequip(lua: &Lua, player_id: CreatureId, item_id: u16, slot: u8) {
-    let events = match bucket_by_type(lua, "__moveevents_by_type", "deequip") {
-        Some(t) => t,
-        None => return,
+/// Run the `login` or the `logout` scripts of a player. False when one of them
+/// refuses, which ends the others (C++ `CreatureEvents::playerLogin` and
+/// `playerLogout`). They run without being registered on the player, and one
+/// with an error does not refuse.
+pub fn session_event_allows(lua: &Lua, player_id: CreatureId, event_type: &str) -> bool {
+    let Some(events) = bucket_by_type(lua, "__creature_events_by_type", event_type) else {
+        return true;
     };
-
-    // Resolve aid/uid from the slotted item before it leaves the player's
-    // inventory (mirrors C++ `MoveEvents::onPlayerDeEquip` which reads from
-    // `item` directly). Same fix as the equip path; without this, deequip
-    // events registered with aid/uid filters never fire.
-    let (resolved_aid, resolved_uid) = crate::lua::world_bridge::with_world(|world| {
-        let player = world.players.get(&player_id)?;
-        let inv_slot = slot as usize;
-        if inv_slot >= player.inventory.len() {
-            return None;
-        }
-        let item = player.inventory[inv_slot].as_ref()?;
-        Some((item.action_id, item.unique_id))
-    })
-    .flatten()
-    .unwrap_or((0, 0));
-
-    // Snapshot first — see dispatch_talkaction (top of file) for SIGABRT rationale.
-    let entries: Vec<(LuaInteger, LuaTable)> = events
-        .pairs::<LuaInteger, LuaTable>()
-        .filter_map(Result::ok)
-        .collect();
-    for (_idx, event) in entries {
-
-        if !matches_item_filter(&event, item_id, resolved_aid, resolved_uid) {
-            continue;
-        }
-
-        // Check slot filter
-        if let Ok(slot_filter) = event.get::<String>("_slot") {
-            let slot_name = match slot {
-                1 => "head",
-                2 => "necklace",
-                3 => "backpack",
-                4 => "armor",
-                5 => "right-hand",
-                6 => "left-hand",
-                7 => "legs",
-                8 => "feet",
-                9 => "ring",
-                10 => "ammo",
-                _ => "",
-            };
-            if !slot_filter.is_empty() && slot_filter != slot_name {
-                continue;
-            }
-        }
-
-        if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            let player_ref = make_player_ref(lua, player_id);
-            let item_ref = make_item_ref(lua, item_id, (0xFFFF, 0xFFFF, slot));
-            match handler.call::<bool>((player_ref, item_ref, slot as u32, false)) {
-                Ok(_) => {}
-                Err(e) => {
-                    tracing::error!(
-                        "MoveEvent deequip Lua error (player={}, item_id={}, slot={}): {e:?}",
-                        player_id,
-                        item_id,
-                        slot
-                    );
-                }
-            }
+    // A copy, because a script may register events while they run.
+    let events: Vec<LuaTable> =
+        events.pairs::<LuaInteger, LuaTable>().flatten().map(|(_, event)| event).collect();
+    for event in events {
+        let Ok(handler) = event.get::<LuaFunction>("_handler") else { continue };
+        match handler.call::<LuaValue>(make_player_ref(lua, player_id)) {
+            Ok(LuaValue::Nil | LuaValue::Boolean(false)) => return false,
+            Ok(_) => {}
+            Err(e) => tracing::error!("CreatureEvent {event_type} of player {player_id}: {e:?}"),
         }
     }
+    true
 }
 
-/// Dispara CreatureEvents do tipo especificado (login, logout, death, etc).
-pub fn dispatch_creature_event(lua: &Lua, creature_id: CreatureId, event_type: &str) -> bool {
-    let events = match bucket_by_type(lua, "__creature_events_by_type", event_type) {
-        Some(t) => t,
-        None => return false,
-    };
-
-    let registered = creature_registered_events(lua, creature_id);
-    let mut any_fired = false;
-
-    // Snapshot first — see dispatch_talkaction (top of file) for SIGABRT rationale.
-    let entries: Vec<(LuaInteger, LuaTable)> = events
-        .pairs::<LuaInteger, LuaTable>()
-        .filter_map(Result::ok)
-        .collect();
-    for (_idx, event) in entries {
-
-        if !event_matches_creature(&event, &registered) {
-            continue;
-        }
-
-        if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            let creature_ref = if event_type == "login" || event_type == "logout" {
-                make_player_ref(lua, creature_id)
-            } else {
-                make_creature_ref(lua, creature_id)
-            };
-            match handler.call::<()>(creature_ref) {
-                Ok(_) => any_fired = true,
-                Err(e) => {
-                    // Antes: tracing::trace! (suprimido em release). Agora
-                    // logamos como error com {:?} para ver traceback Lua.
-                    tracing::error!(
-                        "CreatureEvent {} Lua error (creature={}): {e:?}",
-                        event_type,
-                        creature_id
-                    );
-                    any_fired = true;
-                }
-            }
-        }
-    }
-
-    // Audit BUG #2: cleanup `__registered_events_by_creature[cid]` AFTER
-    // logout dispatch (handlers de logout ainda precisavam do player valido,
-    // entao limpamos so depois). Antes: a tabela acumulava entries para
-    // cids reciclados, e dispatchers subsequentes (death/kill/etc.) podiam
-    // filtrar eventos pelo conjunto de nomes registrados de uma sessao
-    // anterior, com userdata stale. game::unregister_player chama logout
-    // mas nao limpa esse registry — fix concentrado aqui no dispatcher para
-    // garantir cleanup mesmo se o caller mudar.
-    if event_type == "logout" {
-        let key = creature_id.to_string();
-
-        if let Ok(registry) = lua.named_registry_value::<LuaTable>("__registered_events_by_creature") {
-            // raw_set(key, nil) remove a entrada da hashmap interna.
+/// Forget what the scripts registered for a player who left: the runtime ids
+/// are never used again.
+pub fn forget_player(lua: &Lua, player_id: CreatureId) {
+    let key = player_id.to_string();
+    for registry in ["__registered_events_by_creature", "__player_events"] {
+        if let Ok(registry) = lua.named_registry_value::<LuaTable>(registry) {
             if let Err(e) = registry.raw_set(key.as_str(), LuaNil) {
-                tracing::error!(
-                    "logout cleanup: failed to clear __registered_events_by_creature[{}]: {e:?}",
-                    creature_id
-                );
-            }
-        }
-
-        // Audit BUG #2b (soak 800-bots 2026-05-16): o fix #2 acima limpava
-        // apenas `__registered_events_by_creature[cid]`, mas `registerEvent`
-        // (refs.rs) escreve o MESMO conjunto tambem no alias legacy
-        // `__player_events[cid]`. Esse twin nunca era limpo. Como onLogin
-        // scripts quase sempre chamam registerEvent e `creature_id` e
-        // monotonico (next_creature_id nunca recicla), cada reconnect
-        // orfanava uma tabela `__player_events[<cid_novo>]`. Com ~37k
-        // logins/h (800 bots, churn de STUCK_RECONNECT) isso vazava
-        // ~11 MB/h de lua_mem — independente do creature accumulation ja
-        // corrigido pelo idle-despawn. Limpa o alias aqui tambem.
-        if let Ok(legacy) = lua.named_registry_value::<LuaTable>("__player_events") {
-            let _ = legacy.raw_set(key.as_str(), LuaNil);
-        }
-
-        // Named registry slots per-cid criados sob demanda e nunca removidos:
-        //   __player_icons_<cid>        (refs.rs setIcon/removeIcon)
-        //   __player_last_logout_<cid>  (refs.rs getLastLogout fallback)
-        // Mesmo cid-monotonico → orfaos acumulam por reconnect. mlua 0.10
-        // `unset_named_registry_value` libera o slot (string-key + valor)
-        // para o GC. Erro/ausencia e' no-op silencioso (slot pode nunca
-        // ter sido criado nesta sessao).
-        let _ = lua.unset_named_registry_value(&format!("__player_icons_{}", creature_id));
-        let _ = lua.unset_named_registry_value(&format!("__player_last_logout_{}", creature_id));
-    }
-
-    any_fired
-}
-
-/// Dispara CreatureEvent "death" com o killer como argumento extra.
-/// Canary signature: onDeath(creature, corpse, killers, isLastHit)
-/// Simplificado: onDeath(creature, killer)
-pub fn dispatch_creature_event_death(
-    lua: &Lua,
-    victim_id: CreatureId,
-    killer_id: CreatureId,
-) -> bool {
-    let events = match bucket_by_type(lua, "__creature_events_by_type", "death") {
-        Some(t) => t,
-        None => return false,
-    };
-
-    let registered = creature_registered_events(lua, victim_id);
-    let mut any_fired = false;
-
-    // Snapshot first — see dispatch_talkaction (top of file) for SIGABRT rationale.
-    let entries: Vec<(LuaInteger, LuaTable)> = events
-        .pairs::<LuaInteger, LuaTable>()
-        .filter_map(Result::ok)
-        .collect();
-    for (_idx, event) in entries {
-
-        if !event_matches_creature(&event, &registered) {
-            continue;
-        }
-
-        if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            let creature_ref = make_creature_ref(lua, victim_id);
-            let killer_ref = make_creature_ref(lua, killer_id);
-            match handler.call::<()>((creature_ref, killer_ref)) {
-                Ok(_) => any_fired = true,
-                Err(e) => {
-                    tracing::error!(
-                        "CreatureEvent death Lua error (victim={}, killer={}): {e:?}",
-                        victim_id,
-                        killer_id
-                    );
-                    any_fired = true;
-                }
+                tracing::error!("cannot forget the events of player {player_id}: {e:?}");
             }
         }
     }
-
-    any_fired
-}
-
-/// Dispara CreatureEvent "kill" com o target como argumento extra.
-/// Canary signature: onKill(creature, target, isLastHit)
-/// Simplificado: onKill(creature, target)
-pub fn dispatch_creature_event_kill(
-    lua: &Lua,
-    killer_id: CreatureId,
-    target_id: CreatureId,
-) -> bool {
-    let events = match bucket_by_type(lua, "__creature_events_by_type", "kill") {
-        Some(t) => t,
-        None => return false,
-    };
-
-    let registered = creature_registered_events(lua, killer_id);
-    let mut any_fired = false;
-
-    // Snapshot first — see dispatch_talkaction (top of file) for SIGABRT rationale.
-    let entries: Vec<(LuaInteger, LuaTable)> = events
-        .pairs::<LuaInteger, LuaTable>()
-        .filter_map(Result::ok)
-        .collect();
-    for (_idx, event) in entries {
-
-        if !event_matches_creature(&event, &registered) {
-            continue;
-        }
-
-        if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            let killer_ref = make_creature_ref(lua, killer_id);
-            let target_ref = make_creature_ref(lua, target_id);
-            match handler.call::<()>((killer_ref, target_ref)) {
-                Ok(_) => any_fired = true,
-                Err(e) => {
-                    tracing::error!(
-                        "CreatureEvent kill Lua error (killer={}, target={}): {e:?}",
-                        killer_id,
-                        target_id
-                    );
-                    any_fired = true;
-                }
-            }
-        }
+    for slot in ["__player_icons_", "__player_last_logout_"] {
+        // Absent when no script used it.
+        let _ = lua.unset_named_registry_value(&format!("{slot}{key}"));
     }
-
-    any_fired
 }
 
 /// Dispara GlobalEvents do tipo especificado (startup, shutdown, save).
 /// Itera __global_events e chama handlers com _event_type correspondente.
 pub fn dispatch_global_event(lua: &Lua, event_type: &str) -> bool {
+    dispatch_global_event_with(lua, event_type, ())
+}
+
+/// The same, for the types whose handlers take arguments.
+pub fn dispatch_global_event_with(lua: &Lua, event_type: &str, args: impl IntoLuaMulti + Clone) -> bool {
     let events = match bucket_by_type(lua, "__global_events_by_type", event_type) {
         Some(t) => t,
         None => return false,
@@ -840,7 +327,7 @@ pub fn dispatch_global_event(lua: &Lua, event_type: &str) -> bool {
     for (_idx, event) in entries {
 
         if let Ok(handler) = event.get::<LuaFunction>("_handler") {
-            match handler.call::<()>(()) {
+            match handler.call::<()>(args.clone()) {
                 Ok(_) => any_fired = true,
                 Err(e) => {
                     tracing::error!(
@@ -921,6 +408,36 @@ pub fn dispatch_event_callback(lua: &Lua, callback_name: &str, args: &[LuaValue]
     }
 
     any_fired
+}
+
+/// Runs every callback of the name; true when all of them returned true, or
+/// there is none. C++ `EventsCallbacks::checkCallback`.
+pub fn event_callback_allows(lua: &Lua, callback_name: &str, args: &[LuaValue]) -> bool {
+    let bucket = lua
+        .named_registry_value::<LuaTable>("__event_callbacks_by_name")
+        .and_then(|by_name| by_name.get::<Option<LuaTable>>(callback_name));
+    let Ok(Some(bucket)) = bucket else {
+        return true;
+    };
+    // Snapshot first — see dispatch_talkaction (top of file) for SIGABRT rationale.
+    let events: Vec<LuaTable> = bucket
+        .pairs::<LuaInteger, LuaTable>()
+        .filter_map(|entry| entry.ok().map(|(_, event)| event))
+        .collect();
+    let mut allowed = true;
+    for event in events {
+        let Ok(handler) = event.get::<LuaFunction>(callback_name) else {
+            continue;
+        };
+        match handler.call::<LuaValue>(mlua::MultiValue::from_vec(args.to_vec())) {
+            Ok(result) => allowed &= matches!(result, LuaValue::Boolean(true)),
+            Err(e) => {
+                tracing::error!("EventCallback {} Lua error: {e:?}", callback_name);
+                allowed = false;
+            }
+        }
+    }
+    allowed
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -1025,6 +542,13 @@ const MODULE_COOLDOWN_GC_INTERVAL: u32 = 100;
 /// active timers are never accidentally cleared.
 const MODULE_COOLDOWN_GC_TTL_SECS: u64 = 60;
 
+/// The handler that `dispatch_module_recvbyte` calls for this opcode, and the
+/// `delay` in milliseconds that its line of modules.xml asks for.
+pub fn set_module_handler(lua: &Lua, opcode: u8, handler: LuaFunction, delay: u16) -> LuaResult<()> {
+    lua.set_named_registry_value(&format!("__module_handler_{opcode}"), handler)?;
+    lua.set_named_registry_value(&format!("__module_delay_{opcode}"), delay)
+}
+
 /// Dispatch a module-system C2S packet to its registered Lua `onRecvbyte` handler.
 ///
 /// The module system (loaded by `environment::load_modules()`) registers Lua functions
@@ -1039,7 +563,15 @@ pub fn dispatch_module_recvbyte(
     opcode: u8,
     raw_data: &[u8],
 ) -> bool {
-    // Cooldown check: skip if called within 100ms for same player+opcode.
+    run_module(lua, player_id, opcode, raw_data).is_some()
+}
+
+/// As [`dispatch_module_recvbyte`], but tells how many bytes the handler read;
+/// `None` when no handler ran.
+pub fn run_module(lua: &Lua, player_id: CreatureId, opcode: u8, raw_data: &[u8]) -> Option<usize> {
+    let delay: LuaResult<Option<u16>> = lua.named_registry_value(&format!("__module_delay_{opcode}"));
+    let delay = delay.ok().flatten().map_or(MODULE_COOLDOWN_MS, u128::from);
+    // Cooldown check: skip if called within the delay for same player+opcode.
     // Audit BUG #4: also runs periodic GC to evict stale entries (otherwise
     // (player, opcode) pairs leak forever for disconnects that bypass
     // clear_module_cooldowns).
@@ -1049,13 +581,13 @@ pub fn dispatch_module_recvbyte(
         let key = (player_id, opcode);
         let now = Instant::now();
         if let Some(last) = map.get(&key) {
-            if now.duration_since(*last).as_millis() < MODULE_COOLDOWN_MS {
+            if now.duration_since(*last).as_millis() < delay {
                 tracing::trace!(
                     "dispatch_module_recvbyte: cooldown skip player={} opcode=0x{:02X}",
                     player_id,
                     opcode
                 );
-                return false;
+                return None;
             }
         }
         map.insert(key, now);
@@ -1087,17 +619,12 @@ pub fn dispatch_module_recvbyte(
     let handler: LuaResult<LuaFunction> = lua.named_registry_value(&registry_key);
     let handler = match handler {
         Ok(f) => f,
-        Err(_) => return false, // no handler registered for this opcode
+        Err(_) => return None, // no handler registered for this opcode
     };
 
     // Create Lua arguments
     let player_ref = make_player_ref(lua, player_id);
     let network_msg = LuaNetworkMessage::new(raw_data.to_vec());
-    // Audit BUG #5 RESOLVED (Sessao 70): `LuaNetworkMessage` carries a
-    // `consumed: bool` flag that we flip below right after the synchronous
-    // `onRecvbyte` returns. Every reader on the userdata calls `ensure_live`
-    // first, so an `addEvent` capture that survives past dispatch errors
-    // out cleanly instead of returning stale bytes from a different turn.
     let msg_ud = match lua.create_userdata(network_msg) {
         Ok(ud) => ud,
         Err(e) => {
@@ -1107,7 +634,7 @@ pub fn dispatch_module_recvbyte(
                 player_id,
                 opcode
             );
-            return false;
+            return None;
         }
     };
 
@@ -1118,22 +645,15 @@ pub fn dispatch_module_recvbyte(
         opcode as i64,
     ));
 
-    // Mark the wrapper consumed so any addEvent capture cannot reuse it.
-    if let Ok(mut consumed_msg) = msg_ud.borrow_mut::<LuaNetworkMessage>() {
-        consumed_msg.consume();
+    let read = msg_ud.borrow::<LuaNetworkMessage>().map_or(0, |message| message.position());
+    if let Err(e) = call_result {
+        tracing::error!(
+            "dispatch_module_recvbyte Lua error (player={}, opcode=0x{:02X}): {e:?}",
+            player_id,
+            opcode
+        );
     }
-
-    match call_result {
-        Ok(()) => true,
-        Err(e) => {
-            tracing::error!(
-                "dispatch_module_recvbyte Lua error (player={}, opcode=0x{:02X}): {e:?}",
-                player_id,
-                opcode
-            );
-            true // handler was found, even though it errored
-        }
-    }
+    Some(read)
 }
 
 /// Clear cooldown entries for a disconnecting player.
@@ -1283,20 +803,15 @@ pub fn make_creature_ref_pub(lua: &Lua, cid: CreatureId) -> LuaValue {
 }
 
 fn make_creature_ref(lua: &Lua, cid: CreatureId) -> LuaValue {
-    match lua.create_userdata(LuaCreatureRef(cid)) {
-        Ok(ud) => LuaValue::UserData(ud),
-        Err(_) => LuaNil,
-    }
+    crate::lua::creature_events::creature_value(lua, Some(cid))
 }
 
-fn make_item_ref(lua: &Lua, item_id: u16, pos: (u16, u16, u8)) -> LuaValue {
-    let position = Position::new(pos.0, pos.1, pos.2);
-    // Use the proper push_item_ref that sets __item_mt with all Item methods
-    // (getId, getActionId, getUniqueId, getName, transform, etc.)
-    match push_item_ref(lua, None, item_id, Some(position), None, 1) {
-        Ok(val) => val,
-        Err(_) => LuaNil,
-    }
+/// The item at a position of the client, on the ground or with `owner`.
+fn make_item_ref(lua: &Lua, owner: CreatureId, item_id: u16, position: Position) -> LuaValue {
+    item_ref::push_at(lua, owner, item_id, position).unwrap_or_else(|error| {
+        tracing::error!("Item {item_id} of an event: {error}");
+        LuaNil
+    })
 }
 
 /// Public wrapper para criar item ref position-bound (corpses, ground items).
@@ -1307,82 +822,20 @@ fn make_item_ref(lua: &Lua, item_id: u16, pos: (u16, u16, u8)) -> LuaValue {
 /// `setAttribute`, `addLoot`) atraves do `__item_mt` instalado em
 /// `push_item_ref`.
 pub fn make_item_ref_pub(lua: &Lua, item_id: u16, pos: (u16, u16, u8)) -> LuaValue {
-    make_item_ref(lua, item_id, pos)
+    make_item_ref(lua, 0, item_id, Position::new(pos.0, pos.1, pos.2))
 }
 
 /// Item that is nowhere any more: it went to the stash.
 pub fn make_stowed_item_ref(lua: &Lua, item_id: u16, count: u32) -> LuaValue {
     let count = count.min(u32::from(u16::MAX)) as u16;
-    push_item_ref(lua, None, item_id, None, None, count).unwrap_or(LuaNil)
+    item_ref::push_loose(lua, Item::from_type(item_id, count)).unwrap_or(LuaNil)
 }
 
-fn make_pos_table(lua: &Lua, x: u16, y: u16, z: u8) -> LuaValue {
-    match crate::lua::functions::position_functions::make_position_table(
-        lua,
-        crate::utils::definitions::Position { x, y, z },
-    ) {
-        Ok(t) => LuaValue::Table(t),
-        Err(_) => LuaNil,
-    }
+fn make_pos_table(lua: &Lua, position: Position) -> LuaValue {
+    crate::lua::functions::position_functions::make_position_table(lua, position)
+        .map_or(LuaNil, LuaValue::Table)
 }
 
-/// Verifica se um evento casa com um item_id via _item_id, _item_ids, _action_id, etc.
-fn matches_item_filter(event: &LuaTable, item_id: u16, action_id: u16, unique_id: u16) -> bool {
-    // Check single _item_id
-    if let Ok(id) = event.get::<u16>("_item_id") {
-        if id == item_id {
-            return true;
-        }
-    }
-    // Check _item_ids table
-    if let Ok(ids) = event.get::<LuaTable>("_item_ids") {
-        for v in ids.sequence_values::<u16>() {
-            if let Ok(id) = v {
-                if id == item_id {
-                    return true;
-                }
-            }
-        }
-    }
-    // Check _action_id
-    if action_id != 0 {
-        if let Ok(aid) = event.get::<u16>("_action_id") {
-            if aid == action_id {
-                return true;
-            }
-        }
-        if let Ok(aids) = event.get::<LuaTable>("_action_ids") {
-            for v in aids.sequence_values::<u16>() {
-                if let Ok(aid) = v {
-                    if aid == action_id {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    // Check _unique_id
-    if unique_id != 0 {
-        if let Ok(uid) = event.get::<u16>("_unique_id") {
-            if uid == unique_id {
-                return true;
-            }
-        }
-        if let Ok(uids) = event.get::<LuaTable>("_unique_ids") {
-            for v in uids.sequence_values::<u16>() {
-                if let Ok(uid) = v {
-                    if uid == unique_id {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-
-    // Actions without ANY filter should NOT match — they are misconfigured.
-    // C++ Canary requires every Action to have at least one itemId/actionId/uniqueId.
-    false
-}
 
 /// Extrai parâmetro do texto após o comando do talkaction.
 fn extract_param(text: &str, event: &LuaTable) -> String {
@@ -1408,36 +861,19 @@ mod tests {
     use super::*;
     use mlua::Lua;
 
-    /// Sem nenhum registro, dispatch_creature_event retorna false (sem panic).
     #[test]
-    fn test_dispatch_creature_event_no_registry() {
+    fn a_logout_script_may_refuse() {
         let lua = Lua::new();
-        // Sem __creature_events_by_type registrado.
-        assert!(!dispatch_creature_event(&lua, 1234, "login"));
-    }
-
-    #[test]
-    fn test_dispatch_creature_event_unknown_type() {
-        let lua = Lua::new();
-        // Registry vazio
-        let by_type = lua.create_table().unwrap();
-        lua.set_named_registry_value("__creature_events_by_type", by_type)
-            .unwrap();
-        assert!(!dispatch_creature_event(&lua, 1234, "no_such_event"));
-    }
-
-    /// Death dispatch sem registry retorna false.
-    #[test]
-    fn test_dispatch_creature_event_death_no_registry() {
-        let lua = Lua::new();
-        assert!(!dispatch_creature_event_death(&lua, 1, 2));
-    }
-
-    /// Kill dispatch sem registry retorna false.
-    #[test]
-    fn test_dispatch_creature_event_kill_no_registry() {
-        let lua = Lua::new();
-        assert!(!dispatch_creature_event_kill(&lua, 1, 2));
+        assert!(session_event_allows(&lua, 1, "logout"), "no script, no refusal");
+        let set = |script: &str| {
+            let by_type: LuaTable = lua.load(format!("return {{ logout = {script} }}")).eval().unwrap();
+            lua.set_named_registry_value("__creature_events_by_type", by_type).unwrap();
+        };
+        set("{ { _handler = function() ran = 1 return true end }, { _handler = function() error('x') end } }");
+        assert!(session_event_allows(&lua, 1, "logout"), "an error does not keep the player");
+        set("{ { _handler = function() return false end }, { _handler = function() ran = 2 return true end } }");
+        assert!(!session_event_allows(&lua, 1, "logout"));
+        assert_eq!(lua.globals().get::<i32>("ran").unwrap(), 1, "the others do not run");
     }
 
     /// dispatch_event_callback sem __event_callbacks_by_name retorna false.
@@ -1562,18 +998,30 @@ mod tests {
         assert!(called);
     }
 
+    #[test]
+    fn talkactions_respect_group_and_channel() {
+        let lua = Lua::new();
+        lua.load(
+            "local events = { \
+                { _words = '!disband', _group_type = 1, _channel = 0, _handler = function() return true end }, \
+                { _words = '/ban', _group_type = 4, _handler = function() return true end } } \
+             return events",
+        )
+        .eval::<LuaTable>()
+        .and_then(|events| lua.set_named_registry_value("__registered_talkactions", events))
+        .unwrap();
+        let say = |text, group, channel| dispatch_talkaction(&lua, 1, text, group, 7, channel);
+        assert!(say("!disband", 1, 0));
+        assert!(!say("!disband", 1, 0xFFFE));
+        assert!(!say("/ban", 1, 0xFFFE));
+        assert!(say("/ban", 4, 0xFFFE));
+    }
+
     /// dispatch_talkaction sem registry retorna false (no panic).
     #[test]
     fn test_dispatch_talkaction_no_registry() {
         let lua = Lua::new();
-        assert!(!dispatch_talkaction(&lua, 1, "/comando", 0));
-    }
-
-    /// dispatch_action_with_ids sem registry retorna false.
-    #[test]
-    fn test_dispatch_action_no_registry() {
-        let lua = Lua::new();
-        assert!(!dispatch_action_with_ids(&lua, 1, 1234, (10, 20, 7), 0, 0));
+        assert!(!dispatch_talkaction(&lua, 1, "/comando", 0, 1, 0xFFFE));
     }
 
     /// dispatch_global_event sem registry retorna false.
@@ -1689,52 +1137,6 @@ mod tests {
         assert_eq!(param, "");
     }
 
-    /// matches_item_filter: item_id direto.
-    #[test]
-    fn test_matches_item_filter_single_id() {
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        event.set("_item_id", 1234u16).unwrap();
-        assert!(matches_item_filter(&event, 1234, 0, 0));
-        assert!(!matches_item_filter(&event, 9999, 0, 0));
-    }
-
-    /// matches_item_filter: lista _item_ids.
-    #[test]
-    fn test_matches_item_filter_id_list() {
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        let ids = lua.create_table().unwrap();
-        ids.set(1, 100u16).unwrap();
-        ids.set(2, 200u16).unwrap();
-        ids.set(3, 300u16).unwrap();
-        event.set("_item_ids", ids).unwrap();
-        assert!(matches_item_filter(&event, 100, 0, 0));
-        assert!(matches_item_filter(&event, 300, 0, 0));
-        assert!(!matches_item_filter(&event, 999, 0, 0));
-    }
-
-    /// matches_item_filter: action_id alternativo.
-    #[test]
-    fn test_matches_item_filter_action_id() {
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        event.set("_action_id", 5000u16).unwrap();
-        // item_id no match, mas action_id sim
-        assert!(matches_item_filter(&event, 1, 5000, 0));
-        // sem item_id e sem action_id passado, no match
-        assert!(!matches_item_filter(&event, 1, 0, 0));
-    }
-
-    /// matches_item_filter: sem nenhum filter, NAO match (event misconfigured).
-    /// C++ Canary requires every Action to have at least one filter.
-    #[test]
-    fn test_matches_item_filter_no_filters_returns_false() {
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        assert!(!matches_item_filter(&event, 1234, 0, 0));
-    }
-
     /// event_matches_creature: event sem _name → fires (legacy/global).
     #[test]
     fn test_event_matches_creature_no_name_fires() {
@@ -1790,10 +1192,9 @@ mod tests {
     }
 
     #[test]
-    fn test_make_creature_ref_pub_returns_userdata() {
+    fn a_creature_out_of_the_world_is_nil() {
         let lua = Lua::new();
-        let val = make_creature_ref_pub(&lua, 12345);
-        assert!(matches!(val, LuaValue::UserData(_)));
+        assert_eq!(make_creature_ref_pub(&lua, 12345), LuaNil);
     }
 
     #[test]
@@ -1912,73 +1313,6 @@ mod tests {
 
     // ── matches_item_filter — additional matrix ─────────────────────────────
 
-    #[test]
-    fn test_matches_item_filter_unique_id_single() {
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        event.set("_unique_id", 7777u16).unwrap();
-        assert!(matches_item_filter(&event, 0, 0, 7777));
-        // unique_id=0 means caller did not supply uid → no unique match attempted.
-        assert!(!matches_item_filter(&event, 0, 0, 0));
-    }
-
-    #[test]
-    fn test_matches_item_filter_unique_id_list() {
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        let uids = lua.create_table().unwrap();
-        uids.set(1, 1000u16).unwrap();
-        uids.set(2, 2000u16).unwrap();
-        event.set("_unique_ids", uids).unwrap();
-        assert!(matches_item_filter(&event, 0, 0, 1000));
-        assert!(matches_item_filter(&event, 0, 0, 2000));
-        assert!(!matches_item_filter(&event, 0, 0, 9999));
-    }
-
-    #[test]
-    fn test_matches_item_filter_action_id_list() {
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        let aids = lua.create_table().unwrap();
-        aids.set(1, 5u16).unwrap();
-        aids.set(2, 10u16).unwrap();
-        event.set("_action_ids", aids).unwrap();
-        assert!(matches_item_filter(&event, 1, 5, 0));
-        assert!(matches_item_filter(&event, 1, 10, 0));
-        assert!(!matches_item_filter(&event, 1, 999, 0));
-    }
-
-    #[test]
-    fn test_matches_item_filter_action_id_zero_skipped() {
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        event.set("_action_id", 50u16).unwrap();
-        // action_id arg = 0 → action filter not consulted, no other filter → false.
-        assert!(!matches_item_filter(&event, 1, 0, 0));
-    }
-
-    #[test]
-    fn test_matches_item_filter_first_id_in_list_matches() {
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        let ids = lua.create_table().unwrap();
-        ids.set(1, 100u16).unwrap();
-        ids.set(2, 200u16).unwrap();
-        event.set("_item_ids", ids).unwrap();
-        assert!(matches_item_filter(&event, 100, 0, 0));
-    }
-
-    #[test]
-    fn test_matches_item_filter_id_list_with_only_one_entry() {
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        let ids = lua.create_table().unwrap();
-        ids.set(1, 12345u16).unwrap();
-        event.set("_item_ids", ids).unwrap();
-        assert!(matches_item_filter(&event, 12345, 0, 0));
-        assert!(!matches_item_filter(&event, 12346, 0, 0));
-    }
-
     // ── extract_param — additional cases ────────────────────────────────────
 
     #[test]
@@ -2053,7 +1387,7 @@ mod tests {
         lua.set_named_registry_value("__class_metatables", class_mt)
             .unwrap();
         let _ = crate::lua::functions::position_functions::register_position(&lua);
-        let val = make_pos_table(&lua, 100, 200, 7);
+        let val = make_pos_table(&lua, Position::new(100, 200, 7));
         assert!(matches!(val, LuaValue::Table(_)));
         if let LuaValue::Table(t) = val {
             let x: u16 = t.get("x").unwrap();
@@ -2130,34 +1464,6 @@ mod tests {
         assert!(!dispatch_global_event(&lua, "startup"));
     }
 
-    // ── dispatch_creature_event with handler that fires ─────────────────────
-
-    #[test]
-    fn test_dispatch_creature_event_with_handler_fires() {
-        let lua = Lua::new();
-        // Setup minimal registry
-        let by_type = lua.create_table().unwrap();
-        let bucket = lua.create_table().unwrap();
-        let event = lua.create_table().unwrap();
-        lua.globals().set("__test_ce_called", false).unwrap();
-        let handler = lua
-            .create_function(|lua, _: LuaMultiValue| {
-                lua.globals().set("__test_ce_called", true)?;
-                Ok(())
-            })
-            .unwrap();
-        event.set("_handler", handler).unwrap();
-        bucket.set(1, event).unwrap();
-        by_type.set("think", bucket).unwrap();
-        lua.set_named_registry_value("__creature_events_by_type", by_type)
-            .unwrap();
-
-        let fired = dispatch_creature_event(&lua, 100, "think");
-        assert!(fired);
-        let called: bool = lua.globals().get("__test_ce_called").unwrap();
-        assert!(called);
-    }
-
     // ── dispatch_global_event with handler that fires ───────────────────────
 
     #[test]
@@ -2188,30 +1494,6 @@ mod tests {
 
     // ── dispatch_action — argument-prelude smoke ────────────────────────────
 
-    #[test]
-    fn test_dispatch_action_with_ids_no_registry_safe() {
-        let lua = Lua::new();
-        let r = dispatch_action_with_ids(&lua, 1, 1234, (10, 20, 7), 5, 9);
-        assert!(!r);
-    }
-
-    #[test]
-    fn test_dispatch_action_ex_with_ids_no_registry_safe() {
-        let lua = Lua::new();
-        let r = dispatch_action_ex_with_ids(
-            &lua,
-            1,
-            1234,
-            (10, 20, 7),
-            (11, 21, 7),
-            None,
-            false,
-            5,
-            9,
-        );
-        assert!(!r);
-    }
-
     // Note: dispatch_zone_event requires a `&LuaZone` userdata, which depends
     // on the zone_functions registration (and indirectly on a Game/world for
     // useful coverage). Skipped here — covered by integration tests.
@@ -2226,26 +1508,6 @@ mod tests {
 
     // ── dispatch_moveevent paths ────────────────────────────────────────────
 
-    #[test]
-    fn test_dispatch_moveevent_no_registry_returns_false() {
-        let lua = Lua::new();
-        assert!(!dispatch_moveevent(&lua, 1, 1234, (1, 2, 3), "stepin"));
-    }
-
-    #[test]
-    fn test_dispatch_moveevent_equip_no_registry_returns_true_allow() {
-        let lua = Lua::new();
-        // No events => allow equip.
-        assert!(dispatch_moveevent_equip(&lua, 1, 1234, 5, false));
-    }
-
-    #[test]
-    fn test_dispatch_moveevent_deequip_no_registry_no_panic() {
-        let lua = Lua::new();
-        // Should be a no-op, no panic.
-        dispatch_moveevent_deequip(&lua, 1, 1234, 5);
-    }
-
     // ── make_player_ref private helper goes through public wrappers ─────────
 
     #[test]
@@ -2257,67 +1519,11 @@ mod tests {
         assert!(are_userdata);
     }
 
-    #[test]
-    fn test_make_creature_ref_returns_userdata() {
-        let lua = Lua::new();
-        let v = make_creature_ref(&lua, 9999);
-        assert!(matches!(v, LuaValue::UserData(_)));
-    }
-
     // ════════════════════════════════════════════════════════════════════════
     // Fase 9u — re-add post-revert: deeper helper tests (no GameWorld)
     // ════════════════════════════════════════════════════════════════════════
 
     // ── matches_item_filter — boundary tests ────────────────────────────────
-
-    #[test]
-    fn test_matches_item_filter_zero_id_in_filter_does_not_match() {
-        // _item_id = 0 is sentinel for "no filter" in C++ Action.
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        event.set("_item_id", 0u16).unwrap();
-        // No other filters and id=0 → false.
-        assert!(!matches_item_filter(&event, 12345, 0, 0));
-    }
-
-    #[test]
-    fn test_matches_item_filter_id_list_with_zero_entry_documented_behavior() {
-        // SURPRISING BEHAVIOR (documented, NOT a bug): when an _item_ids list
-        // contains 0, then a query with item_id=0 actually matches because the
-        // helper iterates the list and finds 0 == 0. Production code never
-        // calls with item_id=0 against a populated list, so this is benign.
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        let ids = lua.create_table().unwrap();
-        ids.set(1, 0u16).unwrap();
-        ids.set(2, 8888u16).unwrap();
-        event.set("_item_ids", ids).unwrap();
-        assert!(matches_item_filter(&event, 8888, 0, 0));
-        // Documented behavior: 0 in the list matches item_id=0.
-        assert!(matches_item_filter(&event, 0, 0, 0));
-    }
-
-    #[test]
-    fn test_matches_item_filter_combined_filters_or_semantics() {
-        // Both _item_id and _action_id present — OR semantics.
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        event.set("_item_id", 1234u16).unwrap();
-        event.set("_action_id", 5000u16).unwrap();
-        assert!(matches_item_filter(&event, 1234, 0, 0));     // item match
-        assert!(matches_item_filter(&event, 1, 5000, 0));     // action match
-        assert!(matches_item_filter(&event, 1234, 5000, 0));  // both match
-        assert!(!matches_item_filter(&event, 0, 0, 0));       // neither
-    }
-
-    #[test]
-    fn test_matches_item_filter_unique_id_zero_does_not_match() {
-        let lua = Lua::new();
-        let event = lua.create_table().unwrap();
-        event.set("_unique_id", 7777u16).unwrap();
-        // unique_id arg = 0 means caller didn't supply uid → no match attempt.
-        assert!(!matches_item_filter(&event, 0, 0, 0));
-    }
 
     // ── extract_param — additional unicode + edge cases ────────────────────
 
@@ -2531,37 +1737,7 @@ mod tests {
         assert!(!r);
     }
 
-    #[test]
-    fn test_dispatch_action_with_ids_zero_ids_safe() {
-        let lua = Lua::new();
-        let r = dispatch_action_with_ids(&lua, 0, 0, (0, 0, 0), 0, 0);
-        assert!(!r);
-    }
-
-    #[test]
-    fn test_dispatch_action_ex_with_ids_zero_args_safe() {
-        let lua = Lua::new();
-        let r = dispatch_action_ex_with_ids(
-            &lua, 0, 0, (0, 0, 0), (0, 0, 0), None, false, 0, 0,
-        );
-        assert!(!r);
-    }
-
     // ── dispatch_moveevent variants ─────────────────────────────────────────
-
-    #[test]
-    fn test_dispatch_moveevent_equip_mode_toggle() {
-        let lua = Lua::new();
-        // No registry => allow both equip and de-equip semantically.
-        assert!(dispatch_moveevent_equip(&lua, 99, 1234, 5, true));
-        assert!(dispatch_moveevent_equip(&lua, 99, 1234, 5, false));
-    }
-
-    #[test]
-    fn test_dispatch_moveevent_stepout_no_registry() {
-        let lua = Lua::new();
-        assert!(!dispatch_moveevent(&lua, 1, 1234, (1, 2, 3), "stepout"));
-    }
 
     // ── make_*_ref distinct creature ids ────────────────────────────────────
 
@@ -2581,42 +1757,6 @@ mod tests {
         // (semantic meaning enforced at callsite).
         let v = make_player_ref_pub(&lua, 0);
         assert!(matches!(v, LuaValue::UserData(_)));
-    }
-
-    #[test]
-    fn test_make_creature_ref_pub_max_cid_safe() {
-        let lua = Lua::new();
-        let v = make_creature_ref_pub(&lua, u32::MAX);
-        assert!(matches!(v, LuaValue::UserData(_)));
-    }
-
-    // ── dispatch_creature_event variants with multiple events in bucket ─────
-
-    #[test]
-    fn test_dispatch_creature_event_multiple_handlers_all_fire() {
-        let lua = Lua::new();
-        let by_type = lua.create_table().unwrap();
-        let bucket = lua.create_table().unwrap();
-        lua.globals().set("__test_count_handlers", 0i32).unwrap();
-        for i in 1..=3 {
-            let event = lua.create_table().unwrap();
-            let h = lua
-                .create_function(|lua, _: LuaMultiValue| {
-                    let n: i32 = lua.globals().get("__test_count_handlers")?;
-                    lua.globals().set("__test_count_handlers", n + 1)?;
-                    Ok(())
-                })
-                .unwrap();
-            event.set("_handler", h).unwrap();
-            bucket.set(i, event).unwrap();
-        }
-        by_type.set("login", bucket).unwrap();
-        lua.set_named_registry_value("__creature_events_by_type", by_type).unwrap();
-
-        let fired = dispatch_creature_event(&lua, 200, "login");
-        assert!(fired);
-        let n: i32 = lua.globals().get("__test_count_handlers").unwrap();
-        assert_eq!(n, 3);
     }
 
     // ── clear_module_cooldowns sweep ────────────────────────────────────────

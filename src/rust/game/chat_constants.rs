@@ -69,3 +69,5 @@ pub const TALKTYPE_PRIVATE_NP: u8 = 10;
 pub const TALKTYPE_PRIVATE_PN: u8 = 12;
 /// Channel message (red, moderator).
 pub const TALKTYPE_CHANNEL_R1: u8 = 14;
+/// Words above a creature, in orange.
+pub const TALKTYPE_MONSTER_SAY: u8 = 36;
