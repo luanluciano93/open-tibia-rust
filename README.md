@@ -11,10 +11,10 @@
   <img alt="Linguagem" src="https://img.shields.io/badge/Rust-1.85+-orange?logo=rust">
   <img alt="Licenca" src="https://img.shields.io/badge/license-GPL--3.0-blue">
   <img alt="Status" src="https://img.shields.io/badge/status-beta-yellow">
-  <img alt="LOC" src="https://img.shields.io/badge/lines-200.8k%20Rust-informational">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-5675%20PASS-brightgreen">
-  <img alt="Cross-val" src="https://img.shields.io/badge/cross--val-404%2F404%20byte--match-brightgreen">
-  <img alt="Lua" src="https://img.shields.io/badge/lua--bindings-100%25-brightgreen">
+  <img alt="LOC" src="https://img.shields.io/badge/lines-187.0k%20Rust-informational">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-4197%20PASS-brightgreen">
+  <img alt="Cross-val" src="https://img.shields.io/badge/cross--val%2015.24-404%2F404%20byte--match-brightgreen">
+  <img alt="Lua" src="https://img.shields.io/badge/lua%20API-1.389%2F1.390-brightgreen">
 </p>
 
 ---
@@ -79,10 +79,10 @@ Rust nao impede tudo: erros de logica, panics e crescimento de memoria ainda sao
 ┌──────────────────────────────────────────────────────────────┐
 │                     LUA SCRIPTING                            │
 │                                                              │
-│  5.489 scripts Lua controlam TODO o conteudo do jogo:        │
+│  5.529 scripts Lua controlam TODO o conteudo do jogo:        │
 │  • Spells, monsters, NPCs, quests, items, eventos           │
-│  • 2659 funcoes Rust expostas ao Lua (bindings)             │
-│  • Mesma API do Canary C++ — scripts existentes funcionam   │
+│  • API do Crystal Server: 1.389 dos 1.390 metodos           │
+│  • Scripts existentes funcionam sem mudar                   │
 │                                                              │
 │  Exemplos:                                                   │
 │    data/scripts/spells/attack/exori.lua                      │
@@ -94,7 +94,7 @@ Rust nao impede tudo: erros de logica, panics e crescimento de memoria ainda sao
 ┌──────────────────────────────────────────────────────────────┐
 │                      BANCO DE DADOS                          │
 │                                                              │
-│  MySQL (24 tabelas, 114 queries async)                       │
+│  MySQL (56 tabelas, consultas async)                         │
 │  Armazena: contas, personagens, items, guilds, casas,       │
 │  mercado, storage, kills, bans, etc.                        │
 │                                                              │
@@ -132,14 +132,14 @@ Quando o jogador clica para andar, acontece o seguinte:
 | Tecnologia | O que faz | Por que foi escolhida |
 |------------|-----------|----------------------|
 | [**mlua**](https://github.com/mlua-rs/mlua) | Bindings Rust para Lua | Integra LuaJIT (Linux) ou Lua 5.4 (Windows) de forma segura |
-| **LuaJIT** / **Lua 5.4** | Engine de scripts | Compatibilidade 1:1 com os 5.462 scripts do Canary C++ |
+| **LuaJIT** / **Lua 5.4** | Engine de scripts | A mesma linguagem dos scripts do Crystal e do Canary |
 
 ### Banco de Dados
 
 | Tecnologia | O que faz | Por que foi escolhida |
 |------------|-----------|----------------------|
 | [**sqlx**](https://github.com/launchbadge/sqlx) | Driver MySQL async | Queries assincronas sem bloquear o game loop |
-| **MySQL** | Banco relacional | Compatibilidade com schema existente do Canary (24 tabelas) |
+| **MySQL** | Banco relacional | Schema do Crystal; bancos do Canary sao migrados ao iniciar |
 
 ### Criptografia e Protocolo
 
@@ -203,67 +203,69 @@ open-tibia-rust/
 │
 ├── data-otservbr-global/      # Datapack global (OTServBR, complementar)
 │
-└── src/rust/                  # Codigo-fonte Rust (157 arquivos, 192.2k linhas)
+└── src/rust/                  # Codigo-fonte Rust (297 arquivos, 187.0k linhas)
     ├── main.rs                #   Ponto de entrada do servidor
     ├── lib.rs                 #   Modulo raiz
     │
-    ├── lua/                   #   [60.611 LOC] Motor de scripting
+    ├── lua/                   #   [41.776 LOC] Motor de scripting
     │   ├── environment.rs     #     Inicializa a VM Lua, carrega scripts
     │   ├── refs.rs            #     Gerencia referencias Lua↔Rust
-    │   ├── functions/         #     2659 bindings (Player, Creature, Item, etc.)
+    │   ├── functions/         #     Classes do Lua (Player, Creature, Item, etc.)
     │   ├── event_dispatch.rs  #     Dispatch de eventos para scripts Lua
     │   └── macros.rs          #     Macros utilitarios (lua_nil_index_fallback!, lua_getters!)
     │
-    ├── game/                  #   [53.220 LOC] Nucleo do jogo
+    ├── game/                  #   [59.689 LOC] Nucleo do jogo
     │   ├── game.rs            #     GameWorld — estado global do mundo
     │   ├── tick.rs            #     Loop principal (50ms tick)
-    │   ├── combat_system.rs   #     Sistema de combate PvE/PvP
+    │   ├── hit.rs             #     Um golpe: do valor sorteado ao dano
+    │   ├── spell_cast.rs      #     Magias e runas
+    │   ├── weapon_attack.rs   #     Ataque com arma
     │   ├── monster_ai.rs      #     Inteligencia artificial dos monstros
-    │   ├── npc_system.rs      #     Sistema de NPCs (dialogo, shop)
-    │   ├── item_system.rs     #     Uso de items, decay, transform
-    │   ├── house_system.rs    #     Casas — aluguel, portas, camas
-    │   └── ...                #     +17 arquivos (party, guild, quest, etc.)
+    │   ├── npc_shop.rs        #     Lojas dos NPCs
+    │   ├── item_system.rs     #     Inventario, containers, usar e mover itens
+    │   ├── house_system.rs    #     Casas — portas e listas de acesso
+    │   └── ...                #     +88 arquivos, um por sistema
     │
-    ├── server/                #   [26.741 LOC] Camada de rede
+    ├── server/                #   [25.300 LOC] Camada de rede
     │   ├── connection.rs      #     Gerencia conexoes TCP individuais
     │   ├── protocol/protocolgame/parse.rs  # Parser de 106 pacotes C2S (client→server)
     │   ├── protocol/protocolgame/send.rs   # Construtor de 70 pacotes S2C (server→client)
-    │   └── ...                #     +10 arquivos (login, protocol, scheduler, etc.)
+    │   └── ...                #     +13 arquivos (login, status, carga do personagem, etc.)
     │
-    ├── creatures/             #   [22.168 LOC] Entidades vivas
+    ├── creatures/             #   [20.614 LOC] Entidades vivas
     │   ├── player/player.rs   #     Struct Player (stats, inventario, skills)
     │   ├── monster/monster.rs #     Struct Monster (AI, loot, spells)
     │   ├── npc/npc.rs         #     Struct NPC (dialogo, shop)
-    │   └── ...                #     +21 arquivos (wheel, bestiary, forge, prey, bounty)
+    │   └── ...                #     +36 arquivos (wheel, bestiary, forge, prey, tarefas)
     │
-    ├── io/                    #   [8.275 LOC] Parsers de arquivo
+    ├── io/                    #   [7.666 LOC] Parsers de arquivo
     │   ├── otbm.rs            #     Parser do mapa OTBM
     │   ├── xml.rs             #     Parser de items.xml, monsters/*.xml, etc.
     │   └── appearances.rs     #     Parser de appearances.dat (protobuf)
     │
-    ├── items/                 #   [7.044 LOC] Sistema de items
+    ├── items/                 #   [8.018 LOC] Sistema de items
     │   ├── item.rs            #     Struct Item (id, count, attributes)
     │   ├── container.rs       #     Containers (mochilas, baus)
     │   └── item_type.rs       #     ItemType (definicoes de items.xml)
     │
-    ├── database/              #   [6.147 LOC] Persistencia
-    │   ├── queries.rs         #     114 queries MySQL async
+    ├── database/              #   [7.544 LOC] Persistencia
+    │   ├── queries.rs         #     Consultas MySQL async
     │   ├── connection.rs      #     Pool de conexoes, helpers
     │   └── retry.rs           #     Deadlock retry helper (MySQL 1213/1205/40001)
     │
-    ├── world/                 #   [4.180 LOC] Mundo e mapa
+    ├── world/                 #   [4.819 LOC] Mundo e mapa
     │   ├── map.rs             #     Map (18.2M tiles, load OTBM)
     │   ├── tile.rs            #     Tile (items, criaturas, flags)
     │   └── pathfinding.rs     #     A* pathfinding (autowalk, AI)
     │
     ├── network/               #   [2.131 LOC] Buffers de mensagem
-    ├── enums/                 #   [1.557 LOC] 881 enumeracoes
-    ├── utils/                 #   [1.431 LOC] Tipos auxiliares (Position, Direction)
+    ├── enums/                 #   [1.600 LOC] Enumeracoes
+    ├── utils/                 #   [1.442 LOC] Tipos auxiliares (Position, Direction)
     ├── crypto/                #   [1.370 LOC] XTEA, RSA, SHA1, Argon2id PHC
     ├── protobuf/              #   [1.205 LOC] Structs geradas (appearances.dat)
-    ├── config/                #   [1.278 LOC] Parser de config.lua
-    ├── metrics/               #   [1.104 LOC] Metricas + histogramas + Prometheus exporter
-    └── combat/                #   [1.010 LOC] Formulas de combate
+    ├── config/                #   [1.311 LOC] Parser de config.lua
+    ├── metrics/               #   [1.098 LOC] Metricas + histogramas + Prometheus exporter
+    └── combat/                #   [250 LOC] Areas e sorteios do combate
 ```
 
 ---
@@ -275,32 +277,32 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 | Componente | Compativel? | Detalhes |
 |------------|:-----------:|---------|
 | **Client Tibia** | Parcial | Protocolo 15.30, ainda sem teste com o client oficial. No 15.24, 404/404 casos do harness eram identicos byte-a-byte ao Canary C++ (05/2026) |
-| **Scripts Lua** | Sim | 5.489 scripts carregam, mesma API com 2659 bindings |
-| **Banco MySQL** | Sim | Mesmo schema SQL (24 tabelas); migracao de banco existente ainda nao testada |
+| **Scripts Lua** | Sim | 5.529 scripts carregam; 1.389 dos 1.390 metodos do Crystal, com alguns ainda sem efeito (ver [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md)) |
+| **Banco MySQL** | Sim | Schema do Crystal na versao 70 (56 tabelas); migracao testada com dados criados para isso, nao com um banco real |
 | **Mapas OTBM** | Sim | Parser identico, carrega mapas existentes |
 | **Items/Monsters XML** | Sim | Mesmos formatos de datapack |
-| **config.lua** | Parcial | Todas as chaves do Crystal sao lidas; parte ainda nao tem efeito (ver [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md)) |
+| **config.lua** | Sim | Todas as chaves do Crystal sao lidas; as poucas sem efeito estao no fim do `config.lua.dist` |
 | **Znote AAC** | Sim | Login HTTP pela porta 80 (padrao) |
 
 **Faca backup antes de testar**: use uma copia do banco, nunca o banco de um servidor em producao.
 
 ---
 
-## Status Atual (05/2026) — Beta
+## Status Atual (12/2026) — Beta
 
 ### Metricas Gerais
 
 | Metrica | Valor |
 |---------|-------|
-| Linhas de Rust | 192.198 (157 arquivos) |
-| Scripts Lua carregados | 5.489 |
+| Linhas de Rust | 187.020 (297 arquivos) |
+| Scripts Lua | 5.529 |
 | Pacotes C2S (client → server) | 106/106 (100%) |
 | Variantes S2C (server → client) | 70/70 (100%) |
-| Bindings Lua | **2659/2659 (100%)** |
-| Queries no banco | 114 (24 tabelas) |
+| Metodos Lua do Crystal | 1.389 de 1.390 |
+| Tabelas do banco | 56 |
 | Warnings de compilacao | 0 |
-| Unit tests | **5675 PASS / 0 FAIL** |
-| Cross-val byte-a-byte vs C++ Canary | **404/404 MATCH (100%)** |
+| Testes | **4.197 PASS / 0 FAIL** |
+| Cross-val byte-a-byte vs C++ Canary | 404/404 no protocolo 15.24; falta refazer contra o Crystal |
 | `unimplemented!()` no codigo | 0 |
 
 ### Sistemas Implementados
@@ -386,7 +388,7 @@ cargo test
 
 ### Configuracao
 
-Edite o `config.lua` para ajustar portas, rates, e features do servidor. O formato e as chaves sao os do Crystal Server; as que ainda nao tem efeito estao no fim do arquivo.
+Edite o `config.lua` para ajustar portas, rates, e features do servidor. O formato e as chaves sao os do Crystal Server; as que nao mudam nada aqui estao no fim do arquivo. Com `mysqlDatabaseBackup = true` o servidor grava uma copia do banco ao fechar, e precisa do `mysqldump` instalado.
 
 ### Servicos auxiliares (Docker)
 
@@ -481,7 +483,7 @@ Client → TCP (porta 7173) → [Header 2B tamanho][Checksum 4B][XTEA decrypt]
 ## FAQ
 
 **P: Posso usar meus scripts Lua do Canary C++?**
-R: Sim. A API Lua e identica, com 2.659 bindings (100% cobertura). 5.489 scripts do datapack OTServBR carregam sem modificacao.
+R: Na maior parte sim. A API seguida e a do Crystal, que descende da do Canary: 1.389 dos 1.390 metodos existem, e os 5.529 scripts do datapack carregam. Os metodos que ainda nao fazem nada estao em [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
 
 **P: Preciso migrar meu banco de dados?**
 R: O servidor migra ao iniciar, a partir de bancos do Canary (ate a versao 57) ou do Crystal. Faca backup e teste antes em uma copia: a migracao nao tem volta. Detalhes em `data/migrations/README.md`.

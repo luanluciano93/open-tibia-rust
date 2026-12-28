@@ -12,9 +12,9 @@
 
 | Camada | Status | Detalhe |
 |--------|--------|---------|
-| **Codigo** | Verde | 192.2k LOC (157 arquivos), 0 warnings, 5661 unit tests PASS, 0 `unimplemented!()` |
-| **Protocolo** | Verde | 106/106 C2S, 70/70 S2C; cross-val byte-a-byte 404/404 MATCH vs C++ Canary |
-| **Lua bindings** | Verde | 2659/2659 PASS (100%) |
+| **Codigo** | Verde | 187.0k LOC (297 arquivos), 0 warnings, 4.197 testes PASS, 0 `unimplemented!()` |
+| **Protocolo** | Verde | 106/106 C2S, 70/70 S2C. O cross-val 404/404 e do 15.24 contra o Canary; o 15.30 ainda nao foi comparado |
+| **Lua bindings** | Verde | 1.389 dos 1.390 metodos do Crystal; os sem efeito estao em `docs/CRYSTAL_PORT.md` |
 | **Testes ao vivo** | Verde | Test harness 259/259 self-replay; replay vs C++ Canary 100% (3 SKIPs documentados) |
 | **Estabilidade** | Verde | Panic hook + mutex poison recovery + 4 SIGABRT fixes (15-17/05); lua_mem leak fix; orphan monster idle-despawn |
 | **Validacao operacional** | Amarelo | Soak v6-v13 executado (200-400 bots, ate ~12h); soak v14+ pos-hardening pendente; stress 300 e DB migration pendentes |

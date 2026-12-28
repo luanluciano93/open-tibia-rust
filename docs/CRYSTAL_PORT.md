@@ -34,8 +34,8 @@ tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo porta
   desses arquivos (ver "Protocolo 15.30"). Exige o client 15.30.
 - [x] **6. Correcoes de comportamento.** Os 162 commits de `src/` desde o 15.24 triados: o que cabia no
   Rust entrou, o resto tem etapa marcada (ver "Correcoes de comportamento").
-- [ ] **7. Diferencas anteriores ao 15.24.** Sistemas que o Crystal tem e o nosso codigo nao, a partir
-  dos metodos Lua ausentes.
+- [x] **7. Diferencas anteriores ao 15.24.** Sistemas que o Crystal tem e o nosso codigo nao tinha. Dos 1.390
+  metodos Lua do Crystal, so 1 nao existe aqui (ver "Etapa 7").
 - [ ] **8. Datapack.** Migrar de `data-otservbr-global` para `data-global`, com o mapa `world`. Decidir
   o destino dos 558 arquivos que so existem aqui.
 - [ ] **9. Validacao.** Regravar os goldens de `tools/test_harness/` contra o Crystal.
@@ -48,15 +48,23 @@ O servidor le `src/config/` do Crystal na compilacao: nomes, tipos e valores pad
 Lua enxerga todas as chaves em `configKeys`. Ler a chave nao basta: o sistema por tras dela precisa
 existir no codigo Rust.
 
-**Com efeito (41 das 88 novas):** as 12 `echoWarden*`, `blockRespawn`, `walkThroughPlayers`, `unlockAllOutfits`,
-`unlockAllMounts`, `unlockAllFamiliars`, `halfLossExp`, `halfLossSkill`, `halfLossMagicLevel`,
-`fairFightTimeRange`, `blackSkulledDeathHealth`, `blackSkulledDeathMana`, `loginProtectionPeriod`,
-`toggleMaxConnectionsByIP`, `maxIPConnections`, `uiActionsDelay`, `marketActionsDelay`,
-`imbueActionsDelay`, `enableMarket`, `bountyTasksKillMultiplier`, `playerAlwaysLoginMounted`,
-`toggleLearnSpells`, `spellNameInsteadOfWords`, `toggleCompressedMap`, `mysqlPoolSize`,
-`worldId`, `worldLocation`, `togglePlayerLock`, `playerLockTimeout` e `logPlayersStatements`.
+Com a etapa 7, toda chave que o C++ do Crystal usa tem efeito aqui, menos estas, que ficam na ultima secao do
+`config.lua.dist`:
 
-**Sem efeito ainda (47):** estao na ultima secao do `config.lua.dist`, com a etapa que traz cada uma.
+| Chave | Motivo |
+| --- | --- |
+| `maxContainerDepth` | O limite e fixo, 16 niveis. No C++ ela so evita um ciclo de ponteiros |
+| `maxPacketsPerSecond` | O limite de pacotes por conexao e outro, em `server/connection.rs` |
+| `toggleSaveAsync` | A gravacao ja acontece sempre fora da thread do mundo |
+| `taskHunting*` | O quadro de tarefas substituiu as tarefas de caca antigas |
+| `showScriptsLogInConsole`, `convertUnsafeScripts` | Ferramentas de desenvolvimento do C++ |
+| `metricsEnableOstream`, `metricsOstreamInterval` | As metricas ja vao para o log |
+| `memoryConst`, `temporaryConst`, `parallelism`, `passwordType` | A senha aceita SHA1 e Argon2 sem configurar |
+| `allowOldProtocol` | So o protocolo mais recente e aceito |
+| `defaultPriority` | So vale no Windows |
+
+Outras 15 chaves o proprio Crystal le e nunca usa (`advancedPartyProtection`, `toggleGuildWars`, `storeCoinType`,
+`pushDistanceDelay`...). As que so os scripts leem valem o que o script fizer com elas.
 
 **Diferencas mantidas em relacao ao Crystal** (`PROJECT_SPECS` e `PROJECT_DEFAULTS` em
 `config_manager.rs`):
@@ -69,11 +77,6 @@ existir no codigo Rust.
   `worldId` sem valor e 1.
 - As outras 13 chaves so nossas sairam: nenhum codigo Rust ou Lua as lia.
 
-**Lacuna anterior ao porte:** das 340 chaves antigas, o codigo Rust usa 23 e os scripts Lua leem 106.
-As demais sao lidas do arquivo e ignoradas, inclusive regras de combate, forja e casas. As taxas
-(`rateExp`, `rateSkill`, `rateMagic`, `rateLoot`, `rateSpawn`) so aparecem na resposta de status no lado
-Rust. Isso entra na etapa 7, junto com cada sistema.
-
 ## Banco de dados
 
 O `schema.sql` e o do Crystal na versao 70. Bancos existentes sao migrados quando o servidor inicia;
@@ -81,8 +84,7 @@ O `schema.sql` e o do Crystal na versao 70. Bancos existentes sao migrados quand
 `ALTER TABLE`.**
 
 **Tabelas novas:** `worlds`, `player_outfits`, `player_mounts`, `player_statements`, as do char bazaar e
-as de pedidos de mercado do site. Estas duas ultimas existem, mas o sistema por tras delas vem nas
-etapas 8 e 7.
+as de pedidos de mercado do site. O sistema por tras das duas ultimas veio na etapa 7.
 
 **O que mudou no servidor**
 
@@ -109,11 +111,6 @@ etapas 8 e 7.
 - Dois mundos no mesmo banco: a chave de `house_lists` nao inclui `world_id` (igual no Crystal), entao as
   listas de duas casas de mesmo numero se sobrescrevem. Use um banco por mundo ate resolver.
 - Bancos abaixo da versao 46 nao foram testados: nao ha schema antigo no historico do Crystal.
-- O evento de morte entrega ao Lua so a criatura e o assassino, fora da ordem que o `death.lua` espera:
-  as mortes ficam gravadas como "field item". Ja era assim; entra na etapa 7.
-- `db.storeQuery` devolve um resultado mesmo sem linhas, e no C++ devolve `false`. Scripts que testam
-  `if resultId then` processam linhas que nao existem. Ja era assim; entra na etapa 7. As migracoes ja
-  usam o comportamento do C++.
 
 ## Protocolo 15.25
 
@@ -139,21 +136,8 @@ O client exigido passou a ser o **15.25**. O 15.24 nao entra mais.
 - O KV do jogador usava o id da sessao no lugar do `guid`, entao os dados se perdiam ao sair.
 - As tarefas de caca comparavam o nome da criatura, nao o `raceId`, e nao contavam mortes.
 
-**Diferencas em relacao ao Crystal**
-
-- Os saltos de uma magia em cadeia acontecem no mesmo tick. No Crystal ha um intervalo entre eles.
-- A mana e gasta mesmo quando o script da magia devolve `false`.
-
-**Falta no motor, entra na etapa 7**
-
-- Runas nao sao executadas: so os scripts foram atualizados.
-- Critico de magia, encantos (charms), mitigacao dos monstros e pacote de estatisticas de defesa.
-- Condicoes de atributo so ligam um indicador, sem alterar valores, e cada combate aceita uma so.
-  Bonus e penalidades temporarios das magias, como o do Shield Bash, ainda nao valem.
-- Harmonia, serenidade e aura do monge; Sanctuary, Healing Link e a recarga do Focus Mastery.
-- Aumentos de magia por grau na Roda do Destino.
-- Areas diagonais proprias, dano dividido entre arma e elemento e `COMBAT_PARAM_TARGETCASTERORTOPMOST`.
-- `needLearn` so vale com `toggleLearnSpells`.
+O que faltava no motor (runas, criticos, charms, mitigacao, condicoes de atributo, harmonia do monge, graus das
+magias e areas diagonais) veio na etapa 7.
 
 **Falta no datapack, entra na etapa 8:** as magias `candy_horror_wave`, `lesser_ethereal_spear`,
 `lesser_front_sweep` e `nibblemaw_wave`, e o comando `promotion.lua`.
@@ -187,19 +171,11 @@ O client exigido passou a ser o **15.30**. O 15.25 nao entra mais.
 - A flecha `froststorm arrow` (53171) continua no `items.xml`. O Crystal a apagou, mas a loja dele ainda a vende.
 - As camas `sickbed` (50205 a 50216) mantem os atributos completos que ja tinhamos.
 
-**Falta no motor, entra na etapa 7**
+O que faltava no motor (perks no combate, Bestiario e charms gravados, titulos, grau das magias, revelacao de
+gemas e projetil da arma) veio na etapa 7. O texto para denuncia ainda responde so para itens no chao e
+equipados, nao dentro de containers.
 
-- **Os perks de proficiencia nao tem efeito no combate:** a remodelagem cobra o po e grava o perk, e so.
-- A janela da forja (0x87) nao existe, entao o pedido de saldos vazio (0xED) fica sem resposta.
-- Mortes do Bestiario e pontos de encanto nao sao gravados. O premio do Echo Warden dura ate o jogador
-  sair, mas a marca de "ja venceu" fica no KV e impede receber de novo.
-- Titulos nao sao liberados sozinhos; o do mapa espera isso.
-- Texto para denuncia responde para itens no chao e equipados, nao dentro de containers.
-- Os avisos de grau de magia (0x60) e de gema revelada (0xC5) tem o pacote pronto, sem quem os envie: a Roda ainda
-  nao tem grau por magia nem revelacao de gema.
-- `CONST_ANI_WEAPONTYPE`: as magias que usam a arma como projetil saem sem projetil.
-
-**Ficou para a etapa 7:** dano das magias do monge. **Para a etapa 8:** mapa, monstros, NPCs e chefes do 15.30.
+**Para a etapa 8:** mapa, monstros, NPCs e chefes do 15.30.
 
 ## Correcoes de comportamento
 
@@ -237,17 +213,6 @@ destino na tabela do fim da secao.
 - `onTime` dos scripts seguia o relogio do Tibia, nao o da maquina.
 - Monges apareciam sem vocacao na Cyclopedia.
 
-**Fica para a etapa 7** (o sistema inteiro falta no Rust)
-
-- Ninguem entra em luta ao atacar: PZ lock e a trava de sair da party e do jogo nao disparam.
-- Loja de NPC: so ve itens nos slots, so aceita ouro e nao entrega dentro de mochilas compradas.
-- Ganho de vida e mana no golpe, cadeia de armas, harmonia do monge, runas, criticos e charms.
-- Arvore de proficiencia, graus de magia e gemas da Roda; bestiario e charms gravados no banco.
-- Corpo do jogador, itens do mapa que se decompoem, lances de casa, validacao da forja, agendador de
-  eventos (`events.json`), recompensa diaria em C++, fila de ordens do mercado pelo site, sorteio de
-  criaturas influenciadas e cargo da guilda atualizado em quem esta online.
-- Titulo de lealdade e distintivos publicos no perfil social vao vazios.
-
 **Destino de cada commit**
 
 | Destino | Commits |
@@ -255,9 +220,138 @@ destino na tabela do fim da secao.
 | Portado nesta etapa | `6264d3be` `5d05d145` `92a61d17` `29a29671` `fe92e5f9` `ca35c1d1` `34cbec0c` `cfc0c5c4` `baf0aab9` `2071cadc` `44831a6f` `0ec8fc93` `1bff5f77` `c00fd4b0` `67ac667b` `3d41fb7d` `34b832e2` `c9f82d5e` `41adc7ed` `c79ea9ac` `b2b95bb4` `e2052b08` `dc6c5e2d` `2b59b15e` `05f48360` `cfa2ead2` `ddfdb797` `c33bc7fa` `75e9c72e` `a5b81921` `2df06803` `835c0f50` `21271277` `49799db0` |
 | Ja valia no Rust | `ebd1171b` `5d77412d` `1b2e4b7c` `7fa09eaa` `d67f5392` `daaa7769` `291cd5cb` `b9073dd6` `d053b176` `11217901` `85a02a9b` `7be8658e` `4452200c` `7c6c3308` `6c8f639b` `d2b8ca26` `ceab1f75` `3a999327` `8c6c3e51` `ebbea977` `5e89bf83` `0b7b59b9` `955b4705` `c933144e` `b2ac00d7` `b8268351` `8ce23e6d` `638d22b7` `a7350014` `7c8bc2f4` `99d1b478` `ecb81182` `5a42cf2f` `e7092bb0` |
 | Entrou nas etapas 2 a 5 | `b3026cc4` `9d4f337a` `6be8396b` `ff7ede59` `a89d7c55` `c3cb4c94` `b9c5ea4c` `836ddf08` `d70722fe` `e7d661f5` `b7db0ece` `2908aa02` `e27d6dd1` `e3ebc085` `c4fcce7e` `f515cc97` |
-| Etapa 7: falta o sistema | `a9b18e79` `89de8abf` `49f6bbbb` `3de9a5f3` `82978a12` `14d00955` `e1d677c2` `9f096777` `37e251eb` `b3d82f77` `baee24e5` `5b68e141` `eba7b12b` `05c9ee53` `05f51a5a` `217e56ec` `0b1b4c83` `c7fce326` `28363a98` `92b998a8` `25e86843` `90605d64` `96d13eff` `37d0d543` `8634fa27` `ba21c6a1` `ace5bb99` `9bddc571` `0913c325` `5dd4098a` `63b93e2c` `44ef5363` `0cda1fe1` `35fb760b` `02892f1a` `6b572010` `8c74e4c4` |
+| Etapa 7: entrou com o sistema | `a9b18e79` `89de8abf` `49f6bbbb` `3de9a5f3` `82978a12` `14d00955` `e1d677c2` `9f096777` `37e251eb` `b3d82f77` `baee24e5` `5b68e141` `eba7b12b` `05c9ee53` `05f51a5a` `217e56ec` `0b1b4c83` `c7fce326` `28363a98` `92b998a8` `25e86843` `90605d64` `96d13eff` `37d0d543` `8634fa27` `ba21c6a1` `ace5bb99` `9bddc571` `0913c325` `5dd4098a` `63b93e2c` `44ef5363` `0cda1fe1` `35fb760b` `02892f1a` `6b572010` `8c74e4c4` |
 | Etapa 8: serve ao datapack | `7860e6a5` `a9badcb7` |
 | So existe no C++ (memoria, desempenho, build) | `08936ebd` `32bf2233` `f0b953e1` `3a5a3676` `15819164` `2c2e1f77` `7da8d13d` `d3601822` `521632c7` `96391dc5` `13bd2c4d` `bb0ff3b7` `201189f8` `66b1d688` `75f2dad2` `69fd2ba2` `c44920a2` `170009f4` `4ec61be4` `ad5510a2` `1c8415f8` `ae4975ef` `a799654c` `b883f019` `056c094f` `ffe06b63` `a7982c79` `28d04b1d` `be02437c` `97a3d85c` `2bc3a9b1` `b5abc88f` `d8a353e7` `8def9d85` `fc0d53b9` `0c0f1aca` `3a298c2b` `90ac0eb7` `0d11b79a` |
+
+## Etapa 7
+
+A maior etapa do porte. Boa parte do que existia no Rust era imitacao: respondia ao client, mas sem a regra do
+C++ por tras. Cada sistema foi comparado com `../crystalserver/` e reescrito quando divergia.
+
+Nada disto foi testado com o client oficial; isso e a etapa 9.
+
+### Combate
+
+- **Um caminho so para dano e cura** (`game/hit.rs`): bloqueio, armadura, absorcao, critico, fatal, ganho de vida e
+  mana, reflexo, charms, encantamentos e tiers. Substitui formulas inventadas.
+- **Ataque com arma** (`game/weapon_attack.rs`): municao, cargas, quebra, armas com script, cadeia de alvos e
+  velocidade por vocacao.
+- **Magias e runas** (`game/spell_cast.rs`, `cast.rs`, `use_target.rs`): requisitos, grupos de recarga, areas,
+  cadeias com intervalo, runas pelo script e tempos entre usos.
+- **Monstros** (`game/monster_attack.rs`, `monster_targets.rs`, `monster_creation.rs`): ataques e defesas do
+  datapack, invocacoes, imunidades, troca de alvo e fuga.
+- **Condicoes** (`game/condition_*.rs`): atributos, dano por tempo, velocidade e luz, gravadas no banco no formato
+  do C++.
+- **Monge** (`game/monk.rs`): harmonia, serenidade e virtudes. **Tiers** (`game/tier_triggers.rs`): Onslaught,
+  Ruse, Momentum, Transcendence e Amplification.
+- **PvP** (`game/combat_validation.rs`): modos de luta, zonas, caveiras, mortes injustas gravadas em
+  `player_kills` e tempo para perder a caveira.
+- **Hazard**: o sistema existia, mas ficava sempre desligado por um nome de chave errado.
+
+### Personagem
+
+- **Progresso** (`creatures/player/progress.rs`, `database/progress.rs`): proficiencia de armas, Bestiario,
+  Bosstiario, charms, Roda do Destino com gemas, titulos, distintivos, lealdade, animus mastery, soul seals e
+  conquistas, tudo gravado junto.
+- **Prey** (`game/prey.rs`) e **quadro de tarefas** (`game/task_board.rs`): bounty, tarefas semanais, entregas e loja.
+- **Sessao** (`game/session.rs`, `player_moves.rs`): um personagem por vez, saida so fora de luta, queda por
+  inatividade, login duplicado, limites por conta e `onlyPremiumAccount`.
+- **Gravacao unica** (`game/player_save.rs`): o jogador inteiro em uma transacao, ao sair, ao salvar e ao desligar.
+- **Encantamentos** (`game/imbuing.rs`): janela, materiais, pergaminhos, etcher, rastreador e tempo de uso.
+- **Banimentos** (`database/bans.rs`): conta, IP e nome bloqueado. Login pela sessao do site, com `authType = "session"`.
+- **Equipar** (`game/equipment.rs`): requisitos, troca de lugar, aneis e amuletos que se transformam e gastam.
+- **Roupas e montarias** (`game/outfit.rs`): so as que o jogador tem. **Regeneracao** por vocacao e comida.
+- **Highscores** (`game/highscores.rs`), **olhar e inspecionar** (`game/look.rs`) e **exiva** (`player/exiva.rs`).
+
+### Mundo
+
+- **Agendador de eventos**, **taxas**, **morte e loot**, **quick loot**, **party**, **raids em XML**, **criaturas da
+  forja**, **recompensa diaria** e **guildas pelo jogo**.
+- **Passos** (`game/steps.rs`, `push.rs`): empurrar criaturas e itens, zonas, casas, campos, portas de nivel e o que
+  cada monstro aceita pisar. O que cai na agua, na lixeira, no teleporte ou no correio segue a regra do C++
+  (`game/floor_takers.rs`).
+- **Spawns**: monstros diurnos e noturnos, varios no mesmo lugar por peso (`game/spawn_kinds.rs`), volta ao ponto de
+  origem. **Invocacoes** acompanham o dono ou se perdem (`game/summons.rs`).
+- **Camas e treino offline** (`game/beds.rs`), **bau de recompensa** (`game/rewards.rs`), **embrulho de moveis**
+  (`game/wrapping.rs`) e **tiles especiais** (`game/special_tiles.rs`).
+- **Servidor**: consulta de status completa, recorde de jogadores, copia do banco ao fechar (`mysqlDatabaseBackup`),
+  otimizacao das tabelas ao iniciar e sinais do sistema: SIGTERM fecha gravando, SIGUSR1 grava, SIGHUP recarrega.
+- **Party**: vida e mana dos companheiros (`game/party_list.rs`) e o analisador de caca (`game/party_analyzer.rs`).
+
+### Economia
+
+- **Loja de NPC**, **forja**, **leilao, aluguel e transferencia de casas**, **pedidos de mercado do site**,
+  **char bazaar**, **moedas** e **troca entre jogadores** (`game/trade.rs`).
+- **Deposito com as 20 caixas** (`depotBoxes`), com stash e mercado dentro do armario. **Stash**: esvazia containers, e
+  o que se retira vai para a mochila.
+- **Precos dos itens** (`game/item_prices.rs`): media do mercado, ou o preco dos NPCs.
+- O char bazaar cria o leilao pelo client. Os lances e a entrega sao do site: precisa das tabelas do MyAAC e das
+  colunas `accounts.key` e `players.created`.
+
+### Scripts
+
+- **API Lua**: 1.389 dos 1.390 metodos do Crystal. Falta so `Condition:__gc`, que o Rust nao precisa. Alguns existem
+  e ainda nao fazem nada: ver "Ainda falta".
+- **Datapack carregado na ordem do Crystal** (`lua/datapack.rs`), com as bibliotecas dele no lugar das nossas imitacoes.
+- **Eventos com os argumentos certos**: criaturas, combate, passos, itens, zonas, login e logout que pode recusar.
+- **Erros aparecem**: `logger`, `Spdlog` e `debug.traceback` eram mudos.
+- **Webhook do Discord** (`lua/webhook.rs`): fila com intervalo, e `discordWebhookURL` como destino padrao.
+
+### Defeitos antigos corrigidos
+
+Os que mais mudam um servidor em uso:
+
+- Casas e containers perdiam tier, encantamentos e atributos ao salvar. O que o C++ gravou em `tile_store` nao
+  era lido, e uma linha quebrada impedia todas as casas de carregar.
+- Texto de itens, itens da loja e atributos proprios se perdiam a cada gravacao do jogador. `player:save()` apagava as
+  condicoes. A gravacao automatica e o desligamento nao gravavam itens.
+- Um login duplicado, ou o desligamento, sobrescrevia o personagem com os dados de quando ele entrou.
+- As cinco migracoes de jogadores offline do datapack nao achavam ninguem e se marcavam como feitas.
+- Monstros e NPCs dos arquivos de spawn nasciam no andar errado.
+- Qualquer jogador entrava em qualquer casa, e vestia qualquer roupa e montaria.
+- Um pacote forjado podia usar qualquer item pelo numero.
+- Trocar itens entre jogadores nunca se completava, e o correio nunca chegava.
+- As caixas do deposito viravam uma so ao gravar.
+- Encantamentos nunca tinham efeito: eram gravados em um lugar e lidos de outro. A janela abria vazia.
+- Trocar qualquer equipamento apagava o escudo de mana.
+- `/ipban` nao impedia ninguem de entrar, nem o banimento permanente da conta ou o nome bloqueado.
+- `docker stop` e o systemd encerravam o servidor sem gravar ninguem.
+- `mysqlDatabaseBackup = true` nao fazia copia nenhuma, sem avisar.
+- A consulta de status nao entendia o pedido dos sites, e limitava por 5.000 segundos, nao milissegundos.
+
+### Diferencas mantidas em relacao ao Crystal
+
+- **Titulos e charms:** titulos de bestiario por classe e de chefes seguem a descricao; o C++ os compara com o numero
+  errado e nunca os entrega. Os de roupa pedem a roupa de um sexo, nao dos dois. `Charm(id)` devolve o charm (no C++
+  e sempre `nil`).
+- **Prey e quadro de tarefas:** a escolha pelo Bestiario recusa criatura desconhecida, e slots fechados recusam tudo.
+  As entregas comparam quantidades antes de mudar algo.
+- **Highscores:** as categorias de bounty e de tarefas semanais funcionam; a consulta do C++ falha.
+- **Saida:** erro no script de login ou logout nao derruba o jogador. O personagem leiloado fica onde saiu.
+- **Deposito:** um so para todas as cidades. A lista da espera de `maxPlayers` e uma recusa simples. A busca de itens
+  do deposito nao abre: no 15.30, o proprio Crystal nao tem mais como abri-la.
+- **Stash:** um container so e esvaziado se estiver com o jogador, nao dentro do deposito.
+- **Colar e anel pela barra de acoes:** o tempo entre trocas vale, mas sem o aviso depois de uma troca que deu certo.
+- **Guilda:** dispersar tira os membros online na hora, e `Game.createGuild` nao repete cargos.
+- **Encantamentos:** `toggleImbuementShrineStorage` esconde os que o personagem ainda nao liberou; no C++ a condicao
+  consulta sempre a storage 0 ou 1.
+- **SIGHUP** recarrega so o que `Game.reload` recarrega.
+- **Pedido do site:** precisa apontar para uma oferta do proprio vendedor. Erro interno vira `FAILED`.
+- **Forja:** o icone das criaturas vai pelo 0x8B, nao pelo reenvio da criatura.
+
+### Ainda falta
+
+- **Lua sem efeito:** `player:addCustomOutfit`, `removeCustomOutfit`, `getDepotLocker`, `reloadGuildWarList`
+  e `setMapShader`. O datapack chama `sendWaste`, que nem o Crystal tem. Um metodo desconhecido devolve `true` em
+  silencio em algumas classes. `Game.reload` recarrega so configuracao, eventos, modulos e raids.
+- **Combate:** ganho de vida e mana conta mesmo com a barra cheia, `Weapon:extraElement` e guardado e nao usado, e os
+  sons dos tiles e dos charms.
+- **Mundo:** quick loot nao anda ate um corpo longe nem trata corpo de recompensa; piscina de natacao; podio com
+  roupa; NPCs que nao podem ser empurrados.
+- **IP banido:** a coluna `ip_bans.ip` tem sinal, como no Crystal, e IP com o ultimo octeto acima de 127 nao cabe: o
+  `/ipban` falha para ele.
+- **Client:** o resumo da loja na Cyclopedia vai com zeros, assim como os bonus de experiencia da loja no 0xA0.
 
 ## Regras do porte
 

@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal.
+Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal. **7.544 LOC, 16 arquivos**.
 
 ## Estrutura
 
@@ -16,6 +16,12 @@ Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal.
 | `worlds.rs` | Garante a linha deste mundo em `worlds` |
 | `appearance.rs` | Outfits e montarias: storages em memoria, tabelas proprias no banco |
 | `socials.rs` | Relacoes entre contas (`account_socials`): regras e consultas |
+| `bans.rs` | Banimento de conta e de IP, nome bloqueado |
+| `guilds.rs` | Guildas criadas e mudadas pelo jogo |
+| `highscores.rs` | Paginas dos highscores |
+| `progress.rs` | Bestiario, bosstiary, charms, Roda, proficiencia e o resto do progresso |
+| `task_board.rs` | `player_bounty_tasks` e `player_weekly_tasks`, com os BLOBs do C++ |
+| `maintenance.rs` | Copia do banco ao fechar (`mysqldump`) e `OPTIMIZE TABLE` ao iniciar |
 | `schema_tests.rs` | Testes com banco de verdade (`OTR_TEST_DATABASES`) |
 | `fixtures/` | `schema.sql` antigos usados nesses testes. Nao editar |
 
@@ -25,15 +31,19 @@ Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal.
 |------|-----|
 | `queries.rs` | `database/` + `io/functions/` + `io/*.cpp` |
 | `models.rs` | inline structs no C++ |
-| `migrations.rs` | `database/databasemanager.cpp` |
+| `migrations.rs`, `maintenance.rs` | `database/databasemanager.cpp` + `database/database.cpp` |
 | `worlds.rs` | `game/worlds/gameworlds.cpp` |
 | `socials.rs` | `protocolgame_socials.cpp` |
+| `bans.rs` | `creatures/players/management/ban.cpp` (`IOBan`) |
+| `guilds.rs` | `io/ioguild.cpp` |
+| `highscores.rs` | `game/game.cpp` (`generateHighscoreQuery*`) |
+| `task_board.rs` | `io/iobountytasks.cpp` + `io/ioweeklytasks.cpp` |
 
 ## Pool tuning (connection.rs)
 
 `build_pool_options()` centraliza configuracao:
 
-- `max_connections(50)` — cada save cobre 7+ tabelas + retry de deadlock; cada
+- `max_connections(150)`, ou `mysqlPoolSize` quando o `config.lua` a define — cada save cobre 7+ tabelas + retry de deadlock; cada
   login faz ~14 SELECTs. Pool pequeno serializa logins contra logouts.
 - `acquire_timeout(10s)` — fail-fast sob exhaustion (default sqlx eh 30s).
 - `idle_timeout(600s)` + `max_lifetime(1800s)` — recicla conexoes velhas antes
@@ -55,10 +65,8 @@ API:
 Backoff: 3 retries com delays 100ms / 200ms / 400ms (exponencial, base 50ms).
 Worst-case +700ms se o 3 retry suceder.
 
-Aplicado em `server/protocol/game_loop.rs`:
-- `save_player_all` (logout, transacao grande)
-- `set_player_online(true|false)` (login/logout)
-- `save_player_stash`
+Aplicado na gravacao do jogador (`game/player_save.rs`, uma transacao so) e em `set_player_online`
+(`server/protocol/game_loop.rs`).
 
 ## Type coercion helpers (queries.rs)
 
@@ -111,30 +119,22 @@ roda em MariaDB 11 e MySQL 8.0.
 | player_bosstiary | - | OK | OK | - |
 | player_stash | OK | OK | - | OK |
 | player_wheeldata | - | OK | OK | - |
-| player_bounty_tasks | OK | OK | OK | - |
-| guilds | - | OK | - | - |
-| guild_membership | - | OK | - | - |
-| guild_ranks | - | OK | - | - |
+| player_bounty_tasks, player_weekly_tasks | OK | OK | OK | - |
+| guilds | OK | OK | OK | OK |
+| guild_membership | OK | OK | OK | OK |
+| guild_ranks | OK | OK | OK | - |
 | houses | - | OK | OK | - |
 | house_lists | - | OK | OK | - |
 | market_offers | OK | OK | - | OK |
 | market_history | OK | - | - | - |
 | account_viplist | OK | OK | - | OK |
-| account_bans | OK | OK | - | - |
-| ip_bans | - | OK | - | - |
+| account_bans | - (scripts) | OK | - | OK |
+| account_ban_history | OK | - | - | - |
+| ip_bans | - (scripts) | OK | - | OK |
+| player_namelocks | - | OK | - | - |
+| account_sessions | - (site) | OK | - | - |
 | z_ot_downlogs | OK | - | - | - |
 | kv_store | OK | OK | - | OK |
-
-## player_bounty_tasks
-
-Persiste o estado completo do `BountyTaskData` (C++ `iobountytasks.hpp`), usado por
-`creatures/player/systems/bounty_tasks.rs`. Queries: `load_player_bounty_tasks` e
-`save_player_bounty_tasks` (`INSERT … ON DUPLICATE KEY UPDATE`).
-
-`free_reroll` e OTSYS_TIME ms (i64). BLOBs: 5B/slot em `preferred_lists`
-(actived | preferred_race | unwanted_race), 14B/entry em `current_creatures_list`
-(race_id | required_kills | reward_exp | reward_points | current_kills |
-claim_reward_type | task_grade | task_index).
 
 ## Invariantes
 
@@ -151,8 +151,8 @@ claim_reward_type | task_grade | task_index).
    simetria com Falcon C++ / nexus-login-server / NexusAAC.
 8. **Toda consulta a tabela com `world_id` filtra por `config::world_id()`**, exceto por chave unica.
 
-## Gaps vs C++
+## Limites conhecidos
 
-- `player_namelocks` — nao acessada
-- `account_ban_history` — nao acessada
-- `player_storage` sem query de busca por key range
+- `ip_bans.ip` e `INT` com sinal, igual no Crystal: IP cujo ultimo octeto passa de 127 nao cabe, e o `INSERT` do `/ipban` falha.
+- `player_taskhunt` existe no schema e nao e usada: o quadro de tarefas a substituiu. `player_hirelings` e `store_history` so
+  sao usadas pelos scripts.

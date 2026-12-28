@@ -2,17 +2,20 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Sistema de items do servidor. 6.977 linhas em 5 arquivos.
+Sistema de items do servidor. **8.018 LOC, 11 arquivos**.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
-| `mod.rs` | 235 | Re-exports e enums compartilhados |
-| `item.rs` | 3.039 | `Item` struct (id, count, attributes, owner, tier, imbuements, decay, teleport_dest, etc.) |
-| `item_type.rs` | 1.229 | `ItemType` (propriedades estaticas), `LADDER_IDS`/`DOOR_IDS`/`UNIQUE_ID_REGISTRY` globais |
-| `container.rs` | 1.414 | `Container` (items list, capacity, parent, depth) com `add_item` atomico |
-| `abilities.rs` | 1.060 | `Abilities` struct (absorb/stats/skills/elements) com merge saturating |
+| `item.rs` | 1.930 | `Item`: quantidade, atributos, dono, tier, encantamentos, decay |
+| `item_type.rs` | 1.415 | `ItemType`: propriedades fixas; registros de escadas, portas e unique ids |
+| `item_script.rs` | 409 | Blocos `script` e `augments` do `items.xml`, e o que os scripts registram |
+| `item_stream.rs` | 460 | Itens em bytes: atributos das tabelas e `tile_store`, no formato do C++ |
+| `container.rs` | 1.452 | `Container`, com `add_item` atomico |
+| `abilities.rs` | 1.065 | `Abilities`: absorcao, atributos, skills, elementos |
+| `description.rs` | 995 | Texto de olhar e da janela de inspecao |
+| `classification.rs`, `store_category.rs`, `surprise_bags.rs` | 267 | Precos dos tiers; categorias da store inbox; `bags.xml` |
 
 ## Equivalencias C++
 
@@ -25,7 +28,7 @@ Sistema de items do servidor. 6.977 linhas em 5 arquivos.
 
 A logica de containers especiais (depot/inbox/mailbox/reward) C++ vive em
 `items/containers/{depot,inbox,mailbox,rewards}/`. No Rust, esses comportamentos
-estao em `game/` (item_system, mailbox_system, reward_system) — `Container` aqui
+estao em `game/` (`container_windows.rs`, `floor_takers.rs`, `rewards.rs`); `Container` aqui
 e generico.
 
 ## Constantes & Limites
@@ -34,17 +37,17 @@ e generico.
 pub const MAX_ITEM_TIER: u8 = 10;
 pub const MAX_IMBUEMENT_SLOTS: usize = 3;
 pub const MAX_DECAY_DURATION_MS: i32 = 86_400_000;  // 24h
-pub const MAX_FLUID_TYPE: u8 = 12;
+pub const MAX_FLUID_TYPE: u8 = 20;
 // + MAX_CONTAINER_DEPTH em utils::constants
 ```
 
-Reserved custom-attribute keys: `"500"`, `"501"`, `"502"`, `"mantra"` —
-imbuement slots, NAO usar `custom_attributes.insert` direto.
+**Encantamentos** existem so nos atributos proprios `500`, `501` e `502`, como no Crystal. Use
+`active_imbuement(slot)`, `active_imbuements()` e `imbuement_slot_count()`; nao escreva as chaves direto.
 
 ## Invariantes Importantes
 
 1. **Logica de uso de items** vive em `game/item_system.rs`, NAO aqui.
-2. **ItemType** e carregado de `appearances.dat` (NAO items.otb).
+2. **ItemType** vem de `appearances.dat` e `items.xml` (NAO items.otb).
 3. **Decay** vive em `game/decay_system.rs`.
 4. **`Container::add_item` e atomico**: se nao cabe, retorna `Err(ContainerFull)`
    sem mutar nada. Pre-check soma room dos partial stacks antes de chamar
@@ -54,9 +57,8 @@ imbuement slots, NAO usar `custom_attributes.insert` direto.
    `setOwner/getOwner/hasOwner/isOwner` — nao tocar o attribute direto.
 6. **Tier maximum**: `MAX_ITEM_TIER` (10). Quadratic formulas
    (dodge/fatal/momentum/transcendence) tem UB para tier > 10.
-7. **Imbuement slots**: 0..3, clampado em `get_imbuement/set_imbuement/clear_imbuement`.
-8. **Reserved custom keys**: usar `set_custom_attribute(key, value)` que
-   filtra `is_reserved_custom_key` antes de inserir.
+7. **Slots de encantamento**: 0..3. Quantos o item tem vem do atributo `ImbuementSlot` ou do tipo.
+8. **Formato em bytes** so em `item_stream.rs`: tabelas de itens, casas e scripts usam o mesmo codigo.
 9. **Teleport destination**: usar `set_teleport_destination(x, y, z)` — valida
    `dest_z < 16` (mapa tem 16 floors).
 10. **Unique ID**: usar `set_unique_id(uid)` — registra em `UNIQUE_ID_REGISTRY`
@@ -64,14 +66,15 @@ imbuement slots, NAO usar `custom_attributes.insert` direto.
 11. **HitChance**: signed na boundary — serialize `(v as i8).to_le_bytes()`,
     unserialize `data[p] as i8`.
 12. **UTF-8 invalido em strings** retorna parse error (nao `from_utf8_lossy`),
-    matchando contrato C++ ATTR_READ_ERROR.
-13. **Abilities::merge** usa `saturating_add` em todas arrays/scalars (i32/i16/u32).
+    igual ao `ATTR_READ_ERROR` do C++.
+13. **Abilities::merge** usa `saturating_add` em todos os campos.
+14. **`slot_position`** segue o C++: tudo que tem outro lugar tambem traz os bits das maos. Para saber se algo
+    pode ser vestido use `Player::equip_check`, nunca `matches_inventory_slot`.
 
 ## LADDER_IDS / DOOR_IDS
 
 `item_type.rs` mantem dois registries globais (`Mutex<Vec<u16>>`) populados
-pelo pre-scan `io/xml.rs::prescan_items_types()` antes dos scripts Lua
-carregarem. API publica:
+pelo `items.xml`, que carrega antes dos scripts Lua. API publica:
 
 - `register_ladder_id(id)` / `register_door_id(id)` — idempotentes
 - `is_ladder(id) -> bool`
@@ -79,12 +82,3 @@ carregarem. API publica:
 
 Mapeia C++ `Items::addLadderId()` / `Items::getLadders()`. Consumido por
 `Game.getLadderIds()` em `lua/functions/game_functions.rs`.
-
-## Status
-
-- Item core: completo (serialize/unserialize, attrs, tier, imbuements, owner, teleport, decay).
-- Container: generico funcional com depth limit + atomico.
-- ItemType: carrega de appearances.dat + merge XML overrides.
-- Abilities: completo com merge saturating.
-- Containers especiais (depot/inbox/mailbox/reward) ficam em `game/`.
-- Weapons: sem classe separada; formulas estao em `combat/` e `game/combat_system.rs`.

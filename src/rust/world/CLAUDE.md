@@ -2,17 +2,17 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Representacao do mundo. 4.180 linhas em 5 arquivos.
+Representacao do mundo. **4.819 LOC, 6 arquivos**.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
-| `mod.rs` | 14 | Re-exports |
-| `map.rs` | 956 | `Map` (tiles, dirty flags, zones, waypoints, `tile_item_extras` sidecar) |
-| `tile.rs` | 1.746 | `Tile` (items, creatures, flags, ground), `TileItemExtras`, tilestate API |
-| `pathfinding.rs` | 813 | A* (single-floor + cross-floor via stairs/holes/ramps) |
-| `house.rs` | 651 | `House` struct + `HouseMap` |
+| `map.rs` | 990 | `Map`: tiles, zonas, waypoints e atributos raros dos itens do mapa |
+| `tile.rs` | 1.753 | `Tile`: chao, itens, criaturas e `TILESTATE_*` |
+| `ground_items.rs` | 341 | Itens do chao que precisam de estado: conteudo, atributos, tier |
+| `pathfinding.rs` | 1.069 | A* em um andar e entre andares |
+| `house.rs` | 651 | `House` e `HouseMap` |
 
 ## Equivalencias C++
 
@@ -50,6 +50,12 @@ Representacao do mundo. 4.180 linhas em 5 arquivos.
   `get_waypoint`, `remove_waypoint`.
 - `get_surrounding_tiles(pos) -> Vec<&Tile>` — 8 vizinhos no mesmo andar.
 
+### Itens com estado no chao (ground_items.rs)
+
+- `Map::ground_items` guarda o `Item` inteiro (conteudo, atributos, tier) dos itens do chao que precisam
+  dele; `TileItem.slot` aponta para la. Item simples continua so `TileItem`.
+- `Map::adopt_loaded_contents()` converte, na partida, o que o mapa e as casas trouxeram dentro de containers.
+
 ### Pathfinding (pathfinding.rs)
 
 - `find_path` — A* single-floor com Chebyshev heuristic.
@@ -77,9 +83,3 @@ town temple quando `None`.
    a `TileItem` (hot path, 18M instances).
 6. **Spectators cache** vive em `game/spatial_index.rs`, nao aqui (Rust separa
    visibility cache do storage; C++ mistura em `Map : MapCache`).
-
-## Gaps conhecidos
-
-- `io/map_serialize.rs` salva/carrega snapshot basico, mas charges/duration dos
-  extras ainda nao sao persistidos no round-trip disk.
-- Sem binding Lua para `Game.createZone(name)` / `zone:addPosition(pos)`.
