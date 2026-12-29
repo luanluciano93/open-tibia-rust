@@ -12,7 +12,7 @@
 
 | Camada | Status | Detalhe |
 |--------|--------|---------|
-| **Codigo** | Verde | 186.6k LOC (311 arquivos), 0 warnings, 4.189 testes PASS, 0 `unimplemented!()` |
+| **Codigo** | Verde | 186.8k LOC (311 arquivos), 0 warnings, 4.194 testes PASS, 0 `unimplemented!()` |
 | **Protocolo** | Verde | 106/106 C2S, 70/70 S2C. Comparado com o Crystal: 90 de 92 casos iguais, 2 com diferenca conhecida. Falta o client oficial 15.30 |
 | **Lua bindings** | Verde | 1.389 dos 1.390 metodos do Crystal; os sem efeito estao em `docs/CRYSTAL_PORT.md` |
 | **Testes ao vivo** | Verde | `tools/test_harness/` com 92 casos gravados no Crystal |

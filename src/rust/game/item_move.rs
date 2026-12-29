@@ -22,7 +22,7 @@ use crate::lua::events_xml;
 use crate::lua::refs::LuaTileRef;
 use crate::server::protocol::protocolgame::send;
 use crate::utils::definitions::{CreatureId, Position};
-use crate::world::tile::Tile;
+use crate::world::tile::{Tile, TileItem};
 
 /// Position of what the player carries, and of the open windows.
 const HELD: u16 = 0xFFFF;
@@ -42,6 +42,8 @@ pub struct Drag {
     pub stack: u8,
     pub to: Position,
     pub count: u8,
+    /// Index of the item on its tile, when a browse field says which one it is.
+    pub on_tile: Option<usize>,
 }
 
 impl Drag {
@@ -118,13 +120,18 @@ pub fn drag(world: &mut GameWorld, id: CreatureId, drag: Drag) {
 fn try_drag(world: &mut GameWorld, id: CreatureId, mut drag: Drag) -> Result<(), u16> {
     let asked = drag;
     // The slots of a browse field are items of its tile.
-    if let Some((position, _)) = world.browsed_place(id, drag.from) {
+    if let Some((position, index)) = world.browsed_place(id, drag.from) {
         drag.from = position;
+        drag.on_tile = Some(index.ok_or(NOT_POSSIBLE)?);
     }
     if let Some((position, _)) = world.browsed_place(id, drag.to) {
         drag.to = position;
     }
-    let item = used_item(world, id, drag.from, drag.item_id).ok_or(NOT_POSSIBLE)?;
+    let item = match drag.on_tile {
+        Some(index) => item_on_tile(world, &drag, index),
+        None => used_item(world, id, drag.from, drag.item_id),
+    };
+    let item = item.ok_or(NOT_POSSIBLE)?;
     let at = world.creatures.get(&id).ok_or(NOT_POSSIBLE)?.position;
     let from = on_map(world, id, drag.from).ok_or(NOT_POSSIBLE)?;
     let to = on_map(world, id, drag.to).ok_or(NOT_POSSIBLE)?;
@@ -154,7 +161,11 @@ fn try_drag(world: &mut GameWorld, id: CreatureId, mut drag: Drag) -> Result<(),
         return Ok(());
     }
     // The scripts may have put something in front of it.
+    let browsed = drag.on_tile.is_some();
     follow(world, id, &mut drag, &item);
+    if browsed && drag.on_tile.is_none() {
+        return Err(NOT_POSSIBLE);
+    }
     if drag.to.x != HELD {
         let refusal = world.map.read().get_tile(&drag.to).map_or(Some(NOT_POSSIBLE), |tile| tile_refuses(tile, it));
         if let Some(code) = refusal {
@@ -164,17 +175,34 @@ fn try_drag(world: &mut GameWorld, id: CreatureId, mut drag: Drag) -> Result<(),
 
     let moved = match worn_exchange(world, id, &drag) {
         Some(result) => result.map(|()| true)?,
-        None => handle_throw_item(world, id, drag.from, drag.item_id, drag.stack, drag.to, drag.count),
+        None => handle_throw_item(world, id, drag.from, drag.item_id, drag.stack, drag.on_tile, drag.to, drag.count),
     };
     if moved {
         play_move(world, Some(id), id, it, drag.to);
     }
+    // It is no longer at this index.
+    drag.on_tile = None;
     tell_scripts(world, id, &drag);
     Ok(())
 }
 
+fn item_on_tile(world: &GameWorld, drag: &Drag, index: usize) -> Option<Item> {
+    let map = world.map.read();
+    let entry = map.get_tile(&drag.from)?.items.get(index).filter(|entry| entry.type_id == drag.item_id)?;
+    Some(map.full_item(&drag.from, entry))
+}
+
 /// Point again at the item when its slot changed.
 fn follow(world: &GameWorld, id: CreatureId, drag: &mut Drag, item: &Item) {
+    if let Some(index) = drag.on_tile {
+        let map = world.map.read();
+        let items = map.get_tile(&drag.from).map_or(&[][..], |tile| &tile.items);
+        let is_it = |entry: &TileItem| entry.type_id == item.type_id && entry.slot == item.ground_slot;
+        if !items.get(index).is_some_and(is_it) {
+            drag.on_tile = items.iter().position(is_it);
+        }
+        return;
+    }
     if !is_window(drag.from) {
         return;
     }
@@ -279,9 +307,13 @@ fn holder(lua: &Lua, world_player: CreatureId, place: Position, on_map: Position
 
 fn event_args(world: &GameWorld, lua: &Lua, id: CreatureId, drag: &Drag) -> LuaResult<Vec<LuaValue>> {
     let place = |position| on_map(world, id, position).unwrap_or(position);
+    let item = match drag.on_tile {
+        Some(index) => item_ref::push_ground(lua, drag.from, index)?,
+        None => item_ref::push_at(lua, id, drag.item_id, drag.from)?,
+    };
     Ok(vec![
         creature_value(lua, Some(id)),
-        item_ref::push_at(lua, id, drag.item_id, drag.from)?,
+        item,
         LuaValue::Integer(drag.count.into()),
         position_to_lua(lua, drag.from)?,
         position_to_lua(lua, drag.to)?,

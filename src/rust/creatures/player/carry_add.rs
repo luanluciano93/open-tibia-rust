@@ -50,6 +50,8 @@ pub struct NotCarried {
 struct TreeLimits {
     containers: usize,
     items: usize,
+    /// Id of the item offered in a trade, where nothing goes. 0 is none.
+    offered: u32,
 }
 
 impl TreeLimits {
@@ -57,7 +59,12 @@ impl TreeLimits {
         Self {
             containers: crate::config::get_unsigned("maxContainer") as usize,
             items: crate::config::get_unsigned("maxItem") as usize,
+            offered: 0,
         }
+    }
+
+    fn is_offered(self, item: &Item) -> bool {
+        self.offered != 0 && item.id == self.offered
     }
 
     fn accept(self, top: &Container, item: &Item) -> bool {
@@ -144,6 +151,13 @@ impl Player {
         self.change_held(|player| player.place(item, None))
     }
 
+    /// Same, but neither in nor on top of `offered`, the id of what the player
+    /// gives in a trade (C++ `Player::tradeItem`).
+    pub fn add_traded_item(&mut self, item: Item, offered: u32) -> Result<(), NotCarried> {
+        let limits = TreeLimits { offered, ..TreeLimits::from_config() };
+        self.change_held(|player| player.place_within(item, None, limits))
+    }
+
     /// Into `slot` and nowhere else; 0 is wherever it fits.
     pub fn add_carried_item_to(&mut self, slot: usize, item: Item) -> Result<(), NotCarried> {
         if !(1..=SLOT_AMMO).contains(&slot) {
@@ -162,6 +176,10 @@ impl Player {
 
     /// Same as [`Self::add_carried_item`], but into the container found by `path` from the main backpack.
     fn place(&mut self, item: Item, into: Option<&[usize]>) -> Result<(), NotCarried> {
+        self.place_within(item, into, TreeLimits::from_config())
+    }
+
+    fn place_within(&mut self, item: Item, into: Option<&[usize]>, limits: TreeLimits) -> Result<(), NotCarried> {
         let refuse = |item, reason, partial| Err(NotCarried { item, reason, partial });
         let Some(it) = get_item_type(item.type_id).filter(|it| it.flags.pickupable) else {
             return refuse(item, Refusal::NotPickupable, false);
@@ -169,7 +187,6 @@ impl Player {
         if i64::from(item.total_weight()) > i64::from(self.get_free_capacity()) {
             return refuse(item, Refusal::TooHeavy, false);
         }
-        let limits = TreeLimits::from_config();
         let (mut item, mut partial) = (item, false);
         loop {
             let step = match into {
@@ -197,6 +214,7 @@ impl Player {
         for slot in 1..=SLOT_AMMO {
             let takes = self.equip_check(slot, it).is_ok();
             match &mut self.inventory[slot] {
+                Some(worn) if limits.is_offered(worn) => {}
                 Some(worn) if takes && has_partial_stack(worn, &item) => return top_up(worn, item),
                 Some(_) => {}
                 None if takes => {
@@ -208,7 +226,10 @@ impl Player {
         }
         // Breadth first over the containers of all slots, like the C++.
         let mut queue: VecDeque<(usize, Vec<usize>)> = (1..=SLOT_AMMO)
-            .filter(|&slot| self.inventory[slot].as_ref().is_some_and(|item| item.container.is_some()))
+            .filter(|&slot| {
+                let worn = self.inventory[slot].as_ref();
+                worn.is_some_and(|item| item.container.is_some() && !limits.is_offered(item))
+            })
             .map(|slot| (slot, Vec::new()))
             .collect();
         while let Some((slot, path)) = queue.pop_front() {
@@ -222,7 +243,7 @@ impl Player {
             }
             let Some(container) = inner_mut(top, &path) else { continue };
             for (index, inner) in container.items.iter().enumerate() {
-                if inner.container.is_some() {
+                if inner.container.is_some() && !limits.is_offered(inner) {
                     let mut path = path.clone();
                     path.push(index);
                     queue.push_back((slot, path));
@@ -420,7 +441,8 @@ fn place_at(top: &mut Container, path: &[usize], item: Item, it: &ItemType, limi
     let accepted = limits.accept(top, &item);
     let Some(container) = inner_mut(top, path) else { return Step::NoPlace(item) };
     if it.is_stackable() {
-        if let Some(stack) = container.items.iter_mut().find(|stack| has_partial_stack(stack, &item)) {
+        let takes = |stack: &&mut Item| !limits.is_offered(stack) && has_partial_stack(stack, &item);
+        if let Some(stack) = container.items.iter_mut().find(takes) {
             return top_up(stack, item);
         }
     }

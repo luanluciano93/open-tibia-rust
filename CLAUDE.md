@@ -3,7 +3,7 @@
 Servidor Open Tibia em Rust. **Base C++ de referencia: [Crystal Server](https://github.com/zimbadev/crystalserver)** (protocolo 15.30).
 O codigo foi portado do Canary (15.24) e depois levado para o Crystal, em nove etapas: ver
 [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
-**186.634 LOC Rust, 311 arquivos, 5.634 scripts Lua.**
+**186.833 LOC Rust, 311 arquivos, 5.634 scripts Lua.**
 
 ---
 
@@ -14,7 +14,7 @@ O codigo foi portado do Canary (15.24) e depois levado para o Crystal, em nove e
 | Metrica | Valor |
 |---------|-------|
 | Build | `cargo build --release` — 0 warnings |
-| Testes | **4.189 PASS / 0 FAIL** |
+| Testes | **4.194 PASS / 0 FAIL** |
 | Metodos Lua do Crystal | 1.389 de 1.390 |
 | Pacotes comparados com o Crystal | 90 de 92 casos iguais, 2 com diferenca conhecida |
 | C2S packets | 106/106 |
@@ -93,7 +93,7 @@ src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
 ```bash
 cargo build --release
 RUST_LOG=info cargo run --release -- --config config.lua
-cargo test --release    # 4.188 testes (4.189 em debug)
+cargo test --release    # 4.193 testes (4.194 em debug)
 ```
 
 ## Estrutura
@@ -122,7 +122,7 @@ open-tibia-rust/
 │   └── test_harness/      — pacotes comparados com o Crystal
 └── src/
     ├── config/            — 2 arquivos C++ (include_str! no compile)
-    └── rust/              — 311 arquivos, 186.634 linhas
+    └── rust/              — 311 arquivos, 186.833 linhas
 ```
 
 ### Deploy auxiliar (Docker)
@@ -144,9 +144,9 @@ network do NexusAAC (`NEXUS_NETWORK`) para alcancar `mariadb` por DNS interno.
 | Modulo | LOC | Funcao Principal |
 |--------|----:|-----------------|
 | `lua/` | 41.756 | VM Lua, classes dos scripts, eventos |
-| `game/` | 59.603 | `GameWorld` e um arquivo por sistema do jogo |
+| `game/` | 60.434 | `GameWorld` e um arquivo por sistema do jogo |
 | `server/` | 25.317 | TCP, login, status, parse C2S (106), send S2C (70) |
-| `creatures/` | 20.615 | Player, Monster, NPC, Roda, Bestiario, forja, prey |
+| `creatures/` | 20.795 | Player, Monster, NPC, Roda, Bestiario, forja, prey |
 | `items/` | 8.019 | Item, Container, ItemType, itens em bytes |
 | `io/` | 7.666 | OTBM, XML, appearances.dat, spawns |
 | `database/` | 7.556 | Consultas async, migracoes, gravacao do progresso, copia do banco |

@@ -170,6 +170,19 @@ pub(crate) fn set_training(world: &mut GameWorld, id: CreatureId, training: bool
     tell_friends(world, id, status, false);
 }
 
+/// Whether the player may ask for a name now. The game waits for the database
+/// when nobody online has it, so one lookup does not follow another at once.
+pub(crate) fn may_look_up(world: &mut GameWorld, id: CreatureId, name: &str) -> bool {
+    if world.players.values().any(|player| player.name.eq_ignore_ascii_case(name)) {
+        return true;
+    }
+    let may = world.can_do_action(id, ActionDelay::NameLookup);
+    if may {
+        world.start_action_delay(id, ActionDelay::NameLookup);
+    }
+    may
+}
+
 pub(crate) fn find(world: &GameWorld, name: &str) -> Option<(u32, String, bool)> {
     if let Some(player) = world.players.values().find(|player| player.name.eq_ignore_ascii_case(name)) {
         return Some((player.id, player.name.clone(), player.has_flag(FLAG_SPECIAL_VIP)));
@@ -184,6 +197,9 @@ pub(crate) fn find(world: &GameWorld, name: &str) -> Option<(u32, String, bool)>
 /// C++ `Game::playerRequestAddVip`.
 pub(crate) fn add(world: &mut GameWorld, id: CreatureId, name: &str) {
     if name.len() > MAX_NAME || !world.can_do_action(id, ActionDelay::Ui) {
+        return;
+    }
+    if !may_look_up(world, id, name) {
         return;
     }
     let refuse = |world: &GameWorld, text: &str| world.send_text_message(id, MESSAGE_FAILURE, text);

@@ -299,7 +299,7 @@ mod tests {
             let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
             world.player_senders.insert(1, sender);
 
-            handle_throw_item(&mut world, 1, floor, HELMET, 0, Position::new(0xFFFF, chosen, 0), 1);
+            handle_throw_item(&mut world, 1, floor, HELMET, 0, None, Position::new(0xFFFF, chosen, 0), 1);
             let case = format!("level {level}, slot {chosen}");
             assert_eq!(world.players[&1].inventory[1].is_some(), worn, "{case}");
             assert_eq!(world.map.read().get_tile(&floor).unwrap().items.is_empty(), worn, "{case}");

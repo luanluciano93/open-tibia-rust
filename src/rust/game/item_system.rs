@@ -1423,12 +1423,14 @@ impl ResolvedDestination {
 }
 
 /// Whether the item was moved; if not, the player was told.
+/// `on_tile` is the index of an item of a tile, when it is known which one.
 pub fn handle_throw_item(
     world: &mut GameWorld,
     player_id: CreatureId,
     from_pos: Position,
     sprite_id: u16,
     from_stack: u8,
+    on_tile: Option<usize>,
     to_pos: Position,
     count: u8,
 ) -> bool {
@@ -1442,7 +1444,7 @@ pub fn handle_throw_item(
     };
     let before = system.clone();
 
-    let from = decode_move_source(world, player_id, from_pos, sprite_id, from_stack);
+    let from = decode_move_source(world, player_id, from_pos, sprite_id, from_stack, on_tile);
     let to = decode_move_destination(to_pos);
     let (Some(from), Some(to)) = (from, to) else {
         // Canary C++ sends RETURNVALUE_NOTPOSSIBLE for move failures
@@ -1849,7 +1851,7 @@ pub(crate) fn used_item(world: &GameWorld, id: CreatureId, pos: Position, item_i
         return system.peek_item(location).ok().filter(|item| item.type_id == item_id).cloned();
     }
     let map = world.map.read();
-    let entry = map.get_tile(&pos)?.items.iter().rfind(|item| item.type_id == item_id)?;
+    let entry = map.get_tile(&pos)?.items.iter().find(|item| item.type_id == item_id)?;
     Some(map.full_item(&pos, entry))
 }
 
@@ -2639,6 +2641,7 @@ fn decode_move_source(
     from_pos: Position,
     sprite_id: u16,
     from_stack: u8,
+    on_tile: Option<usize>,
 ) -> Option<ItemLocation> {
     if from_pos.x == CONTAINER_POS_X || (from_pos.x == INVENTORY_POS_X && from_pos.y & 0x40 != 0) {
         let container_id = extract_container_id(from_pos).ok()?;
@@ -2659,7 +2662,10 @@ fn decode_move_source(
         });
     }
 
-    let stack_pos = resolve_ground_stack(world, from_pos, sprite_id, from_stack)?;
+    let stack_pos = match on_tile {
+        Some(index) => u8::try_from(index).ok()?,
+        None => resolve_ground_stack(world, from_pos, sprite_id, from_stack)?,
+    };
     Some(ItemLocation::Ground {
         position: from_pos,
         stack_pos,

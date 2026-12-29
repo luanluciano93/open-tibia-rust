@@ -214,7 +214,7 @@ open-tibia-rust/
     │   ├── event_dispatch.rs  #     Dispatch de eventos para scripts Lua
     │   └── macros.rs          #     Macros utilitarios (lua_nil_index_fallback!, lua_getters!)
     │
-    ├── game/                  #   [59.603 LOC] Nucleo do jogo
+    ├── game/                  #   [60.434 LOC] Nucleo do jogo
     │   ├── game.rs            #     GameWorld — estado global do mundo
     │   ├── tick.rs            #     Loop principal (50ms tick)
     │   ├── hit.rs             #     Um golpe: do valor sorteado ao dano
@@ -232,7 +232,7 @@ open-tibia-rust/
     │   ├── protocol/protocolgame/send.rs   # Construtor de 70 pacotes S2C (server→client)
     │   └── ...                #     +13 arquivos (login, status, carga do personagem, etc.)
     │
-    ├── creatures/             #   [20.615 LOC] Entidades vivas
+    ├── creatures/             #   [20.795 LOC] Entidades vivas
     │   ├── player/player.rs   #     Struct Player (stats, inventario, skills)
     │   ├── monster/monster.rs #     Struct Monster (AI, loot, spells)
     │   ├── npc/npc.rs         #     Struct NPC (dialogo, shop)
@@ -294,14 +294,14 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 
 | Metrica | Valor |
 |---------|-------|
-| Linhas de Rust | 186.634 (311 arquivos) |
+| Linhas de Rust | 186.833 (311 arquivos) |
 | Scripts Lua | 5.634 |
 | Pacotes C2S (client → server) | 106/106 (100%) |
 | Variantes S2C (server → client) | 70/70 (100%) |
 | Metodos Lua do Crystal | 1.389 de 1.390 |
 | Tabelas do banco | 56 |
 | Warnings de compilacao | 0 |
-| Testes | **4.189 PASS / 0 FAIL** |
+| Testes | **4.194 PASS / 0 FAIL** |
 | Pacotes comparados com o Crystal | 90 de 92 casos iguais, 2 com diferenca conhecida |
 | `unimplemented!()` no codigo | 0 |
 

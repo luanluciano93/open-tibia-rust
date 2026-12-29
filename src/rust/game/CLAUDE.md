@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Hub central da logica de jogo. **60.259 LOC, 108 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
+Hub central da logica de jogo. **60.434 LOC, 108 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
 
 ## Arquivos
 
@@ -70,11 +70,11 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 | `player_death.rs` | 374 | Morte: penalidade, itens perdidos, corpo | `player.cpp` (`death`) |
 | `player_moves.rs`, `movement.rs`, `steps.rs` | 1.496 | Zona, montaria e alvo a cada passo; andar e mudar de andar; scripts dos tiles | `player.cpp` + `lua/creature/movement.cpp` |
 | `walk.rs` | 174 | Caminhos que o client manda: fila de passos, parada e atraso | `creature.cpp` (`onWalk`) + `game.cpp` |
-| `chat.rs`, `vip.rs` | 1.032 | Fala, canais e conversa privada; lista VIP | `creatures/interactions/chat.cpp` + `player_vip.cpp` |
+| `chat.rs`, `vip.rs` | 1.079 | Fala, canais e conversa privada; lista VIP | `creatures/interactions/chat.cpp` + `player_vip.cpp` |
 | `cyclopedia.rs` | 273 | Paginas do personagem na Cyclopedia | `player_cyclopedia.cpp` |
 | `push.rs` | 377 | Empurrar criaturas | `game.cpp` (`playerMoveCreature`) |
 | `player_progress.rs`, `rates.rs` | 842 | Experiencia, skill, regeneracao e taxas | `player.cpp` + `vocation.cpp` |
-| `equipment.rs`, `carrying.rs` | 652 | Vestir e tirar; mudancas no que o jogador carrega, com os avisos ao client | `player.cpp` + `movement.cpp` |
+| `equipment.rs`, `carrying.rs` | 675 | Vestir e tirar; mudancas no que o jogador carrega, com os avisos ao client | `player.cpp` + `movement.cpp` |
 | `outfit.rs`, `look.rs` | 761 | Roupas e montarias; olhar e inspecionar | `game.cpp` + `protocolgame.cpp` |
 | `bestiary.rs`, `bosstiary.rs` | 1.083 | Bestiario, rastreador e charms; chefes | `io/iobestiary.cpp` + `io_bosstiary.cpp` |
 | `prey.rs`, `task_board.rs` | 1.318 | Prey; quadro de tarefas (bounty, semanais e loja) | `io/ioprey.cpp`, `iobountytasks.cpp`, `ioweeklytasks.cpp` |
@@ -86,16 +86,16 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `item_system.rs` | 3.763 | Inventario, containers, usar e mover itens | `game/game.cpp` + `items/` |
+| `item_system.rs` | 3.769 | Inventario, containers, usar e mover itens | `game/game.cpp` + `items/` |
 | `container_windows.rs`, `ground_containers.rs` | 837 | Janelas com paginas; containers no chao | `protocolgame.cpp` + `game.cpp` |
-| `item_move.rs` | 335 | Arrastar itens: espera, distancia, eventos e regras do tile | `game.cpp` (`playerMoveItem`) |
+| `item_move.rs` | 367 | Arrastar itens: espera, distancia, eventos e regras do tile | `game.cpp` (`playerMoveItem`) |
 | `browse_field.rs` | 110 | Janela com o que ha em um tile | `game.cpp` (`playerBrowseField`) |
 | `floor_takers.rs` | 354 | O que cai no teleporte, na lixeira, na agua ou no correio | `items/tile.cpp` + `trashholder.cpp`, `mailbox.cpp` |
 | `store_items.rs`, `wrapping.rs` | 616 | Itens da loja e com dono; embrulhar moveis | `game/game.cpp` |
 | `decay_system.rs` | 1.440 | Itens que se transformam com o tempo | `items/decay/` |
 | `imbuing.rs`, `imbuement_system.rs` | 2.017 | Janela de encantamento, pergaminhos, rastreador e gasto; registro do XML | `creatures/players/imbuements/` |
 | `quick_loot.rs`, `stash.rs` | 1.313 | Quick loot e auto loot; stash | `game/game.cpp` + `player.cpp` |
-| `trade.rs`, `npc_shop.rs`, `market.rs`, `web_orders.rs` | 2.488 | Troca; lojas de NPC; mercado; pedidos do site | `game.cpp` + `io/iomarket.cpp` |
+| `trade.rs`, `npc_shop.rs`, `market.rs`, `web_orders.rs` | 2.555 | Troca; lojas de NPC; mercado; pedidos do site | `game.cpp` + `io/iomarket.cpp` |
 | `forge.rs` | 519 | Forja: fusao, transferencia, conversao, historico | `player.cpp` + `game.cpp` |
 | `coins.rs`, `item_prices.rs` | 234 | Moedas da conta; quanto vale cada item | `account.cpp` + `game.cpp` |
 
