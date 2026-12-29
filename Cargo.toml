@@ -13,6 +13,10 @@ path = "src/rust/main.rs"
 name = "open_tibia_rust"
 path = "src/rust/lib.rs"
 
+[features]
+# Writes every packet with the line of each field, for `tools/test_harness`.
+packet-trace = []
+
 [dependencies]
 # Async runtime
 tokio = { version = "1", features = ["full"] }

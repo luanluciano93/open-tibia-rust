@@ -139,6 +139,9 @@ impl Player {
     pub fn carried_by_tier(&self) -> BTreeMap<(u16, u8), u32> {
         let mut counts = BTreeMap::new();
         self.visit_carried(|item| {
+            if item.type_id == Self::STORE_INBOX_ITEM_ID {
+                return;
+            }
             let count = counts.entry((item.type_id, item.tier)).or_insert(0u32);
             *count = count.saturating_add(u32::from(item.count.max(1)));
         });

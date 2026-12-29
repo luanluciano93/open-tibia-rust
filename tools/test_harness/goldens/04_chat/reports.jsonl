@@ -1,0 +1,6 @@
+["step","login"]
+["step","bug"]
+["player","Chat Reports One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:19","sendTextMessage:5839"],["\"Your report has been sent to OTServBR-Global.","sendTextMessage:5879"]]}
+["step","rule violation"]
+["player","Chat Reports One"]

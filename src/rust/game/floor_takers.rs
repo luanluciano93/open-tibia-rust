@@ -4,13 +4,13 @@
 //! C++ `Tile::postAddNotification`, `Teleport`, `TrashHolder` and `Mailbox`.
 
 use crate::database::queries;
-use crate::game::game::{GameWorld, WorldToPlayerMessage};
+use crate::game::game::GameWorld;
 use crate::game::hit::show_effect;
 use crate::game::{ground_containers, npc_shop};
 use crate::items::item::{Item, ItemAttribute};
 use crate::items::item_type::{get_item_type, ItemType};
 use crate::utils::definitions::Position;
-use crate::world::tile::ZoneType;
+use crate::world::tile::{Tile, ZoneType};
 
 const KIND_MAILBOX: u8 = 29;
 const KIND_TRASH_HOLDER: u8 = 30;
@@ -78,11 +78,11 @@ fn clean_tile(world: &mut GameWorld, position: Position, in_protection_zones: bo
 
 /// Give a tile its new items and show it.
 pub(crate) fn settle(world: &mut GameWorld, position: Position, items: &[Item]) {
+    let before = world.tile_look(position);
     world.map.write().set_ground(&position, items);
     world.decay_system.resync_position(position, items);
     ground_containers::refresh_windows(world, position);
-    let tile = world.map.read().get_tile(&position).cloned();
-    world.broadcast_in_range(&position, 9, 7, WorldToPlayerMessage::TileUpdate { position, tile });
+    world.show_tile_changes(position, &before);
 }
 
 fn take_over(world: &mut GameWorld, position: Position, item_id: u16, taker: Taker) {
@@ -102,6 +102,13 @@ fn take_over(world: &mut GameWorld, position: Position, item_id: u16, taker: Tak
         Taker::Trash { effect, is_ground } => throw_away(world, position, index, item_id, effect, is_ground),
         Taker::Mailbox => post(world, position, index),
     }
+}
+
+/// Whether what is thrown on the tile sinks (C++ `Game::isSwimmingPool`).
+pub(crate) fn is_water(tile: &Tile) -> bool {
+    let ids = tile.ground.map(|id| id as u16).into_iter().chain(tile.items.iter().map(|item| item.type_id));
+    let trash = ids.filter_map(get_item_type).find(|kind| kind.kind() == KIND_TRASH_HOLDER);
+    trash.is_some_and(|kind| kind.magic_effect == BUBBLES)
 }
 
 fn taker_at(world: &GameWorld, position: Position) -> Option<Taker> {
@@ -127,7 +134,7 @@ fn taker_at(world: &GameWorld, position: Position) -> Option<Taker> {
 
 fn index_of(world: &GameWorld, position: Position, item_id: u16) -> Option<usize> {
     let map = world.map.read();
-    map.get_tile(&position)?.items.iter().rposition(|item| item.type_id == item_id)
+    map.get_tile(&position)?.items.iter().position(|item| item.type_id == item_id)
 }
 
 /// Take an item off the floor.
@@ -314,9 +321,9 @@ mod tests {
             parcel
         };
         world.put_on_floor(HERE, vec![parcel(None)]);
-        assert_eq!(floor(&world), [MAILBOX, PARCEL]);
+        assert_eq!(floor(&world), [PARCEL, MAILBOX]);
         world.put_on_floor(HERE, vec![parcel(Some(written(LABEL, " Bia ")))]);
-        assert_eq!(floor(&world), [MAILBOX, PARCEL]);
+        assert_eq!(floor(&world), [PARCEL, MAILBOX]);
         let inbox = &world.players[&ID].depot_inbox.items;
         assert_eq!((inbox.len(), inbox[0].type_id), (1, PARCEL + 1));
         assert_eq!(inbox[0].container.as_ref().map(|content| content.items.len()), Some(2));
@@ -337,7 +344,7 @@ mod tests {
         quest.action_id = 1234;
         world.put_on_floor(HERE, vec![Item::from_type(LETTER, 1), quest, Item::from_type(PARCEL, 1)]);
         assert_eq!(clean(&mut world), 2);
-        assert_eq!(floor(&world), [LETTER, PARCEL]);
+        assert_eq!(floor(&world), [PARCEL, LETTER]);
         assert_eq!(clean(&mut world), 0);
 
         world.put_on_floor(HERE, vec![Item::from_type(SWORD, 1)]);

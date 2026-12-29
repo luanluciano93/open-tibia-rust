@@ -94,10 +94,7 @@ pub fn refresh(world: &mut GameWorld) {
 
 /// A player entered the game.
 pub fn log_in(world: &GameWorld, id: CreatureId) {
-    let prices = &world.market_prices.prices;
-    if !prices.is_empty() {
-        send_packet(world, id, |msg| send::send_items_price(msg, prices));
-    }
+    send_packet(world, id, |msg| send::send_items_price(msg, &world.market_prices.prices));
 }
 
 #[cfg(test)]

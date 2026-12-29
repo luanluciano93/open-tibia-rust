@@ -872,7 +872,7 @@ mod tests {
         let (mut world, _receiver) = market(ITEM_GOLD_COIN, vec![line(ROPE, 10, 0)], &[(ITEM_PLATINUM_COIN, 1)]);
         world.players.get_mut(&PLAYER).unwrap().capacity = 0;
         assert!(world.npc_sell_item(NPC, PLAYER, ROPE, 3, 1, true, false));
-        assert_eq!(on_floor(&world), [ITEM_GOLD_COIN, ROPE, ROPE, ROPE]);
+        assert_eq!(on_floor(&world), [ROPE, ROPE, ROPE, ITEM_GOLD_COIN]);
         assert_eq!(player(&world).carried_money(), 0);
     }
 

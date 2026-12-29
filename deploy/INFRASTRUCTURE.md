@@ -236,8 +236,8 @@ M3.
 | **Dev solo + client real** | `dev` (offset +100) | `./deploy/up.sh dev` ou `.\deploy\up.ps1 dev` |
 | **2 agentes em paralelo** | `dev` + `agentA` | em 2 worktrees: `./deploy/up.sh dev` e `./deploy/up.sh agentA` |
 | **Unit tests** (no host) | nenhuma | `cargo test --release` (nao precisa de Docker) |
-| **test_harness vs Canary C++** | `test-X` (network-only) | `docker compose -p test-X -f deploy/docker-compose.test.yml up --abort-on-container-exit` |
-| **Stress 100/300 bots** | `stress-X` (network-only) | similar ao acima, com servico `stress-test` no compose |
+| **test_harness vs Crystal** | nenhuma | ver `tools/test_harness/README.md` |
+| **Stress 100/300 bots** | `stress-X` (network-only) | ver `tools/stress_test/STRESS_TEST.md` |
 
 ### Comandos do dia-a-dia
 

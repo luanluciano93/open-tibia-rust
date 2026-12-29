@@ -10,7 +10,7 @@ Buffers de leitura/escrita de pacotes. 2.131 linhas em 3 arquivos.
 |---------|----:|--------|
 | `mod.rs` | 11 | Re-exports |
 | `message.rs` | 970 | `NetworkMessage` — read buffer para parsing C2S |
-| `output.rs` | 1.150 | `OutputMessage` — write buffer para serialize S2C |
+| `output.rs` | 1.269 | `OutputMessage` — write buffer para serialize S2C |
 
 ## Equivalencias C++
 
@@ -37,4 +37,4 @@ primitivos (`u8`/`u16`/`u32`/`u64`/`String`/`Position`/`addDouble`).
 ## Status
 
 - 100% das primitivas necessarias para o protocolo atual (106 C2S + 70 S2C).
-- Cobertura de testes em `tools/test_harness/` valida byte-a-byte vs C++ Canary.
+- Cobertura de testes em `tools/test_harness/` compara pacote a pacote com o Crystal.

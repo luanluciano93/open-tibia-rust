@@ -1,0 +1,13 @@
+["step","login"]
+["step","the backpack"]
+["player","Items Look One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:22","sendTextMessage:5839"],["\"You see a backpack (Vol:20).\nImbuements: (Empty Slot).\nIt weighs 105.80 oz.","sendTextMessage:5879"]]}
+["step","an empty slot"]
+["player","Items Look One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"Sorry, not possible.","sendTextMessage:5879"]]}
+["step","oneself"]
+["player","Items Look One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:22","sendTextMessage:5839"],["\"You see yourself. You are a knight. You are a Warrior of Tibia.","sendTextMessage:5879"]]}
+["step","the ground"]
+["player","Items Look One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:22","sendTextMessage:5839"],["\"You see white marble floor.","sendTextMessage:5879"]]}

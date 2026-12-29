@@ -5,17 +5,17 @@
 
 ---
 
-> **Prioridade atual: porte para o Crystal Server** (protocolo 15.30). Etapas e diferencas em
+> **O porte para o Crystal Server (protocolo 15.30) esta feito.** Etapas, diferencas e o que falta em
 > [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md). As fases abaixo foram escritas para a base Canary 15.24.
 
 ## Snapshot atual
 
 | Camada | Status | Detalhe |
 |--------|--------|---------|
-| **Codigo** | Verde | 186.9k LOC (297 arquivos), 0 warnings, 4.199 testes PASS, 0 `unimplemented!()` |
-| **Protocolo** | Verde | 106/106 C2S, 70/70 S2C. O cross-val 404/404 e do 15.24 contra o Canary; o 15.30 ainda nao foi comparado |
+| **Codigo** | Verde | 186.6k LOC (311 arquivos), 0 warnings, 4.189 testes PASS, 0 `unimplemented!()` |
+| **Protocolo** | Verde | 106/106 C2S, 70/70 S2C. Comparado com o Crystal: 90 de 92 casos iguais, 2 com diferenca conhecida. Falta o client oficial 15.30 |
 | **Lua bindings** | Verde | 1.389 dos 1.390 metodos do Crystal; os sem efeito estao em `docs/CRYSTAL_PORT.md` |
-| **Testes ao vivo** | Verde | Test harness 259/259 self-replay; replay vs C++ Canary 100% (3 SKIPs documentados) |
+| **Testes ao vivo** | Verde | `tools/test_harness/` com 92 casos gravados no Crystal |
 | **Estabilidade** | Verde | Panic hook + mutex poison recovery + 4 SIGABRT fixes (15-17/05); lua_mem leak fix; orphan monster idle-despawn |
 | **Validacao operacional** | Amarelo | Soak v6-v13 executado (200-400 bots, ate ~12h); soak v14+ pos-hardening pendente; stress 300 e DB migration pendentes |
 | **Deploy automation** | Verde | Engine: Dockerfile multi-stage + docker-compose + CI (3 workflows). Aux: deploy/nexus + deploy/login prontos |
@@ -379,16 +379,10 @@ backup/recovery, monitoramento, e tabela Go/No-Go.
 
 ## Fase D — Refactors / nice-to-have (NAO BLOQUEANTE)
 
-### D1. Multi-conn Fase 2 do test_harness — M — QA
+### D1. Mais casos no test_harness — M — QA
 
-Cobrir cases de interacao multi-player (guild talkactions, trade, private channels).
-Requer C++ Canary local rodando para gravar novos goldens.
-
-Items conhecidos pendentes:
-- Guild talkactions ports (datapack C++)
-- TRADE_TIMEOUT config investigation
-- CreatePrivateChannel rejection (case 15)
-- 02/14/16 DIVERGEs do replay
+Os 92 casos cobrem os sistemas principais. Faltam os que dependem de muito tempo ou de preparo: chefes, raids, guerras de
+guilda, leilao de casas e reflexos raros de combate.
 
 ### D2. Combat correctness audits — L — Codigo
 
@@ -501,6 +495,6 @@ do modulo afetado. Ao fechar item: marcar checkbox aqui + atualizar doc do modul
 | `docs/archive/PROTOCOL_AUDIT.md` | Audit historico do protocolo (referencia tecnica) |
 | `src/rust/<modulo>/CLAUDE.md` | Doc por modulo (estrutura, gaps especificos) |
 | `otimized-bot-stress` (WSL externo) | Bot pool tokio para soak/stress (ate 3000 bots) |
-| `tools/test_harness/` | Replay byte-a-byte vs C++ Canary |
+| `tools/test_harness/` | Compara os pacotes com os do Crystal |
 | `tools/lua_audit/` | Auditoria de bindings Lua |
 | `tools/fuzz/` | Fuzzer cargo-fuzz no parser C2S |

@@ -20,7 +20,7 @@ use crate::game::stance_system::send_packet;
 use crate::items::item::{Item, ItemAttribute};
 use crate::items::item_type::{get_item_id_by_name, get_item_type};
 use crate::network::output::OutputMessage;
-use crate::utils::definitions::{CreatureId, Position};
+use crate::utils::definitions::CreatureId;
 
 const REWARD_COUNT: u8 = 7;
 
@@ -349,28 +349,15 @@ impl Timer {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Resting {
-    position: Position,
-    protection: bool,
-    streak: u32,
-}
-
 /// Runtime state (`staminaEvents`, `soulEvents`, `cachedLastServerSave`).
 #[derive(Debug, Default)]
 pub struct DailyRewards {
     stamina: HashMap<CreatureId, Timer>,
     soul: HashMap<CreatureId, Timer>,
-    resting: HashMap<CreatureId, Resting>,
     last_server_save: u64,
 }
 
 impl DailyRewards {
-    /// Whether the player stands in a protection zone.
-    pub fn is_resting(&self, player_id: CreatureId) -> bool {
-        self.resting.get(&player_id).is_some_and(|resting| resting.protection)
-    }
-
     fn stop_bonuses(&mut self, player_id: CreatureId) {
         self.stamina.remove(&player_id);
         self.soul.remove(&player_id);
@@ -909,7 +896,6 @@ pub fn init_player(world: &mut GameWorld, player_id: CreatureId) {
 
 pub fn remove_player(world: &mut GameWorld, player_id: CreatureId) {
     world.daily_rewards.stop_bonuses(player_id);
-    world.daily_rewards.resting.remove(&player_id);
 }
 
 fn soul_delay(player: &Player) -> u64 {
@@ -936,9 +922,8 @@ fn due(timers: &HashMap<CreatureId, Timer>, now: u64) -> Vec<(CreatureId, u64)> 
     timers.iter().filter(|(_, timer)| timer.due_tick <= now).map(|(id, timer)| (*id, timer.delay_ms)).collect()
 }
 
-/// Runs every tick: the resting status of who moved, and the bonuses due.
+/// Runs every tick: the bonuses due.
 pub fn process(world: &mut GameWorld) {
-    update_resting(world);
     let now = world.tick_count;
     for (player_id, delay) in due(&world.daily_rewards.stamina, now) {
         regenerate_stamina(world, player_id, delay);
@@ -950,7 +935,7 @@ pub fn process(world: &mut GameWorld) {
 
 fn regenerate_stamina(world: &mut GameWorld, player_id: CreatureId, delay_ms: u64) {
     refresh_streak(world, player_id);
-    let resting = world.daily_rewards.is_resting(player_id);
+    let resting = is_resting(world, player_id);
     let player = world.players.get_mut(&player_id);
     let Some(player) = player.filter(|player| streak_level(player) >= STAMINA_REGENERATION) else {
         world.daily_rewards.stop_bonuses(player_id);
@@ -971,7 +956,7 @@ fn regenerate_stamina(world: &mut GameWorld, player_id: CreatureId, delay_ms: u6
 
 fn regenerate_soul(world: &mut GameWorld, player_id: CreatureId, delay_ms: u64) {
     refresh_streak(world, player_id);
-    let resting = world.daily_rewards.is_resting(player_id);
+    let resting = is_resting(world, player_id);
     let player = world.players.get_mut(&player_id);
     let Some(player) = player.filter(|player| streak_level(player) >= SOUL_REGENERATION) else {
         world.daily_rewards.stop_bonuses(player_id);
@@ -987,40 +972,20 @@ fn regenerate_soul(world: &mut GameWorld, player_id: CreatureId, delay_ms: u64) 
     world.daily_rewards.soul.insert(player_id, timer);
 }
 
-/// Sends the resting status when a player enters or leaves a protection zone.
-fn update_resting(world: &mut GameWorld) {
-    // The streak changes without a step; once a second is enough for it.
-    let check_streak = world.tick_count.is_multiple_of(20);
-    let mut changed = Vec::new();
-    {
-        let map = world.map.read();
-        for (player_id, player) in &world.players {
-            let Some(position) = world.creatures.get(player_id).map(|creature| creature.position) else { continue };
-            let known = world.daily_rewards.resting.get(player_id).copied();
-            if !check_streak && known.is_some_and(|resting| resting.position == position) {
-                continue;
-            }
-            let protection = map.get_tile(&position).is_some_and(|tile| tile.flags.protection_zone);
-            let resting = Resting { position, protection, streak: streak_level(player) };
-            if known != Some(resting) {
-                changed.push((*player_id, known, resting));
-            }
-        }
-    }
-    for (player_id, known, resting) in changed {
-        world.daily_rewards.resting.insert(player_id, resting);
-        if known.is_some_and(|old| (old.protection, old.streak) == (resting.protection, resting.streak)) {
-            continue;
-        }
-        send_packet(world, player_id, |msg| {
-            crate::server::protocol::protocolgame::send::send_resting_status(
-                msg,
-                resting.protection,
-                resting.streak >= HP_REGENERATION,
-                &resting_description(resting.streak),
-            );
-        });
-    }
+/// Whether the player stands in a protection zone.
+fn is_resting(world: &GameWorld, player_id: CreatureId) -> bool {
+    let creature = world.creatures.get(&player_id);
+    creature.is_some_and(|creature| super::condition_system::in_protection_zone(world, creature.position))
+}
+
+/// The resting status; C++ sends it together with the icons (`Player::getClientIcons`).
+pub(crate) fn send_resting(world: &GameWorld, player_id: CreatureId) {
+    let Some(streak) = world.players.get(&player_id).map(streak_level) else { return };
+    let resting = is_resting(world, player_id);
+    send_packet(world, player_id, |msg| {
+        let active = streak >= HP_REGENERATION;
+        crate::server::protocol::protocolgame::send::send_resting_status(msg, resting, active, &resting_description(streak));
+    });
 }
 
 #[cfg(test)]

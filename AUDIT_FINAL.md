@@ -5,6 +5,9 @@
 > cross-val byte-a-byte 100% (404/404 MATCH vs C++ Canary).
 > **192.198 LOC Rust em 157 arquivos** / **5.489 scripts Lua**.
 
+> **Desatualizado:** retrato da base Canary 15.24. A comparacao atual e contra o Crystal, ver
+> [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
+
 Este doc lista os itens que ficaram fora do trabalho de auditoria/correctness
 das Sessoes 60-72. Cada um vem com justificativa honesta para a categoria
 (false positive, cost>benefit, ops infra) e procedimento se aplicavel.

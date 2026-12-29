@@ -3,12 +3,18 @@
 //! Maps to C++ `src/creatures/npcs/npc.hpp` and `npcs.hpp`.
 
 use crate::items::item_type::get_item_type;
-use crate::utils::definitions::{CreatureId, Position};
+use crate::lua::functions::game_functions::parse_outfit;
+use crate::utils::definitions::{CreatureId, LightInfo, Outfit, Position};
 use mlua::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const ITEM_GOLD_COIN: u16 = 3031;
+
+const DEFAULT_SPEED: u16 = 55;
+const DEFAULT_HEALTH: i32 = 100;
+const DEFAULT_WALK_INTERVAL_MS: u32 = 2000;
+const DEFAULT_WALK_RADIUS: i32 = 10;
 
 const SPEECHBUBBLE_NORMAL: u8 = 1;
 pub const SPEECHBUBBLE_TRADE: u8 = 2;
@@ -70,6 +76,15 @@ pub struct NpcType {
     pub voices: Vec<(String, bool)>,
     pub yell_interval_ms: u32,
     pub yell_chance: u32,
+    pub health: i32,
+    pub speed: u16,
+    pub outfit: Outfit,
+    pub light: LightInfo,
+    /// How often it takes a step, and how far from home. Zero is never.
+    pub walk_interval_ms: u32,
+    pub walk_radius: i32,
+    /// Whether it takes stairs and teleports.
+    pub floor_change: bool,
 }
 
 impl NpcType {
@@ -80,6 +95,10 @@ impl NpcType {
             description: type_name.to_string(),
             currency: ITEM_GOLD_COIN,
             speech_bubble: SPEECHBUBBLE_NORMAL,
+            health: DEFAULT_HEALTH,
+            speed: DEFAULT_SPEED,
+            walk_interval_ms: DEFAULT_WALK_INTERVAL_MS,
+            walk_radius: DEFAULT_WALK_RADIUS,
             ..Self::default()
         }
     }
@@ -127,6 +146,18 @@ impl NpcType {
         if let Ok(Some(bubble)) = table.raw_get::<Option<u8>>("_speechBubble") {
             kind.speech_bubble = bubble;
         }
+        let set = |key| table.raw_get::<Option<f64>>(key).ok().flatten();
+        kind.health = set("_health").map_or(kind.health, |health| health as i32);
+        kind.speed = set("_baseSpeed").map_or(kind.speed, |speed| speed as u16);
+        kind.walk_interval_ms = set("_walkInterval").map_or(kind.walk_interval_ms, |ms| ms as u32);
+        kind.walk_radius = set("_walkRadius").map_or(kind.walk_radius, |radius| radius as i32);
+        kind.floor_change = number(table, &["_floorChange"]);
+        if let Ok(outfit) = table.raw_get::<LuaTable>("outfit") {
+            kind.outfit = parse_outfit(&outfit);
+        }
+        if let (Some(color), Some(level)) = (set("lightColor"), set("lightLevel")) {
+            kind.light = LightInfo { color: color as u8, level: level as u8 };
+        }
         kind.dialog_options = sequence::<LuaTable>(table, "_dialogOptions")
             .iter()
             .map(|option| (number(option, &["id"]), number(option, &["text"])))
@@ -170,6 +201,7 @@ pub struct Npc {
     pub player_interactions: HashMap<CreatureId, u16>,
     pub player_interactions_order: Vec<CreatureId>,
     pub yell_ticks_ms: u32,
+    pub walk_ticks_ms: u32,
 }
 
 impl Npc {
@@ -186,6 +218,7 @@ impl Npc {
             player_interactions: HashMap::new(),
             player_interactions_order: Vec::new(),
             yell_ticks_ms: 0,
+            walk_ticks_ms: 0,
         }
     }
 
@@ -225,7 +258,7 @@ mod tests {
         let lua = Lua::new();
         lua.load(
             r#"__npcTypes = { ["Rashid"] = {
-                _currency = 22118, _dialogOptions = { "balance" },
+                _currency = 22118, _walkInterval = 0, outfit = { lookType = 146 }, _dialogOptions = { "balance" },
                 _voices = { { text = "Hey!", interval = 5000, chance = 50, yell = true } },
                 _shopItems = {
                     { itemName = "rope", clientId = 3003, buyPrice = 50, sellPrice = 15 },
@@ -237,6 +270,8 @@ mod tests {
         .unwrap();
         let kind = NpcType::find(&lua, "rashid");
         assert_eq!((kind.type_name.as_str(), kind.currency), ("Rashid", 22118));
+        assert_eq!((kind.walk_interval_ms, kind.walk_radius, kind.speed), (0, 10, 55));
+        assert_eq!((kind.outfit.look_type, kind.health), (146, 100));
         assert_eq!(kind.shop.len(), 2, "the same line only counts once");
         assert_eq!((kind.shop[1].sub_type, kind.shop[1].storage_key), (1, 7));
         assert_eq!(kind.speech_bubble, SPEECHBUBBLE_TRADE);

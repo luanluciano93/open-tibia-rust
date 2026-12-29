@@ -1,0 +1,19 @@
+["step","login"]
+["step","broadcast"]
+["player","Chat Broadcast Of A Game Master One"]
+{"fields":[["u8:106","sendAddCreature:8506"],["u16:32371","sendAddCreature:8507"],["u16:32241","sendAddCreature:8507"],["u8:7","sendAddCreature:8507"],["u8:1","sendAddCreature:8508"],["u16:97","AddCreature:9527"],["u32:0","AddCreature:9528"],["u32:268440503","AddCreature:9529"],["u8:0","AddCreature:9533"],["\"Chat Broadcast Of A Game Master Two","AddCreature:9547"],["u8:100","AddCreature:9554"],["u8:2","AddCreature:9557"],["u16:128","AddOutfit:9852"],["u8:78","AddOutfit:9854"],["u8:68","AddOutfit:9855"],["u8:58","AddOutfit:9856"],["u8:76","AddOutfit:9857"],["u8:0","AddOutfit:9858"],["u16:0","AddOutfit:9864"],["u8:255","AddCreature:9568"],["u8:215","AddCreature:9569"],["u16:209","AddCreature:9571"],["u8:0","addCreatureIcon:4144"],["u8:0","AddCreature:9576"],["u8:0","AddCreature:9578"],["u8:0","AddCreature:9579"],["u8:0","AddCreature:9582"],["u8:0","AddCreature:9596"],["u8:1","AddCreature:9609"],["u8:0","AddCreature:9616"],["u8:255","AddCreature:9617"],["u8:0","AddCreature:9619"],["u8:0","AddCreature:9628"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:32371","sendMagicEffect:8176"],["u16:32241","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:11","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}
+{"fields":[["u8:143","sendChangeSpeed:8060"],["u32:268440503","sendChangeSpeed:8061"],["u16:209","sendChangeSpeed:8062"],["u16:209","sendChangeSpeed:8063"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440503","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440503","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440503","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440503","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:146","sendCreatureWalkthrough:4192"],["u32:268440503","sendCreatureWalkthrough:4193"],["u8:0","sendCreatureWalkthrough:4194"]]}
+{"fields":[["u8:170","sendPrivateMessage:8024"],["u32:2","sendPrivateMessage:8026"],["\"Chat Broadcast Of A Game Master One","sendPrivateMessage:8028"],["u8:0","sendPrivateMessage:8030"],["u16:100","sendPrivateMessage:8032"],["u8:13","sendPrivateMessage:8043"],["\"everyone listen","sendPrivateMessage:8046"]]}
+["player","Chat Broadcast Of A Game Master Two"]
+{"fields":[["u8:170","sendPrivateMessage:8024"],["u32:1","sendPrivateMessage:8026"],["\"Chat Broadcast Of A Game Master One","sendPrivateMessage:8028"],["u8:0","sendPrivateMessage:8030"],["u16:100","sendPrivateMessage:8032"],["u8:13","sendPrivateMessage:8043"],["\"everyone listen","sendPrivateMessage:8046"]]}
+["step","red in a channel"]
+["player","Chat Broadcast Of A Game Master One"]
+{"fields":[["u8:239","sendTibiaTime:4180"],["u8:18","sendTibiaTime:4181"],["u8:40","sendTibiaTime:4182"]],"optional":true}
+["player","Chat Broadcast Of A Game Master Two"]
+{"fields":[["u8:239","sendTibiaTime:4180"],["u8:*","sendTibiaTime:4181"],["u8:*","sendTibiaTime:4182"]],"optional":true}

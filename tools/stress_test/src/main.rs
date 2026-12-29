@@ -6,7 +6,7 @@
 //!   stress_test --bots 100 --duration 120 --ramp-up 30
 //!
 //! Seed the DB once before running (see scripts/seed_stress_bots.sql):
-//!   mysql -u root -p canary < tools/test_harness/scripts/seed_stress_bots.sql
+//!   mysql -u root -p canary < tools/stress_test/scripts/seed_stress_bots.sql
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -15,13 +15,15 @@ use anyhow::Result;
 use clap::Parser;
 use tokio::sync::{mpsc, watch};
 
-use test_harness::connection::ServerConfig;
-
 mod bot;
+mod connection;
+mod crypto;
 mod metrics;
+mod network;
 mod report;
 
 use crate::bot::{run_bot, BotConfig};
+use crate::connection::ServerConfig;
 use crate::metrics::{Aggregator, ReportConfig};
 
 #[derive(Parser, Debug, Clone)]

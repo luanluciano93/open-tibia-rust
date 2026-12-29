@@ -89,58 +89,6 @@ bash tools/lua_audit/compare_bindings.sh --diff
 - Bindings exclusivos de cada servidor
 - `results_diff.txt` - diff unificado
 
-### 5. `run_binding_tests.sh` - Teste automatizado via test_harness
-
-Roda os testes de binding automaticamente sem login manual.
-Usa o test_harness em modo `record` para conectar ao servidor, enviar
-`/test_lua_bindings auto`, capturar os pacotes de resposta e parsear os resultados.
-
-```bash
-# Uso basico (servidor deve estar rodando, ou sera iniciado automaticamente)
-bash tools/lua_audit/run_binding_tests.sh
-
-# Saida esperada:
-# ============================================================
-#   Lua Binding Test Results
-# ============================================================
-#
-#   Lua Binding Tests: 118/120 PASS (98%)
-#
-#   Creature: 10/10
-#   Game: 10/10
-#   Item: 18/20
-#   ...
-#
-#   FAILURES:
-#     FAIL: Player:openChannel() = returned nil
-#     FAIL: Item:getParent() = returned nil
-```
-
-**Variaveis de ambiente (opcionais):**
-- `LOGIN_URL` — URL de login HTTP (default: http://127.0.0.1/logintoken.php)
-- `GAME_PORT` — porta TCP do jogo (default: 7173)
-- `ACCOUNT` — conta (default: th_testbot@test.local)
-- `PASSWORD` — senha (default: test)
-- `RUST_BIN` — caminho para o binario do servidor
-- `KEEP_GOLDEN` — definir como 1 para manter os arquivos temporarios
-
-**Exit code:** 0 se todos passam, 1 se algum falha.
-
-### 6. `parse_binding_results.py` - Parser de resultados
-
-Parseia o JSON de debug gerado pelo test_harness e produz relatorios.
-
-```bash
-# Uso direto (normalmente chamado pelo run_binding_tests.sh)
-python3 tools/lua_audit/parse_binding_results.py <golden.json> [--output last_run.txt] [--color] [--diff previous_run.txt]
-```
-
-**Funcionalidades:**
-- Extrai linhas `LUA_TEST:` dos pacotes 0xB4 no JSON
-- Agrupa resultados por classe (Player, Item, Creature, etc.)
-- Detecta regressoes quando `--diff` aponta para uma execucao anterior
-- Salva resultados em formato parseavel em `last_run.txt`
-
 ## Workflow completo
 
 ```bash
@@ -153,27 +101,18 @@ python tools/lua_audit/detect_stubs.py
 # 3. Verificar stub_report.txt para CRITICALs
 #    Implementar os stubs mais criticos
 
-# 4. Testar AUTOMATICAMENTE (sem login manual!)
-bash tools/lua_audit/run_binding_tests.sh
-
-# 5. (Opcional) Testar in-game manualmente
+# 4. Testar in-game
 #    Iniciar servidor, logar como GM, /test_lua_bindings all
 
-# 6. (Opcional) Comparar com C++
+# 5. (Opcional) Comparar com C++
 bash tools/lua_audit/compare_bindings.sh --diff
-
-# 7. (Opcional) Detectar regressoes
-bash tools/lua_audit/run_binding_tests.sh   # salva last_run.txt
-# ... fazer mudancas ...
-python3 tools/lua_audit/parse_binding_results.py <novo.json> --diff tools/lua_audit/last_run.txt
 ```
 
 ## Requisitos
 
 - Python 3.10+ (sem dependencias externas)
 - Bash (para scripts shell)
-- Servidor rodando + conta GM para testes (th_testbot@test.local)
-- test_harness compilado (`cargo build --release` em tools/test_harness/)
+- Servidor rodando + conta GM para testes
 
 ## Estrutura de arquivos
 
@@ -182,19 +121,13 @@ tools/lua_audit/
   scan_bindings.py          -- scanner de uso (entrada)
   detect_stubs.py           -- detector de stubs (entrada)
   compare_bindings.sh       -- comparador (entrada)
-  run_binding_tests.sh      -- teste automatizado via test_harness (entrada)
-  parse_binding_results.py  -- parser de resultados JSON (entrada)
   binding_usage.txt         -- relatorio de uso (gerado)
   binding_coverage.json     -- dados estruturados (gerado)
   stub_report.txt           -- stubs priorizados (gerado)
-  last_run.txt              -- ultimo resultado de teste (gerado, gitignored)
   results_rust.txt          -- resultados Rust (manual)
   results_cpp.txt           -- resultados C++ (manual)
   results_diff.txt          -- diff (gerado)
   README.md                 -- este arquivo
-
-tools/test_harness/cases/lua_bindings/
-  01_test_all_bindings.yaml -- caso de teste YAML para o test_harness
 
 data/scripts/talkactions/gm/
   test_lua_bindings.lua     -- talkaction de teste in-game (suporta modo 'auto')

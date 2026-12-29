@@ -230,9 +230,9 @@ fn magic_effect(position: Position, effect: &LuaValue, player: Option<LuaValue>,
     let message = if remove {
         let mut packet = OutputMessage::new();
         send_remove_magic_effect(&mut packet, &position, effect_id);
-        WorldToPlayerMessage::RawMessage { data: packet.as_bytes().to_vec() }
+        WorldToPlayerMessage::RawMessage { data: packet.to_raw() }
     } else {
-        WorldToPlayerMessage::MagicEffect { position, effect_id }
+        WorldToPlayerMessage::MagicEffect { position, effect_id, actor: 0 }
     };
     show(position, player, message).map(|()| true)
 }
@@ -327,7 +327,7 @@ pub fn register_position(lua: &Lua) -> LuaResult<()> {
                 if is_blocked(effect_type, true) {
                     return Ok(None);
                 }
-                let message = WorldToPlayerMessage::DistanceShoot { from, to, effect_type };
+                let message = WorldToPlayerMessage::DistanceShoot { from, to, effect_type, actor: 0 };
                 Ok(show(from, last(player), message).map(|()| true))
             },
         )?,
@@ -442,7 +442,7 @@ mod tests {
             let mut last = |script: &str| {
                 run(lua, script);
                 let data = match sent.try_recv().unwrap() {
-                    WorldToPlayerMessage::RawMessage { data } => data,
+                    WorldToPlayerMessage::RawMessage { data } => data.to_vec(),
                     WorldToPlayerMessage::MagicEffect { effect_id, .. } => vec![effect_id as u8],
                     _ => panic!("not an effect"),
                 };

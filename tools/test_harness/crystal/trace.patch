@@ -1,0 +1,185 @@
+diff --git a/src/server/network/message/networkmessage.cpp b/src/server/network/message/networkmessage.cpp
+index 2093d1e..499bd12 100644
+--- a/src/server/network/message/networkmessage.cpp
++++ b/src/server/network/message/networkmessage.cpp
+@@ -169,7 +169,10 @@ void NetworkMessage::addString(const std::string &value, const std::source_locat
+ 		}
+ 
+ 		// Add a 0 length string
+-		add<uint16_t>(0);
++		add<uint16_t>(0, location);
++		if (!traceFields.empty()) {
++			traceFields.back().kind = 's';
++		}
+ 		return;
+ 	}
+ 
+@@ -222,7 +225,11 @@ void NetworkMessage::addString(const std::string &value, const std::source_locat
+ 	}
+ 
+ 	// Add the string length to the buffer
+-	add<uint16_t>(static_cast<uint16_t>(stringLen));
++	add<uint16_t>(static_cast<uint16_t>(stringLen), location);
++	if (!traceFields.empty()) {
++		traceFields.back().kind = 's';
++		traceFields.back().size += stringLen;
++	}
+ 
+ 	// Copy the Latin-1 encoded string to the buffer
+ 	std::memcpy(buffer.data() + info.position, latin1Str.data(), stringLen);
+@@ -231,10 +238,10 @@ void NetworkMessage::addString(const std::string &value, const std::source_locat
+ 	info.length += stringLen;
+ }
+ 
+-void NetworkMessage::addDouble(double value, uint8_t precision /*= 4*/) {
+-	addByte(precision);
++void NetworkMessage::addDouble(double value, uint8_t precision /*= 4*/, std::source_location location) {
++	addByte(precision, location);
+ 	const double scale = precision < std::size(POW10) ? POW10[precision] : std::pow(10.0, precision);
+-	add<uint32_t>((value * scale) + std::numeric_limits<int32_t>::max());
++	add<uint32_t>((value * scale) + std::numeric_limits<int32_t>::max(), location);
+ }
+ 
+ double NetworkMessage::getDouble() {
+@@ -256,6 +263,7 @@ void NetworkMessage::addByte(uint8_t value, std::source_location location /*= st
+ 	}
+ 
+ 	g_logger().trace("[{}] called line '{}:{}' in '{}'", __FUNCTION__, location.line(), location.column(), location.function_name());
++	trace(1, 'n', location);
+ 	try {
+ 		buffer.at(info.position++) = value;
+ 		info.length++;
+@@ -278,6 +286,7 @@ void NetworkMessage::addBytes(const char* bytes, size_t size) {
+ 		return;
+ 	}
+ 
++	trace(size, 'b', std::source_location::current());
+ 	std::ranges::copy(std::span(bytes, size), buffer.begin() + info.position);
+ 	info.position += size;
+ 	info.length += size;
+@@ -294,10 +303,10 @@ void NetworkMessage::addPaddingBytes(size_t n) {
+ 	info.length += n;
+ }
+ 
+-void NetworkMessage::addPosition(const Position &pos) {
+-	add<uint16_t>(pos.x);
+-	add<uint16_t>(pos.y);
+-	addByte(pos.z);
++void NetworkMessage::addPosition(const Position &pos, std::source_location location) {
++	add<uint16_t>(pos.x, location);
++	add<uint16_t>(pos.y, location);
++	addByte(pos.z, location);
+ }
+ 
+ NetworkMessage::MsgSize_t NetworkMessage::getLength() const {
+@@ -377,3 +386,25 @@ void NetworkMessage::append(const NetworkMessage &other) {
+ 	// Debugging output after appending
+ 	g_logger().debug("After append: New Length = {}, New Position = {}", info.length, info.position);
+ }
++
++// Packet trace of the test harness: one line per packet, in the order the client reads them.
++void NetworkMessage::writeTrace(const std::string &name) const {
++	static const auto start = std::chrono::steady_clock::now();
++	const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
++	std::string line = fmt::format("{{\"t\":{},\"h\":\"", elapsed);
++	const auto* body = buffer.data() + INITIAL_BUFFER_POSITION;
++	for (size_t i = 0; i < info.length; ++i) {
++		fmt::format_to(std::back_inserter(line), "{:02x}", body[i]);
++	}
++	line += "\",\"f\":[";
++	for (const auto &field : traceFields) {
++		std::string_view function = field.location.function_name();
++		function = function.substr(0, function.find('('));
++		if (const auto separator = function.find_last_of(" :"); separator != std::string_view::npos) {
++			function.remove_prefix(separator + 1);
++		}
++		fmt::format_to(std::back_inserter(line), "{}[{},{},\"{}\",{},\"{}\"]", &field == traceFields.data() ? "" : ",", field.position - INITIAL_BUFFER_POSITION, field.size, field.kind, field.location.line(), function);
++	}
++	line += "]}\n";
++	std::ofstream(std::string(traceDirectory()) + "/" + name + ".jsonl", std::ios::app) << line;
++}
+diff --git a/src/server/network/message/networkmessage.hpp b/src/server/network/message/networkmessage.hpp
+index 495a642..5ac2aa4 100644
+--- a/src/server/network/message/networkmessage.hpp
++++ b/src/server/network/message/networkmessage.hpp
+@@ -28,6 +28,25 @@ class RSA;
+ 
+ class NetworkMessage {
+ public:
++	// Packet trace of the test harness: what each written field is and where it comes from.
++	struct TraceField {
++		uint16_t position;
++		uint16_t size;
++		char kind;
++		std::source_location location;
++	};
++	static const char* traceDirectory() {
++		static const char* directory = std::getenv("PACKET_TRACE_DIR");
++		return directory;
++	}
++	void trace(size_t size, char kind, const std::source_location &location) {
++		if (traceDirectory()) {
++			traceFields.push_back({ info.position, static_cast<uint16_t>(size), kind, location });
++		}
++	}
++	void writeTrace(const std::string &name) const;
++	std::vector<TraceField> traceFields;
++
+ 	using MsgSize_t = uint16_t;
+ 	// Headers:
+ 	// 2 bytes for unencrypted message size
+@@ -103,6 +122,7 @@ public:
+ 
+ 		g_logger().trace("[{}] called at line '{}:{}' in '{}'", __FUNCTION__, location.line(), location.column(), location.function_name());
+ 
++		trace(sizeof(T), 'n', location);
+ 		std::ranges::copy(byteSpan, buffer.begin() + info.position);
+ 
+ 		info.position += sizeof(T);
+@@ -145,11 +165,11 @@ public:
+ 	 */
+ 	void addString(const std::string &value, const std::source_location &location = std::source_location::current(), const std::string &function = "");
+ 
+-	void addDouble(double value, uint8_t precision = 4);
++	void addDouble(double value, uint8_t precision = 4, std::source_location location = std::source_location::current());
+ 	double getDouble();
+ 
+ 	// write functions for complex types
+-	void addPosition(const Position &pos);
++	void addPosition(const Position &pos, std::source_location location = std::source_location::current());
+ 
+ 	MsgSize_t getLength() const;
+ 
+diff --git a/src/server/network/protocol/protocolgame.cpp b/src/server/network/protocol/protocolgame.cpp
+index 745dd7e..43b2ded 100644
+--- a/src/server/network/protocol/protocolgame.cpp
++++ b/src/server/network/protocol/protocolgame.cpp
+@@ -1133,8 +1133,17 @@ void ProtocolGame::disconnectClient(const std::string &message, DisconnectClient
+ 	disconnect();
+ }
+ 
++// Packet trace of the test harness: after the end of the session nothing reaches the client.
++static std::vector<std::weak_ptr<ProtocolGame>> endedSessions;
++static bool hasEnded(const std::shared_ptr<ProtocolGame> &session) {
++	return std::ranges::any_of(endedSessions, [&](const auto &ended) { return ended.lock() == session; });
++}
++
+ void ProtocolGame::writeToOutputBuffer(NetworkMessage &msg) {
+ 	g_dispatcher().safeCall([self = getThis(), msg = std::move(msg)] {
++		if (NetworkMessage::traceDirectory() && !hasEnded(self)) {
++			msg.writeTrace(self->player ? self->player->getName() : "unknown");
++		}
+ 		self->getOutputBuffer(msg.getLength())->append(msg);
+ 	});
+ }
+@@ -2466,6 +2475,10 @@ void ProtocolGame::sendSessionEndInformation(SessionEndInformations information)
+ 		auto output = OutputMessagePool::getOutputMessage();
+ 		output->addByte(0x18);
+ 		output->addByte(information);
++		if (NetworkMessage::traceDirectory()) {
++			output->writeTrace(player ? player->getName() : "unknown");
++			endedSessions.push_back(getThis());
++		}
+ 		send(output);
+ 	}
+ 	disconnect();

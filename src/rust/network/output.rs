@@ -13,6 +13,40 @@ pub struct OutputMessage {
     position: usize,
     header_position: usize,
     overflow: bool,
+    /// What each written field is and which line wrote it, for the test harness.
+    #[cfg(feature = "packet-trace")]
+    fields: Vec<TracedField>,
+}
+
+/// Offset, size, kind (`n` number, `s` string, `b` bytes) and source line.
+#[cfg(feature = "packet-trace")]
+type TracedField = (usize, usize, char, &'static std::panic::Location<'static>);
+
+/// Packets written before their turn comes, to be appended to another message.
+#[derive(Debug, Clone, Default)]
+pub struct RawPacket {
+    bytes: Vec<u8>,
+    #[cfg(feature = "packet-trace")]
+    fields: Vec<TracedField>,
+}
+
+impl std::ops::Deref for RawPacket {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl From<Vec<u8>> for RawPacket {
+    #[cfg_attr(feature = "packet-trace", track_caller)]
+    fn from(bytes: Vec<u8>) -> Self {
+        Self {
+            #[cfg(feature = "packet-trace")]
+            fields: vec![(0, bytes.len(), 'b', std::panic::Location::caller())],
+            bytes,
+        }
+    }
 }
 
 impl OutputMessage {
@@ -23,6 +57,8 @@ impl OutputMessage {
             position: INITIAL_BUFFER_POSITION,
             header_position: INITIAL_BUFFER_POSITION,
             overflow: false,
+            #[cfg(feature = "packet-trace")]
+            fields: Vec::new(),
         }
     }
 
@@ -47,6 +83,36 @@ impl OutputMessage {
         self.position = INITIAL_BUFFER_POSITION;
         self.header_position = INITIAL_BUFFER_POSITION;
         self.overflow = false;
+        #[cfg(feature = "packet-trace")]
+        self.fields.clear();
+    }
+
+    /// Appends the message to the trace of the client connected from `port`.
+    /// The test harness reads it from `PACKET_TRACE_DIR`.
+    #[cfg(feature = "packet-trace")]
+    pub fn write_trace(&self, port: u16) {
+        use std::io::Write;
+        let Some(directory) = std::env::var_os("PACKET_TRACE_DIR") else {
+            return;
+        };
+        let bytes: String = self.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+        let fields: Vec<_> = self
+            .fields
+            .iter()
+            .map(|&(start, size, kind, place)| {
+                (start - self.header_position, size, kind, place.line(), place.file())
+            })
+            .collect();
+        let line = serde_json::json!({ "h": bytes, "f": fields });
+        let file = std::path::Path::new(&directory).join(format!("{port}.jsonl"));
+        let written = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)
+            .and_then(|mut file| writeln!(file, "{line}"));
+        if let Err(error) = written {
+            tracing::error!("packet trace: {error}");
+        }
     }
 
     /// Get the complete message as bytes (header + payload).
@@ -94,40 +160,59 @@ impl OutputMessage {
 
     // ── Write primitives (bounded — drops writes on overflow) ──────
 
+    #[cfg(feature = "packet-trace")]
+    #[track_caller]
+    fn trace(&mut self, size: usize, kind: char) {
+        let place = std::panic::Location::caller();
+        self.fields.push((self.position, size, kind, place));
+    }
+
+    #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_u8(&mut self, value: u8) {
         if self.position + 1 > self.buffer.len() {
             self.overflow = true;
             return;
         }
+        #[cfg(feature = "packet-trace")]
+        self.trace(1, 'n');
         self.buffer[self.position] = value;
         self.position += 1;
     }
 
+    #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_u16(&mut self, value: u16) {
         if self.position + 2 > self.buffer.len() {
             self.overflow = true;
             return;
         }
+        #[cfg(feature = "packet-trace")]
+        self.trace(2, 'n');
         let bytes = value.to_le_bytes();
         self.buffer[self.position..self.position + 2].copy_from_slice(&bytes);
         self.position += 2;
     }
 
+    #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_u32(&mut self, value: u32) {
         if self.position + 4 > self.buffer.len() {
             self.overflow = true;
             return;
         }
+        #[cfg(feature = "packet-trace")]
+        self.trace(4, 'n');
         let bytes = value.to_le_bytes();
         self.buffer[self.position..self.position + 4].copy_from_slice(&bytes);
         self.position += 4;
     }
 
+    #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_u64(&mut self, value: u64) {
         if self.position + 8 > self.buffer.len() {
             self.overflow = true;
             return;
         }
+        #[cfg(feature = "packet-trace")]
+        self.trace(8, 'n');
         let bytes = value.to_le_bytes();
         self.buffer[self.position..self.position + 8].copy_from_slice(&bytes);
         self.position += 8;
@@ -143,6 +228,7 @@ impl OutputMessage {
     /// Strings whose encoded length exceeds `MAX_BODY_LENGTH - 2` are dropped
     /// (overflow flag set) — protocol packets above that size cannot be safely
     /// framed even with no other payload.
+    #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_string(&mut self, s: &str) {
         let encoded = encode_cp1252(s);
         let enc_len = encoded.len();
@@ -158,21 +244,53 @@ impl OutputMessage {
             self.overflow = true;
             return;
         }
-        let len = enc_len as u16;
-        self.write_u16(len);
+        #[cfg(feature = "packet-trace")]
+        self.trace(2 + enc_len, 's');
+        let len = (enc_len as u16).to_le_bytes();
+        self.buffer[self.position..self.position + 2].copy_from_slice(&len);
+        self.position += 2;
         self.buffer[self.position..self.position + enc_len].copy_from_slice(&encoded);
         self.position += enc_len;
     }
 
+    #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_bytes(&mut self, data: &[u8]) {
         if self.position + data.len() > self.buffer.len() {
             self.overflow = true;
             return;
         }
+        #[cfg(feature = "packet-trace")]
+        self.trace(data.len(), 'b');
         self.buffer[self.position..self.position + data.len()].copy_from_slice(data);
         self.position += data.len();
     }
 
+    pub fn to_raw(&self) -> RawPacket {
+        RawPacket {
+            bytes: self.as_bytes().to_vec(),
+            #[cfg(feature = "packet-trace")]
+            fields: self
+                .fields
+                .iter()
+                .map(|&(start, size, kind, place)| (start - self.header_position, size, kind, place))
+                .collect(),
+        }
+    }
+
+    pub fn write_raw(&mut self, packet: &RawPacket) {
+        if self.position + packet.len() > self.buffer.len() {
+            self.overflow = true;
+            return;
+        }
+        #[cfg(feature = "packet-trace")]
+        self.fields.extend(
+            packet.fields.iter().map(|&(start, size, kind, place)| (self.position + start, size, kind, place)),
+        );
+        self.buffer[self.position..self.position + packet.len()].copy_from_slice(packet);
+        self.position += packet.len();
+    }
+
+    #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_position(&mut self, pos: &Position) {
         self.write_u16(pos.x);
         self.write_u16(pos.y);
@@ -182,6 +300,7 @@ impl OutputMessage {
     /// Write a double as `precision: u8 + scaled: u32 LE`.
     /// Encoding: `scaled = (value * 10^precision) + 0x7FFFFFFF`.
     /// Maps to C++ `NetworkMessage::addDouble`.
+    #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_double(&mut self, value: f64, precision: u8) {
         self.write_u8(precision);
         let scaled = (value * 10f64.powi(precision as i32)) as i64 + 0x7FFF_FFFF_i64;

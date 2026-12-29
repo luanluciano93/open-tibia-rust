@@ -6,6 +6,7 @@
 
 use crate::lua::refs::{LuaCreatureRef, LuaMonsterRef, LuaNpcRef, LuaPlayerRef};
 use crate::lua::world_bridge::with_world;
+use crate::utils::definitions::FIRST_PLAYER_ID;
 use mlua::prelude::*;
 
 /// Re-registra funções Lua com acesso real ao GameWorld.
@@ -14,6 +15,14 @@ pub fn register_runtime_bindings(lua: &Lua) -> LuaResult<()> {
     register_constructors(lua)?;
     tracing::info!("Lua runtime bindings registered (world access enabled)");
     Ok(())
+}
+
+/// Scripts give either the creature id or the id of the database, which are in ranges apart.
+fn player_of(id: u32) -> Option<u32> {
+    if id >= FIRST_PLAYER_ID {
+        return Some(id);
+    }
+    with_world(|w| w.guid_to_cid.get(&id).copied()).flatten()
 }
 
 fn register_constructors(lua: &Lua) -> LuaResult<()> {
@@ -27,6 +36,7 @@ fn register_constructors(lua: &Lua) -> LuaResult<()> {
     //
     // Aceita chamadas em formatos múltiplos:
     //   - `Player(cid)`          → __call passa (class_table_self, cid)
+    //   - `Player(guid)`         → id do banco, lookup em `guid_to_cid`
     //   - `Player.new(cid)`      → passa só (cid) sem self
     //   - `Player(name)`         → string, lookup por nome (case-insensitive)
     //   - `Player(player_ud)`    → re-wrap de userdata existente (idempotente)
@@ -57,8 +67,8 @@ fn register_constructors(lua: &Lua) -> LuaResult<()> {
                     })
                     .cloned();
                 let cid = match user_arg {
-                    Some(LuaValue::Integer(n)) => Some(n as u32),
-                    Some(LuaValue::Number(n)) => Some(n as u32),
+                    Some(LuaValue::Integer(n)) => player_of(n as u32),
+                    Some(LuaValue::Number(n)) => player_of(n as u32),
                     Some(LuaValue::String(s)) => {
                         let name = s.to_str().ok().map(|s| s.to_string()).unwrap_or_default();
                         let name_lower = name.to_lowercase();

@@ -460,6 +460,7 @@ impl Item {
         self.count -= move_amount;
 
         let mut split = self.clone();
+        split.id = 0;
         split.count = move_amount;
         split.parent_container = None;
         split.holder = None;

@@ -775,12 +775,7 @@ fn sounds_of(weapon: &Weapon) -> (u16, u16) {
         (WAND, _) => sound::WAND_SHOT,
         _ => 0,
     };
-    // The sound of the attack is the only one of a melee weapon.
-    if hit == 0 {
-        (attack, 0)
-    } else {
-        (hit, attack)
-    }
+    (hit, attack)
 }
 
 // ── Scripts ──────────────────────────────────────────────────────────────────

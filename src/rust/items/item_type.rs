@@ -593,6 +593,10 @@ impl ItemType {
         }
     }
 
+    pub fn kind_name(&self) -> &'static str {
+        ITEM_KINDS.get(usize::from(self.kind())).copied().unwrap_or("NONE")
+    }
+
     /// Check if this is a rune (has rune_spell_name set).
     pub fn is_rune(&self) -> bool {
         const KIND_RUNE: u8 = 12;

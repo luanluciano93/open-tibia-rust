@@ -149,7 +149,11 @@ pub fn register_talkaction(lua: &Lua) -> LuaResult<()> {
     mt.set(
         "getName",
         lua.create_function(|_, this: LuaTable| {
-            Ok(this.get::<String>("_words").unwrap_or_default())
+            // C++ `TalkAction::setWords` joins them.
+            match this.get::<Option<Vec<String>>>("_words_list")? {
+                Some(words) => Ok(words.join(", ")),
+                None => Ok(this.get::<Option<String>>("_words")?.unwrap_or_default()),
+            }
         })?,
     )?;
     mt.set(
@@ -885,5 +889,15 @@ mod tests {
         let second: String = list.get(2).unwrap();
         assert_eq!(first, "/old");
         assert_eq!(second, "/cmd");
+    }
+
+    #[test]
+    fn the_name_has_every_word() {
+        let lua = fresh_lua();
+        let name = |words: &str| -> String {
+            lua.load(format!("return TalkAction({words}):getName()")).eval().unwrap()
+        };
+        assert_eq!(name("'/a'"), "/a");
+        assert_eq!(name("'!aol', '!bless'"), "!aol, !bless");
     }
 }

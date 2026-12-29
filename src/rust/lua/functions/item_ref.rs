@@ -131,7 +131,7 @@ fn held_now(player: &Player, path: &[u16], type_id: u16, id: u32) -> Option<Vec<
     if there.is_some() || id == 0 {
         return there.map(|_| path.to_vec());
     }
-    path_of_id(player, id)
+    player.held_path_of(id)
 }
 
 /// Where in the inventory of this player the item is.
@@ -140,28 +140,6 @@ pub fn held_by(table: &LuaTable, player_id: u32) -> Option<Vec<u16>> {
     let type_id = table.raw_get::<u16>("_item_type_id").ok()?;
     let holder = || with_world(|world| held_now(world.players.get(&player)?, &path, type_id, id));
     (player == player_id).then(holder).flatten().flatten()
-}
-
-/// Where the carried item with this runtime id is.
-pub fn path_of_id(player: &Player, id: u32) -> Option<Vec<u16>> {
-    fn inside(items: &[Item], id: u32, path: &mut Vec<u16>) -> bool {
-        for (index, item) in (0u16..).zip(items) {
-            path.push(index);
-            let contents = item.container.as_ref();
-            if item.id == id || contents.is_some_and(|c| inside(&c.items, id, path)) {
-                return true;
-            }
-            path.pop();
-        }
-        false
-    }
-    player.inventory.iter().enumerate().find_map(|(slot, item)| {
-        let item = item.as_ref()?;
-        let mut path = vec![slot as u16];
-        let contents = item.container.as_ref();
-        let found = item.id == id || contents.is_some_and(|c| inside(&c.items, id, &mut path));
-        found.then_some(path)
-    })
 }
 
 fn at_path<'a>(mut item: &'a Item, path: &[u16]) -> Option<&'a Item> {
@@ -395,14 +373,13 @@ fn change_on_ground(
     if keep {
         let changed = map.tile_item_of(&position, &item);
         reshaped = (changed.type_id, changed.subtype) != (entry.type_id, entry.subtype);
-        let items = &mut map.get_tile_mut(&position)?.items;
+        let tile = map.get_tile_mut(&position)?;
         if is_item_on_top(entry.type_id) == is_item_on_top(changed.type_id) {
-            items[index] = changed;
+            tile.items[index] = changed;
         } else {
             // Between the items above and below the creatures the order changes.
-            items.remove(index);
-            items.push(changed);
-            index = items.len() - 1;
+            tile.items.remove(index);
+            index = tile.add_tile_item(changed);
         }
     } else {
         map.get_tile_mut(&position)?.items.remove(index);
@@ -800,7 +777,7 @@ pub fn give_to(item: &LuaTable, player_id: u32, slot: usize) -> LuaResult<bool> 
                 player.floor_drops.push(refused.item);
             }
         });
-        world.players.get(&player_id).and_then(|player| path_of_id(player, id)).map(|path| (path, id))
+        world.players.get(&player_id).and_then(|player| player.held_path_of(id)).map(|path| (path, id))
     });
     if let Some((path, id)) = path.flatten() {
         settle_held(item, player_id, path, id)?;
@@ -827,8 +804,10 @@ fn point_inside(child: &LuaTable, table: &LuaTable, path: &[u16], id: u32) -> Lu
             child.raw_set("_inner_id", id)?;
         }
         Some(Place::Held { player, path: parent, .. }) if !path.is_empty() => {
+            let path = below(&parent);
+            let id = if id == 0 { identify(player, &path).map_or(0, |item| item.id) } else { id };
             child.raw_set("_held_by", player)?;
-            child.raw_set("_held_path", below(&parent))?;
+            child.raw_set("_held_path", path)?;
             child.raw_set("_held_id", id)?;
         }
         Some(Place::Ground { .. }) if !path.is_empty() => {
@@ -919,12 +898,25 @@ pub fn push_ground(lua: &Lua, position: Position, index: usize) -> LuaResult<Lua
     Ok(LuaValue::Table(table))
 }
 
+/// What the player carries at `path`. It gets a runtime id, by which it is
+/// found again after what comes and goes around it has moved it.
+fn identify(player_id: u32, path: &[u16]) -> Option<ChildItem> {
+    with_world_mut(|world| {
+        let id = world.next_item_id();
+        let player = world.players.get_mut(&player_id)?;
+        if player.item_at(path)?.id == 0 {
+            player.store_open_windows();
+            player.change_item_at(path, |item| item.id = id);
+            player.reload_open_windows();
+        }
+        player.item_at(path).map(ChildItem::from)
+    })
+    .flatten()
+}
+
 /// The item a player carries at `path`, nil when there is none.
 pub fn push_held(lua: &Lua, player_id: u32, path: &[u16]) -> LuaResult<LuaValue> {
-    let item = with_world(|world| {
-        world.players.get(&player_id)?.item_at(path).map(ChildItem::from)
-    });
-    let Some(item) = item.flatten() else {
+    let Some(item) = identify(player_id, path) else {
         return Ok(LuaNil);
     };
     let table = new_table(lua, item.type_id, item.count)?;
@@ -960,6 +952,39 @@ pub fn push_at(lua: &Lua, owner: u32, type_id: u16, position: Position) -> LuaRe
         Some(Some(index)) => push_ground(lua, position, index),
         Some(None) => push_floor(lua, position),
         None => push_item_ref(lua, None, type_id, None, None, 1),
+    }
+}
+
+/// The container of an open window.
+pub fn push_window(lua: &Lua, owner: u32, cid: u8) -> LuaResult<LuaValue> {
+    enum Shown {
+        Held(Vec<u16>),
+        Ground(Position, usize),
+        Other(u16),
+    }
+    let shown = with_world_mut(|world| {
+        let player = world.players.get_mut(&owner)?;
+        player.store_open_windows();
+        let window = player.open_containers.get(&cid)?;
+        let first = Position::new(0xFFFF, 0x40 | u16::from(cid), 0);
+        if let Some(mut path) = player.held_path(first) {
+            path.pop();
+            return Some(Shown::Held(path));
+        }
+        let (type_id, slot) = (window.item_id as u16, window.ground_slot);
+        let position = window.position.filter(|_| window.parent_cid.is_none());
+        let index = position.and_then(|position| {
+            let map = world.map.read();
+            let index = map.get_tile(&position)?.items.iter().position(|item| item.slot == slot)?;
+            Some((position, index))
+        });
+        Some(index.map_or(Shown::Other(type_id), |(position, index)| Shown::Ground(position, index)))
+    });
+    match shown.flatten() {
+        Some(Shown::Held(path)) => push_held(lua, owner, &path),
+        Some(Shown::Ground(position, index)) => push_ground(lua, position, index),
+        Some(Shown::Other(type_id)) => push_item_ref(lua, None, type_id, None, None, 1),
+        None => Ok(LuaNil),
     }
 }
 

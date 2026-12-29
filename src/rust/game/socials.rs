@@ -6,7 +6,7 @@ use crate::creatures::player::player::Player;
 use crate::creatures::player::systems::badges::BADGES;
 use crate::database::socials::{self, Change, Relation, SocialCharacter, SocialEntry};
 use crate::enums::creature::VocationType;
-use crate::game::game::{GameWorld, WorldToPlayerMessage};
+use crate::game::game::GameWorld;
 use crate::game::kv_store::{self, now_seconds, KvScope, KvValue};
 use crate::network::message::NetworkMessage;
 use crate::network::output::OutputMessage;
@@ -157,8 +157,7 @@ fn badge_scope(account: u32) -> KvScope {
 
 impl GameWorld {
     fn send_social(&self, player_id: CreatureId, msg: OutputMessage) {
-        let data = msg.as_bytes().to_vec();
-        self.send_to_player(player_id, WorldToPlayerMessage::RawMessage { data });
+        self.send_raw(player_id, &msg);
     }
 
     /// An online character that others may know about.
@@ -199,6 +198,7 @@ impl GameWorld {
                     player.set_current_title(id);
                 }
                 self.send_cyclopedia_character_base_information(player_id);
+                self.handle_cyclopedia_character_info(player_id, 0, crate::game::cyclopedia::kind::TITLES, 0, 0);
             }
             Request::Settings => self.send_social_settings(player_id, account),
             Request::SetSettings { group, privacy } => {

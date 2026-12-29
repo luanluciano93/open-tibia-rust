@@ -1,0 +1,9 @@
+["step","login"]
+["step","withdraw"]
+["player","Trade Systems Stash Away From A Depot One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"Sorry, not possible.","sendTextMessage:5879"]]}
+{"fields":[["u8:41","sendOpenStash:10685"],["u16:0","sendOpenStash:10687"]]}
+["step","depot search"]
+["player","Trade Systems Stash Away From A Depot One"]
+["step","close the search"]
+["player","Trade Systems Stash Away From A Depot One"]

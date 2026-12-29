@@ -2,15 +2,15 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Representacao do mundo. **4.819 LOC, 6 arquivos**.
+Representacao do mundo. **4.845 LOC, 6 arquivos**.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
 | `map.rs` | 990 | `Map`: tiles, zonas, waypoints e atributos raros dos itens do mapa |
-| `tile.rs` | 1.753 | `Tile`: chao, itens, criaturas e `TILESTATE_*` |
-| `ground_items.rs` | 341 | Itens do chao que precisam de estado: conteudo, atributos, tier |
+| `tile.rs` | 1.765 | `Tile`: chao, itens, criaturas e `TILESTATE_*` |
+| `ground_items.rs` | 355 | Itens do chao que precisam de estado: conteudo, atributos, tier |
 | `pathfinding.rs` | 1.069 | A* em um andar e entre andares |
 | `house.rs` | 651 | `House` e `HouseMap` |
 

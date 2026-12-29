@@ -1,0 +1,22 @@
+["step","login"]
+["step","modal answer"]
+["player","Trade Systems Windows That Are Not Open One"]
+["step","house text"]
+["player","Trade Systems Windows That Are Not Open One"]
+["step","shop"]
+["player","Trade Systems Windows That Are Not Open One"]
+["step","sell"]
+["player","Trade Systems Windows That Are Not Open One"]
+["step","look in the shop"]
+["player","Trade Systems Windows That Are Not Open One"]
+["step","close the shop"]
+["player","Trade Systems Windows That Are Not Open One"]
+["step","reward chest"]
+["player","Trade Systems Windows That Are Not Open One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"Sorry, not possible.","sendTextMessage:5879"]]}
+["step","offline training"]
+["player","Trade Systems Windows That Are Not Open One"]
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440549","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:24","sendSessionEndInformation:2476"],["u8:0","sendSessionEndInformation:2477"]]}
+["step","tutorial vocation"]
+["player","Trade Systems Windows That Are Not Open One"]

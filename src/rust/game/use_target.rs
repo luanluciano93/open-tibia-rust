@@ -231,6 +231,17 @@ fn waits(world: &mut GameWorld, id: CreatureId, item_id: u16, message: PlayerToW
     false
 }
 
+/// The last action is too recent: this one waits for its time.
+pub(crate) fn waits_for_action(world: &mut GameWorld, id: CreatureId, message: PlayerToWorldMessage) -> bool {
+    let next = world.players.get(&id).map_or(0, |player| player.next_action_time);
+    if next > world.tick_count {
+        delay(world, id, message, next - world.tick_count, false);
+        return true;
+    }
+    world.delayed_uses.remove(&id);
+    false
+}
+
 fn start_delay(world: &mut GameWorld, id: CreatureId, item_id: u16) {
     const INTERVAL: &str = "timeBetweenExActions";
     start_wait(world, id, item_id, INTERVAL);

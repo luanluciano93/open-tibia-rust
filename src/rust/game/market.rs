@@ -182,7 +182,7 @@ impl GameWorld {
         write(&mut msg);
         self.send_to_player(
             player_id,
-            WorldToPlayerMessage::RawMessage { data: msg.as_bytes().to_vec() },
+            WorldToPlayerMessage::RawMessage { data: msg.to_raw() },
         );
     }
 

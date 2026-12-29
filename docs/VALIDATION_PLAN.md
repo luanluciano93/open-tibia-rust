@@ -5,7 +5,8 @@
 sob condicoes reais de producao.
 
 > A base de referencia mudou para o Crystal Server ([CRYSTAL_PORT.md](CRYSTAL_PORT.md)). Este plano e os
-> resultados abaixo valem para a base Canary 15.24 e serao refeitos na etapa 9 do porte.
+> resultados abaixo valem para a base Canary 15.24. A comparacao de pacotes ja foi refeita contra o Crystal (etapa 9 do
+> porte); soak, stress e migracao de banco real ainda nao.
 
 **Pre-requisito:** o codigo esta estruturalmente completo:
 - 192.198 LOC Rust, 157 arquivos / 5.489 scripts Lua

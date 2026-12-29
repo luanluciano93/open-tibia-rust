@@ -47,6 +47,8 @@ pub struct Creature {
     pub outfit: Outfit,
     pub light: LightInfo,
     pub mount_light: LightInfo,
+    /// Of what the player wears.
+    pub items_light: LightInfo,
     pub skull: Skull,
     pub party_shield: u8,       // C++ PartyShields_t — relative to viewer
     pub guild_emblem: u8,       // C++ GuildEmblems_t — relative to viewer (default, overridden per-viewer)
@@ -54,6 +56,8 @@ pub struct Creature {
     pub speech_bubble: u8,      // 0=none, 1=normal NPC, 2=trade NPC
     pub vocation_client_id: u8, // For protocol — player's vocation client ID
     pub hidden: bool,
+    /// Whether the viewer may walk over it.
+    pub walkable: bool,
 
     // State
     pub conditions: Vec<Condition>,
@@ -153,9 +157,10 @@ pub struct Creature {
 }
 
 impl Creature {
-    /// The stronger of the own light and the one of the mount.
+    /// The strongest of the own light, the one of the mount and the one of the items.
     pub fn shown_light(&self) -> LightInfo {
-        if self.mount_light.level > self.light.level { self.mount_light } else { self.light }
+        let stronger = |one: LightInfo, other: LightInfo| if other.level > one.level { other } else { one };
+        stronger(stronger(self.light, self.mount_light), self.items_light)
     }
 
     pub fn new(id: CreatureId, name: String, creature_type: CreatureType) -> Self {
@@ -174,6 +179,7 @@ impl Creature {
             outfit: Outfit::default(),
             light: LightInfo::default(),
             mount_light: LightInfo::default(),
+            items_light: LightInfo::default(),
             skull: Skull::None,
             party_shield: 0,
             guild_emblem: 0,
@@ -181,6 +187,7 @@ impl Creature {
             speech_bubble: 0,
             vocation_client_id: 0,
             hidden: false,
+            walkable: false,
             conditions: Vec::new(),
             follow_target: None,
             attack_target: None,

@@ -37,7 +37,8 @@ tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo porta
 - [x] **7. Diferencas anteriores ao 15.24.** Sistemas que o Crystal tem e o nosso codigo nao tinha. Dos 1.390
   metodos Lua do Crystal, so 1 nao existe aqui (ver "Etapa 7").
 - [x] **8. Datapack.** `data/` e `data-global/` sao os do Crystal, com o mapa `world` (ver "Etapa 8").
-- [ ] **9. Validacao.** Regravar os goldens de `tools/test_harness/` contra o Crystal.
+- [x] **9. Validacao.** Cada pacote comparado com o que o Crystal manda, em 92 casos (ver "Etapa 9"). Falta o teste
+  com o client oficial.
 
 Cada etapa entra em PR proprio, com a suite completa passando.
 
@@ -221,7 +222,7 @@ destino na tabela do fim da secao.
 A maior etapa do porte. Boa parte do que existia no Rust era imitacao: respondia ao client, mas sem a regra do
 C++ por tras. Cada sistema foi comparado com `../crystalserver/` e reescrito quando divergia.
 
-Nada disto foi testado com o client oficial; isso e a etapa 9.
+Os pacotes foram comparados com os do Crystal na etapa 9. O teste com o client oficial ainda falta.
 
 ### Combate
 
@@ -399,11 +400,53 @@ Sem a pasta do datapack, o servidor para no inicio e diz o que falta.
 O servidor inicia sem erro de Lua. Restam avisos do proprio datapack: `getStorageValueByName` obsoleto,
 `actions_scissors.lua` sem id livre, `onItemMoved` e `onChangeHazard` ligados sem funcao, e o unique id 25031 repetido.
 
+## Etapa 9
+
+Os 404 casos antigos eram do Canary 15.24. No lugar deles, `tools/test_harness/` tem 92 casos gravados no proprio Crystal
+`bd77467a`: login, movimento, itens, conversa, party e guilda, personagem, trocas e mercado, combate, NPC, comandos de GM
+e morte. Como gravar, o que conta como igual e os casos que ainda diferem: `tools/test_harness/README.md` e `known.txt`.
+
+### Defeitos corrigidos
+
+A comparacao achou erros que os testes unitarios nao viam. Os que mais mudam um servidor em uso:
+
+- **NPCs nunca andavam**, tinham velocidade zero e ignoravam a direcao do arquivo de spawn.
+- **Pocoes nao se gastavam.**
+- **Skills de combate** ignoravam a taxa do `config.lua`, e o jogador nao via o avanco nem a porcentagem. O nivel de
+  magia tinha o mesmo problema.
+- **Caveiras** nunca apareciam em mundo PvP. Renovar o tempo de luta tirava o bloqueio de zona de protecao.
+- **Ids de monstros criados durante o jogo** podiam repetir os de jogadores.
+- **Monstros de velocidade zero** andavam sem parar.
+- **Janelas:** a de um item no chao ficava aberta quando o jogador ia embora, a de um container movido nao o acompanhava,
+  e o item pego do chao continuava na janela do tile.
+- **Login em tile ocupado** punha dois personagens no mesmo lugar.
+- **Virar-se** nao aparecia para os outros. O diario de missoes nao avisava que mudou.
+- **Lua:** `Player(guid)` devolvia `nil`, `Mount()` vinha vazio, e a recarga de magias pelos scripts nao funcionava.
+- **Olhar:** o peso nao somava o conteudo, e o cargo da guilda saia errado.
+- **Sangue** nao trocava a poca menor. Relatos de erro do client (`Player:onReportBug`) eram ignorados.
+
+O login, o mapa, o movimento, as janelas de itens, os canais, a party, a lista VIP e as paginas da Cyclopedia foram
+refeitos para mandar o que o Crystal manda.
+
+### Defeitos do Crystal que nao copiamos
+
+- **Acao adiada:** a acao de janela que chega cedo demais e adiada, mas a tarefa se apaga enquanto roda
+  (`Player::setNextActionTask(nullptr)` dentro de `createPlayerTask`). As vezes o movimento falha sem motivo.
+- **Container de loot:** ao abrir pela janela de quick loot, o numero da janela e o byte baixo do id do item.
+
+### O que a comparacao nao cobre
+
+- **Client oficial 15.30**, carga com muitos jogadores e migracao de um banco real.
+- **Pedidos que o servidor aceita e ainda nao atende:** podios, `InspectPlayer`, estatisticas do mercado, encaixes de
+  exibicao, nome de hireling, troca de vocacao do tutorial e acompanhar missao. `Creature:onChangeOutfit` e
+  `Player:onChangeHazard` nao sao chamados.
+- **O que so aparece com sorte ou tempo:** golpes criticos raros, sorteio de presas e lugares de nascimento.
+
 ## Regras do porte
 
 1. **Comentario que cita o Canary marca codigo ainda nao comparado com o Crystal.** Troque a citacao
    so depois de conferir o trecho em `../crystalserver/`. O que ainda cita Canary e o que falta.
-2. **Os goldens gravados contra o Canary continuam rotulados assim** ate a etapa 9.
+2. **Uma referencia do harness so vem do Crystal gravado**, nunca do que o nosso servidor manda.
 3. **Os creditos do Canary em `AUTHORS.md` sao permanentes**, porque o codigo deriva dele.
 4. `CANARY_PROMETHEUS_BIND`, o projeto do compose (`canary-*`), o volume e o banco `canary` ficam com
    o nome atual: renomear faria uma instalacao existente subir com banco vazio. Se mudarem, precisa

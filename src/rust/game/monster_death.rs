@@ -6,7 +6,7 @@ use rand::Rng;
 use crate::creatures::monster::monster::get_monster_type;
 use crate::enums::creature::RaceType;
 use crate::game::death::{credit, dispatch_kill, give_experience, magic_effect, queue_script_death, Credit};
-use crate::game::game::{GameWorld, WorldToPlayerMessage};
+use crate::game::game::GameWorld;
 use crate::game::quick_loot;
 use crate::items::item::{Item, ItemAttribute};
 use crate::lua::creature_events;
@@ -14,10 +14,9 @@ use crate::lua::event_dispatch::{dispatch_event_callback, make_item_ref_pub};
 use crate::lua::functions::item_container;
 use crate::lua::functions::item_functions::push_item_ref;
 use crate::utils::definitions::{CreatureId, Position};
-use crate::world::tile::TileItem;
 
 const CONST_ME_POFF: u16 = 3;
-const ITEM_FULLSPLASH: u16 = 2886;
+pub const ITEM_FULLSPLASH: u16 = 2886;
 const ITEM_FORGE_SLIVER: u16 = 37_109;
 const MESSAGE_LOOT: u8 = 31;
 const FORGE_FIENDISH: u8 = 2;
@@ -34,34 +33,21 @@ pub fn blood_of(race: RaceType) -> Option<u8> {
     }
 }
 
-pub fn add_splash(world: &mut GameWorld, position: Position, fluid: u8) {
-    let index = world.map.write().get_tile_mut(&position).map(|tile| {
-        tile.add_tile_item(TileItem::with_subtype(ITEM_FULLSPLASH, fluid));
-        tile.items.iter().rposition(|item| item.type_id == ITEM_FULLSPLASH).unwrap_or(0)
-    });
-    if let Some(index) = index {
-        world.decay_system.add_decay(position, index, ITEM_FULLSPLASH);
-    }
-}
-
 /// Put an item on a tile and start its decay. Returns its index.
 pub fn place_on_ground(world: &mut GameWorld, position: Position, item: &Item) -> Option<usize> {
     let index = {
         let mut map = world.map.write();
         map.get_tile(&position)?;
         let entry = map.tile_item_of(&position, item);
-        let slot = entry.slot;
-        let tile = map.get_tile_mut(&position)?;
-        tile.add_tile_item(entry);
-        tile.items.iter().rposition(|other| other.type_id == item.type_id && other.slot == slot)?
+        map.get_tile_mut(&position)?.add_tile_item(entry)
     };
+    world.decay_system.make_room(position, index);
     world.decay_system.add_decay_for_item(position, index, item);
     Some(index)
 }
 
 pub fn show_tile(world: &GameWorld, position: Position) {
-    let tile = world.map.read().get_tile(&position).cloned();
-    world.broadcast_in_range(&position, 9, 7, WorldToPlayerMessage::TileUpdate { position, tile });
+    world.show_tile(position);
 }
 
 /// What the death of a monster gives: experience and kills to who hurt it, then
@@ -133,7 +119,7 @@ fn drop_corpse(world: &mut GameWorld, target_id: CreatureId, credit: &Credit, po
 
     let race = kind.as_ref().map_or(RaceType::None, |kind| kind.race);
     if let Some(fluid) = blood_of(race) {
-        add_splash(world, position, fluid);
+        world.drop_splash(position, ITEM_FULLSPLASH, fluid);
     }
 
     let corpse_id = kind.as_ref().map_or(0, |kind| kind.corpse_id);
@@ -165,8 +151,9 @@ fn drop_corpse(world: &mut GameWorld, target_id: CreatureId, credit: &Credit, po
         }
         // A callback may have removed or transformed it.
         if let Some(corpse) = world.items.remove(&uid) {
+            let before = world.tile_look(position);
             let index = place_on_ground(world, position, &corpse);
-            show_tile(world, position);
+            world.show_tile_changes(position, &before);
             if let Some(owner) = owner.filter(|_| corpse.container.is_some()) {
                 if !is_reward_boss {
                     let name = kind.as_ref().map_or("", |kind| kind.name_description.as_str());

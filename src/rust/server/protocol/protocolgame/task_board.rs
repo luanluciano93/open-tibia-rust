@@ -46,7 +46,8 @@ pub fn send_bounty(msg: &mut OutputMessage, tasks: &BountyTasks, now_ms: i64) {
     });
     msg.write_u8(tasks.difficulty);
     for (path, &level) in tasks.talisman.iter().enumerate() {
-        let cost = talisman_cost(path, level);
+        // C++ only knows the cost once the board was opened, which gives the lists.
+        let cost = talisman_cost(path, level).filter(|_| level > 0 || !tasks.lists.is_empty());
         msg.write_u8(level);
         msg.write_u8(0);
         msg.write_u8(u8::from(cost.is_some()));
@@ -157,6 +158,8 @@ mod tests {
             send_bounty(&mut msg, tasks, now);
             msg.as_bytes().to_vec()
         };
+        assert_eq!(written(&tasks, 5)[6..11], [0; 5], "no cost before the board is opened");
+        tasks.prepare_lists();
         let empty = written(&tasks, 5);
         assert_eq!(empty[..6], [0x5B, 0, 0, 2, 1, 0]);
         assert_eq!(empty[6..11], [0, 0, 1, 5, 0], "the first level costs 5 points");

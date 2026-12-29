@@ -72,6 +72,8 @@ pub struct Group {
     pub flags: u64,
     pub max_depot_items: u32,
     pub max_vip_entries: u32,
+    /// Look type of its members, whatever they chose. Zero leaves it to them.
+    pub outfit: u16,
 }
 
 static GROUPS: LazyLock<HashMap<u8, Group>> = LazyLock::new(|| {
@@ -145,6 +147,7 @@ fn read_group(tag: &BytesStart) -> Group {
             "name" => group.name = value,
             "access" => group.access = is_on(&value),
             "maxdepotitems" => group.max_depot_items = value.parse().unwrap_or(0),
+            "outfit" => group.outfit = value.parse().unwrap_or(0),
             "maxvipentries" => group.max_vip_entries = value.parse().unwrap_or(0),
             _ => {}
         }

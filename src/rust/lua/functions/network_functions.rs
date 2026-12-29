@@ -164,7 +164,7 @@ impl mlua::UserData for LuaNetworkMessage {
                 tracing::error!("NetworkMessage:sendToPlayer: player not found");
                 return Ok(None);
             };
-            let message = WorldToPlayerMessage::RawMessage { data: msg.body.clone() };
+            let message = WorldToPlayerMessage::RawMessage { data: msg.body.clone().into() };
             with_world(|world| world.send_to_player(player, message));
             Ok(Some(true))
         });

@@ -1,0 +1,13 @@
+["step","login"]
+["step","bank"]
+["player","Character Resources One"]
+{"fields":[["u8:238","sendResourceBalance:6395"],["u8:0","sendResourceBalance:6396"],["u64:0","sendResourceBalance:6400"]]}
+["step","inventory"]
+["player","Character Resources One"]
+{"fields":[["u8:238","sendResourceBalance:6395"],["u8:1","sendResourceBalance:6396"],["u64:5100","sendResourceBalance:6400"]]}
+["step","prey cards"]
+["player","Character Resources One"]
+{"fields":[["u8:238","sendResourceBalance:6395"],["u8:10","sendResourceBalance:6396"],["u64:0","sendResourceBalance:6400"]]}
+["step","dust"]
+["player","Character Resources One"]
+{"fields":[["u8:238","sendResourceBalance:6395"],["u8:70","sendResourceBalance:6396"],["u64:0","sendResourceBalance:6400"]]}

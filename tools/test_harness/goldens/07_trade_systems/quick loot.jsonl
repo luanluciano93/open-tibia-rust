@@ -1,0 +1,21 @@
+["step","login"]
+["step","list"]
+["player","Trade Systems Quick Loot One"]
+["step","container for gold"]
+["player","Trade Systems Quick Loot One"]
+{"fields":[["u8:192","sendLootContainers:6145"],["u8:0","sendLootContainers:6146"],["u8:1","sendLootContainers:6173"],["u8:31","sendLootContainers:6166"],["u16:2854","sendLootContainers:6169"],["u16:2854","sendLootContainers:6170"]]}
+{"fields":[["u8:120","sendInventoryItem:8723"],["u8:3","sendInventoryItem:8724"],["u16:2854","AddItem:546"],["u8:9","AddItem:577"],["u32:2147483648","AddItem:583"],["u32:2147483648","AddItem:584"]]}
+{"fields":[["u8:120","sendInventoryItem:8723"],["u8:3","sendInventoryItem:8724"],["u16:2854","AddItem:546"],["u8:9","AddItem:577"],["u32:2147483648","AddItem:583"],["u32:2147483648","AddItem:584"]]}
+["step","fallback"]
+["player","Trade Systems Quick Loot One"]
+{"fields":[["u8:239","sendTibiaTime:4180"],["u8:19","sendTibiaTime:4181"],["u8:40","sendTibiaTime:4182"]],"optional":true}
+["step","open the container"]
+["player","Trade Systems Quick Loot One"]
+{"fields":[["u8:110","sendContainer:5996"],["u8:38","sendContainer:5998"],["u16:2854","AddItem:546"],["u8:9","AddItem:577"],["u32:2147483648","AddItem:583"],["u32:2147483648","AddItem:584"],["\"backpack","sendContainer:6005"],["u8:20","sendContainer:6010"],["u8:0","sendContainer:6012"],["u8:0","sendContainer:6016"],["u8:1","sendContainer:6019"],["u8:0","sendContainer:6020"],["u16:6","sendContainer:6026"],["u16:0","sendContainer:6027"],["u8:6","sendContainer:6046"],["u16:3035","AddItem:546"],["u8:50","AddItem:553"],["u16:266","AddItem:546"],["u8:10","AddItem:553"],["u16:3003","AddItem:546"],["u16:3264","AddItem:546"],["u8:0","AddItem:638"],["u16:3031","AddItem:546"],["u8:100","AddItem:553"],["u16:2874","AddItem:546"],["u8:1","AddItem:557"],["u8:0","sendContainer:6085"],["u8:0","sendContainer:6086"],["u8:1","sendContainer:6091"],["u8:1","sendContainer:6097"]]}
+["step","clear the container"]
+["player","Trade Systems Quick Loot One"]
+{"fields":[["u8:192","sendLootContainers:6145"],["u8:1","sendLootContainers:6146"],["u8:1","sendLootContainers:6173"],["u8:31","sendLootContainers:6166"],["u16:0","sendLootContainers:6169"],["u16:2854","sendLootContainers:6170"]]}
+{"fields":[["u8:120","sendInventoryItem:8723"],["u8:3","sendInventoryItem:8724"],["u16:2854","AddItem:546"],["u8:9","AddItem:577"],["u32:0","AddItem:583"],["u32:2147483648","AddItem:584"]]}
+["step","loot nothing"]
+["player","Trade Systems Quick Loot One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"Sorry, not possible.","sendTextMessage:5879"]]}

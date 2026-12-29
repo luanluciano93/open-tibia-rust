@@ -207,12 +207,13 @@ pub fn race_index() -> &'static RaceIndex {
         return &EMPTY;
     };
     INDEX.get_or_init(|| {
-        let mut all: Vec<_> = types.values().filter(|monster| monster.race_id != 0).collect();
+        let mut all: Vec<_> = types.values().collect();
         all.sort_by(|a, b| (a.race_id, &a.name).cmp(&(b.race_id, &b.name)));
         let (mut bosses, mut creatures): (Vec<_>, Vec<_>) =
             all.into_iter().partition(|monster| monster.unlocks.boss.is_some());
-        creatures.retain(|monster| !monster.bestiary_class.is_empty());
+        creatures.retain(|monster| monster.in_bestiary);
         creatures.dedup_by_key(|monster| monster.race_id);
+        bosses.retain(|monster| monster.race_id != 0);
         bosses.dedup_by_key(|monster| monster.race_id);
         RaceIndex { creatures, bosses }
     })

@@ -1,9 +1,0 @@
-{
-  "version": 1,
-  "script_name": "feature_event",
-  "recorded_against": "canary",
-  "recorded_at": 1776044537,
-  "notes": "",
-  "login_burst_count": 4,
-  "actions": []
-}

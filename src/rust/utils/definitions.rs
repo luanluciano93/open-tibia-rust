@@ -9,6 +9,11 @@ use std::fmt;
 /// Unique identifier for creatures (players, monsters, NPCs).
 pub type CreatureId = u32;
 
+// Each kind of creature counts in a range of its own.
+pub const FIRST_PLAYER_ID: CreatureId = 0x1000_0000;
+pub const FIRST_MONSTER_ID: CreatureId = 0x5000_0001;
+pub const FIRST_NPC_ID: CreatureId = 0x8000_0000;
+
 /// Unique identifier for items.
 pub type ItemId = u32;
 
@@ -230,10 +235,16 @@ pub struct Outfit {
 // ── Light ────────────────────────────────────────────────────────────────────
 
 /// Light info for creatures and items.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LightInfo {
     pub level: u8,
     pub color: u8,
+}
+
+impl Default for LightInfo {
+    fn default() -> Self {
+        Self { level: 0, color: 215 }
+    }
 }
 
 #[cfg(test)]
@@ -430,10 +441,9 @@ mod tests {
     }
 
     #[test]
-    fn light_info_default_is_zero() {
+    fn who_gives_no_light_has_the_white_one() {
         let l = LightInfo::default();
-        assert_eq!(l.level, 0);
-        assert_eq!(l.color, 0);
+        assert_eq!((l.level, l.color), (0, 215));
     }
 
     // ════════════════════════════════════════════════════════════════════

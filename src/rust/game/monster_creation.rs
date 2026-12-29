@@ -17,7 +17,7 @@ const ICON_REDUCED_HEALTH: u8 = 6;
 const ICON_REDUCED_HEALTH_EXCLAMATION: u8 = 7;
 const SOUL_PIT_BOSS: u8 = 40;
 
-const NEXT_TO: [(i32, i32); 8] = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
+pub(crate) const NEXT_TO: [(i32, i32); 8] = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
 /// The first four are tried before the others.
 const FARTHER: [(i32, i32); 12] = [
     (0, -2),
@@ -47,8 +47,8 @@ pub(crate) fn create(world: &mut GameWorld, name: &str, position: Position) -> O
     monster.spawn_position = position;
     monster.from_spawn = false;
     world.monsters.insert(id, monster);
-    world.add_creature(creature.clone());
-    world.broadcast_creature_appear_per_viewer(&position, id, creature, 1);
+    world.add_creature(creature);
+    world.show_arrival(id);
     Some(id)
 }
 
@@ -79,9 +79,10 @@ pub(crate) fn create_near(
 
 fn place_near(world: &GameWorld, center: Position, extended: bool, force: bool) -> Option<Position> {
     let map = world.map.read();
+    let is_ghost = |id: &CreatureId| world.players.get(id).is_some_and(|player| player.ghost_mode);
     let is_free = |position: &Position| {
         map.get_tile(position).is_some_and(|tile| {
-            tile.is_walkable() && !tile.flags.protection_zone && tile.creatures.is_empty()
+            tile.is_walkable() && !tile.flags.protection_zone && tile.creatures.iter().all(is_ghost)
         })
     };
     if is_free(&center) || (force && map.get_tile(&center).is_some()) {

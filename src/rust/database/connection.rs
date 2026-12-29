@@ -24,9 +24,7 @@ pub static TOKIO_HANDLE: OnceLock<tokio::runtime::Handle> = OnceLock::new();
 ///   deadlock retry → up to 3 attempts), and the login path runs ~14
 ///   sequential SELECTs. With ~50% of the player base potentially performing
 ///   I/O at any given autosave tick, a 50-connection pool would queue saves
-///   serially behind logouts. Raised from the sessao-33 value (50) which was
-///   sized for cross-val replay_all.py (single-tenant) but undersized for
-///   real production load. sqlx pools are lazy — connections are only opened
+///   serially behind logouts. sqlx pools are lazy — connections are only opened
 ///   when needed, so the higher cap costs nothing on idle servers.
 /// - `acquire_timeout(10s)`: cap how long a query waits for a connection.
 ///   Default in sqlx is 30s — under pool exhaustion this stacks up and

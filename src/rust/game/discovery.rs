@@ -30,8 +30,8 @@ impl ImprovedRespawnZone {
     }
 }
 
-/// Every area with a pool, in order.
-fn donations(now: u64) -> Vec<DiscoveryDonation> {
+/// The pool of each of the `known` areas and of those that got something.
+fn donations(now: u64, known: impl Iterator<Item = u16>) -> Vec<DiscoveryDonation> {
     let store = kv_store::scoped("discovery-donations");
     let number = |key: &str| {
         store
@@ -43,6 +43,7 @@ fn donations(now: u64) -> Vec<DiscoveryDonation> {
         .keys()
         .iter()
         .filter_map(|key| key.strip_prefix("area-")?.parse().ok())
+        .chain(known)
         .filter(|area| (1..1000).contains(area))
         .collect();
     areas.sort_unstable();
@@ -124,7 +125,9 @@ impl GameWorld {
             .unwrap_or_default()
             .as_secs();
         let mut msg = OutputMessage::new();
-        send::send_map_donations(&mut msg, goal, &donations(now));
+        let known = self.players.get(&player_id).map(|player| &player.discovery.main_areas);
+        let known = known.into_iter().flatten().map(|area| area.area_id);
+        send::send_map_donations(&mut msg, goal, &donations(now, known));
         let online: Vec<CreatureId> = self.players.keys().copied().collect();
         for id in online {
             self.send_raw(id, &msg);
@@ -167,7 +170,7 @@ impl GameWorld {
         self.send_to_player(
             player_id,
             WorldToPlayerMessage::RawMessage {
-                data: msg.as_bytes().to_vec(),
+                data: msg.to_raw(),
             },
         );
     }
@@ -214,11 +217,10 @@ mod tests {
         world.handle_map_donation(7, donation(400));
         world.handle_map_donation(7, donation(5_000)); // more than the player has
         assert_eq!(world.players[&7].balance, 600);
-        let pool = donations(0)
-            .into_iter()
-            .find(|area| area.area_id == 901)
-            .unwrap();
-        assert_eq!((pool.donated, pool.improved_respawn), (400, false));
+        let pools = donations(0, [900].into_iter());
+        let pool = |id| pools.iter().find(|area| area.area_id == id).map(|area| (area.donated, area.improved_respawn));
+        assert_eq!(pool(901), Some((400, false)));
+        assert_eq!(pool(900), Some((0, false)), "the areas without a donation are listed too");
         kv_store::remove("discovery-donations.area-901");
     }
 }

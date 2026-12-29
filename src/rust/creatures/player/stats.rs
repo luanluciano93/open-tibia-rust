@@ -9,7 +9,7 @@ use crate::creatures::player::wheel::{AmmoType, WheelMajor, WheelStat};
 use crate::creatures::player::Player;
 use crate::enums::combat::{CombatType, FightMode};
 use crate::enums::item::ItemAttribute;
-use crate::items::abilities::COMBAT_COUNT;
+use crate::items::abilities::{Abilities, COMBAT_COUNT};
 use crate::items::item::Item;
 use crate::items::item_script::required_level;
 use crate::items::item_type::{get_item_type, ItemType};
@@ -26,6 +26,24 @@ pub struct ShownAttack {
     /// Share of the damage dealt as `converted_to`.
     pub converted: f64,
     pub converted_to: Option<CombatType>,
+    /// What the details of the hit show; a wand has none.
+    pub detail: Option<AttackDetail>,
+}
+
+/// Parts of a hit without a wand (C++ `sendCyclopediaCharacterOffenceStats`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AttackDetail {
+    /// Attack of the weapon, its element and the bow included.
+    pub equipment: u16,
+    /// Id the client knows the skill by.
+    pub skill_id: u8,
+    /// Added by the skill.
+    pub from_skill: u16,
+    /// Added by the fight mode; wraps below zero as in C++.
+    pub from_mode: u16,
+    /// Weapon type and ammunition of a hit from a distance.
+    pub distance: bool,
+    pub ammunition: u8,
 }
 
 fn item_value(item: &Item, attribute: ItemAttribute, default: i16) -> i32 {
@@ -70,6 +88,11 @@ fn loyalty_level(
         needed = next;
     }
     level
+}
+
+/// Part of the weapon's attack a skill turns into damage.
+fn skill_factor(skill: i32) -> f64 {
+    (f64::from(skill) + 4.0) / 28.0
 }
 
 /// Where the item of a hit is.
@@ -222,13 +245,26 @@ impl Player {
             FightMode::Balanced => f64::from(equipment),
             FightMode::Defense => f64::from(0.6f32 * equipment as f32),
         };
-        let total = factor.floor() * (f64::from(skill) + 4.0) / 28.0;
-        (f64::from(self.flat_damage_healing()) + total) as u16
+        (f64::from(self.flat_damage_healing()) + factor.floor() * skill_factor(skill)) as u16
+    }
+
+    fn attack_detail(&self, equipment: i32, skill: i32, skill_id: u8) -> AttackDetail {
+        let hit = f64::from(equipment) * skill_factor(skill);
+        let raw = (f64::from(self.flat_damage_healing()) + hit) as u16;
+        AttackDetail {
+            equipment: equipment as u16,
+            skill_id,
+            from_skill: (hit - f64::from(equipment)) as i64 as u16,
+            from_mode: self.attack_total(equipment, skill).wrapping_sub(raw),
+            ..Default::default()
+        }
     }
 
     /// Attack values of the skill window (C++ `AddPlayerSkills`).
     pub fn shown_attack(&self) -> ShownAttack {
         const FIST_ATTACK: i32 = 7;
+        const FIST_ID: u8 = 11;
+        const DISTANCE_ID: u8 = 7;
         let physical = Some(CombatType::PhysicalDamage);
         let Some((item, item_type)) =
             self.hitting_weapon().and_then(|item| Some((item, get_item_type(item.type_id)?)))
@@ -236,6 +272,7 @@ impl Player {
             return ShownAttack {
                 total: self.attack_total(FIST_ATTACK, self.total_skill(0)),
                 element: physical,
+                detail: Some(self.attack_detail(FIST_ATTACK, self.total_skill(0), FIST_ID)),
                 ..Default::default()
             };
         };
@@ -254,21 +291,29 @@ impl Player {
             .filter(|(element, _)| *element != CombatType::None);
         let own = attack_of(item, item_type).max(0);
         let mut attack = own + bond.map_or(0, |(_, damage)| damage);
-        let skill = match item_type.weapon_type {
-            1 => self.total_skill(2),
-            2 => self.total_skill(1),
-            3 => self.total_skill(3),
+        let (skill, skill_id) = match item_type.weapon_type {
+            1 => (self.total_skill(2), 8),
+            2 => (self.total_skill(1), 9),
+            3 => (self.total_skill(3), 10),
             Self::WEAPON_AMMO => {
                 attack += self
                     .held_weapon()
                     .and_then(|bow| Some(attack_of(bow, get_item_type(bow.type_id)?)))
                     .unwrap_or(0);
-                self.total_skill(4)
+                (self.total_skill(4), DISTANCE_ID)
             }
-            Self::WEAPON_DISTANCE | WEAPON_MISSILE => self.total_skill(4),
-            Self::WEAPON_FIST => self.total_skill(0),
-            _ => 0,
+            Self::WEAPON_DISTANCE | WEAPON_MISSILE => (self.total_skill(4), DISTANCE_ID),
+            Self::WEAPON_FIST => (self.total_skill(0), FIST_ID),
+            _ => (0, FIST_ID),
         };
+        let mut detail = self.attack_detail(attack, skill, skill_id);
+        if skill_id == DISTANCE_ID {
+            detail.distance = true;
+            detail.ammunition = item_type.ammo_type;
+        } else {
+            // C++ `getAttackSkill` leaves the element out.
+            detail.from_skill = self.attack_detail(own, skill, skill_id).from_skill;
+        }
         let (converted, converted_to) = match bond {
             Some((element, damage)) if own > 0 => {
                 (f64::from(damage) / f64::from(attack), Some(element))
@@ -283,12 +328,40 @@ impl Player {
             element: physical,
             converted,
             converted_to,
+            detail: Some(detail),
         }
     }
 
-    /// C++ `Player::getDefense(true)`: the fight mode counts even at rest.
-    pub fn shown_defense(&self) -> u16 {
-        const BASE_DEFENSE: i32 = 7;
+    /// Chance to hit at each distance from 1 on, in percent.
+    /// C++ `Player::getDamageAccuracy`.
+    pub fn damage_accuracy(&self, ammunition: u8) -> Vec<f64> {
+        let skill = self.total_skill(Self::SKILL_DISTANCE) as f32;
+        let shot = [
+            1.20 * (skill + 1.0),
+            3.20 * skill,
+            2.00 * skill,
+            1.55 * skill,
+            1.20 * (skill + 1.0),
+            skill,
+        ];
+        let throw = [
+            skill + 1.0,
+            2.40 * (skill + 8.0),
+            1.55 * (skill + 6.0),
+            1.25 * (skill + 3.0),
+            skill + 1.0,
+            0.80 * (skill + 3.0),
+            0.70 * (skill + 2.0),
+        ];
+        match ammunition {
+            AMMO_BOLT | AMMO_ARROW => shot.map(|chance| f64::from(chance).min(90.0)).to_vec(),
+            _ => throw.map(|chance| f64::from(chance).min(75.0)).to_vec(),
+        }
+    }
+
+    /// Weapon in the hands, and defense of the best shield with whether it is a
+    /// spellbook. C++ `Player::getShieldAndWeapon`.
+    fn hands(&self) -> (Option<(&Item, &'static ItemType)>, Option<(i32, bool)>) {
         let mut weapon = None;
         let mut shield: Option<(i32, bool)> = None;
         for slot in [Self::SLOT_RIGHT, Self::SLOT_LEFT] {
@@ -309,7 +382,35 @@ impl Player {
                 _ => weapon = Some((item, item_type)),
             }
         }
+        (weapon, shield)
+    }
 
+    /// Defense of what is in the hands. C++ `Player::getDefenseEquipment`.
+    pub fn defense_equipment(&self) -> u16 {
+        const NOTHING: i32 = 6;
+        let (weapon, shield) = self.hands();
+        let own = i32::from(self.weapon_perks.defense);
+        let extra = weapon.map_or(0, |(item, item_type)| {
+            extra_defense_of(item, item_type) + i32::from(self.weapon_perks.weapon_shield_mod)
+        });
+        let mut value =
+            weapon.map_or(NOTHING, |(item, item_type)| defense_of(item, item_type) + own + extra);
+        if let Some((defense, spellbook)) = shield {
+            value = defense * if spellbook { 160 } else { 130 } / 100;
+            if weapon.is_some() {
+                value += own + extra;
+            }
+            if defense > 0 {
+                value += self.wheel.major_if("Combat Mastery", WheelMajor::Defense);
+            }
+        }
+        value as u16
+    }
+
+    /// C++ `Player::getDefense(true)`: the fight mode counts even at rest.
+    pub fn shown_defense(&self) -> u16 {
+        const BASE_DEFENSE: i32 = 7;
+        let (weapon, shield) = self.hands();
         let perks = &self.weapon_perks;
         let mut skill = self.total_skill(0);
         let mut value = BASE_DEFENSE;
@@ -464,6 +565,26 @@ impl Player {
             }
             taken.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
         })
+    }
+
+    /// Elements the player takes more or less of, as fractions kept away.
+    pub fn absorbs(&self) -> Vec<(CombatType, f64)> {
+        CombatType::ALL
+            .into_iter()
+            .zip(self.damage_taken())
+            .filter(|(element, taken)| *taken != 10_000 && *element != CombatType::NeutralDamage)
+            .map(|(element, taken)| (element, f64::from(10_000 - i32::from(taken)) / 10_000.0))
+            .collect()
+    }
+
+    /// An ability of the worn items, added up.
+    pub fn worn_sum(&self, value: impl Fn(&Abilities) -> i32) -> i32 {
+        Self::WORN_SLOTS
+            .into_iter()
+            .filter_map(|slot| get_item_type(self.get_inventory_item(slot)?.type_id))
+            .filter_map(|kind| kind.abilities.as_deref())
+            .map(value)
+            .sum()
     }
 
     /// Flat damage given back to physical hits.

@@ -5,6 +5,8 @@
 #[allow(dead_code)]
 use crate::lua::functions::group_functions::LuaGroup;
 use crate::game::daily_reward;
+use crate::game::stance_system::send_packet;
+use crate::server::protocol::protocolgame::send;
 use crate::game::rates::{self, Script};
 use crate::lua::creature_bindings::{add_creature_base_methods, inherited};
 use crate::game::coins::Coins;
@@ -106,11 +108,12 @@ pub(crate) fn apply_creature_remove_icon(creature_id: u32, key: &str) -> bool {
     })
     .flatten();
     match result {
-        Some((true, pos)) => {
+        // Sent even when there was none, as C++ does.
+        Some((removed, pos)) => {
             broadcast_creature_icon(creature_id, pos);
-            true
+            removed
         }
-        _ => false,
+        None => false,
     }
 }
 
@@ -212,7 +215,7 @@ pub(crate) fn send_creature_icon_to_viewers(
     // case (any viewer without a task targeting this race).
     let mut basic_msg = OutputMessage::new();
     send_creature_icon(&mut basic_msg, creature_id, &intrinsic);
-    let basic_bytes = basic_msg.as_bytes().to_vec();
+    let basic = basic_msg.to_raw();
 
     // Iterate spectators directly so we can produce per-viewer packets.
     // Mirror of `GameWorld::broadcast_in_range` filter (player_senders).
@@ -226,12 +229,12 @@ pub(crate) fn send_creature_icon_to_viewers(
         // viewer is not in `world.players` (e.g. a registered Creature
         // without a Player struct — possible in tests), use the basic
         // pre-built packet.
-        let bytes = if race_id == 0 {
-            basic_bytes.clone()
+        let data = if race_id == 0 {
+            basic.clone()
         } else if let Some(viewer) = w.players.get(&viewer_id) {
             let extra = compute_viewer_task_icons(viewer, race_id);
             if extra.is_empty() {
-                basic_bytes.clone()
+                basic.clone()
             } else {
                 let mut per_msg = OutputMessage::new();
                 send_creature_icon_with_augment(
@@ -241,15 +244,15 @@ pub(crate) fn send_creature_icon_to_viewers(
                     viewer,
                     race_id,
                 );
-                per_msg.as_bytes().to_vec()
+                per_msg.to_raw()
             }
         } else {
-            basic_bytes.clone()
+            basic.clone()
         };
 
         w.send_to_player(
             viewer_id,
-            WorldToPlayerMessage::RawMessage { data: bytes },
+            WorldToPlayerMessage::RawMessage { data },
         );
     }
 }
@@ -838,6 +841,31 @@ fn create_inbox_proxy(lua: &Lua, player_id: u32) -> LuaResult<LuaValue> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Changes the task hunting points and shows them; false when `change` refuses.
+/// Premium days given (`sign` 1) or taken (-1), in the account too.
+/// C++ `luaPlayerAddPremiumDays` and `luaPlayerRemovePremiumDays`.
+fn change_premium(player_id: u32, days: i32, sign: i32) -> Option<bool> {
+    const MOST: i32 = 0xFFFE;
+    with_world_mut(|w| {
+        let player = w.players.get_mut(&player_id)?;
+        let left = i32::try_from(player.premium_days()).unwrap_or(MOST).min(MOST);
+        let days = days.min(MOST - left);
+        if days <= 0 {
+            return Some(true);
+        }
+        player.change_premium_days(sign * days);
+        let (account, left, ends) = (player.account_id, player.premium_days(), player.premium_ends);
+        if let (Some(pool), Some(handle)) = (crate::database::DB_POOL.get(), crate::database::connection::TOKIO_HANDLE.get()) {
+            handle.spawn(async move {
+                if let Err(error) = crate::database::queries::save_premium(pool, account, left, ends, sign * days).await {
+                    tracing::error!("Failed to save the premium days of account {account}: {error:#}");
+                }
+            });
+        }
+        Some(true)
+    })
+    .flatten()
+}
+
 fn change_task_points(player_id: u32, change: impl FnOnce(u64) -> Option<u64>) -> bool {
     with_world_mut(|world| {
         let Some(player) = world.players.get_mut(&player_id) else {
@@ -1042,12 +1070,8 @@ impl LuaUserData for LuaPlayerRef {
             )
         });
 
-        methods.add_method("setStorageValue", |_, this, (key, value): (i32, i32)| {
-            with_world_mut(|w| {
-                if let Some(player) = w.players.get_mut(&this.0) {
-                    player.set_storage(key, value);
-                }
-            });
+        methods.add_method("setStorageValue", |lua, this, (key, value): (i32, i32)| {
+            crate::lua::player_requests::set_storage(lua, this.0, key, value);
             Ok(true)
         });
 
@@ -1138,8 +1162,9 @@ impl LuaUserData for LuaPlayerRef {
         methods.add_method("setStamina", |_, this, stamina: u16| {
             with_world_mut(|w| {
                 if let Some(p) = w.players.get_mut(&this.0) {
-                    p.stamina = stamina;
+                    p.stamina = stamina.min(2520);
                 }
+                crate::game::game::send_stats_update(w, this.0);
             });
             Ok(true)
         });
@@ -1296,19 +1321,40 @@ impl LuaUserData for LuaPlayerRef {
             },
         );
 
+        // player:sendTextMessage(type, text[, position, value, color[, value, color]])
+        // player:sendTextMessage(type, text, channelId)
         methods.add_method(
             "sendTextMessage",
-            |_, this, (msg_type, text): (u8, String)| {
-                with_world(|w| {
-                    w.send_to_player(
-                        this.0,
-                        crate::game::game::WorldToPlayerMessage::TextMessage {
-                            text,
-                            message_type: msg_type,
-                        },
-                    );
-                });
-                Ok(true)
+            |_, this, (kind, text, more): (u8, String, mlua::Variadic<LuaValue>)| {
+                let number = |index: usize| more.get(index).and_then(LuaValue::as_f64).unwrap_or(0.0);
+                Ok(with_world(|world| {
+                    if let [channel] = &more[..] {
+                        let channel = channel.as_u32().unwrap_or(0) as u16;
+                        if !crate::game::chat::is_in(world, this.0, channel) {
+                            return false;
+                        }
+                        if matches!(kind, 33..=35) {
+                            send_packet(world, this.0, |msg| send::send_text_message_channel(msg, kind, &text, channel));
+                            return true;
+                        }
+                    }
+                    let at = more.first().filter(|_| more.len() >= 3).and_then(lua_value_to_pos).unwrap_or_default();
+                    let (value, color) = (number(1), number(2) as u8);
+                    match kind {
+                        23 | 24 | 27 => send_packet(world, this.0, |msg| {
+                            let (second, second_color) = (number(3) as i32 as u32, number(4) as u8);
+                            send::send_text_message_damage(msg, kind, &text, &at, value as i32 as u32, color, second, second_color);
+                        }),
+                        25 | 28 => send_packet(world, this.0, |msg| {
+                            send::send_text_message_healed(msg, kind, &text, &at, value as i32 as u32, color);
+                        }),
+                        26 | 29 => send_packet(world, this.0, |msg| {
+                            send::send_text_message_experience(msg, kind, &text, &at, value as i64 as u64, color);
+                        }),
+                        _ => world.send_text_message(this.0, kind, &text),
+                    }
+                    true
+                }))
             },
         );
 
@@ -1321,6 +1367,7 @@ impl LuaUserData for LuaPlayerRef {
                         crate::game::game::WorldToPlayerMessage::MagicEffect {
                             position: pos,
                             effect_id: effect,
+                            actor: 0,
                         },
                     );
                 }
@@ -1396,41 +1443,15 @@ impl LuaUserData for LuaPlayerRef {
         );
 
 
-        // ── sendChannelMessage ──────────────────────────────────────────
+        // player:sendChannelMessage(author, text, type, channelId)
         methods.add_method(
             "sendChannelMessage",
-            |_, this, args: mlua::Variadic<LuaValue>| {
-                // Accept multiple calling conventions:
-                // (author, text, msg_type, channel) — C++ signature
-                // (channel_id, msg_type, text) — some scripts
-                // (author_or_channel, msg_type_or_text, text_or_nil, channel_or_nil)
-                let (author, text, msg_type, channel) = if args.len() >= 4 {
-                    let a = match args.get(0) { Some(LuaValue::String(s)) => s.to_string_lossy().to_string(), _ => String::new() };
-                    let b = match args.get(1) { Some(LuaValue::String(s)) => s.to_string_lossy().to_string(), _ => String::new() };
-                    let c = match args.get(2) { Some(LuaValue::Integer(n)) => *n as u8, Some(LuaValue::Number(n)) => *n as u8, _ => 1 };
-                    let d = match args.get(3) { Some(LuaValue::Integer(n)) => *n as u16, Some(LuaValue::Number(n)) => *n as u16, _ => 0 };
-                    (a, b, c, d)
-                } else {
-                    // Flexible: try (channel, msg_type, text) or just accept gracefully
-                    let channel = match args.get(0) { Some(LuaValue::Integer(n)) => *n as u16, Some(LuaValue::Number(n)) => *n as u16, _ => 0 };
-                    let msg_type = match args.get(1) { Some(LuaValue::Integer(n)) => *n as u8, Some(LuaValue::Number(n)) => *n as u8, _ => 1 };
-                    let text = match args.get(2) { Some(LuaValue::String(s)) => s.to_string_lossy().to_string(), _ => String::new() };
-                    (String::new(), text, msg_type, channel)
-                };
-                with_world(|w| {
-                    w.send_to_player(
-                        this.0,
-                        crate::game::game::WorldToPlayerMessage::ChannelMessage {
-                            statement_id: 0,
-                            name: author,
-                            level: 0,
-                            speak_type: msg_type,
-                            channel_id: channel,
-                            text,
-                        },
-                    );
-                });
-                Ok(true)
+            |_, this, (author, text, kind, channel): (LuaValue, String, u8, u16)| {
+                let author = author.as_string_lossy().unwrap_or_default();
+                Ok(with_world(|world| {
+                    send_packet(world, this.0, |msg| send::send_channel_message(msg, &author, kind, channel, &text));
+                    true
+                }))
             },
         );
 
@@ -1760,68 +1781,7 @@ impl LuaUserData for LuaPlayerRef {
         );
 
         // ── kv (key-value storage, maps to player_storage) ─────────────
-        #[allow(unreachable_code)]
-        methods.add_method("kv", |lua, _this, ()| {
-            return create_kv_ref(lua, format!("player.{}.", player_guid(_this.0)));
-            // Return a table with get/set/scoped that wraps storage
-            let kv = lua.create_table()?;
-            let player_id = _this.0;
-            kv.set(
-                "get",
-                lua.create_function(move |_, key: String| {
-                    let val = with_world(|w| {
-                        w.players.get(&player_id).and_then(|p| {
-                            // Use string hash as storage key
-                            let k = key
-                                .bytes()
-                                .fold(0i32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as i32));
-                            let v = p.get_storage(k);
-                            if v == -1 {
-                                None
-                            } else {
-                                Some(v)
-                            }
-                        })
-                    })
-                    .flatten();
-                    match val {
-                        Some(v) => Ok(LuaValue::Integer(v as i64)),
-                        None => Ok(LuaNil),
-                    }
-                })?,
-            )?;
-            kv.set(
-                "set",
-                lua.create_function(move |_, (key, value): (String, i32)| {
-                    with_world_mut(|w| {
-                        if let Some(p) = w.players.get_mut(&player_id) {
-                            let k = key
-                                .bytes()
-                                .fold(0i32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as i32));
-                            p.set_storage(k, value);
-                        }
-                    });
-                    Ok(true)
-                })?,
-            )?;
-            kv.set(
-                "scoped",
-                lua.create_function(move |lua, _scope: String| {
-                    // Return self (same kv table) — scoped is just namespace prefix
-                    let t = lua.create_table()?;
-                    t.set(
-                        "get",
-                        lua.create_function(move |_, _key: String| Ok(LuaNil))?,
-                    )?;
-                    t.set(
-                        "set",
-                        lua.create_function(move |_, (_key, _val): (String, LuaValue)| Ok(true))?,
-                    )?;
-                    Ok(t)
-                })?,
-            )?;
-            Ok(LuaValue::Table(kv))
-        });
+        methods.add_method("kv", |lua, this, ()| create_kv_ref(lua, format!("player.{}.", player_guid(this.0))));
 
         // ── isInGhostMode (C++ Player::isInGhostMode — GM stealth) ──
         methods.add_method("isInGhostMode", |_, this, ()| {
@@ -2063,16 +2023,14 @@ impl LuaUserData for LuaPlayerRef {
         // which joins the channel and sends the 0xAC packet.
         methods.add_method("openChannel", |_, this, channel_id: u16| {
             with_world_mut(|w| {
-                w.handle_open_channel(this.0, channel_id);
+                crate::game::chat::open(w, this.0, channel_id);
             });
             Ok(true)
         });
 
         methods.add_method("closeChannel", |_, this, channel_id: u16| {
             with_world_mut(|w| {
-                if let Some(members) = w.channels.get_mut(&channel_id) {
-                    members.remove(&this.0);
-                }
+                crate::game::chat::close(w, this.0, channel_id);
             });
             Ok(true)
         });
@@ -2149,27 +2107,10 @@ impl LuaUserData for LuaPlayerRef {
 
         // ── Premium days ───────────────────────────────────────────────
         methods.add_method("getPremiumDays", |_, this, ()| {
-            Ok(with_world(|w| w.players.get(&this.0).map(|p| p.premium_days))
-                .flatten().unwrap_or(0))
+            Ok(with_world(|w| w.players.get(&this.0).map(Player::premium_days)).flatten())
         });
-
-        methods.add_method("addPremiumDays", |_, this, days: u32| {
-            with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.premium_days = p.premium_days.saturating_add(days);
-                }
-            });
-            Ok(true)
-        });
-
-        methods.add_method("removePremiumDays", |_, this, days: u32| {
-            with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.premium_days = p.premium_days.saturating_sub(days);
-                }
-            });
-            Ok(true)
-        });
+        methods.add_method("addPremiumDays", |_, this, days: i32| Ok(change_premium(this.0, days, 1)));
+        methods.add_method("removePremiumDays", |_, this, days: i32| Ok(change_premium(this.0, days, -1)));
 
         // ── Tibia coins ─────────────────────────────────────────────────
         // See `game/coins.rs`. `canRemoveCoins`, `removeCoinsBalance` and their
@@ -2335,8 +2276,7 @@ impl LuaUserData for LuaPlayerRef {
 
         // ── getVipDays ─────────────────────────────────────────────────
         methods.add_method("getVipDays", |_, this, ()| {
-            Ok(with_world(|w| w.players.get(&this.0).map(|p| p.vip_days))
-                .flatten().unwrap_or(0))
+            Ok(with_world(|w| w.players.get(&this.0).map(Player::premium_days)).flatten())
         });
 
         // ── getBaseMagicLevel ──────────────────────────────────────────
@@ -2392,7 +2332,7 @@ impl LuaUserData for LuaPlayerRef {
                             msg.write_u8(pos.z);
                             msg.write_u8(mark_type);
                             msg.write_string(&desc.unwrap_or_default());
-                            msg.as_bytes().to_vec()
+                            msg.to_raw()
                         },
                     });
                 });
@@ -2407,14 +2347,28 @@ impl LuaUserData for LuaPlayerRef {
 
         // ── Hazard system ──────────────────────────────────────────────
         methods.add_method("getHazardSystemPoints", |_, this, ()| {
-            Ok(with_world(|w| w.players.get(&this.0).map(|p| p.hazard_system_points as u32))
+            Ok(with_world(|w| w.players.get(&this.0).map(|p| u32::from(p.hazard_system_points())))
                 .flatten().unwrap_or(0))
         });
 
-        methods.add_method("setHazardSystemPoints", |_, this, val: u16| {
+        methods.add_method("setHazardSystemPoints", |_, this, points: i32| {
+            const ICON: (u8, u8) = (22, 0);
+            if !crate::config::get_boolean("toogleHazardSystem") {
+                return Ok(true);
+            }
+            let points = points.clamp(0, u16::MAX.into()) as u16;
             with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.hazard_system_points = val;
+                if let Some(player) = w.players.get_mut(&this.0) {
+                    player.set_hazard_system_points(points);
+                }
+                if let Some(creature) = w.creatures.get_mut(&this.0) {
+                    if points == 0 {
+                        creature.remove_icon_keyed("hazard");
+                    } else {
+                        creature.set_icon_keyed("hazard".into(), ICON.0, ICON.1, points);
+                    }
+                    let position = creature.position;
+                    send_creature_icon_to_viewers(w, this.0, position);
                 }
             });
             Ok(true)
@@ -2449,21 +2403,13 @@ impl LuaUserData for LuaPlayerRef {
 
         // ── Ghost mode ─────────────────────────────────────────────────
         methods.add_method("setGhostMode", |_, this, val: bool| {
-            with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.ghost_mode = val;
-                }
-            });
+            with_world_mut(|w| w.set_ghost_mode(this.0, val));
             Ok(true)
         });
 
         // ── Training ───────────────────────────────────────────────────
         methods.add_method("setTraining", |_, this, val: bool| {
-            with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.is_training = val;
-                }
-            });
+            with_world_mut(|w| crate::game::vip::set_training(w, this.0, val));
             Ok(true)
         });
 
@@ -2474,12 +2420,7 @@ impl LuaUserData for LuaPlayerRef {
 
         // ── Spell cooldowns ────────────────────────────────────────────
         methods.add_method("clearSpellCooldowns", |_, this, ()| {
-            with_world_mut(|w| {
-                if let Some(p) = w.players.get_mut(&this.0) {
-                    p.spell_cooldowns.clear();
-                    p.spell_group_cooldowns.clear();
-                }
-            });
+            with_world_mut(|w| crate::game::spell_cast::clear_cooldowns(w, this.0));
             Ok(true)
         });
 
@@ -2500,6 +2441,7 @@ impl LuaUserData for LuaPlayerRef {
                 if let Some(p) = w.players.get_mut(&this.0) {
                     p.stamina_xp_boost = percent as u16;
                 }
+                crate::game::game::send_stats_update(w, this.0);
             });
             Ok(true)
         });
@@ -2511,6 +2453,7 @@ impl LuaUserData for LuaPlayerRef {
                 if let Some(p) = w.players.get_mut(&this.0) {
                     p.grinding_xp_boost = percent as u16;
                 }
+                crate::game::game::send_stats_update(w, this.0);
             });
             Ok(true)
         });
@@ -2569,7 +2512,7 @@ impl LuaUserData for LuaPlayerRef {
                 msg.write_u8(0xDC); // TUTORIAL_HINT
                 msg.write_u8(tutorial_id);
                 w.send_to_player(this.0, crate::game::game::WorldToPlayerMessage::RawMessage {
-                    data: msg.as_bytes().to_vec(),
+                    data: msg.to_raw(),
                 });
             });
             Ok(true)
@@ -2594,12 +2537,9 @@ impl LuaUserData for LuaPlayerRef {
         // For the player's own creature that is the map around it once more.
         methods.add_method("sendCreatureAppear", |_, this, _is_login: Option<bool>| {
             Ok(with_world(|w| {
-                let center = w.creatures.get(&this.0)?.position;
-                let message = crate::game::game::WorldToPlayerMessage::MapDescription { center };
-                w.send_to_player(this.0, message);
-                Some(true)
+                w.show_map(this.0);
+                w.creatures.contains_key(&this.0)
             })
-            .flatten()
             .unwrap_or(false))
         });
         // ── Prey third slot / Task hunting third slot ──────────────────
@@ -3548,7 +3488,7 @@ mod tests {
         let mut out = Vec::new();
         while let Ok(m) = rx.try_recv() {
             if let WorldToPlayerMessage::RawMessage { data } = m {
-                out.push(data);
+                out.push(data.to_vec());
             }
         }
         out
@@ -3676,11 +3616,9 @@ mod tests {
         assert!(world.creatures.get(&cid).unwrap().icons.is_empty());
     }
 
-    /// `apply_creature_remove_icon` for a key that does not exist must NOT
-    /// broadcast anything — would otherwise spam the network on every wheel
-    /// recalc that hits an empty key.
+    /// C++ `Creature::removeIcon` tells the clients even when there was none.
     #[test]
-    fn test_apply_creature_remove_icon_missing_key_no_broadcast() {
+    fn test_apply_creature_remove_icon_missing_key() {
         use crate::lua::world_bridge::{clear_world, set_world};
         use crate::utils::definitions::Position;
 
@@ -3697,9 +3635,8 @@ mod tests {
 
         assert!(!removed);
         assert_eq!(
-            drain_raw(&mut near_rx).len(),
-            0,
-            "no broadcast for no-op remove"
+            drain_raw(&mut near_rx),
+            [expected_icon_packet(cid, &[])]
         );
     }
 

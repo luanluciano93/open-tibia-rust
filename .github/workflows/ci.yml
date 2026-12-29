@@ -79,6 +79,14 @@ jobs:
         # comportamento diferente em alguns places (overflow checks).
         run: cargo test --release --locked --workspace --no-fail-fast
 
+      - name: Testes das ferramentas
+        run: |
+          cargo test --release --locked --manifest-path tools/test_harness/Cargo.toml
+          cargo test --release --locked --manifest-path tools/stress_test/Cargo.toml
+
+      - name: packet-trace compila (usado pelo test_harness)
+        run: cargo check --release --locked --features packet-trace
+
   # ============================================================================
   # database: migracoes e consultas contra bancos de verdade.
   # O job `test` tambem compila estes testes, mas sem OTR_TEST_DATABASES eles sao pulados.

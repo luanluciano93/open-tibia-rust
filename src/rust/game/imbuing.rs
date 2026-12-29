@@ -341,10 +341,11 @@ pub fn clear(world: &mut GameWorld, id: CreatureId, slot: u8) {
     if !world.can_do_action(id, ActionDelay::Imbuement) {
         return;
     }
-    let Some(Imbuing::Item(item)) = world.players.get(&id).and_then(|player| player.imbuing) else {
-        return;
-    };
-    clear_slot(world, id, item, slot);
+    match world.players.get(&id).and_then(|player| player.imbuing) {
+        Some(Imbuing::Item(item)) => clear_slot(world, id, item, slot),
+        Some(_) => result(world, id, REOPEN),
+        None => return,
+    }
     world.start_action_delay(id, ActionDelay::Imbuement);
 }
 
@@ -452,7 +453,7 @@ pub fn update_tracker(world: &GameWorld, id: CreatureId) {
         return;
     };
     let fighting = is_wearing_out(world, id);
-    let worn = (1..=10u8).filter_map(|slot| Some((slot, player.get_inventory_item(slot)?)));
+    let worn = (1..=11u8).filter_map(|slot| Some((slot, player.get_inventory_item(slot)?)));
     let items: Vec<_> = worn
         .map(|(slot, item)| {
             let each = (0..item.imbuement_slot_count()).map(|slot| {
@@ -460,7 +461,8 @@ pub fn update_tracker(world: &GameWorld, id: CreatureId) {
                 let decaying = fighting || !imbuement.aggressive;
                 Some((imbuement.full_name(), imbuement.icon_id, left, decaying))
             });
-            (slot, item, each.collect())
+            let mark = player.container_mark(item);
+            send::TrackedItem { slot, item, mark, imbuements: each.collect() }
         })
         .collect();
     send_packet(world, id, |msg| send::send_inventory_imbuements(msg, &items));

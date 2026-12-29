@@ -22,8 +22,6 @@ use crate::utils::definitions::{CreatureId, Position};
 pub struct LoadedCharacter {
     pub player: Player,
     pub creature: Creature,
-    /// Id and name of who is in the VIP list of the account.
-    pub vips: Vec<(u32, String)>,
 }
 
 /// `player_id` is the id the character has in the world. What did not load
@@ -183,7 +181,11 @@ pub async fn load(
         creature.vocation_client_id = crate::io::xml::get_vocation(row.vocation.max(0) as u16)
             .map(|v| v.client_id as u8)
             .unwrap_or(0);
+        player.count_percentages();
         creature.outfit.look_type = row.looktype.max(0) as u16;
+        if let Some(group) = player.group().filter(|group| group.outfit != 0) {
+            creature.outfit.look_type = group.outfit;
+        }
         if creature.outfit.look_type == 0 {
             creature.outfit.look_type = 128;
         }
@@ -193,15 +195,8 @@ pub async fn load(
         creature.outfit.look_feet = row.lookfeet.max(0) as u8;
         creature.outfit.look_addons = row.lookaddons.max(0) as u8;
 
-        // C++ getBaseSpeed(): if group.maxSpeed != 0 → group.maxSpeed, else 220 + (2*level - 2)
-        let level_speed = 220u16.saturating_add((2 * row.level.max(1) as u16).saturating_sub(2));
-        if player.has_flag(crate::creatures::player::combat_state::FLAG_SET_MAX_SPEED) {
-            creature.base_speed = 1500;
-            creature.speed = 1500;
-        } else {
-            creature.base_speed = level_speed;
-            creature.speed = level_speed;
-        }
+        creature.base_speed = crate::game::rates::player_base_speed(&player);
+        creature.speed = creature.base_speed;
         creature.health = row.health.max(1) as i32;
         creature.health_max = row.healthmax.max(1) as i32;
         creature.mana = row.mana.max(0) as i32;
@@ -209,7 +204,6 @@ pub async fn load(
     }
 
     // ── Carregar itens do inventário do banco de dados ───────────
-    let mut vips: Vec<(u32, String)> = Vec::new();
     if let (Some(row), Some(pool)) = (row, pool) {
         match queries::load_player_items(pool, row.id).await {
             Ok(item_rows) => {
@@ -350,20 +344,9 @@ pub async fn load(
 
         player.exiva = crate::creatures::player::exiva::ExivaRestrictions::load(player.id);
 
-        // Load VIP list from DB (account-based)
-        match queries::load_account_viplist(pool, row.account_id as i32).await {
-            Ok(vip_entries) => {
-                for (vip_guid, _name) in &vip_entries {
-                    player.vip_list.insert(*vip_guid);
-                }
-                if !vip_entries.is_empty() {
-                    info!("VIP loaded: {} entries for {}", vip_entries.len(), name);
-                }
-                vips = vip_entries;
-            }
-            Err(e) => {
-                tracing::warn!("Failed to load VIP for {}: {}", name, e);
-            }
+        match queries::load_vip(pool, player.account_id).await {
+            Ok(vip) => player.vip = vip,
+            Err(e) => tracing::error!("VIP list of {name}: {e:#}"),
         }
     }
 
@@ -385,5 +368,5 @@ pub async fn load(
     player.outfit = creature.outfit;
     player.name = creature.name.clone();
 
-    Ok(LoadedCharacter { player, creature, vips })
+    Ok(LoadedCharacter { player, creature })
 }

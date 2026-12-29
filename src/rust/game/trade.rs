@@ -8,17 +8,19 @@ use mlua::prelude::*;
 use crate::config::get_boolean;
 use crate::creatures::player::carry_add::Refusal;
 use crate::game::game::{GameWorld, PlayerToWorldMessage, WorldToPlayerMessage};
-use crate::game::ground_containers;
+use crate::game::{ground_containers, item_move};
 use crate::game::npc_shop::MESSAGE_EVENT_ADVANCE;
 use crate::game::store_items::{holds_store_item, is_store_item};
 use crate::game::use_target::{floor_message, walk_and_then};
 use crate::io::appearances::is_item_on_top;
 use crate::items::description;
 use crate::items::item::{Item, ItemAttribute};
+use crate::items::item_type::get_item_type;
 use crate::lua::creature_events::creature_value;
 use crate::lua::events_xml;
 use crate::lua::event_dispatch::event_callback_allows;
 use crate::lua::functions::item_ref;
+use crate::server::protocol::protocolgame::send::ContainerMark;
 use crate::utils::definitions::{CreatureId, Position};
 
 const MESSAGE_FAILURE: u8 = 21;
@@ -299,7 +301,9 @@ impl GameWorld {
     }
 
     fn send_offer(&self, player_id: CreatureId, name: String, item: &Item, ack: bool) {
-        let items = flattened(item).into_iter().cloned().collect();
+        let holder = self.players.get(&player_id).filter(|_| ack);
+        let mark = |item| holder.map_or(ContainerMark::None, |player| player.container_mark(item));
+        let items = flattened(item).into_iter().map(|item| (item.clone(), mark(item))).collect();
         self.send_to_player(player_id, WorldToPlayerMessage::TradeItemRequest { name, items, ack });
     }
 
@@ -344,8 +348,10 @@ impl GameWorld {
         // Tried on copies, with the own offer still in place as in C++.
         let refused = (self.try_receive(partner_id, &mine), self.try_receive(player_id, &theirs));
         if let (Ok(()), Ok(())) = refused {
-            let (given, received) = (self.take_offer(player_id, &mine), self.take_offer(partner_id, &theirs));
+            // One after the other: what the partner gives still takes its place when the first arrives.
+            let given = self.take_offer(player_id, &mine);
             self.deliver(partner_id, player_id, &mine, given);
+            let received = self.take_offer(partner_id, &theirs);
             self.deliver(player_id, partner_id, &theirs, received);
         } else {
             let text = refusal_text(refused.0.err(), &mine.item);
@@ -450,8 +456,7 @@ impl GameWorld {
                 self.map.write().set_ground(&position, &left);
                 self.decay_system.resync_position(position, &left);
                 ground_containers::refresh_windows(self, position);
-                let tile = self.map.read().get_tile(&position).cloned();
-                self.broadcast_in_range(&position, 9, 7, WorldToPlayerMessage::TileUpdate { position, tile });
+                self.show_tile(position);
                 Some(Item { ground_slot: 0, ..item })
             }
             Source::House(_) => Some(offer.item.clone()),
@@ -467,9 +472,19 @@ impl GameWorld {
             tracing::error!("Trade from {from} to {to}: the {} was gone", offer.item.type_id);
             return;
         };
+        let empty_slots = |world: &Self| -> Vec<usize> {
+            let slots = world.players.get(&to).map(|player| player.inventory.iter().enumerate());
+            slots.into_iter().flatten().filter(|(_, item)| item.is_none()).map(|(slot, _)| slot).collect()
+        };
+        let (kind, before) = (get_item_type(item.type_id), empty_slots(self));
         let refused = self.change_carried(to, |player| player.add_carried_item(item));
         if let Some(Err(refused)) = refused {
-            self.put_on_floor_of(to, vec![refused.item]);
+            return self.put_on_floor_of(to, vec![refused.item]);
+        }
+        let after = empty_slots(self);
+        let slot = before.into_iter().find(|slot| !after.contains(slot)).unwrap_or(crate::game::item_system::SLOT_BACKPACK.into());
+        if let Some(kind) = kind {
+            item_move::play_move(self, None, to, kind, Position::new(u16::MAX, slot as u16, 0));
         }
     }
 

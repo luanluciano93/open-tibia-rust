@@ -1,0 +1,16 @@
+["step","login"]
+["step","attack"]
+["player","Combat Attack Out Of Reach One"]
+{"fields":[["u8:169","sendRestingStatus:8125"],["u8:0","sendRestingStatus:8126"],["u8:0","sendRestingStatus:8134"],["\"Resting Area (no active bonus)","sendRestingStatus:8136"]]}
+{"fields":[["u8:162","sendIcons:5956"],["u64:128","sendIcons:5970"],["u8:0","sendIcons:5971"]]}
+["step","stop"]
+["player","Combat Attack Out Of Reach One"]
+{"fields":[["u8:163","sendCancelTarget:8052"],["u32:0","sendCancelTarget:8053"],["u32:0","sendCancelTarget:8054"]]}
+["step","attack something that is not there"]
+["player","Combat Attack Out Of Reach One"]
+{"fields":[["u8:163","sendCancelTarget:8052"],["u32:0","sendCancelTarget:8053"],["u32:0","sendCancelTarget:8054"]]}
+["step","follow"]
+["player","Combat Attack Out Of Reach One"]
+["step","cancel"]
+["player","Combat Attack Out Of Reach One"]
+{"fields":[["u8:163","sendCancelTarget:8052"],["u32:0","sendCancelTarget:8053"],["u32:0","sendCancelTarget:8054"]]}

@@ -126,9 +126,7 @@ mod tests {
     //! Tests focam na **logica deserializavel** do login (RSA block layout,
     //! framing dos packets MOTD/charlist, opcodes esperados). Funcoes async
     //! que dependem de `Connection` TCP nao sao testadas aqui — elas sao
-    //! cobertas pelo cross-val end-to-end em `tools/test_harness/`.
-    //!
-    //! Sessao 34c — Fase 5.
+    //! cobertas por `tools/test_harness/`.
 
     use super::*;
 

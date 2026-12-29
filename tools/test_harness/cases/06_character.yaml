@@ -1,0 +1,115 @@
+- name: outfit window
+  steps:
+    - { do: open, send: "d2" }
+    - { do: change, send: "d3 00 u16:128 01 02 03 04 00 u16:0 00 00 00 00 00 u16:0 00" }
+    - { do: one that the character does not have, send: "d3 00 u16:1210 01 02 03 04 03 u16:0 00 00 00 00 00 u16:0 00" }
+    - { do: mount without one, send: "d4 01" }
+- name: cyclopedia of the character
+  steps:
+    - { do: base, send: "e5 u32:0 00" }
+    - { do: general, send: "e5 u32:0 01" }
+    - { do: combat, send: "e5 u32:0 02" }
+    - { do: deaths, send: "e5 u32:0 03 u16:10 u16:1" }
+    - { do: kills, send: "e5 u32:0 04 u16:10 u16:1" }
+    - { do: achievements, send: "e5 u32:0 05" }
+    - { do: items, send: "e5 u32:0 06" }
+    - { do: outfits and mounts, send: "e5 u32:0 07" }
+    - { do: store, send: "e5 u32:0 08" }
+    - { do: inspection, send: "e5 u32:0 09" }
+    - { do: badges, send: "e5 u32:0 0a" }
+    - { do: titles, send: "e5 u32:0 0b" }
+    - { do: wheel, send: "e5 u32:0 0c" }
+    - { do: offence, send: "e5 u32:0 0d" }
+    - { do: defence, send: "e5 u32:0 0e" }
+    - { do: misc, send: "e5 u32:0 0f" }
+- name: cyclopedia with a weapon
+  players: [{ level: 300, vocation: 5, items: [[6, 108, 3065, 1], [1, 109, 3210, 1], [4, 110, 3567, 1]] }]
+  steps:
+    - { do: combat, send: "e5 u32:0 02" }
+    - { do: offence, send: "e5 u32:0 0d" }
+    - { do: defence, send: "e5 u32:0 0e" }
+    - { do: misc, send: "e5 u32:0 0f" }
+- name: cyclopedia of another character
+  players: [{}, {}]
+  steps:
+    - { do: base, send: "e5 id:2 00" }
+    - { do: inspection, send: "e5 id:2 09" }
+- name: bestiary
+  steps:
+    - { do: races, send: "e1" }
+    - { do: mammals, send: 'e2 00 "Mammal"' }
+    - { do: search, send: "e2 01 u16:2 u16:21 u16:56" }
+    - { do: rat, send: "e3 u16:21" }
+    - { do: track, send: "2a u16:21 01" }
+    - { do: buy a charm, send: "e4 00 00 u16:0" }
+- name: bestiary with kills
+  players:
+    - sql:
+        - INSERT INTO player_charms (player_id, charm_points) VALUES ({id}, 1000) ON DUPLICATE KEY UPDATE charm_points = 1000
+        - INSERT INTO player_storage (player_id, `key`, value) VALUES ({id}, 61305021, 300)
+  steps:
+    - { do: races, send: "e1" }
+    - { do: mammals, send: 'e2 00 "Mammal"' }
+    - { do: rat, send: "e3 u16:21" }
+    - { do: track, send: "2a u16:21 01" }
+    - { do: buy a charm, send: "e4 00 00 u16:0" }
+    - { do: assign it, send: "e4 01 00 u16:21" }
+- name: bosstiary
+  steps:
+    - { do: list, send: "ae" }
+    - { do: slots, send: "af" }
+    - { do: choose a boss, send: "b0 01 u32:1225" }
+- name: highscores
+  steps:
+    - { do: experience, send: 'b1 00 00 u32:4294967295 "" ff ff u16:1 14' }
+    - { do: own rank, send: 'b1 01 00 u32:4294967295 "" ff ff 14' }
+- name: quest log
+  steps:
+    - { do: open, send: "f0" }
+    - { do: first quest, send: "f1 u16:1" }
+- name: prey
+  steps:
+    - { do: reroll the list, send: "eb 00 00" }
+    - { do: choose, send: "eb 00 02 00" }
+    - { do: reroll the bonus, send: "eb 00 01" }
+    - { do: automatic reroll, send: "eb 00 05 01" }
+    - { do: list all, send: "eb 01 03" }
+- name: task board
+  steps:
+    - { do: bounties, send: "5f 00" }
+    - { do: weekly tasks, send: "5f 01" }
+    - { do: easy, send: "5f 02 00" }
+    - { do: reroll, send: "5f 03" }
+- name: daily reward
+  steps:
+    - { do: open, send: "d8" }
+    - { do: history, send: "d9" }
+    - { do: choose, send: "da 00 01 u16:266 0a" }
+- name: wheel of destiny
+  players: [{ level: 200, vocation: 4 }]
+  steps:
+    - { do: open, send: "61 id:1" }
+    - { do: open of nobody, send: "61 u32:1" }
+    - { do: reveal a gem, send: "e7 01 00" }
+- name: weapon proficiency
+  steps:
+    - { do: a sword, send: "b3 00 u16:3264" }
+    - { do: list, send: "b3 01" }
+    - { do: reset, send: "b3 02 u16:3264" }
+    - { do: apply, send: "b3 03 u16:3264 01 00 00" }
+- name: resources
+  steps:
+    - { do: bank, send: "ed 00" }
+    - { do: inventory, send: "ed 01" }
+    - { do: prey cards, send: "ed 0a" }
+    - { do: dust, send: "ed 46" }
+- name: map of the cyclopedia
+  steps:
+    - { do: open, send: "db 00" }
+    - { do: donate, send: "db 01 u16:1 u32:100" }
+- name: soul seals and spells
+  steps:
+    - { do: seals, send: "ba u16:21" }
+    - { do: aim of a spell, send: "c8 01 u16:1 01" }
+    - { do: client option, send: "2e 01 01" }
+    - { do: difficulty of a boss, send: "c2 u32:1 01" }

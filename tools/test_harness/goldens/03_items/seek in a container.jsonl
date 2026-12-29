@@ -1,0 +1,6 @@
+["step","login"]
+["step","open the backpack"]
+["player","Items Seek In A Container One"]
+{"fields":[["u8:110","sendContainer:5996"],["u8:0","sendContainer:5998"],["u16:2854","AddItem:546"],["u8:9","AddItem:577"],["u32:2147483648","AddItem:583"],["u32:2147483648","AddItem:584"],["\"backpack","sendContainer:6005"],["u8:20","sendContainer:6010"],["u8:0","sendContainer:6012"],["u8:0","sendContainer:6016"],["u8:1","sendContainer:6019"],["u8:0","sendContainer:6020"],["u16:6","sendContainer:6026"],["u16:0","sendContainer:6027"],["u8:6","sendContainer:6046"],["u16:3035","AddItem:546"],["u8:50","AddItem:553"],["u16:266","AddItem:546"],["u8:10","AddItem:553"],["u16:3003","AddItem:546"],["u16:3264","AddItem:546"],["u8:0","AddItem:638"],["u16:3031","AddItem:546"],["u8:100","AddItem:553"],["u16:2874","AddItem:546"],["u8:1","AddItem:557"],["u8:0","sendContainer:6085"],["u8:0","sendContainer:6086"],["u8:1","sendContainer:6091"],["u8:1","sendContainer:6097"]]}
+["step","seek"]
+["player","Items Seek In A Container One"]

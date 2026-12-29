@@ -29,7 +29,7 @@ pub fn send_packet(world: &GameWorld, player_id: CreatureId, write: impl FnOnce(
     world.send_to_player(
         player_id,
         WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
+            data: msg.to_raw(),
         },
     );
 }

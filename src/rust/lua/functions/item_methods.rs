@@ -985,6 +985,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_carried_item_is_found_again_after_another_came_before_it() {
+        with_script(|lua, world| {
+            let bag = world.players.get_mut(&PLAYER).unwrap().inventory[3].as_mut().unwrap();
+            bag.container.as_mut().unwrap().items[0].id = 0;
+            run(
+                lua,
+                r#"
+                local coins = player:getSlotItem(3):getItem(0)
+                player:addItem(2772, 1)
+                assert(coins:remove(1) and coins:getCount() == 29)
+                assert(player:getItemCount(3031) == 29)
+                "#,
+            );
+        });
+    }
+
+    #[test]
     fn stacks_split_move_and_run_out() {
         with_script(|lua, world| {
             run(
@@ -1113,5 +1130,24 @@ pub(crate) mod tests {
                 "#,
             );
         });
+    }
+
+    #[test]
+    fn a_player_is_found_by_the_id_of_the_database() {
+        with_script(|lua, _| {
+            crate::lua::runtime_bindings::register_runtime_bindings(lua).unwrap();
+            run(
+                lua,
+                r#"
+                assert(Player(7):getId() == player:getId() and Player(player:getId()):getGuid() == 7)
+                assert(Player(8) == nil)
+                "#,
+            );
+        });
+    }
+
+    #[test]
+    fn a_mount_that_does_not_exist_is_nil() {
+        with_script(|lua, _| run(lua, "assert(Mount(60000) == nil and Mount('No Such Mount') == nil)"));
     }
 }

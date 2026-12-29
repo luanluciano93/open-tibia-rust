@@ -21,7 +21,8 @@ use std::collections::{HashMap, HashSet};
 pub struct SkillData {
     pub level: u16,
     pub tries: u64,
-    pub percent: u8,
+    /// Of the way to the next level, from 0 to 100 with two decimals.
+    pub percent: f64,
 }
 
 /// Kinds of action with their own delay in `config.lua`.
@@ -111,7 +112,7 @@ pub struct Player {
     pub cached_max_soul: u32,
     pub magic_level: u32,
     pub magic_level_tries: u64,
-    pub magic_level_percent: u8,
+    pub magic_level_percent: f64,
     pub stamina: u16, // in minutes
     pub balance: u64, // bank balance
 
@@ -213,7 +214,7 @@ pub struct Player {
 
     // AutoWalk
     pub walk_queue: std::collections::VecDeque<Direction>,
-    pub last_walk_tick: u64,
+    pub walk: crate::game::walk::Walk,
     pub last_stamina_tick: u64,
 
     // Skull / PvP
@@ -287,11 +288,10 @@ pub struct Player {
     pub active_familiar: u16,
 
     // VIP list: player GUIDs
-    pub vip_list: HashSet<u32>,
+    pub vip: crate::game::vip::VipList,
     pub exiva: crate::creatures::player::exiva::ExivaRestrictions,
 
     // Hazard system points (C++ Player::getHazardSystemPoints)
-    pub hazard_system_points: u16,
 
     // Supply usage tracking (item_id -> count) for party analyzer / cyclopedia
     pub supply_usage: HashMap<u16, u32>,
@@ -323,7 +323,6 @@ pub struct Player {
     pub bounty_tasks: crate::creatures::player::systems::task_board::BountyTasks,
 
     // Premium & Store currency
-    pub premium_days: u32,
     pub tibia_coins: u64,
     pub transferable_coins: u64,
 
@@ -346,9 +345,6 @@ pub struct Player {
     pub voucher_xp_boost: u16,
     pub grinding_xp_boost: u16,
     pub stamina_xp_boost: u16,
-
-    // VIP
-    pub vip_days: u32,
 
     // Group flags (bitfield — C++ PlayerFlags_t)
     pub group_flags: u64,
@@ -470,10 +466,24 @@ pub struct WeaponProficiencyEntry {
     pub reshape: Option<crate::creatures::player::systems::proficiency_shape::PendingReshape>,
 }
 
+const DAY: i64 = 86_400;
+
 fn unix_seconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |now| now.as_secs() as i64)
+}
+
+/// C++ `STORAGEVALUE_HAZARDCOUNT`.
+const STORAGE_HAZARD: i32 = 112_550;
+
+/// C++ `Player::getPercentLevel`.
+pub fn percent_of(count: u64, needed: u64) -> f64 {
+    if needed == 0 {
+        return 0.0;
+    }
+    let percent = (count as f64 * 100.0 / needed as f64 * 100.0).round() / 100.0;
+    if percent > 100.0 { 0.0 } else { percent }
 }
 
 impl Player {
@@ -510,7 +520,7 @@ impl Player {
             cached_max_soul: 100,
             magic_level: 0,
             magic_level_tries: 0,
-            magic_level_percent: 0,
+            magic_level_percent: 0.0,
             stamina: 2520,
             balance: 0,
             armor: 0,
@@ -566,7 +576,7 @@ impl Player {
             outfit: Outfit::default(),
             creature_type: CreatureType::Player,
             walk_queue: std::collections::VecDeque::new(),
-            last_walk_tick: 0,
+            walk: Default::default(),
             last_stamina_tick: 0,
             skull: 0,
             skull_time: 0,
@@ -599,9 +609,8 @@ impl Player {
             unlocked_mounts: HashSet::new(),
             unlocked_familiars: HashSet::new(),
             active_familiar: 0,
-            vip_list: HashSet::new(),
+            vip: Default::default(),
             exiva: Default::default(),
-            hazard_system_points: 0,
             supply_usage: HashMap::new(),
             item_prices: HashMap::new(),
             ghost_mode: false,
@@ -612,7 +621,6 @@ impl Player {
             quick_loot: Default::default(),
             weekly_tasks: Default::default(),
             bounty_tasks: Default::default(),
-            premium_days: 0,
             tibia_coins: 0,
             transferable_coins: 0,
             prey_cards: 0,
@@ -623,7 +631,6 @@ impl Player {
             voucher_xp_boost: 0,
             grinding_xp_boost: 0,
             stamina_xp_boost: 100,
-            vip_days: 0,
             group_flags: 0,
             features: 0,
             is_training: false,
@@ -877,7 +884,7 @@ impl Player {
             count -= next_req - self.skills[skill_idx].tries;
             self.skills[skill_idx].level += 1;
             self.skills[skill_idx].tries = 0;
-            self.skills[skill_idx].percent = 0;
+            self.skills[skill_idx].percent = 0.0;
             leveled_up = true;
 
             curr_req = next_req;
@@ -894,12 +901,23 @@ impl Player {
 
         if next_req > curr_req {
             self.skills[skill_idx].percent =
-                ((self.skills[skill_idx].tries as f64 / next_req as f64) * 100.0).round() as u8;
+                percent_of(self.skills[skill_idx].tries, next_req);
         } else {
-            self.skills[skill_idx].percent = 0;
+            self.skills[skill_idx].percent = 0.0;
         }
 
         leveled_up
+    }
+
+    /// The percentages of what was loaded.
+    pub fn count_percentages(&mut self) {
+        let vocation = crate::io::xml::get_vocation(self.vocation as u16);
+        let mana = vocation.map_or(0, |vocation| vocation.get_req_mana(self.magic_level + 1));
+        self.magic_level_percent = percent_of(self.magic_level_tries, mana);
+        for (index, skill) in (0u8..).zip(&mut self.skills) {
+            let tries = vocation.map_or(0, |vocation| vocation.get_req_skill_tries(index, skill.level + 1));
+            skill.percent = percent_of(skill.tries, tries);
+        }
     }
 
     /// Adiciona tries de magic level.
@@ -941,9 +959,9 @@ impl Player {
 
         if next_req > curr_req {
             self.magic_level_percent =
-                ((self.magic_level_tries as f64 / next_req as f64) * 100.0).round() as u8;
+                percent_of(self.magic_level_tries, next_req);
         } else {
-            self.magic_level_percent = 0;
+            self.magic_level_percent = 0.0;
         }
 
         leveled_up
@@ -1103,7 +1121,7 @@ impl Player {
     /// C++ `Player::isVip`.
     pub fn is_vip(&self) -> bool {
         crate::config::get_boolean("vipSystemEnabled")
-            && (self.vip_days > 0 || self.premium_ends > unix_seconds())
+            && self.premium_ends > unix_seconds()
     }
 
     /// Group flag `CanEditHouses`.
@@ -1112,10 +1130,25 @@ impl Player {
     }
 
     pub fn is_premium(&self) -> bool {
-        if crate::config::get_boolean("freePremium") {
+        if crate::config::get_boolean("freePremium") || self.has_flag(super::combat_state::FLAG_ALWAYS_PREMIUM) {
             return true;
         }
         self.premium_ends > unix_seconds()
+    }
+
+    /// The started day counts only when it is the last one.
+    /// C++ `Account::getPremiumRemainingDays`.
+    pub fn premium_days(&self) -> u32 {
+        let left = (self.premium_ends - unix_seconds()).max(0);
+        u32::try_from(left / DAY).unwrap_or(u32::MAX).max(u32::from(left > 0))
+    }
+
+    /// C++ `Account::addPremiumDays`: the hours of the started day stay.
+    pub fn change_premium_days(&mut self, change: i32) {
+        let now = unix_seconds();
+        let started = (self.premium_ends - now).max(0) % DAY;
+        let days = i64::from(self.premium_days()) + i64::from(change);
+        self.premium_ends = if days > 0 { now + days * DAY + started } else { 0 };
     }
 
     /// Attack damage factor of melee, distance and fist attacks.
@@ -1497,9 +1530,9 @@ impl Player {
             .unwrap_or(0);
         if next_req_mana > 0 {
             self.magic_level_percent =
-                ((self.magic_level_tries as f64 / next_req_mana as f64) * 100.0).round() as u8;
+                percent_of(self.magic_level_tries, next_req_mana);
         } else {
-            self.magic_level_percent = 0;
+            self.magic_level_percent = 0.0;
         }
 
         // ── Skill loss (skills 0-6) ──
@@ -1532,9 +1565,9 @@ impl Player {
                 .unwrap_or(0);
             if next_req > 0 {
                 self.skills[idx].percent =
-                    ((self.skills[idx].tries as f64 / next_req as f64) * 100.0).round() as u8;
+                    percent_of(self.skills[idx].tries, next_req);
             } else {
-                self.skills[idx].percent = 0;
+                self.skills[idx].percent = 0.0;
             }
         }
 
@@ -1884,61 +1917,25 @@ impl Player {
     }
 
     // ════════════════════════════════════════════════════════════════════════
-    // VIP System (C++ PlayerVIP)
-    // ════════════════════════════════════════════════════════════════════════
-
-    /// Max VIP entries based on premium status.
-    pub fn get_max_vip_entries(&self) -> usize {
-        if self.is_premium() {
-            100
-        } else {
-            20
-        }
-    }
-
-    /// Add a player GUID to VIP list.
-    pub fn add_vip(&mut self, guid: u32) -> bool {
-        if self.vip_list.len() >= self.get_max_vip_entries() {
-            return false;
-        }
-        self.vip_list.insert(guid)
-    }
-
-    /// Remove a player from VIP list.
-    pub fn remove_vip(&mut self, guid: u32) -> bool {
-        self.vip_list.remove(&guid)
-    }
-
-    /// Check if a player is on VIP list.
-    pub fn has_vip(&self, guid: u32) -> bool {
-        self.vip_list.contains(&guid)
-    }
-
-    /// Get all VIP entries.
-    pub fn get_vip_list(&self) -> &HashSet<u32> {
-        &self.vip_list
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
     // Hazard System (C++ Player hazard points)
     // ════════════════════════════════════════════════════════════════════════
 
     /// Get hazard system points.
-    pub fn get_hazard_system_points(&self) -> u16 {
-        self.hazard_system_points
+    pub fn hazard_system_points(&self) -> u16 {
+        self.get_storage(STORAGE_HAZARD).clamp(0, u16::MAX.into()) as u16
     }
 
     /// Set hazard system points.
     pub fn set_hazard_system_points(&mut self, points: u16) {
-        self.hazard_system_points = points;
+        self.set_storage(STORAGE_HAZARD, points.into());
     }
 
     /// Calculate hazard XP bonus multiplier.
     pub fn get_hazard_xp_bonus(&self) -> f64 {
-        if self.hazard_system_points == 0 {
+        if self.hazard_system_points() == 0 {
             return 0.0;
         }
-        1.75 * self.hazard_system_points as f64 * 0.01
+        1.75 * f64::from(self.hazard_system_points()) * 0.01
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -2296,18 +2293,6 @@ mod tests {
         assert_eq!(p.active_familiar, 0);
         p.remove_familiar(123);
         assert!(!p.has_familiar(123));
-    }
-
-    #[test]
-    fn test_vip_basic() {
-        let mut p = new_player();
-        // Free user limit = 20
-        assert_eq!(p.get_max_vip_entries(), 20);
-        assert!(p.add_vip(100));
-        assert!(p.has_vip(100));
-        assert!(!p.add_vip(100)); // duplicate (HashSet returns false)
-        assert!(p.remove_vip(100));
-        assert!(!p.has_vip(100));
     }
 
     #[test]

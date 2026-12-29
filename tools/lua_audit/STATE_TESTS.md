@@ -175,11 +175,7 @@ Para adicionar um novo caso:
 
 ## Integracao com CI
 
-Futura tarefa: adicionar ao `tools/lua_audit/run_binding_tests.sh` passos
-para executar as 4 talkactions e coletar os `.txt` de resultados, similar
-ao que ja e feito com `/test_lua_bindings auto`.
-
-Para agora, rodar manualmente e revisar `lua_*_results.txt`.
+Ainda nao ha. Rodar manualmente e revisar `lua_*_results.txt`.
 
 ## Historico
 

@@ -322,7 +322,7 @@ impl GameWorld {
                     item_id: if shown { drop.item_id } else { 0 },
                     difficulty,
                     special_event: false,
-                    name: shown.then(|| crate::game::item_system::item_name(drop.item_id)),
+                    name: shown.then(|| drop.name.clone()),
                     has_stack: drop.count_max > 0,
                 }
             })
@@ -425,7 +425,7 @@ impl GameWorld {
         }
     }
 
-    fn send_charm_balances(&self, player_id: CreatureId) {
+    pub(crate) fn send_charm_balances(&self, player_id: CreatureId) {
         if let Some(player) = self.players.get(&player_id) {
             let mut msg = OutputMessage::new();
             write_charm_balances(&mut msg, player);

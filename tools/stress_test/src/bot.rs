@@ -2,9 +2,8 @@
 //!
 //! INIT → LOGIN → (loop: IDLE → ACTION) → LOGOUT → DONE
 //!
-//! Every bot picks a weighted-random action each tick, serializes it via
-//! test_harness's `Action::to_payload()`, sends it through its `Connection`,
-//! then drains any response packets (with a short quiet window) to measure
+//! Every bot picks a weighted-random action each tick, writes its packet,
+//! sends it through its `Connection`, then drains any response packets (with a short quiet window) to measure
 //! latency. All events flow back to the aggregator through the metrics mpsc.
 
 use std::time::{Duration, Instant};
@@ -15,9 +14,8 @@ use rand::{Rng, SeedableRng};
 use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 
-use test_harness::action::{Action, Direction};
-use test_harness::connection::{Connection, ServerConfig};
-
+use crate::connection::{Connection, ServerConfig};
+use crate::network::message::OutputMessage;
 use crate::metrics::{BotEvent, ErrorKind, FinishReason};
 
 #[derive(Debug, Clone)]
@@ -97,71 +95,40 @@ fn pick_kind(rng: &mut SmallRng) -> ActionKind {
     ActionKind::Walk
 }
 
-/// Random direction including diagonals — valid for Walk (0x65-0x68+).
-fn random_direction(rng: &mut SmallRng) -> Direction {
-    match rng.gen_range(0..8) {
-        0 => Direction::North,
-        1 => Direction::East,
-        2 => Direction::South,
-        3 => Direction::West,
-        4 => Direction::NorthEast,
-        5 => Direction::SouthEast,
-        6 => Direction::SouthWest,
-        _ => Direction::NorthWest,
-    }
-}
-
-/// Random cardinal direction only — required for Turn (0x6F) which rejects
-/// diagonals at the protocol level.
-fn random_cardinal(rng: &mut SmallRng) -> Direction {
-    match rng.gen_range(0..4) {
-        0 => Direction::North,
-        1 => Direction::East,
-        2 => Direction::South,
-        _ => Direction::West,
-    }
-}
-
-/// Build a concrete Action from a kind + RNG.
-fn build_action(kind: ActionKind, rng: &mut SmallRng) -> Option<Action> {
+/// The packet of an action, or `None` to do nothing.
+fn build_payload(kind: ActionKind, rng: &mut SmallRng) -> Option<Vec<u8>> {
+    // North, east, south, west and the four diagonals; a turn only takes the first four.
+    const STEPS: [u8; 8] = [0x65, 0x66, 0x67, 0x68, 0x6A, 0x6B, 0x6C, 0x6D];
+    const TURNS: [u8; 4] = [0x6F, 0x70, 0x71, 0x72];
+    let mut msg = OutputMessage::new();
     match kind {
-        ActionKind::Walk => Some(Action::Walk { dir: random_direction(rng) }),
-        ActionKind::Turn => Some(Action::Turn { dir: random_cardinal(rng) }),
+        ActionKind::Walk => msg.add_u8(STEPS[rng.gen_range(0..STEPS.len())]),
+        ActionKind::Turn => msg.add_u8(TURNS[rng.gen_range(0..TURNS.len())]),
         ActionKind::Say => {
             // Short, benign messages. Never trigger chat commands (`/`).
             let msgs = [
                 "hello", "hi there", "nice day", "test", "ok",
                 "just walking", "lorem ipsum", "...", "yo", "greetings",
             ];
-            let text = msgs[rng.gen_range(0..msgs.len())].to_string();
-            Some(Action::Say {
-                channel: None,
-                target: None,
-                text,
-            })
+            msg.add_u8(0x96);
+            msg.add_u8(0x01);
+            msg.add_string(msgs[rng.gen_range(0..msgs.len())]);
         }
         ActionKind::LookAround => {
-            // LookAt a non-existent tile — server responds with a message or
-            // silently no-ops, either way it's harmless bandwidth.
-            Some(Action::LookAt {
-                pos: [0, 0, 7],
-                sprite_id: 0,
-                stack_pos: 0,
-            })
+            // A tile that does not exist: position, item and place in the stack.
+            msg.add_u8(0x8C);
+            msg.add_bytes(&[0, 0, 0, 0, 7, 0, 0, 0]);
         }
-        ActionKind::RequestChannels => Some(Action::RequestChannels),
-        ActionKind::StopAutoWalk => Some(Action::StopAutoWalk),
+        ActionKind::RequestChannels => msg.add_u8(0x97),
+        ActionKind::StopAutoWalk => msg.add_u8(0x69),
         ActionKind::FightModeToggle => {
-            let fight = rng.gen_range(1..=3);
-            let chase = rng.gen_range(0..=1);
-            Some(Action::FightMode {
-                fight_mode: fight,
-                chase_mode: chase,
-                secure_mode: 1,
-            })
+            msg.add_u8(0xA0);
+            msg.add_u8(rng.gen_range(0..=1));
+            msg.add_u8(1);
         }
-        ActionKind::Idle => None, // no action, just wait
+        ActionKind::Idle => return None, // no action, just wait
     }
+    Some(msg.into_bytes())
 }
 
 /// Main bot entrypoint — runs until `duration` elapses or `cancel` fires.
@@ -246,22 +213,8 @@ pub async fn run_bot(
 
         // Pick + build action
         let kind = pick_kind(&mut rng);
-        let action = match build_action(kind, &mut rng) {
-            Some(a) => a,
-            None => continue, // idle
-        };
-
-        let payload = match action.to_payload() {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => continue,
-            Err(e) => {
-                let _ = tx.send(BotEvent::Error {
-                    bot_id,
-                    kind: ErrorKind::ActionSend,
-                    detail: format!("to_payload: {:#}", e),
-                });
-                continue;
-            }
+        let Some(payload) = build_payload(kind, &mut rng) else {
+            continue;
         };
 
         let sent_at = Instant::now();

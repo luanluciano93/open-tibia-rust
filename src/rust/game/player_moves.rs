@@ -4,6 +4,7 @@
 //! and `canWalkthrough`.
 
 use mlua::prelude::*;
+use rand::seq::SliceRandom;
 
 use crate::config::{get_boolean, get_integer, get_unsigned};
 use crate::creatures::player::Player;
@@ -11,11 +12,12 @@ use crate::creatures::player::combat_state::{now_ms, FLAG_IGNORE_PROTECTION_ZONE
 use crate::game::condition_system::{self, Condition, ConditionType};
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
 use crate::game::house_system::HouseAccessLevel;
+use crate::game::monster_creation::NEXT_TO;
 use crate::game::outfit;
 use crate::lua::creature_events::creature_value;
 use crate::lua::{event_dispatch, events_xml};
 use crate::server::protocol::protocolgame::view_context::WorldType;
-use crate::utils::definitions::{CreatureId, Position};
+use crate::utils::definitions::{CreatureId, Direction, Position};
 use crate::world::tile::{ReturnValue, Tile, ZoneType};
 
 const MESSAGE_FAILURE: u8 = 21;
@@ -51,6 +53,13 @@ pub fn process(world: &mut GameWorld) {
     drop_protected_targets(world);
 }
 
+/// C++ calls `onChangeZone` for who has just been placed.
+pub(crate) fn enter_first_zone(world: &mut GameWorld, id: CreatureId) {
+    if let Some(position) = world.creatures.get(&id).map(|creature| creature.position) {
+        moved_to(world, id, None, position);
+    }
+}
+
 fn moved_to(world: &mut GameWorld, id: CreatureId, before: Option<Standing>, position: Position) {
     let zone = zone_at(world, position);
     let Some(player) = world.players.get_mut(&id) else { return };
@@ -63,6 +72,7 @@ fn moved_to(world: &mut GameWorld, id: CreatureId, before: Option<Standing>, pos
             pacify(world, id);
         }
         crate::game::beds::abort_training(world, id);
+        crate::game::ground_containers::close_far_windows(world, id, position);
     }
     if let Some(party) = world.players.get(&id).and_then(|player| player.party_id) {
         world.update_party_shared_experience_state(party);
@@ -91,6 +101,8 @@ fn change_zone(world: &mut GameWorld, id: CreatureId, zone: ZoneType) {
         pacify(world, id);
         outfit::mount_again(world, id);
     }
+    crate::game::imbuing::update_tracker(world, id);
+    world.send_gift_of_life_cooldown(id);
     show_walkthrough(world, id);
     condition_system::send_icons(world, id);
     let Some(lua) = world.lua.as_ref() else { return };
@@ -101,6 +113,24 @@ fn change_zone(world: &mut GameWorld, id: CreatureId, zone: ZoneType) {
         }
     }
     event_dispatch::dispatch_event_callback(lua, "playerOnChangeZone", &args);
+}
+
+/// The client looks another way (C++ `Game::playerTurn`).
+pub(crate) fn turn(world: &mut GameWorld, id: CreatureId, direction: Direction) {
+    if let Some(lua) = world.lua.as_ref() {
+        let args = [creature_value(lua, Some(id)), LuaValue::Integer(direction as i64)];
+        if let Some(event) = events_xml::event(lua, "Player:onTurn") {
+            match event.call::<bool>(LuaMultiValue::from_iter(args.clone())) {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(e) => return tracing::error!("Player:onTurn: {e:?}"),
+            }
+        }
+        if !event_dispatch::event_callback_allows(lua, "playerOnTurn", &args) {
+            return;
+        }
+    }
+    world.turn_creature_for_spectators(id, direction);
 }
 
 fn lose_target(world: &mut GameWorld, id: CreatureId) {
@@ -169,6 +199,32 @@ pub fn may_walk_over(world: &GameWorld, viewer: CreatureId, other: CreatureId) -
         }
         None => tile.house_id.is_some(),
     }
+}
+
+/// Where a player enters the world: the place itself, one next to it when it is
+/// taken, or the temple whatever is there. C++ `Map::placeCreature`.
+pub fn login_place(world: &GameWorld, player: &Player, center: Position) -> Position {
+    let hidden = |id: &CreatureId| world.players.get(id).is_some_and(|other| other.ghost_mode);
+    let map = world.map.read();
+    let is_free = |position: Position| {
+        map.get_tile(&position).is_some_and(|tile| {
+            let empty = player.is_access() || tile.creatures.iter().all(hidden);
+            empty && tile.ground.is_some() && !tile.flags.immovable_block_solid && !tile.flags.no_logout
+        })
+    };
+    if is_free(center) {
+        return center;
+    }
+    let safe = |position: Position| map.get_tile(&position).is_some_and(|tile| tile.flags.protection_zone);
+    let mut around = NEXT_TO.to_vec();
+    around.shuffle(&mut rand::thread_rng());
+    let near = around.into_iter().filter_map(|(x, y)| {
+        let x = u16::try_from(i32::from(center.x) + x).ok()?;
+        Some(Position::new(x, u16::try_from(i32::from(center.y) + y).ok()?, center.z))
+    });
+    let teleports = |position: Position| map.get_tile(&position).is_some_and(Tile::has_teleport);
+    let mut near = near.filter(|&place| is_free(place) && !teleports(place) && (safe(place) || !safe(center)));
+    near.next().unwrap_or_else(|| world.temple_position(player.town_id))
 }
 
 /// The entry of the house at the position, when the player may not be in it.

@@ -6,6 +6,7 @@
 
 use mlua::prelude::*;
 
+use crate::creatures::player::player::percent_of;
 use crate::creatures::player::combat_state::UnjustifiedKill;
 use crate::creatures::player::player::ActionDelay;
 use crate::creatures::player::Player;
@@ -272,9 +273,7 @@ fn add_skill_methods<M: LuaUserDataMethods<LuaPlayerRef>>(methods: &mut M) {
                 let state = player.skills.get_mut(skill)?;
                 state.level = level;
                 state.tries = tries;
-                state.percent = (u128::from(tries) * 100)
-                    .checked_div(u128::from(needed))
-                    .map_or(0, |percent| percent.min(100) as u8);
+                state.percent = percent_of(tries, needed);
                 send_stats_update(world, this.0);
                 world.send_skills_update(this.0);
                 Some(true)
@@ -407,17 +406,7 @@ fn can_cast(player: &Player, spell: &SpellData) -> bool {
 
 // ── Blessings and the store summary ──────────────────────────────────────────
 
-fn summary_scope(player: &Player, key: &str) -> kv_store::KvScope {
-    kv_store::scoped("player").scoped(&player.id.to_string()).scoped("summary").scoped(key)
-}
-
-fn summary_amount(scope: &kv_store::KvScope) -> u32 {
-    match scope.get("amount") {
-        Some(KvValue::Int(amount)) => amount.max(0) as u32,
-        Some(KvValue::Double(amount)) => amount as u32,
-        _ => 0,
-    }
-}
+use crate::game::cyclopedia::{summary_amount, summary_scope};
 
 /// C++ `PlayerCyclopedia::updateStoreSummary`: what was bought in the store.
 fn add_to_summary(player: &Player, kind: u8, amount: u16, id: &str) {
@@ -596,27 +585,7 @@ fn add_house_and_guild_methods<M: LuaUserDataMethods<LuaPlayerRef>>(methods: &mu
 /// Take a creature off the screen and show it again: the client only reads
 /// the emblem when a creature appears.
 fn show_again(world: &GameWorld, viewer: CreatureId, id: CreatureId) -> Option<bool> {
-    let creature = world.creatures.get(&id)?;
-    let position = creature.position;
-    let from = world.creatures.get(&viewer)?.position;
-    let near = from.z == position.z
-        && from.x.abs_diff(position.x) <= 9
-        && from.y.abs_diff(position.y) <= 7;
-    if near {
-        let stack_pos = world.compute_creature_stack_pos(&position);
-        world.send_to_player(
-            viewer,
-            WorldToPlayerMessage::CreatureDisappear { creature_id: id, position, stack_pos },
-        );
-        world.send_to_player(
-            viewer,
-            WorldToPlayerMessage::CreatureAppear {
-                creature: creature.clone(),
-                stack_pos,
-                viewer_augment_icons: world.compute_creature_appear_augment(viewer, id),
-            },
-        );
-    }
+    (world.creatures.contains_key(&id) && world.creatures.contains_key(&viewer)).then(|| world.show_again(viewer, id))?;
     Some(true)
 }
 
@@ -732,23 +701,14 @@ fn add_container_methods<M: LuaUserDataMethods<LuaPlayerRef>>(methods: &mut M) {
             };
             if let Some(cid) = window_of(this.0, container) {
                 with_world_mut(|world| {
-                    crate::game::item_system::handle_refresh_container(world, this.0, cid);
+                    world.refresh_container(this.0, cid);
                 });
             }
             Ok(Some(true))
         });
     }
     methods.add_method("sendInventory", |_, this, ()| {
-        Ok(with_world(|world| {
-            let player = world.players.get(&this.0)?;
-            // The eleven slots come first, by their numbers.
-            let slots: Vec<(u16, u8)> = (1..=11).map(|slot| (slot, 0)).collect();
-            let carried = player.carried_by_tier().into_iter();
-            let carried: Vec<_> = carried.map(|((id, tier), count)| (id, tier, count)).collect();
-            send_packet(world, this.0, |msg| send::send_inventory_ids(msg, &slots, &carried));
-            Some(true)
-        })
-        .flatten())
+        Ok(with_world(|world| crate::game::login_state::send_carried_ids(world, this.0)))
     });
     methods.add_method("isNearDepotBox", |_, this, ()| {
         Ok(with_world(|world| world.is_near_depot_box(this.0)))
@@ -891,9 +851,8 @@ fn add_window_methods<M: LuaUserDataMethods<LuaPlayerRef>>(methods: &mut M) {
         |_, this, (from, kind, text, channel): (LuaValue, u8, String, u16)| {
             Ok(with_world(|world| {
                 let (name, level) = speaker(world, &from);
-                send_packet(world, this.0, |msg| {
-                    send::send_channel_message(msg, 0, &name, level, kind, channel, &text);
-                });
+                let speaker = (!name.is_empty()).then_some((name.as_str(), level));
+                send_packet(world, this.0, |msg| send::send_to_channel(msg, speaker, kind, channel, &text));
                 true
             }))
         },
@@ -906,7 +865,7 @@ fn add_window_methods<M: LuaUserDataMethods<LuaPlayerRef>>(methods: &mut M) {
                 let (name, level) = speaker(world, &from);
                 let kind = kind.unwrap_or(TALKTYPE_PRIVATE_FROM);
                 send_packet(world, this.0, |msg| {
-                    send::send_private_message(msg, 0, &name, level, kind, &text);
+                    send::send_private_message(msg, &name, level, kind, &text);
                 });
                 true
             }))
@@ -1079,16 +1038,14 @@ fn add_account_methods<M: LuaUserDataMethods<LuaPlayerRef>>(methods: &mut M) {
         let key = crate::io::xml::storage_key(&name);
         Ok(read(this.0, |player| key.map_or(-1, |key| player.get_storage(key))))
     });
-    methods.add_method("setStorageValueByName", |_, this, (name, value): (String, i32)| {
+    methods.add_method("setStorageValueByName", |lua, this, (name, value): (String, i32)| {
         deprecated_storage("setStorageValueByName");
         let Some(key) = crate::io::xml::storage_key(&name) else {
             tracing::error!("Storage name '{name}' is not in storages.xml");
             return Ok(Some(true));
         };
-        Ok(change(this.0, |player| {
-            player.set_storage(key, value);
-            true
-        }))
+        crate::lua::player_requests::set_storage(lua, this.0, key, value);
+        Ok(Some(true))
     });
 
     // What has no system behind it here says so instead of pretending.
@@ -1216,7 +1173,7 @@ mod tests {
 
     fn raw(sent: &[WorldToPlayerMessage]) -> Vec<&[u8]> {
         let raw = sent.iter().filter_map(|message| match message {
-            WorldToPlayerMessage::RawMessage { data } => Some(data.as_slice()),
+            WorldToPlayerMessage::RawMessage { data } => Some(&data[..]),
             _ => None,
         });
         raw.collect()

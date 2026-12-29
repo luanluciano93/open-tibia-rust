@@ -6,6 +6,7 @@
 use crate::creatures::creature::Creature;
 use crate::creatures::player::player::Player;
 use crate::enums::creature::CreatureType;
+use crate::game::chat;
 use crate::items::container::Container;
 use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
@@ -872,31 +873,19 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // ── sendChannelMessage (send message to a channel) ─────────
+    // sendChannelMessage(channelId, type, message)
     globals.set(
         "sendChannelMessage",
-        lua.create_function(
-            |_, (channel_id, speak_type, text): (u16, u8, String)| {
-                use crate::lua::world_bridge::with_world;
-                with_world(|w| {
-                    // Broadcast to all players subscribed to this channel
-                    for (&pid, _) in &w.players {
-                        w.send_to_player(
-                            pid,
-                            crate::game::game::WorldToPlayerMessage::ChannelMessage {
-                                statement_id: 0,
-                                name: String::new(),
-                                level: 0,
-                                speak_type,
-                                channel_id,
-                                text: text.clone(),
-                            },
-                        );
-                    }
-                });
-                Ok(())
-            },
-        )?,
+        lua.create_function(|_, (channel, kind, text): (u16, u8, String)| {
+            Ok(with_world(|world| chat::announce(world, chat::Place::Normal(channel), kind, &text)).unwrap_or(false))
+        })?,
+    )?;
+    // sendGuildChannelMessage(guildId, type, message)
+    globals.set(
+        "sendGuildChannelMessage",
+        lua.create_function(|_, (guild, kind, text): (u32, u8, String)| {
+            Ok(with_world(|world| chat::announce(world, chat::Place::Guild(guild), kind, &text)).unwrap_or(false))
+        })?,
     )?;
 
     Ok(())

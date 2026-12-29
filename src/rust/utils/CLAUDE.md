@@ -9,7 +9,7 @@ Tipos basicos e constantes globais. 1.431 linhas em 3 arquivos.
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
 | `mod.rs` | 7 | Re-exports |
-| `definitions.rs` | 1.043 | `Position`, `Direction`, helpers de geometria, conversoes de andar/direcao |
+| `definitions.rs` | 1.053 | `Position`, `Direction`, helpers de geometria, conversoes de andar/direcao |
 | `constants.rs` | 392 | Constantes globais (limits, magic numbers, sentinel values) |
 
 ## Equivalencia C++

@@ -1,0 +1,6 @@
+["step","login"]
+["step","open"]
+["player","Items Imbuement Tracker One"]
+{"fields":[["u8:93","sendInventoryImbuements:10563"],["u8:2","sendInventoryImbuements:10565"],["u8:3","sendInventoryImbuements:10567"],["u16:2854","AddItem:546"],["u8:9","AddItem:577"],["u32:2147483648","AddItem:583"],["u32:2147483648","AddItem:584"],["u8:1","sendInventoryImbuements:10571"],["u8:0","sendInventoryImbuements:10579"],["u8:11","sendInventoryImbuements:10567"],["u16:23396","AddItem:546"],["u8:0","AddItem:577"],["u8:0","sendInventoryImbuements:10571"]]}
+["step","close"]
+["player","Items Imbuement Tracker One"]

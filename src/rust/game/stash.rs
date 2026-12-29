@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use crate::creatures::player::Player;
-use crate::game::game::{GameWorld, WorldToPlayerMessage};
+use crate::game::game::GameWorld;
 use crate::game::quick_loot::Collected;
 use crate::game::stance_system::send_packet;
 use crate::game::store_items::is_store_item;
@@ -158,12 +158,10 @@ impl GameWorld {
             })
             .unwrap_or_default();
         for cid in windows {
-            crate::game::item_system::handle_refresh_container(self, player_id, cid);
+            self.refresh_container(player_id, cid);
         }
         for slot in 1..=10u8 {
-            let Some(player) = self.players.get(&player_id) else { return };
-            let item = player.inventory[usize::from(slot)].clone();
-            self.send_to_player(player_id, WorldToPlayerMessage::InventoryUpdate { slot, item });
+            self.refresh_slot(player_id, slot);
         }
     }
 
@@ -329,7 +327,7 @@ impl GameWorld {
         let available = player.get_stash_item_count(item_id);
         if available == 0 {
             self.send_text_message(player_id, MESSAGE_FAILURE, "Sorry, not possible.");
-            return;
+            return self.send_open_stash(player_id);
         }
         let limit = crate::config::get_unsigned("stashManageAmount").min(u64::from(u32::MAX)) as u32;
         if count > limit {

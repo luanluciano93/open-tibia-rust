@@ -2,17 +2,17 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Sistema de items do servidor. **8.019 LOC, 11 arquivos**.
+Sistema de items do servidor. **8.027 LOC, 11 arquivos**.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
-| `item.rs` | 1.930 | `Item`: quantidade, atributos, dono, tier, encantamentos, decay |
-| `item_type.rs` | 1.415 | `ItemType`: propriedades fixas; registros de escadas, portas e unique ids |
+| `item.rs` | 1.931 | `Item`: quantidade, atributos, dono, tier, encantamentos, decay |
+| `item_type.rs` | 1.419 | `ItemType`: propriedades fixas; registros de escadas, portas e unique ids |
 | `item_script.rs` | 410 | Blocos `script` e `augments` do `items.xml`, e o que os scripts registram |
 | `item_stream.rs` | 460 | Itens em bytes: atributos das tabelas e `tile_store`, no formato do C++ |
-| `container.rs` | 1.452 | `Container`, com `add_item` atomico |
+| `container.rs` | 1.455 | `Container`, com `add_item` atomico |
 | `abilities.rs` | 1.065 | `Abilities`: absorcao, atributos, skills, elementos |
 | `description.rs` | 995 | Texto de olhar e da janela de inspecao |
 | `classification.rs`, `store_category.rs`, `surprise_bags.rs` | 267 | Precos dos tiers; categorias da store inbox; `bags.xml` |

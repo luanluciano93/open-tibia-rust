@@ -145,7 +145,7 @@ impl ExivaRestrictions {
         self.all
             || (self.own_guild && same(seeker.guild_id, target.guild_id))
             || (self.own_party && same(seeker.party_id, target.party_id))
-            || (self.vip_list && target.vip_list.contains(&seeker.id))
+            || (self.vip_list && target.vip.contains(seeker.id))
             || (self.guild_whitelist
                 && seeker.guild_id.is_some_and(|guild| self.guilds.contains(&guild)))
             || (self.player_whitelist && self.players.contains(&seeker.id))
@@ -232,11 +232,8 @@ fn change(
 
 /// C++ `ProtocolGame::parseExivaRestrictions`. C++ ignores the panel exactly in
 /// the optional worlds with the restrictions on everywhere, where the button
-/// is shown; here it works wherever the button is.
+/// is shown; here it always works.
 pub fn update(world: &mut GameWorld, id: CreatureId, request: &ExivaRequest) {
-    if !enabled() {
-        return;
-    }
     let Some(player) = world.players.get(&id) else { return };
     let limit = usize::try_from(crate::config::get_integer("maxExivaWhitelist")).unwrap_or(0);
     let mut exiva = ExivaRestrictions {
@@ -290,7 +287,7 @@ mod tests {
         target.guild_id = Some(8);
         seeker.party_id = Some(3);
         target.party_id = Some(3);
-        target.vip_list.insert(1);
+        target.vip.entries.insert(1, Default::default());
         assert_eq!(open(&seeker, &target), [true, false, true, true, true, true]);
         target.guild_id = Some(9);
         assert!(only(1).allows(&seeker, &target));
@@ -304,7 +301,7 @@ mod tests {
         world.players.insert(2, Player::new(2, 2));
         world.logged_characters.insert("knight".into(), 2);
         assert!(!is_open_to(&world, 1, "Knight"), "a stranger");
-        world.players.get_mut(&2).unwrap().vip_list.insert(1);
+        world.players.get_mut(&2).unwrap().vip.entries.insert(1, Default::default());
         assert!(is_open_to(&world, 1, "Knight"));
         assert!(!is_open_to(&world, 1, "Nobody"));
     }

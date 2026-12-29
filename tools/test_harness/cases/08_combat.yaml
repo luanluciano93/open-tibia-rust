@@ -1,0 +1,67 @@
+# In an empty desert: the target is at 33066,32406,7 and the prey, which dies at once, at 33066,32411,7.
+- name: drop on the ground
+  players: [{ pos: [33060, 32410, 7] }, { pos: [33062, 32410, 7] }]
+  steps:
+    - { do: drop the backpack, send: "78 slot:3 u16:2854 00 pos:33061,32410,7 01" }
+    - { do: open it, by: 2, send: "82 pos:33061,32410,7 u16:2854 01 00" }
+    - { do: take the coins, by: 2, send: "78 box:0,0 u16:3035 00 slot:10 32", wait: 300 }
+    - { do: push the character, wait: 300, send: "78 pos:33062,32410,7 u16:99 01 pos:33063,32410,7 01" }
+    - { do: browse, wait: 1200, send: "cb pos:33061,32410,7" }
+- name: fight modes
+  steps:
+    - { do: attack mode, send: "a0 01 01 01" }
+    - { do: defence mode, send: "a0 03 00 00" }
+- name: attack out of reach
+  players: [{ pos: [33060, 32404, 7] }]
+  steps:
+    - { do: attack, send: "a1 id:Harness_Target u32:0" }
+    - { do: stop, send: "a1 u32:0 u32:0" }
+    - { do: attack something that is not there, send: "a1 u32:1073741824 u32:0" }
+    - { do: follow, send: "a2 id:Harness_Target u32:0" }
+    - { do: cancel, send: "be" }
+- name: melee
+  players: [{ pos: [33065, 32406, 7], items: [[6, 108, 3264, 1]] }]
+  steps:
+    - { do: look at the target, send: "8d id:Harness_Target" }
+    - { do: attack, send: "a1 id:Harness_Target u32:0" }
+    - { do: stop, wait: 2100, send: "a1 u32:0 u32:0" }
+    - { do: settle, wait: 1200 }
+- name: attack spells
+  players: [{ pos: [33065, 32406, 7], vocation: 5, set: { maglevel: 50 } }]
+  steps:
+    - { do: turn to the target, send: "70" }
+    - { do: strike, say: exori vis }
+    - { do: strike again, say: exori vis }
+    - { do: wave, wait: 2100, say: exevo vis hur }
+    - { do: settle, wait: 1200 }
+- name: healing spells
+  players: [{ pos: [33062, 32414, 7], set: { health: 200, maglevel: 5 } }]
+  steps:
+    - { do: heal, say: exura ico }
+    - { do: haste, wait: 1100, say: utani hur }
+    - { do: without mana, wait: 1100, say: exura gran ico }
+    - { do: settle, wait: 1200 }
+- name: rune
+  players: [{ pos: [33063, 32406, 7], vocation: 5, items: [[10, 108, 3155, 5]], set: { maglevel: 50 } }]
+  steps:
+    - { do: at the target, send: "84 slot:10 u16:3155 00 id:Harness_Target" }
+    - { do: again, send: "84 slot:10 u16:3155 00 id:Harness_Target" }
+    - { do: at the ground, wait: 2100, send: "83 slot:10 u16:3155 00 pos:33064,32406,7 u16:0 00" }
+- name: monk
+  players: [{ pos: [33065, 32406, 7], vocation: 9, level: 200, set: { maglevel: 30 } }]
+  steps:
+    - { do: turn to the target, send: "70" }
+    - { do: attack, send: "a1 id:Harness_Target u32:0" }
+    - { do: first hit, wait: 1000 }
+    - { do: swift jab, say: exori infir pug }
+    - { do: serenity, wait: 2100, say: utamo tio }
+    - { do: stop, send: "a1 u32:0 u32:0" }
+    - { do: settle, wait: 1200 }
+- name: attack a player
+  players: [{ pos: [33060, 32414, 7], items: [[6, 108, 3264, 1]] }, { pos: [33061, 32414, 7] }]
+  steps:
+    - { do: secure mode off, send: "a0 01 00 00" }
+    - { do: attack, send: "a1 id:2 u32:0" }
+    - { do: stop, wait: 2100, send: "a1 u32:0 u32:0" }
+    - { do: skull, by: 2, send: "8d id:1" }
+    - { do: settle, wait: 1200 }

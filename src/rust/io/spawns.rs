@@ -3,7 +3,7 @@
 //! Format: `*-monster.xml` and `*-npc.xml` in the world directory.
 //! Maps to C++ `src/io/iomapserialize.cpp` spawn loading.
 
-use crate::utils::definitions::Position;
+use crate::utils::definitions::{Direction, Position};
 use anyhow::{Context, Result};
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -18,6 +18,8 @@ pub struct SpawnEntry {
     pub spawntime: u32, // seconds
     /// How likely this one is, when others share its place.
     pub weight: u32,
+    /// Where it looks at first.
+    pub direction: Direction,
 }
 
 /// A spawn area (group of spawn points).
@@ -108,6 +110,7 @@ fn load_spawns(path: &Path, tag: &str) -> Result<Vec<SpawnArea>> {
                     let default_time = crate::config::get_unsigned("defaultRespawnTime") as u32;
                     let mut spawntime = default_time;
                     let mut weight = 1u32;
+                    let mut direction = Direction::North;
 
                     for attr in e.attributes().flatten() {
                         let key = std::str::from_utf8(attr.key.as_ref()).unwrap_or("");
@@ -118,6 +121,9 @@ fn load_spawns(path: &Path, tag: &str) -> Result<Vec<SpawnArea>> {
                             "y" => oy = val.parse().unwrap_or(0),
                             "spawntime" => {
                                 spawntime = val.parse().ok().filter(|&time| time > 0).unwrap_or(default_time);
+                            }
+                            "direction" => {
+                                direction = val.parse().ok().and_then(Direction::from_u8).unwrap_or(direction);
                             }
                             "weight" => weight = val.parse().unwrap_or(1),
                             _ => {}
@@ -136,6 +142,7 @@ fn load_spawns(path: &Path, tag: &str) -> Result<Vec<SpawnArea>> {
                             position: pos,
                             spawntime,
                             weight,
+                            direction,
                         });
                         total_entries += 1;
                     }
@@ -401,7 +408,7 @@ mod tests {
         let entry = SpawnEntry {
             name: "Rat".into(),
             position: Position::new(100, 200, 7),
-            spawntime: 60, weight: 1
+            spawntime: 60, weight: 1, direction: Direction::North
         };
         let cloned = entry.clone();
         assert_eq!(cloned.name, entry.name);
@@ -676,7 +683,7 @@ mod tests {
         let e = SpawnEntry {
             name: "Dragon".into(),
             position: Position::new(1000, 2000, 8),
-            spawntime: 900, weight: 1
+            spawntime: 900, weight: 1, direction: Direction::North
         };
         let s = format!("{:?}", e);
         assert!(s.contains("Dragon"));
@@ -691,7 +698,7 @@ mod tests {
             entries: vec![SpawnEntry {
                 name: "R".into(),
                 position: Position::new(50, 50, 7),
-                spawntime: 60, weight: 1
+                spawntime: 60, weight: 1, direction: Direction::North
             }],
         };
         let _ = format!("{:?}", a);

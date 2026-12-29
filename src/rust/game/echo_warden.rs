@@ -109,7 +109,7 @@ impl GameWorld {
         self.send_to_player(
             player_id,
             WorldToPlayerMessage::RawMessage {
-                data: msg.as_bytes().to_vec(),
+                data: msg.to_raw(),
             },
         );
         true

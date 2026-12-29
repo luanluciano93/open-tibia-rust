@@ -2071,7 +2071,7 @@ mod tests {
         let mounts = load_mounts(&write_temp_file("mounts_light", xml)).unwrap();
         let light = |i: usize| (mounts[i].light.level, mounts[i].light.color);
         assert_eq!(mounts.len(), 3);
-        assert_eq!([light(0), light(1), light(2)], [(0, 0), (7, 215), (255, 33)]);
+        assert_eq!([light(0), light(1), light(2)], [(0, 215), (7, 215), (255, 33)]);
     }
 
     #[test]

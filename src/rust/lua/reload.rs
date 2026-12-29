@@ -25,7 +25,7 @@ pub fn reload(lua: &Lua, kind: u8) -> Option<bool> {
 
 /// What `SIGHUP` reloads: everything that does not take a restart.
 pub fn reload_all(lua: &Lua) {
-    for name in ["config", "events", "modules", "raids"] {
+    for name in ["config", "chat", "events", "modules", "raids"] {
         run(lua, name);
     }
 }
@@ -36,6 +36,11 @@ fn run(lua: &Lua, name: &str) -> bool {
         "config" => crate::config::reload().map(|_| ()),
         "events" => {
             super::events_xml::load(lua, &Path::new(&folder("coreDirectory")).join("events")).map(|_| ())
+        }
+        "chat" => {
+            let path = Path::new(&folder("coreDirectory")).join("chatchannels");
+            with_world_mut(|world| crate::game::chat::load(world, &path).map(|_| ()))
+                .unwrap_or_else(|| Err(anyhow::anyhow!("there is no world")))
         }
         "modules" => {
             let path = Path::new(&folder("coreDirectory")).join("modules/modules.xml");

@@ -2,17 +2,17 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Dados estaticos do mundo, itens e spawns, e os itens das casas. **7.666 LOC, 7 arquivos**.
+Dados estaticos do mundo, itens e spawns, e os itens das casas. **7.696 LOC, 7 arquivos**.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
 | `xml.rs` | 3.180 | `items.xml`, vocacoes, casas, montarias, roupas e outros XML | `io/fileloader.cpp` + parsers |
-| `otbm.rs` | 2.039 | Mapa OTBM: tiles, itens, spawns, cidades, zonas, conteudo de containers | `io/iomap.cpp` + `map/mapcache.cpp` |
+| `otbm.rs` | 2.040 | Mapa OTBM: tiles, itens, spawns, cidades, zonas, conteudo de containers | `io/iomap.cpp` + `map/mapcache.cpp` |
 | `map_serialize.rs` | 323 | Itens das casas em `tile_store`, no formato do C++ | `io/iomapserialize.cpp` |
-| `spawns.rs` | 1.212 | Spawns de monstros e NPCs | `spawn_monster.cpp` + `spawn_npc.cpp` |
-| `appearances.rs` | 852 | `appearances.dat` (protobuf) | `items/items.cpp` |
+| `spawns.rs` | 1.219 | Spawns de monstros e NPCs | `spawn_monster.cpp` + `spawn_npc.cpp` |
+| `appearances.rs` | 874 | `appearances.dat` (protobuf) | `items/items.cpp` |
 | `text.rs` | 41 | Texto CP-1252, com limite de tamanho | — |
 
 ## OTBM attributes (`parse_item_attributes`)

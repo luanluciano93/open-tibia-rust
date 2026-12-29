@@ -3,7 +3,7 @@
 //! Only items on the ground are here: what is held or in a depot keeps its
 //! duration.
 
-use crate::game::game::{GameWorld, WorldToPlayerMessage};
+use crate::game::game::GameWorld;
 use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
 use crate::utils::definitions::Position;
@@ -57,6 +57,13 @@ impl DecaySystem {
         Self {
             buckets: array::from_fn(|_| Vec::new()),
             current_bucket: 0,
+        }
+    }
+
+    /// An item took the place `item_index` of a tile: those after it moved on.
+    pub fn make_room(&mut self, position: Position, item_index: usize) {
+        for entry in self.buckets.iter_mut().flatten().filter(|entry| entry.position == position) {
+            entry.item_index = entry.item_index.map(|index| index + usize::from(index >= item_index));
         }
     }
 
@@ -394,13 +401,7 @@ fn apply_decay_action(world: &mut GameWorld, action: DecayAction) {
             world.map.write().prune_ground(&position);
             crate::game::ground_containers::refresh_windows(world, position);
 
-            let snapshot = world.map.read().get_tile(&position).cloned();
-            world.broadcast_in_range(
-                &position,
-                9,
-                7,
-                WorldToPlayerMessage::TileUpdate { position, tile: snapshot },
-            );
+            world.show_tile(position);
         }
         DecayAction::Remove {
             position,
@@ -424,13 +425,7 @@ fn apply_decay_action(world: &mut GameWorld, action: DecayAction) {
             world.map.write().prune_ground(&position);
             crate::game::ground_containers::refresh_windows(world, position);
 
-            let snapshot = world.map.read().get_tile(&position).cloned();
-            world.broadcast_in_range(
-                &position,
-                9,
-                7,
-                WorldToPlayerMessage::TileUpdate { position, tile: snapshot },
-            );
+            world.show_tile(position);
         }
     }
 }

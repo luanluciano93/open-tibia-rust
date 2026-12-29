@@ -1,0 +1,4 @@
+["step","login"]
+["step","ping"]
+["player","Login Second Login Of The Same Character One"]
+{"fields":[["u8:30","sendPingBack:8092"]]}

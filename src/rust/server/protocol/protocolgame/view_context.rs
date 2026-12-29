@@ -6,8 +6,7 @@
 //! PvP worlds, `knownCreatureSet` para inline full-update, etc.
 //!
 //! O Rust usa helpers livres (`send_creature_light(msg, ...)`) sem acesso ao
-//! player — isso causa divergencias subtis vs C++ (ver
-//! `tools/test_harness/audit_send_helpers_4a.md`).
+//! player, e sem isto os pacotes divergem do C++.
 //!
 //! `PlayerViewContext` reune os valores **do viewer** que varios helpers
 //! precisam, evitando passar 4-5 args extras em cada chamada. Os campos sao
@@ -144,6 +143,13 @@ impl PlayerViewContext {
     #[inline]
     pub fn is_access_player(&self) -> bool {
         crate::creatures::player::groups::group(self.group_id).is_some_and(|group| group.access)
+    }
+
+    /// Whether the flags of the group light every creature up.
+    pub fn has_full_light(&self) -> bool {
+        use crate::creatures::player::combat_state::FLAG_HAS_FULL_LIGHT;
+        crate::creatures::player::groups::group(self.group_id)
+            .is_some_and(|group| group.flags & FLAG_HAS_FULL_LIGHT != 0)
     }
 
     /// Equivalente a C++ `Creature::isWearingSupportOutfit()` — outfits

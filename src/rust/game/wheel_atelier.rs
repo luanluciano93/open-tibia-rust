@@ -394,7 +394,7 @@ impl GameWorld {
         {
             self.send_to_player(
                 player_id,
-                WorldToPlayerMessage::MagicEffect { position, effect_id: EFFECT_SANCTUARY },
+                WorldToPlayerMessage::MagicEffect { position, effect_id: EFFECT_SANCTUARY, actor: 0 },
             );
         }
         const PERKS: [&str; 5] = [

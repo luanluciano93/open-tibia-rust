@@ -312,15 +312,10 @@ impl GameWorld {
 
     fn clear_house_tile(&mut self, eviction: &Eviction) {
         let position = eviction.position;
-        let snapshot = {
-            let mut map = self.map.write();
-            map.set_ground(&position, &eviction.kept);
-            let Some(tile) = map.get_tile(&position) else { return };
-            tile.clone()
-        };
+        self.map.write().set_ground(&position, &eviction.kept);
         self.decay_system.resync_position(position, &eviction.kept);
         crate::game::ground_containers::refresh_windows(self, position);
-        self.broadcast_in_range(&position, 9, 7, WorldToPlayerMessage::TileUpdate { position, tile: Some(snapshot) });
+        self.show_tile(position);
     }
 
     pub(crate) fn house_positions(&self, house_id: u32) -> Vec<Position> {
@@ -371,7 +366,7 @@ impl GameWorld {
         let entry = house.entry_pos;
         self.teleport_player(target, entry);
         for (position, effect_id) in [(from, EFFECT_POFF), (entry, EFFECT_TELEPORT)] {
-            self.broadcast_in_range(&position, 9, 7, WorldToPlayerMessage::MagicEffect { position, effect_id });
+            self.broadcast_in_range(&position, 9, 7, WorldToPlayerMessage::MagicEffect { position, effect_id, actor: 0 });
         }
         true
     }

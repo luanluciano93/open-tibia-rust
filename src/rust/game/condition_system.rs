@@ -746,6 +746,21 @@ pub fn add(world: &mut GameWorld, id: CreatureId, mut condition: Condition) -> b
     if !world.creatures.contains_key(&id) || is_suppressed(world, id, kind) {
         return false;
     }
+    // The cooldowns of a player are kept apart, by spell and by group.
+    if world.players.contains_key(&id) {
+        let ms = i32::try_from(condition.ticks_remaining).unwrap_or(i32::MAX).saturating_mul(MS_PER_TICK);
+        match kind {
+            ConditionType::SpellCooldown => {
+                crate::game::spell_cast::start_spell_cooldown(world, id, condition.sub_id as u16, ms);
+                return true;
+            }
+            ConditionType::SpellGroupCooldown => {
+                crate::game::spell_cast::start_group_cooldown(world, id, condition.sub_id as u8, ms);
+                return true;
+            }
+            _ => {}
+        }
+    }
     let deflected = world
         .players
         .get(&id)
@@ -763,7 +778,7 @@ pub fn add(world: &mut GameWorld, id: CreatureId, mut condition: Condition) -> b
         };
         if let Some(creature) = world.creatures.get_mut(&id) {
             let previous = creature.conditions.remove(index);
-            finish(world, id, &previous);
+            undo(world, id, &previous);
         }
         if !condition.prepare() {
             refresh(world, id);
@@ -873,8 +888,24 @@ fn start(world: &mut GameWorld, id: CreatureId, mut condition: Condition) -> boo
     true
 }
 
-/// Undo what a condition did; it has already left the creature.
+/// The end of a condition; it has already left the creature.
 fn finish(world: &mut GameWorld, id: CreatureId, condition: &Condition) {
+    undo(world, id, condition);
+    show_change(world, id, condition.condition_type, &condition.effect, false);
+    if matches!(condition.effect, Effect::Outfit(_)) {
+        outfit::mount_again(world, id);
+    }
+    let over = world
+        .creatures
+        .get(&id)
+        .is_some_and(|creature| !creature.has_active_condition(ConditionType::InFight));
+    if condition.condition_type == ConditionType::InFight && over {
+        combat_validation::leave_fight(world, id);
+    }
+}
+
+/// Take back what a condition did.
+fn undo(world: &mut GameWorld, id: CreatureId, condition: &Condition) {
     if condition.drain_body > 0 {
         if let Some(monster) = world.monsters.get_mut(&id) {
             monster.drain_body_debuff = 0;
@@ -897,7 +928,7 @@ fn finish(world: &mut GameWorld, id: CreatureId, condition: &Condition) {
                 creature.outfit = outfit;
             }
         }
-        Effect::Light { .. } => creature.light = LightInfo { level: 0, color: 0 },
+        Effect::Light { .. } => creature.light = LightInfo::default(),
         Effect::ManaShield(_) => (creature.mana_shield, creature.max_mana_shield) = (0, 0),
         Effect::Fear { .. } => {
             if let Some(player) = world.players.get_mut(&id) {
@@ -906,15 +937,6 @@ fn finish(world: &mut GameWorld, id: CreatureId, condition: &Condition) {
             }
         }
         _ => {}
-    }
-    show_change(world, id, condition.condition_type, &condition.effect, false);
-    if matches!(condition.effect, Effect::Outfit(_)) {
-        outfit::mount_again(world, id);
-    }
-    if condition.condition_type == ConditionType::InFight
-        && !world.creatures[&id].has_active_condition(ConditionType::InFight)
-    {
-        combat_validation::leave_fight(world, id);
     }
 }
 
@@ -969,6 +991,7 @@ fn refresh(world: &mut GameWorld, id: CreatureId) {
 
 pub fn send_icons(world: &GameWorld, id: CreatureId) {
     if world.player_senders.contains_key(&id) {
+        crate::game::daily_reward::send_resting(world, id);
         let (icons, bakragore) = client_icons(world, id);
         world.send_to_player(id, WorldToPlayerMessage::IconsUpdate { icons, bakragore });
     }
@@ -1128,7 +1151,7 @@ fn process_creature(world: &mut GameWorld, id: CreatureId) {
     refresh(world, id);
 }
 
-fn in_protection_zone(world: &GameWorld, position: Position) -> bool {
+pub(crate) fn in_protection_zone(world: &GameWorld, position: Position) -> bool {
     world.map.read().get_tile(&position).is_some_and(|tile| tile.is_protection_zone())
 }
 
@@ -1379,5 +1402,23 @@ mod tests {
         process_conditions(&mut world);
         process_conditions(&mut world);
         assert!(!world.creatures[&ID].is_invisible());
+    }
+
+    #[test]
+    fn a_script_starts_and_clears_the_wait_of_a_spell() {
+        let mut world = world();
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        world.player_senders.insert(ID, sender);
+        let mut wait = Condition::new(ConditionType::SpellCooldown, 40);
+        wait.sub_id = 284;
+        add(&mut world, ID, wait);
+        assert_eq!(world.players[&ID].spell_cooldowns.get(&284), Some(&40));
+        crate::game::spell_cast::clear_cooldowns(&mut world, ID);
+        assert!(world.players[&ID].spell_cooldowns.is_empty());
+        let shown = std::iter::from_fn(|| receiver.try_recv().ok()).filter_map(|message| match message {
+            WorldToPlayerMessage::SpellCooldown { spell_id, time } => Some((spell_id, time)),
+            _ => None,
+        });
+        assert_eq!(shown.collect::<Vec<_>>(), [(284, 2000), (284, 0)]);
     }
 }

@@ -42,7 +42,7 @@ fn seen_now(world: &GameWorld) -> HashMap<(CreatureId, CreatureId), Seen> {
     for party in world.parties.values() {
         for &viewer in &party.members {
             let Some(from) = world.creatures.get(&viewer) else { continue };
-            for &member in party.members.iter().filter(|&&member| member != viewer) {
+            for &member in &party.members {
                 let Some(creature) = world.creatures.get(&member) else { continue };
                 let shown = near(from, creature);
                 let summons = creature.summons.iter().filter_map(|id| world.creatures.get(id));
@@ -57,7 +57,12 @@ fn seen_now(world: &GameWorld) -> HashMap<(CreatureId, CreatureId), Seen> {
     all
 }
 
-/// Tell each player what changed in the list. Called every tick.
+fn leads(world: &GameWorld, id: CreatureId) -> bool {
+    world.parties.values().any(|party| party.leader == id)
+}
+
+/// Tell each player what changed in the list. Called every tick. Who left is only forgotten:
+/// the client takes it from the list by the party shield.
 pub fn update(world: &mut GameWorld) {
     if world.tick_count % INTERVAL != 0 || (world.parties.is_empty() && world.party_lists.0.is_empty()) {
         return;
@@ -66,23 +71,15 @@ pub fn update(world: &mut GameWorld) {
     let before = std::mem::take(&mut world.party_lists.0);
     for (&(viewer, id), seen) in &now {
         let old = before.get(&(viewer, id));
-        // Far companions only have their bars hidden.
-        let told = old.is_none_or(|old| old != seen) && (seen.shown || old.is_some_and(|old| old.shown));
+        // Far companions only have their bars hidden. A new party is not told to who made it.
+        let founder = old.is_none() && viewer == id && leads(world, id);
+        let told = !founder && old != Some(seen) && (seen.shown || old.is_some_and(|old| old.shown));
         let Some(creature) = world.creatures.get(&id).filter(|_| told) else { continue };
         world.send_to_player(viewer, WorldToPlayerMessage::PartyMember {
             creature: Box::new(creature.clone()),
             shown: seen.shown,
             health: seen.health,
             mana: seen.mana,
-        });
-    }
-    for ((viewer, id), _) in before.iter().filter(|(pair, seen)| seen.shown && !now.contains_key(pair)) {
-        let Some(creature) = world.creatures.get(id) else { continue };
-        world.send_to_player(*viewer, WorldToPlayerMessage::PartyMember {
-            creature: Box::new(creature.clone()),
-            shown: false,
-            health: percent(creature.health.into(), creature.health_max.into()),
-            mana: None,
         });
     }
     world.party_lists.0 = now;
@@ -128,7 +125,6 @@ mod tests {
         world.creatures.get_mut(&2).expect("creature").health = 1;
         assert_eq!(told(&mut world), Some((2, true, 1, Some(100))));
         world.parties.clear();
-        assert_eq!(told(&mut world), Some((2, false, 1, None)));
         assert_eq!(told(&mut world), None);
     }
 }

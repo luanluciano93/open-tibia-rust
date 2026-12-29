@@ -8,7 +8,7 @@ use crate::creatures::player::combat_state::now_ms;
 use crate::enums::combat::CombatType;
 use crate::game::combat_validation;
 use crate::game::condition_system;
-use crate::game::game::{GameWorld, WorldToPlayerMessage};
+use crate::game::game::GameWorld;
 use crate::items::item_type::get_item_type;
 use crate::server::protocol::protocolgame::view_context::WorldType;
 use crate::utils::definitions::{CreatureId, Position};
@@ -83,6 +83,7 @@ fn step_in(world: &mut GameWorld, id: CreatureId, position: Position, field: u16
 }
 
 fn remove(world: &mut GameWorld, position: Position, field: u16) {
+    let before = world.tile_look(position);
     let index = world.map.write().get_tile_mut(&position).and_then(|tile| {
         let index = tile.items.iter().position(|item| item.type_id == field)?;
         tile.items.remove(index);
@@ -90,12 +91,7 @@ fn remove(world: &mut GameWorld, position: Position, field: u16) {
     });
     if let Some(index) = index {
         world.decay_system.remove_decay(position, index, field);
-        world.broadcast_in_range(
-            &position,
-            9,
-            7,
-            WorldToPlayerMessage::TileItemRemove { position, stack_pos: index as u8 + 1 },
-        );
+        world.show_tile_changes(position, &before);
     }
 }
 

@@ -1,0 +1,71 @@
+- name: say, whisper and yell
+  players: [{}, { pos: [32371, 32241, 7] }]
+  steps:
+    - { do: say, say: Hello there }
+    - { do: whisper, send: '96 02 "psst"' }
+    - { do: yell, send: '96 03 "over_here"' }
+    - { do: yell again, send: '96 03 "over_here"' }
+- name: private message
+  players: [{}, { pos: [32371, 32241, 7] }]
+  steps:
+    - { do: send, send: '96 05 name:2 "secret"' }
+    - { do: to nobody, send: '96 05 "Nobody_Here" "secret"' }
+    - { do: open the channel, send: "9a name:2" }
+    - { do: open the channel to nobody, send: '9a "Nobody_Here"' }
+- name: channels
+  steps:
+    - { do: list, send: "97" }
+    - { do: join world chat, send: "98 u16:3" }
+    - { do: speak, send: '96 07 u16:3 "hello"' }
+    - { do: join help, send: "98 u16:7" }
+    - { do: join tutor, send: "98 u16:4" }
+    - { do: leave world chat, send: "99 u16:3" }
+- name: private channel
+  players: [{}, { pos: [32371, 32241, 7] }]
+  steps:
+    - { do: create, send: "aa" }
+    - { do: invite, send: "ab name:2" }
+    - { do: invite again, send: "ab name:2" }
+    - { do: enter, by: 2, send: "98 u16:100" }
+    - { do: speak, by: 2, send: '96 07 u16:100 "hi"' }
+    - { do: exclude, send: "ac name:2" }
+    - { do: close, send: "99 u16:100" }
+- name: spells as words
+  steps:
+    - { do: light, say: utevo lux }
+    - { do: light again, say: utevo lux }
+    - { do: unknown spell, say: exura nothing }
+    - { do: spell of another vocation, wait: 1000, say: exevo gran mas vis }
+- name: broadcast of a game master
+  players: [{ group: 6 }, { pos: [32371, 32241, 7] }]
+  steps:
+    - { do: broadcast, send: '96 0d "everyone_listen"' }
+    - { do: red in a channel, send: '96 0e u16:3 "red"' }
+- name: commands of players
+  steps:
+    - { do: online, say: "!online" }
+    - { do: server info, say: "!serverinfo" }
+    - { do: commands, say: "!commands" }
+    - { do: frags, say: "!frags" }
+    - { do: unknown, say: "!nothing" }
+- name: typing
+  players: [{}, { pos: [32371, 32241, 7] }]
+  steps:
+    - { do: start, send: "38 01" }
+    - { do: stop, send: "38 00" }
+- name: vip list
+  players: [{}, {}]
+  steps:
+    - { do: add, send: "dc name:2" }
+    - { do: add again, send: "dc name:2" }
+    - { do: add nobody, send: 'dc "Nobody_Here"' }
+    - { do: edit, send: 'de guid:2 "a_friend" u32:4 01 00' }
+    - { do: new group, send: 'df 01 "Hunters"' }
+    - { do: rename a group, send: 'df 02 04 "Killers"' }
+    - { do: friend leaves, by: 2, send: "14" }
+    - { do: delete the group, send: "df 03 04" }
+    - { do: remove, send: "dd guid:2" }
+- name: reports
+  steps:
+    - { do: bug, send: 'e6 02 "it_is_broken"' }
+    - { do: rule violation, send: 'f2 00 00 "Nobody_Here" "bad_name" ""' }

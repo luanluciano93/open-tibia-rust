@@ -117,7 +117,7 @@ fn the_rate_of_skills_is_up_to_the_datapack() {
 fn packets(receiver: &mut UnboundedReceiver<WorldToPlayerMessage>) -> Vec<Vec<u8>> {
     std::iter::from_fn(|| receiver.try_recv().ok())
         .filter_map(|message| match message {
-            WorldToPlayerMessage::RawMessage { data } => Some(data),
+            WorldToPlayerMessage::RawMessage { data } => Some(data.to_vec()),
             _ => None,
         })
         .collect()

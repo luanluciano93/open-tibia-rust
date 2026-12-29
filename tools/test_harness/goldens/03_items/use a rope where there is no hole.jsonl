@@ -1,0 +1,5 @@
+["step","login"]
+["step","rope"]
+["player","Items Use A Rope Where There Is No Hole One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:39","sendTextMessage:5839"],["\"Using the last rope...","sendTextMessage:5879"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"You cannot use this object.","sendTextMessage:5879"]]}

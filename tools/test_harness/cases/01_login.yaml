@@ -1,0 +1,53 @@
+# The packets of the login itself, for characters that enter in different states.
+- name: knight
+  login: true
+  players: [{ vocation: 4 }]
+  steps: []
+- name: sorcerer
+  login: true
+  players: [{ vocation: 5, level: 250, set: { maglevel: 80, looktype: 130, lookaddons: 3 } }]
+  steps: []
+- name: monk
+  login: true
+  players: [{ vocation: 9, level: 60 }]
+  steps: []
+- name: rookie without items
+  login: true
+  players: [{ vocation: 0, level: 1, bare: true, set: { town_id: 1, health: 150, healthmax: 150, mana: 0, manamax: 0, soul: 0, cap: 400 } }]
+  steps: []
+- name: game master
+  login: true
+  players: [{ group: 6 }]
+  steps: []
+- name: equipped
+  login: true
+  players:
+    - items: [[1, 108, 3354, 1], [4, 109, 3359, 1], [5, 110, 3409, 1], [6, 111, 3283, 1], [7, 112, 3372, 1], [8, 113, 3552, 1], [10, 114, 2920, 1]]
+  steps: []
+- name: blessed with skull and stamina
+  login: true
+  players: [{ set: { blessings1: 1, blessings2: 1, blessings3: 2, skull: 3, skulltime: 100000, stamina: 800, soul: 200 } }]
+  steps: []
+- name: vip list
+  login: true
+  players:
+    - sql:
+        - INSERT INTO account_viplist (account_id, player_id, description, icon, notify) VALUES ({account}, 5000, 'knows', 3, 1)
+    - { pos: [32370, 32241, 7] }
+  steps: []
+- name: guild leader
+  login: true
+  players:
+    - sql: &guild
+        - INSERT INTO guilds (id, name, ownerid, creationdata, motd) VALUES ({id}, 'Guild {id}', {id}, 1600000000, 'Be kind')
+        - INSERT INTO guild_membership (player_id, guild_id, rank_id, nick) SELECT {id}, {id}, id, 'Boss' FROM guild_ranks WHERE guild_id = {id} AND level = 3
+  steps: []
+- name: second login of the same character
+  steps:
+    - { do: ping, send: "1d" }
+- name: two characters see each other
+  login: true
+  players: [{}, { pos: [32370, 32241, 7], vocation: 3, set: { looktype: 129 } }]
+  steps:
+    - { do: turn, by: 2, send: "72" }
+    - { do: logout, by: 2, send: "14" }

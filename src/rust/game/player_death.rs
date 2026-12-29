@@ -11,7 +11,7 @@ use crate::enums::item::Slot;
 use crate::game::combat_validation::on_killed_player;
 use crate::game::death::{credit, dispatch_kill, give_experience, now_ms, Credit};
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
-use crate::game::monster_death::{add_splash, blood_of, place_on_ground, show_tile};
+use crate::game::monster_death::{blood_of, place_on_ground, show_tile, ITEM_FULLSPLASH};
 use crate::items::description::capitalized;
 use crate::items::item::{Item, ItemAttribute};
 use crate::lua::creature_events;
@@ -123,7 +123,7 @@ fn drop_corpse(world: &mut GameWorld, victim: CreatureId, credit: &Credit, posit
         return;
     };
     if let Some(fluid) = blood_of(crate::enums::creature::RaceType::Blood) {
-        add_splash(world, position, fluid);
+        world.drop_splash(position, ITEM_FULLSPLASH, fluid);
     }
     let corpse_id = if is_female { ITEM_FEMALE_CORPSE } else { ITEM_MALE_CORPSE };
     let mut corpse = Item::from_type_with_id(world.next_item_id(), corpse_id, 1);
@@ -218,13 +218,7 @@ pub fn handle_player_death(
         return;
     }
     drop_corpse(world, victim, &credit, position);
-    let stack_pos = world
-        .map
-        .read()
-        .get_tile(&position)
-        .map_or(1, |tile| tile.get_creature_stack_pos(victim));
-    let message = WorldToPlayerMessage::CreatureDisappear { creature_id: victim, position, stack_pos };
-    world.broadcast_in_range(&position, 9, 7, message);
+    world.show_removal(&world.departure(victim));
     apply_penalties(world, victim, killer.is_some());
     if crate::config::get_boolean("leavePartyOnDeath") {
         world.force_leave_party(victim);

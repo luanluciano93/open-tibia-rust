@@ -1,578 +1,182 @@
-//! Single-server Tibia protocol connection (HTTP login + TCP handshake + read/write).
-//!
-//! Based on holybaiak-bot-stress bot.rs. Simplified — no TUI, no metrics, no retry.
-//! Just enough to connect, log in, send actions, and capture all S→C packets.
+//! The client side of a game connection: login, frames, encryption and compression.
 
-use std::io;
+use std::io::Read;
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context, Result};
-use flate2::read::DeflateDecoder;
+use anyhow::{bail, Context, Result};
+use num_bigint::BigUint;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::time::{timeout, timeout_at, Instant};
 
-use crate::crypto::rsa::RsaEncryptor;
-use crate::crypto::xtea;
-use crate::crypto::adler32;
-use crate::network::message::OutputMessage;
+const CLIENT_VERSION: u16 = 1530;
+/// The key pair that every open server ships in `key.pem`.
+const RSA_P: &str = "14299623962416399520070177382898895550795403345466153217470516082934737582776038882967213386204600674145392845853859217990626450972452084065728686565928113";
+const RSA_Q: &str = "7630979195970404721891201847792002125535401292779123937207447574596692788513647179235335529307251350570728407373705564708871762033017096809910315212884101";
 
-/// A packet received from the server. Already decrypted/decompressed.
-/// The first byte is the opcode; remaining bytes are the payload.
-#[derive(Debug, Clone)]
-pub struct ServerPacket {
-    pub bytes: Vec<u8>,
-    pub recv_instant_ms: u64,
-}
-
-impl ServerPacket {
-    pub fn opcode(&self) -> u8 {
-        if self.bytes.is_empty() {
-            0
-        } else {
-            self.bytes[0]
-        }
-    }
-}
-
-/// Configuration for connecting to a single Tibia server.
-#[derive(Debug, Clone)]
-pub struct ServerConfig {
-    pub label: String, // "canary" or "rust" — for logging
-    pub login_url: String, // e.g. http://127.0.0.1/login.php
-    pub game_host: String, // override if not in HTTP response
-    pub game_port: u16,
-    pub account_name: String,
-    pub password: String,
-    pub character_name: String,
-    pub protocol_version: u16,
-    pub client_version: u32,
-    pub client_version_string: String,
-    /// Proxy identification prefix sent before the challenge. Canary reads this
-    /// optionally via `parseProxyIdentification`, Rust requires it (it's how it
-    /// distinguishes the "new protocol" path that sends the challenge).
-    /// Must match `serverName` in config.lua + trailing `\n`.
-    pub server_name: String,
-}
-
-impl Default for ServerConfig {
-    fn default() -> Self {
-        Self {
-            label: String::new(),
-            login_url: "http://127.0.0.1/logintoken.php".to_string(),
-            game_host: "127.0.0.1".to_string(),
-            game_port: 7173,
-            account_name: String::new(),
-            password: String::new(),
-            character_name: String::new(),
-            // Tibia 15.30 — MUST match Crystal `core.hpp::CLIENT_VERSION` exactly.
-            // If clientVersion != CLIENT_VERSION, `protocolgame.cpp:908` disconnects.
-            // version ≥ 1334 skips the legacy `datRevision` u16 field.
-            protocol_version: 1530,
-            client_version: 1530,
-            client_version_string: "15.30".to_string(),
-            server_name: "OTServBR-Global\n".to_string(),
-        }
-    }
-}
-
-/// Response from the HTTP login endpoint.
-#[derive(Debug)]
-struct LoginResponse {
-    session_key: String,
-    character_name: String,
-    game_host: String,
-    game_port: u16,
-}
-
-/// An established game connection.
-/// Owns the TcpStream + XTEA key + sequence counters.
 pub struct Connection {
-    pub label: String,
     stream: TcpStream,
-    xtea_key: [u32; 4],
-    client_seq: u32,
-    server_seq: u32,
-    first_message: bool,
-    t0_ms: u64,
+    key: [u32; 4],
+    sequence: u32,
 }
 
 impl Connection {
-    /// Full login flow: HTTP login → TCP connect → send game login packet → return connection.
-    /// The connection is ready to read server packets.
-    pub async fn connect(cfg: &ServerConfig) -> Result<Self> {
-        tracing::info!("[{}] logging in via HTTP: {}", cfg.label, cfg.login_url);
-        let login = http_login(cfg).await.context("http_login")?;
-        tracing::info!(
-            "[{}] login OK: character={} game={}:{}",
-            cfg.label,
-            login.character_name,
-            login.game_host,
-            login.game_port
-        );
-
-        // Prefer server-specified game host/port, fall back to config override
-        let host = if !cfg.game_host.is_empty() {
-            cfg.game_host.clone()
-        } else {
-            login.game_host
-        };
-        let port = if cfg.game_port != 0 {
-            cfg.game_port
-        } else {
-            login.game_port
-        };
-
-        tracing::info!("[{}] connecting TCP {}:{}", cfg.label, host, port);
-        // Retry with backoff on transient OS errors. WSAENOBUFS on Windows
-        // (signalled as ErrorKind::Other with raw_os_error == 10055) appears
-        // when too many sockets accumulate in TIME_WAIT after rapid
-        // connect/close cycles in the chained cross-val. ConnectionRefused
-        // is also retried in case the listener briefly stops accepting
-        // (e.g. during a save burst). Other errors abort immediately.
-        let mut stream = {
-            let mut last_err: Option<anyhow::Error> = None;
-            let mut got = None;
-            for attempt in 0..5u32 {
-                match TcpStream::connect((host.as_str(), port)).await {
-                    Ok(s) => { got = Some(s); break; }
-                    Err(e) => {
-                        let retryable = matches!(
-                            e.raw_os_error(),
-                            Some(10055) | Some(10061) | Some(11) | Some(99) | Some(105)
-                        );
-                        if !retryable || attempt == 4 {
-                            return Err(anyhow::Error::new(e))
-                                .with_context(|| format!("TCP connect to {}:{}", host, port));
-                        }
-                        let backoff = Duration::from_millis(100 * (1u64 << attempt));
-                        tracing::warn!(
-                            "[{}] TCP connect attempt {} failed ({}), retrying in {}ms",
-                            cfg.label, attempt + 1, e, backoff.as_millis()
-                        );
-                        last_err = Some(anyhow::Error::new(e));
-                        tokio::time::sleep(backoff).await;
-                    }
-                }
-            }
-            got.ok_or_else(|| last_err.unwrap_or_else(|| anyhow!("TCP connect retries exhausted")))?
-        };
+    /// Enters the game with the password of the account (`authType = "password"`).
+    pub async fn login(address: &str, server_name: &str, account: &str, password: &str, character: &str) -> Result<Self> {
+        let mut stream = TcpStream::connect(address).await.with_context(|| format!("connect to {address}"))?;
         stream.set_nodelay(true)?;
-
-        // Send proxy identification prefix (server name + \n). Canary reads this
-        // optionally via parseProxyIdentification — if first byte matches the
-        // server name, it consumes the whole prefix before reading the login
-        // packet. Rust's handle_game_login REQUIRES this prefix: it reads 2 bytes
-        // first and only sends the challenge if they look like printable ASCII.
-        if !cfg.server_name.is_empty() {
-            stream
-                .write_all(cfg.server_name.as_bytes())
-                .await
-                .context("send server name prefix")?;
-            stream.flush().await?;
+        stream.write_all(format!("{server_name}\n").as_bytes()).await?;
+        let challenge = timeout(Duration::from_secs(10), read_frame(&mut stream)).await.context("no challenge")??.1;
+        // Padding size, opcode 0x1F, u32 time, u8 random.
+        if challenge.len() < 7 || challenge[1] != 0x1F {
+            bail!("unexpected challenge {challenge:02x?}");
         }
+        let key: [u32; 4] = rand::random();
+        let mut block = vec![0];
+        key.iter().for_each(|part| block.extend(part.to_le_bytes()));
+        block.push(0); // Not a game master client.
+        push_string(&mut block, &format!("{account}\n{password}"));
+        push_string(&mut block, character);
+        block.extend(&challenge[2..7]);
+        block.resize(128, 0);
 
-        // Random XTEA key
-        let xtea_key: [u32; 4] = [
-            rand::random(),
-            rand::random(),
-            rand::random(),
-            rand::random(),
-        ];
-
-        // Read server challenge (0x1F + u32 timestamp + u8 random)
-        let (timestamp, random_byte) = read_challenge(&mut stream)
-            .await
-            .context("read challenge")?;
-        tracing::debug!(
-            "[{}] challenge received: ts={} rand={}",
-            cfg.label,
-            timestamp,
-            random_byte
-        );
-
-        // Send game login packet
-        send_game_login(
-            &mut stream,
-            cfg,
-            &xtea_key,
-            &login.session_key,
-            &login.character_name,
-            timestamp,
-            random_byte,
-        )
-        .await
-        .context("send game login")?;
-
-        Ok(Self {
-            label: cfg.label.clone(),
-            stream,
-            xtea_key,
-            client_seq: 0,
-            server_seq: 0,
-            first_message: true,
-            t0_ms: now_ms(),
-        })
+        let mut login = vec![0x0A];
+        login.extend(2u16.to_le_bytes()); // Windows.
+        login.extend(CLIENT_VERSION.to_le_bytes());
+        login.extend(u32::from(CLIENT_VERSION).to_le_bytes());
+        push_string(&mut login, "15.30");
+        push_string(&mut login, ""); // Asset hash.
+        login.push(0); // Preview state.
+        login.extend(rsa_encrypt(&block));
+        let body = pad(&login);
+        let checksum = adler32(&body);
+        write_frame(&mut stream, checksum, &body).await?;
+        Ok(Self { stream, key, sequence: 0 })
     }
 
-    /// Read the next server packet. Blocks until a full packet arrives or the connection closes.
-    pub async fn recv_packet(&mut self) -> Result<ServerPacket> {
+    /// Our side of the connection, which the Rust server uses to name the trace.
+    pub fn port(&self) -> Result<u16> {
+        Ok(self.stream.local_addr()?.port())
+    }
+
+    pub async fn send(&mut self, payload: &[u8]) -> Result<()> {
+        let mut body = pad(payload);
+        xtea(&mut body, &self.key, true);
+        self.sequence += 1;
+        write_frame(&mut self.stream, self.sequence, &body).await
+    }
+
+    /// What arrives until nothing comes for `quiet`, and whether the server closed the connection.
+    pub async fn receive(&mut self, quiet: Duration) -> Result<(Vec<u8>, bool)> {
+        let limit = Instant::now() + quiet * 12;
+        let mut received = Vec::new();
         loop {
-            // Header: [u16 blockCount]
-            let mut header = [0u8; 2];
-            self.stream.read_exact(&mut header).await?;
-            let block_count = u16::from_le_bytes(header) as usize;
-
-            // Body: [u32 seq_or_checksum][blockCount * 8 bytes encrypted]
-            let body_size = 4 + block_count * 8;
-            let mut body = vec![0u8; body_size];
-            self.stream.read_exact(&mut body).await?;
-
-            let seq_or_checksum = u32::from_le_bytes([body[0], body[1], body[2], body[3]]);
-
-            if self.first_message {
-                self.first_message = false;
-            } else if seq_or_checksum == 0 {
-                // Connection ping — skip
-                continue;
-            } else {
-                self.server_seq = (self.server_seq + 1) & 0x7FFFFFFF;
-            }
-
-            let encrypted = &mut body[4..];
-            if encrypted.is_empty() || encrypted.len() % 8 != 0 {
-                continue;
-            }
-            xtea::decrypt(encrypted, &self.xtea_key);
-
-            let padding_size = encrypted[0] as usize;
-            let inner_end = encrypted.len().saturating_sub(padding_size);
-            if inner_end <= 1 {
-                continue;
-            }
-            let payload = &encrypted[1..inner_end];
-
-            let compressed = (seq_or_checksum & 0x80000000) != 0;
-            let bytes = if compressed {
-                decompress(payload).context("zlib decompress")?
-            } else {
-                payload.to_vec()
+            let deadline = (Instant::now() + quiet).min(limit);
+            let (sequence, mut body) = match timeout_at(deadline, read_frame(&mut self.stream)).await {
+                Err(_) => return Ok((received, false)),
+                Ok(Err(_)) => return Ok((received, true)),
+                Ok(Ok(frame)) => frame,
             };
-
-            if bytes.is_empty() {
-                continue;
-            }
-
-            return Ok(ServerPacket {
-                bytes,
-                recv_instant_ms: now_ms() - self.t0_ms,
-            });
-        }
-    }
-
-    /// Read packets until `timeout` elapses with no new packet. Returns all packets received.
-    /// Used to drain the "burst" of packets a server sends in response to a single action.
-    pub async fn drain_packets(&mut self, quiet_window: Duration) -> Result<Vec<ServerPacket>> {
-        // Safety net: absolute max drain time prevents infinite loops when
-        // monsters or other server-side AI generate continuous packets that
-        // keep resetting the quiet_window timer (e.g. rats walking every
-        // 350ms while quiet_window is 400ms). 10s is generous enough for
-        // any legitimate burst but prevents the 45s process timeout.
-        let max_drain = Duration::from_secs(10);
-        let deadline = tokio::time::Instant::now() + max_drain;
-
-        let mut packets = Vec::new();
-        loop {
-            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() {
-                tracing::warn!(
-                    "drain_packets: max_drain_duration ({}s) exceeded with {} packets collected — breaking",
-                    max_drain.as_secs(),
-                    packets.len()
-                );
-                break;
-            }
-            let wait = quiet_window.min(remaining);
-            match tokio::time::timeout(wait, self.recv_packet()).await {
-                Ok(Ok(pkt)) => packets.push(pkt),
-                Ok(Err(e)) if is_fatal_io(&e) => return Err(e),
-                Ok(Err(_)) => break,
-                Err(_) => break, // quiet window elapsed or deadline hit
+            xtea(&mut body, &self.key, false);
+            let end = body.len() - usize::from(body[0]);
+            let payload = &body[1..end];
+            if sequence & 0x8000_0000 != 0 {
+                flate2::read::DeflateDecoder::new(payload).read_to_end(&mut received).context("inflate")?;
+            } else {
+                received.extend(payload);
             }
         }
-        Ok(packets)
-    }
-
-    /// Send a raw action to the server. The bytes should be the unencrypted payload
-    /// (opcode + fields). This function wraps in the block format + XTEA encrypt.
-    pub async fn send_raw(&mut self, payload: &[u8]) -> Result<()> {
-        // Build block: [u8 paddingSize][payload][padding]
-        let total_with_pad = 1 + payload.len();
-        let padding = (8 - (total_with_pad % 8)) % 8;
-        let padded_len = total_with_pad + padding;
-
-        let mut block = vec![0u8; padded_len];
-        block[0] = padding as u8;
-        block[1..1 + payload.len()].copy_from_slice(payload);
-
-        // XTEA encrypt
-        xtea::encrypt(&mut block, &self.xtea_key);
-
-        // Wire: [u16 blockCount][u32 seq][encrypted block]
-        let block_count = (padded_len / 8) as u16;
-        self.client_seq = (self.client_seq + 1) & 0x7FFFFFFF;
-        let seq = self.client_seq;
-
-        let mut wire = Vec::with_capacity(2 + 4 + padded_len);
-        wire.extend_from_slice(&block_count.to_le_bytes());
-        wire.extend_from_slice(&seq.to_le_bytes());
-        wire.extend_from_slice(&block);
-
-        self.stream.write_all(&wire).await?;
-        self.stream.flush().await?;
-        Ok(())
     }
 }
 
-// =============================================================================
-// HTTP login
-// =============================================================================
-
-async fn http_login(cfg: &ServerConfig) -> Result<LoginResponse> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .build()?;
-
-    let payload = serde_json::json!({
-        "type": "login",
-        "email": cfg.account_name,
-        "password": cfg.password,
-        "stayloggedin": true,
-    });
-
-    // IMPORTANT: Znote AAC's logintoken.php requires User-Agent == "Mozilla/5.0"
-    // (exact match) to dispatch into the JSON webservice handler. Any other
-    // value returns the HTML login page (and our JSON parse fails).
-    let resp = client
-        .post(&cfg.login_url)
-        .header("Content-Type", "application/json")
-        .header("User-Agent", "Mozilla/5.0")
-        .json(&payload)
-        .send()
-        .await?;
-
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        bail!("HTTP login {}: {}", status, body);
-    }
-
-    let json: serde_json::Value = resp.json().await?;
-
-    if let Some(err) = json.get("errorMessage").and_then(|v| v.as_str()) {
-        bail!("login error: {}", err);
-    }
-    if let Some(err) = json.get("error").and_then(|v| v.as_str()) {
-        bail!("login error: {}", err);
-    }
-
-    let session_key = json
-        .get("session")
-        .and_then(|s| s.get("sessionkey").or_else(|| s.get("key")))
-        .and_then(|v| v.as_str())
-        .map(String::from)
-        .unwrap_or_else(|| format!("{}\n{}", cfg.account_name, cfg.password));
-
-    let character_name = if !cfg.character_name.is_empty() {
-        cfg.character_name.clone()
-    } else {
-        json.get("playdata")
-            .and_then(|pd| pd.get("characters"))
-            .and_then(|c| c.as_array())
-            .and_then(|a| a.first())
-            .and_then(|ch| {
-                ch.get("name")
-                    .or_else(|| ch.get("worldplayer"))
-                    .and_then(|v| v.as_str())
-            })
-            .map(String::from)
-            .ok_or_else(|| anyhow!("no character in login response"))?
-    };
-
-    let (game_host, game_port) = if !cfg.game_host.is_empty() && cfg.game_port != 0 {
-        (cfg.game_host.clone(), cfg.game_port)
-    } else {
-        json.get("playdata")
-            .and_then(|pd| pd.get("worlds"))
-            .and_then(|w| w.as_array())
-            .and_then(|arr| arr.first())
-            .map(|world| {
-                let host = world
-                    .get("externaladdress")
-                    .or_else(|| world.get("ip"))
-                    .or_else(|| world.get("host"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(&cfg.game_host)
-                    .to_string();
-                let port = world
-                    .get("externalport")
-                    .or_else(|| world.get("port"))
-                    .or_else(|| world.get("gameport"))
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(cfg.game_port as u64) as u16;
-                (host, port)
-            })
-            .unwrap_or((cfg.game_host.clone(), cfg.game_port))
-    };
-
-    Ok(LoginResponse {
-        session_key,
-        character_name,
-        game_host,
-        game_port,
-    })
-}
-
-// =============================================================================
-// Challenge read + game login packet
-// =============================================================================
-
-async fn read_challenge(stream: &mut TcpStream) -> Result<(u32, u8)> {
-    // Read [u16 blockCount][u32 checksum][block]
-    let mut header = [0u8; 2];
-    stream.read_exact(&mut header).await?;
-    let block_count = u16::from_le_bytes(header) as usize;
-    let body_size = 4 + block_count * 8;
-    let mut body = vec![0u8; body_size];
+/// `[u16 blocks of 8][u32 checksum or sequence][body]`
+async fn read_frame(stream: &mut TcpStream) -> Result<(u32, Vec<u8>)> {
+    let blocks = stream.read_u16_le().await?;
+    let sequence = stream.read_u32_le().await?;
+    let mut body = vec![0; usize::from(blocks) * 8];
     stream.read_exact(&mut body).await?;
+    Ok((sequence, body))
+}
 
-    // Challenge packet is unencrypted. Payload starts at body[4+1..] (skip checksum + padding byte).
-    // Format after padding byte: [u8 opcode=0x1F][u32 timestamp][u8 random]
-    if body.len() < 4 + 1 + 6 {
-        bail!("challenge packet too short: {} bytes", body.len());
+async fn write_frame(stream: &mut TcpStream, sequence: u32, body: &[u8]) -> Result<()> {
+    let mut frame = ((body.len() / 8) as u16).to_le_bytes().to_vec();
+    frame.extend(sequence.to_le_bytes());
+    frame.extend(body);
+    Ok(stream.write_all(&frame).await?)
+}
+
+/// `[u8 padding size][payload][padding]`, a multiple of 8.
+fn pad(payload: &[u8]) -> Vec<u8> {
+    let padding = (8 - (payload.len() + 1) % 8) % 8;
+    let mut body = vec![padding as u8];
+    body.extend(payload);
+    body.resize(body.len() + padding, 0);
+    body
+}
+
+pub fn push_string(bytes: &mut Vec<u8>, text: &str) {
+    bytes.extend((text.len() as u16).to_le_bytes());
+    bytes.extend(text.as_bytes());
+}
+
+fn rsa_encrypt(block: &[u8]) -> Vec<u8> {
+    let prime = |text: &str| text.parse::<BigUint>().expect("RSA prime");
+    let encrypted = BigUint::from_bytes_be(block).modpow(&BigUint::from(65537u32), &(prime(RSA_P) * prime(RSA_Q))).to_bytes_be();
+    let mut out = vec![0; 128 - encrypted.len()];
+    out.extend(encrypted);
+    out
+}
+
+fn adler32(data: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in data {
+        a = (a + u32::from(byte)) % 65521;
+        b = (b + a) % 65521;
     }
-    let padding_size = body[4] as usize;
-    let inner_end = body.len().saturating_sub(padding_size);
-    let payload = &body[5..inner_end];
+    (b << 16) | a
+}
 
-    if payload.len() < 6 || payload[0] != 0x1F {
-        bail!(
-            "unexpected challenge packet: first bytes = {:?}",
-            &payload[..payload.len().min(8)]
-        );
+fn xtea(data: &mut [u8], key: &[u32; 4], encrypt: bool) {
+    const DELTA: u32 = 0x61C8_8647;
+    for block in data.chunks_exact_mut(8) {
+        let mut v0 = u32::from_le_bytes(block[..4].try_into().unwrap());
+        let mut v1 = u32::from_le_bytes(block[4..].try_into().unwrap());
+        let mix = |v: u32| ((v << 4) ^ (v >> 5)).wrapping_add(v);
+        let mut sum = if encrypt { 0u32 } else { 0u32.wrapping_sub(DELTA.wrapping_mul(32)) };
+        for _ in 0..32 {
+            if encrypt {
+                v0 = v0.wrapping_add(mix(v1) ^ sum.wrapping_add(key[(sum & 3) as usize]));
+                sum = sum.wrapping_sub(DELTA);
+                v1 = v1.wrapping_add(mix(v0) ^ sum.wrapping_add(key[(sum >> 11 & 3) as usize]));
+            } else {
+                v1 = v1.wrapping_sub(mix(v0) ^ sum.wrapping_add(key[(sum >> 11 & 3) as usize]));
+                sum = sum.wrapping_add(DELTA);
+                v0 = v0.wrapping_sub(mix(v1) ^ sum.wrapping_add(key[(sum & 3) as usize]));
+            }
+        }
+        block[..4].copy_from_slice(&v0.to_le_bytes());
+        block[4..].copy_from_slice(&v1.to_le_bytes());
     }
-    let timestamp = u32::from_le_bytes([payload[1], payload[2], payload[3], payload[4]]);
-    let random_byte = payload[5];
-    Ok((timestamp, random_byte))
 }
 
-async fn send_game_login(
-    stream: &mut TcpStream,
-    cfg: &ServerConfig,
-    xtea_key: &[u32; 4],
-    session_key: &str,
-    character_name: &str,
-    timestamp: u32,
-    random_byte: u8,
-) -> Result<()> {
-    let rsa = RsaEncryptor::new();
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let mut rsa_plain = [0u8; 128];
-    let mut pos = 0;
-
-    rsa_plain[pos] = 0x00;
-    pos += 1;
-    for &k in xtea_key {
-        rsa_plain[pos..pos + 4].copy_from_slice(&k.to_le_bytes());
-        pos += 4;
+    #[test]
+    fn xtea_undoes_itself() {
+        let key = [1, 2, 3, 0xFFFF_FFFF];
+        let mut data = *b"sixteen bytes!!!";
+        xtea(&mut data, &key, true);
+        assert_ne!(&data, b"sixteen bytes!!!");
+        xtea(&mut data, &key, false);
+        assert_eq!(&data, b"sixteen bytes!!!");
     }
-    rsa_plain[pos] = 0; // gamemaster flag
-    pos += 1;
 
-    // Session key
-    let sk = session_key.as_bytes();
-    rsa_plain[pos..pos + 2].copy_from_slice(&(sk.len() as u16).to_le_bytes());
-    pos += 2;
-    rsa_plain[pos..pos + sk.len()].copy_from_slice(sk);
-    pos += sk.len();
-
-    // Character name
-    let cn = character_name.as_bytes();
-    rsa_plain[pos..pos + 2].copy_from_slice(&(cn.len() as u16).to_le_bytes());
-    pos += 2;
-    rsa_plain[pos..pos + cn.len()].copy_from_slice(cn);
-    pos += cn.len();
-
-    // Challenge
-    rsa_plain[pos..pos + 4].copy_from_slice(&timestamp.to_le_bytes());
-    pos += 4;
-    rsa_plain[pos] = random_byte;
-
-    let rsa_encrypted = rsa.encrypt(&rsa_plain);
-
-    // Inner payload
-    let mut inner = OutputMessage::new();
-    inner.add_u8(0x0A); // CLIENT_PENDING_GAME
-    inner.add_u16(2); // OS: Windows
-    inner.add_u16(cfg.protocol_version);
-    inner.add_u32(cfg.client_version);
-    inner.add_string(&cfg.client_version_string);
-    inner.add_string(""); // Asset hash
-    inner.add_u8(0); // Preview state
-    inner.add_bytes(&rsa_encrypted);
-
-    let inner_bytes = inner.into_bytes();
-
-    // Wrap: [u16 blockCount][u32 checksum][u8 paddingSize][payload][padding]
-    let total_with_pad = 1 + inner_bytes.len();
-    let padding = (8 - (total_with_pad % 8)) % 8;
-    let padded_len = total_with_pad + padding;
-
-    let mut block = vec![0u8; padded_len];
-    block[0] = padding as u8;
-    block[1..1 + inner_bytes.len()].copy_from_slice(&inner_bytes);
-
-    let block_count = (padded_len / 8) as u16;
-    let checksum = adler32(&block);
-
-    let mut wire = Vec::with_capacity(2 + 4 + padded_len);
-    wire.extend_from_slice(&block_count.to_le_bytes());
-    wire.extend_from_slice(&checksum.to_le_bytes());
-    wire.extend_from_slice(&block);
-
-    stream.write_all(&wire).await?;
-    stream.flush().await?;
-    Ok(())
-}
-
-// =============================================================================
-// Helpers
-// =============================================================================
-
-fn decompress(data: &[u8]) -> Result<Vec<u8>> {
-    use std::io::Read;
-    let mut decoder = DeflateDecoder::new(data);
-    let mut buf = Vec::with_capacity(data.len() * 4);
-    decoder
-        .read_to_end(&mut buf)
-        .context("zlib decompress")?;
-    Ok(buf)
-}
-
-fn is_fatal_io(err: &anyhow::Error) -> bool {
-    err.downcast_ref::<io::Error>()
-        .map(|e| {
-            !matches!(
-                e.kind(),
-                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-            )
-        })
-        .unwrap_or(true)
-}
-
-fn now_ms() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+    #[test]
+    fn padding_fills_the_last_block() {
+        assert_eq!(pad(&[9; 7]), [0, 9, 9, 9, 9, 9, 9, 9]);
+        assert_eq!(pad(&[9; 8]).len(), 16);
+        assert_eq!(pad(&[9; 8])[0], 7);
+    }
 }

@@ -116,6 +116,8 @@ pub struct Container {
     pub first_index: u16,
     /// Category that the store inbox is filtered by, see `store_category`.
     pub category: Option<u8>,
+    /// Somebody already looked into this corpse, see `ground_containers::loot_owner`.
+    pub loot_seen: bool,
     /// The reward this window shows, see `game/rewards.rs`.
     pub reward: Option<i64>,
 }
@@ -144,6 +146,7 @@ impl Container {
             held_by_player: false,
             first_index: 0,
             category: None,
+            loot_seen: false,
             reward: None,
         }
     }
