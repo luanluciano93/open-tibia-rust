@@ -93,7 +93,7 @@ src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
 ```bash
 cargo build --release
 RUST_LOG=info cargo run --release -- --config config.lua
-cargo test --release    # 4.189 testes
+cargo test --release    # 4.188 testes (4.189 em debug)
 ```
 
 ## Estrutura

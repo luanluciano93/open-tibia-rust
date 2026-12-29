@@ -79,10 +79,11 @@ jobs:
         # comportamento diferente em alguns places (overflow checks).
         run: cargo test --release --locked --workspace --no-fail-fast
 
+      # Sem --locked: o Cargo.lock de tools/ nao e versionado (.gitignore).
       - name: Testes das ferramentas
         run: |
-          cargo test --release --locked --manifest-path tools/test_harness/Cargo.toml
-          cargo test --release --locked --manifest-path tools/stress_test/Cargo.toml
+          cargo test --release --manifest-path tools/test_harness/Cargo.toml
+          cargo test --release --manifest-path tools/stress_test/Cargo.toml
 
       - name: packet-trace compila (usado pelo test_harness)
         run: cargo check --release --locked --features packet-trace
