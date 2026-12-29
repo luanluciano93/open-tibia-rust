@@ -11,9 +11,11 @@ use crate::database::models::{
     PlayerItemRow, PlayerPreyRow, PlayerRow, PlayerStorageRow,
 };
 use crate::game::guild_system::{Guild, GuildMember, GuildRank};
+use crate::game::vip::{VipEdit, VipEntry, VipList};
 use anyhow::Result;
 use sqlx::mysql::MySqlRow;
 use sqlx::{MySqlPool, Row};
+use std::collections::BTreeSet;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Robust integer column readers — handle any signed/unsigned variant in MySQL.
@@ -1600,6 +1602,21 @@ pub struct HouseCandidate {
     pub last_login: i64,
 }
 
+/// `bought` can be negative, when days are taken back.
+pub async fn save_premium(pool: &MySqlPool, account_id: u32, days: u32, ends: i64, bought: i32) -> Result<()> {
+    sqlx::query(
+        "UPDATE accounts SET premdays = ?, lastday = ?,
+                premdays_purchased = GREATEST(CAST(premdays_purchased AS SIGNED) + ?, 0) WHERE id = ?",
+    )
+    .bind(days)
+    .bind(ends)
+    .bind(bought)
+    .bind(account_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn load_house_candidate(pool: &MySqlPool, player_id: u32) -> Result<Option<HouseCandidate>> {
     let row = sqlx::query(
         "SELECT p.name, p.account_id, p.vocation, CAST(a.lastday AS SIGNED) AS premium_ends,
@@ -2923,27 +2940,105 @@ pub async fn load_player_prey(pool: &MySqlPool, player_id: i32) -> Result<Vec<Pl
 // Account VIP List (table: account_viplist)
 // ---------------------------------------------------------------------------
 
-/// Load VIP list for an account.
-pub async fn load_account_viplist(pool: &MySqlPool, account_id: i32) -> Result<Vec<(u32, String)>> {
-    let rows = sqlx::query(
-        "SELECT v.player_id, p.name FROM account_viplist v JOIN players p ON v.player_id = p.id WHERE v.account_id = ? AND v.world_id = ?",
-    )
-    .bind(account_id)
-    .bind(world_id())
-    .fetch_all(pool)
-    .await;
-    match rows {
-        Ok(rows) => Ok(rows
-            .into_iter()
-            .map(|r| {
-                (
-                    r.get::<i32, _>("player_id") as u32,
-                    r.get::<String, _>("name"),
-                )
-            })
-            .collect()),
-        Err(_) => Ok(Vec::new()),
+/// VIP list and groups of an account.
+pub async fn load_vip(pool: &MySqlPool, account_id: u32) -> Result<VipList> {
+    let mut vip = VipList::default();
+    let entries = "SELECT v.player_id, p.name, v.description, v.icon, v.notify FROM account_viplist v \
+                   JOIN players p ON v.player_id = p.id WHERE v.account_id = ? AND v.world_id = ?";
+    for row in sqlx::query(entries).bind(account_id).bind(world_id()).fetch_all(pool).await? {
+        let entry = VipEntry {
+            name: row.try_get("name")?,
+            description: row.try_get("description")?,
+            icon: row.try_get::<u8, _>("icon")?.into(),
+            notify: row.try_get::<i8, _>("notify")? != 0,
+        };
+        vip.entries.insert(col_u32(&row, "player_id"), entry);
     }
+    let groups = "SELECT id, name, customizable FROM account_vipgroups WHERE account_id = ? ORDER BY id";
+    let mut members = std::collections::HashMap::<u32, BTreeSet<u32>>::new();
+    let rows = sqlx::query("SELECT player_id, vipgroup_id FROM account_vipgrouplist WHERE account_id = ?");
+    for row in rows.bind(account_id).fetch_all(pool).await? {
+        members.entry(col_u32(&row, "vipgroup_id")).or_default().insert(col_u32(&row, "player_id"));
+    }
+    for row in sqlx::query(groups).bind(account_id).fetch_all(pool).await? {
+        let name: String = row.try_get("name")?;
+        if let Some(group) = vip.add_group(&name, row.try_get::<i8, _>("customizable")? != 0) {
+            group.members = members.remove(&col_u32(&row, "id")).unwrap_or_default();
+        }
+    }
+    Ok(vip)
+}
+
+/// Id, name as written in the database and group of a player.
+pub async fn find_player_for_vip(pool: &MySqlPool, name: &str) -> Result<Option<(u32, String, u8)>> {
+    let row = sqlx::query("SELECT id, name, group_id FROM players WHERE name = ? AND world_id = ?")
+        .bind(name)
+        .bind(world_id())
+        .fetch_optional(pool)
+        .await?;
+    row.map(|row| Ok((col_u32(&row, "id"), row.try_get("name")?, col_u32(&row, "group_id") as u8))).transpose()
+}
+
+/// What the player wrote about an entry, and the groups it is in now.
+pub async fn edit_vip(pool: &MySqlPool, account_id: u32, edit: &VipEdit, groups: &[String]) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "UPDATE account_viplist SET description = ?, icon = ?, notify = ? \
+         WHERE account_id = ? AND player_id = ? AND world_id = ?",
+    )
+    .bind(&edit.description)
+    .bind(edit.icon)
+    .bind(edit.notify)
+    .bind(account_id)
+    .bind(edit.guid)
+    .bind(world_id())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM account_vipgrouplist WHERE account_id = ? AND player_id = ?")
+        .bind(account_id)
+        .bind(edit.guid)
+        .execute(&mut *tx)
+        .await?;
+    for group in groups {
+        sqlx::query(
+            "INSERT IGNORE INTO account_vipgrouplist (account_id, player_id, vipgroup_id) \
+             SELECT account_id, ?, id FROM account_vipgroups WHERE account_id = ? AND name = ?",
+        )
+        .bind(edit.guid)
+        .bind(account_id)
+        .bind(group)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(tx.commit().await?)
+}
+
+pub async fn add_vip_group(pool: &MySqlPool, account_id: u32, name: &str) -> Result<()> {
+    sqlx::query("INSERT INTO account_vipgroups (account_id, name, customizable) VALUES (?, ?, 1)")
+        .bind(account_id)
+        .bind(name)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn rename_vip_group(pool: &MySqlPool, account_id: u32, old: &str, new: &str) -> Result<()> {
+    sqlx::query("UPDATE account_vipgroups SET name = ?, customizable = 1 WHERE account_id = ? AND name = ?")
+        .bind(new)
+        .bind(account_id)
+        .bind(old)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn remove_vip_group(pool: &MySqlPool, account_id: u32, name: &str) -> Result<()> {
+    sqlx::query("DELETE FROM account_vipgroups WHERE account_id = ? AND name = ?")
+        .bind(account_id)
+        .bind(name)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 /// Add player to VIP list.

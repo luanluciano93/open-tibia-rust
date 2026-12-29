@@ -91,6 +91,28 @@ pub fn is_item_on_top(id: u16) -> bool {
     get_appearance_flags(id).map_or(false, |f| f.is_always_on_top())
 }
 
+/// 1: borders, 2: ladders and signs, 3: doors, as C++ `alwaysOnTopOrder`; 0 for
+/// what lies above the creatures.
+pub fn top_order(id: u16) -> u8 {
+    match get_appearance_flags(id) {
+        Some(flags) if flags.clip => 1,
+        Some(flags) if flags.bottom => 2,
+        Some(flags) if flags.top => 3,
+        _ => 0,
+    }
+}
+
+/// Where a new item goes among the others of a tile (C++
+/// `Tile::internalAddThing`): the newest above the creatures comes first, and
+/// what lies below them at the end, by its order.
+pub fn place_on_tile(id: u16, mut others: impl ExactSizeIterator<Item = u16>) -> usize {
+    let (order, count) = (top_order(id), others.len());
+    if order == 0 {
+        return 0;
+    }
+    others.position(|other| top_order(other) > order).unwrap_or(count)
+}
+
 /// What the client data says of an item (C++ `Items::loadFromProtobuf`).
 fn client_item(id: u16, object: &Appearance, flags: &AppearanceFlags, kind: &AppearanceItemFlags) -> ItemType {
     let text = |bytes: &Option<Vec<u8>>| {

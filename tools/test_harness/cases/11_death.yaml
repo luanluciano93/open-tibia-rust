@@ -1,0 +1,9 @@
+# At the end, because the corpse rots away in sight of the other cases.
+- name: kill and loot
+  players: [{ pos: [33065, 32411, 7], items: [[6, 108, 3264, 1]] }]
+  steps:
+    - { do: attack, send: "a1 id:Harness_Prey u32:0" }
+    - { do: until it dies, wait: 2100 }
+    - { do: open the corpse, wait: 1500, send: "82 pos:33066,32411,7 u16:5964 02 00 00" }
+    - { do: quick loot, wait: 1500, quiet: 1200, send: "8f 00 pos:33066,32411,7 u16:5964 02" }
+    - { do: settle, wait: 1200 }

@@ -43,6 +43,16 @@ pub fn healed(world: &mut GameWorld, healer: CreatureId, amount: i32) {
     }
 }
 
+/// Damage a player dealt, only for the window of that player.
+pub fn show_dealt(world: &GameWorld, attacker: CreatureId, kind: CombatType, amount: i32) {
+    if world.players.contains_key(&attacker) {
+        let element = client_element(kind);
+        send_packet(world, attacker, |msg| {
+            send::send_update_impact_tracker(msg, DAMAGE_DEALT, amount as u32, Some(element));
+        });
+    }
+}
+
 /// Damage, for the one who dealt it and the one who took it.
 pub fn damage(
     world: &mut GameWorld,
@@ -51,14 +61,12 @@ pub fn damage(
     kind: CombatType,
     amount: i32,
 ) {
-    if kind == CombatType::None || amount <= 0 {
+    if kind == CombatType::None {
         return;
     }
     let element = client_element(kind);
+    show_dealt(world, attacker, kind, amount);
     if world.players.contains_key(&attacker) {
-        send_packet(world, attacker, |msg| {
-            send::send_update_impact_tracker(msg, DAMAGE_DEALT, amount as u32, Some(element));
-        });
         party_analyzer::note(world, attacker, Event::Damage(amount));
     }
     if world.players.contains_key(&target) {

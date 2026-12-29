@@ -1,0 +1,157 @@
+["step","login"]
+["step","invite"]
+["player","Social Party One"]
+{"fields":[["u8:106","sendAddCreature:8506"],["u16:32370","sendAddCreature:8507"],["u16:32241","sendAddCreature:8507"],["u8:7","sendAddCreature:8507"],["u8:1","sendAddCreature:8508"],["u16:97","AddCreature:9527"],["u32:0","AddCreature:9528"],["u32:268440511","AddCreature:9529"],["u8:0","AddCreature:9533"],["\"Social Party Two","AddCreature:9547"],["u8:100","AddCreature:9554"],["u8:2","AddCreature:9557"],["u16:128","AddOutfit:9852"],["u8:78","AddOutfit:9854"],["u8:68","AddOutfit:9855"],["u8:58","AddOutfit:9856"],["u8:76","AddOutfit:9857"],["u8:0","AddOutfit:9858"],["u16:0","AddOutfit:9864"],["u8:0","AddCreature:9568"],["u8:215","AddCreature:9569"],["u16:209","AddCreature:9571"],["u8:0","addCreatureIcon:4144"],["u8:0","AddCreature:9576"],["u8:0","AddCreature:9578"],["u8:0","AddCreature:9579"],["u8:0","AddCreature:9582"],["u8:0","AddCreature:9596"],["u8:1","AddCreature:9609"],["u8:0","AddCreature:9616"],["u8:255","AddCreature:9617"],["u8:0","AddCreature:9619"],["u8:0","AddCreature:9628"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:32370","sendMagicEffect:8176"],["u16:32241","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:11","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}
+{"fields":[["u8:143","sendChangeSpeed:8060"],["u32:268440511","sendChangeSpeed:8061"],["u16:209","sendChangeSpeed:8062"],["u16:209","sendChangeSpeed:8063"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:146","sendCreatureWalkthrough:4192"],["u32:268440511","sendCreatureWalkthrough:4193"],["u8:0","sendCreatureWalkthrough:4194"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Shared Experience has been activated, but you are alone in your party.","sendTextMessage:5879"]]}
+{"fields":[["u8:145","sendPartyCreatureShield:8243"],["u32:268440510","sendPartyCreatureShield:8244"],["u8:8","sendPartyCreatureShield:8245"]]}
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:0","updatePartyTrackerAnalyzer:10236"],["u32:268440510","updatePartyTrackerAnalyzer:10237"],["u8:0","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440510","sendCreatureShield:4205"],["u8:8","sendCreatureShield:4206"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440510","sendCreatureSkull:4243"],["u8:2","sendCreatureSkull:4244"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Social Party Two has been invited to join the party (Share range: 67-150). Open the party channel to communicate with your members.","sendTextMessage:5879"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440511","sendCreatureShield:4205"],["u8:2","sendCreatureShield:4206"]]}
+["player","Social Party Two"]
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440510","sendCreatureShield:4205"],["u8:11","sendCreatureShield:4206"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440510","sendCreatureShield:4205"],["u8:1","sendCreatureShield:4206"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Social Party One has invited you to his party (Share range: 67-150).","sendTextMessage:5879"]]}
+["step","revoke"]
+["player","Social Party One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Invitation for Social Party Two has been revoked.","sendTextMessage:5879"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440511","sendCreatureShield:4205"],["u8:0","sendCreatureShield:4206"]]}
+{"fields":[["u8:179","sendClosePrivate:5885"],["u16:1","sendClosePrivate:5886"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440510","sendCreatureShield:4205"],["u8:0","sendCreatureShield:4206"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440510","sendCreatureSkull:4243"],["u8:0","sendCreatureSkull:4244"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Your party has been disbanded.","sendTextMessage:5879"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440510","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440510","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+["player","Social Party Two"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Social Party One has revoked his invitation.","sendTextMessage:5879"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440510","sendCreatureShield:4205"],["u8:11","sendCreatureShield:4206"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440510","sendCreatureShield:4205"],["u8:0","sendCreatureShield:4206"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440510","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440510","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+["step","invite again"]
+["player","Social Party One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Shared Experience has been activated, but you are alone in your party.","sendTextMessage:5879"]]}
+{"fields":[["u8:145","sendPartyCreatureShield:8243"],["u32:268440510","sendPartyCreatureShield:8244"],["u8:8","sendPartyCreatureShield:8245"]]}
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:0","updatePartyTrackerAnalyzer:10236"],["u32:268440510","updatePartyTrackerAnalyzer:10237"],["u8:0","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440510","sendCreatureShield:4205"],["u8:8","sendCreatureShield:4206"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440510","sendCreatureSkull:4243"],["u8:2","sendCreatureSkull:4244"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Social Party Two has been invited to join the party (Share range: 67-150). Open the party channel to communicate with your members.","sendTextMessage:5879"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440511","sendCreatureShield:4205"],["u8:2","sendCreatureShield:4206"]]}
+["player","Social Party Two"]
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440510","sendCreatureShield:4205"],["u8:11","sendCreatureShield:4206"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440510","sendCreatureShield:4205"],["u8:1","sendCreatureShield:4206"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Social Party One has invited you to his party (Share range: 67-150).","sendTextMessage:5879"]]}
+["step","join"]
+["player","Social Party One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Social Party Two has joined the party.","sendTextMessage:5879"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440511","sendCreatureShield:4205"],["u8:7","sendCreatureShield:4206"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440511","sendCreatureSkull:4243"],["u8:2","sendCreatureSkull:4244"]]}
+{"fields":[["u8:145","sendPartyCreatureShield:8243"],["u32:268440511","sendPartyCreatureShield:8244"],["u8:7","sendPartyCreatureShield:8245"]]}
+{"fields":[["u8:144","sendPartyCreatureSkull:8261"],["u32:268440511","sendPartyCreatureSkull:8262"],["u8:2","sendPartyCreatureSkull:8263"]]}
+{"fields":[["u8:139","sendPartyCreatureShowStatus:8310"],["u32:268440511","sendPartyCreatureShowStatus:8311"],["u8:12","sendPartyCreatureShowStatus:8312"],["u8:1","sendPartyCreatureShowStatus:8313"]]}
+{"fields":[["u8:140","sendPartyCreatureHealth:8275"],["u32:268440511","sendPartyCreatureHealth:8276"],["u8:100","sendPartyCreatureHealth:8277"]]}
+{"fields":[["u8:139","sendPartyPlayerMana:8292"],["u32:268440511","sendPartyPlayerMana:8293"],["u8:11","sendPartyPlayerMana:8294"],["u8:100","sendPartyPlayerMana:8295"]]}
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:0","updatePartyTrackerAnalyzer:10236"],["u32:268440510","updatePartyTrackerAnalyzer:10237"],["u8:0","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440510","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+["player","Social Party Two"]
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440511","sendCreatureShield:4205"],["u8:7","sendCreatureShield:4206"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440511","sendCreatureSkull:4243"],["u8:2","sendCreatureSkull:4244"]]}
+{"fields":[["u8:145","sendPartyCreatureShield:8243"],["u32:268440510","sendPartyCreatureShield:8244"],["u8:8","sendPartyCreatureShield:8245"]]}
+{"fields":[["u8:144","sendPartyCreatureSkull:8261"],["u32:268440510","sendPartyCreatureSkull:8262"],["u8:2","sendPartyCreatureSkull:8263"]]}
+{"fields":[["u8:139","sendPartyCreatureShowStatus:8310"],["u32:268440511","sendPartyCreatureShowStatus:8311"],["u8:12","sendPartyCreatureShowStatus:8312"],["u8:1","sendPartyCreatureShowStatus:8313"]]}
+{"fields":[["u8:139","sendPartyCreatureShowStatus:8310"],["u32:268440511","sendPartyCreatureShowStatus:8311"],["u8:12","sendPartyCreatureShowStatus:8312"],["u8:1","sendPartyCreatureShowStatus:8313"]]}
+{"fields":[["u8:140","sendPartyCreatureHealth:8275"],["u32:268440511","sendPartyCreatureHealth:8276"],["u8:100","sendPartyCreatureHealth:8277"]]}
+{"fields":[["u8:140","sendPartyCreatureHealth:8275"],["u32:268440511","sendPartyCreatureHealth:8276"],["u8:100","sendPartyCreatureHealth:8277"]]}
+{"fields":[["u8:139","sendPartyPlayerMana:8292"],["u32:268440511","sendPartyPlayerMana:8293"],["u8:11","sendPartyPlayerMana:8294"],["u8:100","sendPartyPlayerMana:8295"]]}
+{"fields":[["u8:139","sendPartyPlayerMana:8292"],["u32:268440511","sendPartyPlayerMana:8293"],["u8:11","sendPartyPlayerMana:8294"],["u8:100","sendPartyPlayerMana:8295"]]}
+{"fields":[["u8:139","sendPartyCreatureShowStatus:8310"],["u32:268440510","sendPartyCreatureShowStatus:8311"],["u8:12","sendPartyCreatureShowStatus:8312"],["u8:1","sendPartyCreatureShowStatus:8313"]]}
+{"fields":[["u8:140","sendPartyCreatureHealth:8275"],["u32:268440510","sendPartyCreatureHealth:8276"],["u8:100","sendPartyCreatureHealth:8277"]]}
+{"fields":[["u8:139","sendPartyPlayerMana:8292"],["u32:268440510","sendPartyPlayerMana:8293"],["u8:11","sendPartyPlayerMana:8294"],["u8:100","sendPartyPlayerMana:8295"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"You have joined Social Party One's party. Open the party channel to communicate with your companions.","sendTextMessage:5879"]]}
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:0","updatePartyTrackerAnalyzer:10236"],["u32:268440510","updatePartyTrackerAnalyzer:10237"],["u8:0","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440510","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+["step","share the experience"]
+["player","Social Party One"]
+["player","Social Party Two"]
+["step","look at the member"]
+["player","Social Party One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:22","sendTextMessage:5839"],["\"You see Social Party Two (Level 100). He is a knight. He is a Warrior of Tibia. He is in a party with 2 members and 0 pending invitations.","sendTextMessage:5879"]]}
+["player","Social Party Two"]
+["step","price of the leader"]
+["player","Social Party One"]
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:1","updatePartyTrackerAnalyzer:10236"],["u32:268440510","updatePartyTrackerAnalyzer:10237"],["u8:1","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+["player","Social Party Two"]
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:1","updatePartyTrackerAnalyzer:10236"],["u32:268440510","updatePartyTrackerAnalyzer:10237"],["u8:1","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+["step","prices"]
+["player","Social Party One"]
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:*","updatePartyTrackerAnalyzer:10236"],["u32:268440510","updatePartyTrackerAnalyzer:10237"],["u8:1","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+["player","Social Party Two"]
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:*","updatePartyTrackerAnalyzer:10236"],["u32:268440510","updatePartyTrackerAnalyzer:10237"],["u8:1","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+["step","reset"]
+["player","Social Party One"]
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:0","updatePartyTrackerAnalyzer:10236"],["u32:268440510","updatePartyTrackerAnalyzer:10237"],["u8:1","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+["player","Social Party Two"]
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:0","updatePartyTrackerAnalyzer:10236"],["u32:268440510","updatePartyTrackerAnalyzer:10237"],["u8:1","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+["step","pass the leadership"]
+["player","Social Party One"]
+{"fields":[["u8:29","sendPing:8085"]],"optional":true}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Social Party Two is now the leader of the party.","sendTextMessage:5879"]]}
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:0","updatePartyTrackerAnalyzer:10236"],["u32:268440511","updatePartyTrackerAnalyzer:10237"],["u8:1","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+{"fields":[["u8:145","sendPartyCreatureShield:8243"],["u32:268440510","sendPartyCreatureShield:8244"],["u8:7","sendPartyCreatureShield:8245"]]}
+{"fields":[["u8:145","sendPartyCreatureShield:8243"],["u32:268440511","sendPartyCreatureShield:8244"],["u8:8","sendPartyCreatureShield:8245"]]}
+{"fields":[["u8:29","sendPing:8085"]],"optional":true}
+["player","Social Party Two"]
+{"fields":[["u8:43","updatePartyTrackerAnalyzer:10235"],["u32:0","updatePartyTrackerAnalyzer:10236"],["u32:268440511","updatePartyTrackerAnalyzer:10237"],["u8:1","updatePartyTrackerAnalyzer:10238"],["u8:0","updatePartyTrackerAnalyzer:10240"],["u8:0","updatePartyTrackerAnalyzer:10257"]]}
+{"fields":[["u8:145","sendPartyCreatureShield:8243"],["u32:268440510","sendPartyCreatureShield:8244"],["u8:7","sendPartyCreatureShield:8245"]]}
+{"fields":[["u8:145","sendPartyCreatureShield:8243"],["u32:268440511","sendPartyCreatureShield:8244"],["u8:8","sendPartyCreatureShield:8245"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"You are now the leader of the party.","sendTextMessage:5879"]]}
+["step","leave"]
+["player","Social Party One"]
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440511","sendCreatureShield:4205"],["u8:8","sendCreatureShield:4206"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440511","sendCreatureSkull:4243"],["u8:0","sendCreatureSkull:4244"]]}
+{"fields":[["u8:139","sendPartyCreatureUpdate:8228"],["u32:268440511","sendPartyCreatureUpdate:8229"],["u8:0","sendPartyCreatureUpdate:8230"],["u16:98","AddCreature:9524"],["u32:268440511","AddCreature:9525"],["u8:100","AddCreature:9554"],["u8:2","AddCreature:9557"],["u16:128","AddOutfit:9852"],["u8:78","AddOutfit:9854"],["u8:68","AddOutfit:9855"],["u8:58","AddOutfit:9856"],["u8:76","AddOutfit:9857"],["u8:0","AddOutfit:9858"],["u16:0","AddOutfit:9864"],["u8:0","AddCreature:9568"],["u8:215","AddCreature:9569"],["u16:209","AddCreature:9571"],["u8:0","addCreatureIcon:4144"],["u8:0","AddCreature:9576"],["u8:0","AddCreature:9578"],["u8:8","AddCreature:9579"],["u8:0","AddCreature:9596"],["u8:1","AddCreature:9609"],["u8:0","AddCreature:9616"],["u8:255","AddCreature:9617"],["u8:0","AddCreature:9619"],["u8:0","AddCreature:9628"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Social Party Two has left the party.","sendTextMessage:5879"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440511","sendCreatureShield:4205"],["u8:0","sendCreatureShield:4206"]]}
+{"fields":[["u8:179","sendClosePrivate:5885"],["u16:1","sendClosePrivate:5886"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Your party has been disbanded.","sendTextMessage:5879"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440510","sendCreatureShield:4205"],["u8:0","sendCreatureShield:4206"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440510","sendCreatureSkull:4243"],["u8:0","sendCreatureSkull:4244"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440511","sendCreatureSkull:4243"],["u8:0","sendCreatureSkull:4244"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440510","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440510","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+["player","Social Party Two"]
+{"fields":[["u8:179","sendClosePrivate:5885"],["u16:1","sendClosePrivate:5886"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440511","sendCreatureShield:4205"],["u8:0","sendCreatureShield:4206"]]}
+{"fields":[["u8:145","sendPartyCreatureShield:8243"],["u32:268440510","sendPartyCreatureShield:8244"],["u8:11","sendPartyCreatureShield:8245"]]}
+{"fields":[["u8:144","sendPartyCreatureSkull:8261"],["u32:268440510","sendPartyCreatureSkull:8262"],["u8:0","sendPartyCreatureSkull:8263"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"You have left the party.","sendTextMessage:5879"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Social Party Two has left the party.","sendTextMessage:5879"]]}
+{"fields":[["u8:179","sendClosePrivate:5885"],["u16:1","sendClosePrivate:5886"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440511","sendCreatureShield:4205"],["u8:0","sendCreatureShield:4206"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440511","sendCreatureSkull:4243"],["u8:0","sendCreatureSkull:4244"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Your party has been disbanded.","sendTextMessage:5879"]]}
+{"fields":[["u8:145","sendCreatureShield:4204"],["u32:268440510","sendCreatureShield:4205"],["u8:0","sendCreatureShield:4206"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440510","sendCreatureSkull:4243"],["u8:0","sendCreatureSkull:4244"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440511","sendCreatureSkull:4243"],["u8:0","sendCreatureSkull:4244"]]}
+{"fields":[["u8:144","sendCreatureSkull:4242"],["u32:268440511","sendCreatureSkull:4243"],["u8:0","sendCreatureSkull:4244"]]}
+{"fields":[["u8:145","sendPartyCreatureShield:8243"],["u32:268440511","sendPartyCreatureShield:8244"],["u8:0","sendPartyCreatureShield:8245"]]}
+{"fields":[["u8:144","sendPartyCreatureSkull:8261"],["u32:268440511","sendPartyCreatureSkull:8262"],["u8:0","sendPartyCreatureSkull:8263"]]}
+{"fields":[["u8:139","sendPartyCreatureUpdate:8228"],["u32:268440511","sendPartyCreatureUpdate:8229"],["u8:0","sendPartyCreatureUpdate:8230"],["u16:98","AddCreature:9524"],["u32:268440511","AddCreature:9525"],["u8:100","AddCreature:9554"],["u8:2","AddCreature:9557"],["u16:128","AddOutfit:9852"],["u8:78","AddOutfit:9854"],["u8:68","AddOutfit:9855"],["u8:58","AddOutfit:9856"],["u8:76","AddOutfit:9857"],["u8:0","AddOutfit:9858"],["u16:0","AddOutfit:9864"],["u8:0","AddCreature:9568"],["u8:215","AddCreature:9569"],["u16:209","AddCreature:9571"],["u8:0","addCreatureIcon:4144"],["u8:0","AddCreature:9576"],["u8:0","AddCreature:9578"],["u8:0","AddCreature:9579"],["u8:0","AddCreature:9596"],["u8:1","AddCreature:9609"],["u8:0","AddCreature:9616"],["u8:255","AddCreature:9617"],["u8:0","AddCreature:9619"],["u8:0","AddCreature:9628"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440510","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440510","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440511","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}

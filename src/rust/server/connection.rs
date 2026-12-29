@@ -644,6 +644,8 @@ impl Connection {
         if msg.has_overflow() {
             anyhow::bail!("OutputMessage overflow — packet exceeds max size");
         }
+        #[cfg(feature = "packet-trace")]
+        msg.write_trace(self.addr.port());
         let mut payload = msg.as_bytes().to_vec();
 
         // Compress with zlib deflate if enabled and payload >= 128 bytes

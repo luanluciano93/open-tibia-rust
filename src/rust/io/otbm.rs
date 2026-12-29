@@ -387,7 +387,7 @@ pub fn load_otbm_at(path: &Path, map: &mut Map, offset: Position) -> Result<(Vec
                                         if is_ground(item_type_id, tile.ground.is_none()) {
                                             tile.ground = Some(item_type_id as u32);
                                         } else {
-                                            tile.add_tile_item(TileItem::new(item_type_id));
+                                            tile.items.push(TileItem::new(item_type_id));
                                         }
                                     }
                                     other => {
@@ -442,7 +442,7 @@ pub fn load_otbm_at(path: &Path, map: &mut Map, offset: Position) -> Result<(Vec
                                             is_container,
                                         );
 
-                                        tile.add_tile_item(tile_item);
+                                        tile.items.push(tile_item);
                                         if !extras_is_default(&extras) {
                                             pending_extras.push((idx, extras));
                                         }
@@ -466,15 +466,16 @@ pub fn load_otbm_at(path: &Path, map: &mut Map, offset: Position) -> Result<(Vec
                                 }
                             }
 
+                            let places = tile.settle_loaded_items();
                             map.set_tile(tile);
                             if pending_floor.is_some() {
                                 map.set_floor(&tile_pos, pending_floor);
                             }
                             for (idx, extras) in pending_extras {
-                                map.set_tile_item_extras(tile_pos, idx, extras);
+                                map.set_loaded_extras(&tile_pos, places[usize::from(idx)], &extras);
                             }
                             for (idx, contents) in pending_contents {
-                                map.set_tile_item_contents(tile_pos, idx, contents);
+                                map.set_tile_item_contents(tile_pos, places[usize::from(idx)] as u16, contents);
                             }
                             tiles_loaded += 1;
                         }

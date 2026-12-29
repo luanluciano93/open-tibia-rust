@@ -38,6 +38,8 @@ pub const FLAG_INFINITE_SOUL: u64 = 1 << 12;
 pub const FLAG_NO_EXHAUSTION: u64 = 1 << 13;
 pub const FLAG_CANNOT_USE_SPELLS: u64 = 1 << 14;
 pub const FLAG_CAN_ALWAYS_LOGIN: u64 = 1 << 16;
+pub const FLAG_CAN_BROADCAST: u64 = 1 << 17;
+pub const FLAG_CAN_TALK_RED_PRIVATE: u64 = 1 << 23;
 pub const FLAG_INFINITE_CAPACITY: u64 = 1 << 21;
 pub const FLAG_NOT_GAIN_MANA: u64 = 1 << 27;
 pub const FLAG_NOT_GAIN_SKILL: u64 = 1 << 29;
@@ -46,8 +48,10 @@ pub const FLAG_IGNORE_PROTECTION_ZONE: u64 = 1 << 34;
 pub const FLAG_IGNORE_SPELL_CHECK: u64 = 1 << 35;
 pub const FLAG_IGNORE_WEAPON_CHECK: u64 = 1 << 36;
 pub const FLAG_CANNOT_BE_MUTED: u64 = 1 << 37;
+pub const FLAG_ALWAYS_PREMIUM: u64 = 1 << 38;
 pub const FLAG_CAN_MAP_CLICK_TELEPORT: u64 = 1 << 39;
 pub const FLAG_IS_GAME_TESTER: u64 = 1 << 41;
+pub const FLAG_HAS_FULL_LIGHT: u64 = 1 << 43;
 pub const FLAG_NOT_GAIN_UNJUSTIFIED: u64 = 1 << 45;
 
 /// Hits a skill keeps advancing for without drawing blood.
@@ -144,7 +148,7 @@ pub fn now_ms() -> i64 {
 impl Player {
     /// Slots C++ `getEquippedItems` looks at: all but the ammunition.
     pub const WORN_SLOTS: [u8; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-    const SKILL_DISTANCE: usize = 4;
+    pub(crate) const SKILL_DISTANCE: usize = 4;
 
     /// Chance of not taking a condition (C++ `getDeflectConditionChance`).
     pub fn deflect_chance(&self, kind: ConditionType) -> u8 {

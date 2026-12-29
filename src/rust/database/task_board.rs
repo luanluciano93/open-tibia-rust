@@ -130,7 +130,10 @@ pub async fn load_bounty(pool: &MySqlPool, player_id: u32) -> Result<BountyTasks
         .bind(player_id)
         .fetch_optional(pool)
         .await?;
-    let Some(row) = row else { return Ok(BountyTasks::default()) };
+    let Some(row) = row else {
+        // The lists come when the player opens the board.
+        return Ok(BountyTasks { lists: Vec::new(), ..BountyTasks::default() });
+    };
     let difficulty = byte(&row, "difficulty")?.min(LAST_DIFFICULTY);
     let mut tasks = BountyTasks {
         state: BountyState::from_u8(byte(&row, "state")?),

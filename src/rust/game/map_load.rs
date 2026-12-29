@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::game::game::{GameWorld, WorldToPlayerMessage};
+use crate::game::game::GameWorld;
 use crate::game::ground_containers;
 use crate::io::otbm::load_otbm_at;
 use crate::utils::constants::{MAP_MAX_CLIENT_VIEW_PORT_X, MAP_MAX_CLIENT_VIEW_PORT_Y};
@@ -74,20 +74,8 @@ fn merge(map: &mut Map, part: &Map) {
     for tile in part.tiles() {
         let position = tile.position;
         let mut tile = tile.clone();
-        let mut old_items = 0;
         if let Some(old) = map.get_tile(&position) {
             tile.creatures = old.creatures.clone();
-            old_items = old.items.len();
-        }
-        for index in tile.items.len()..old_items {
-            map.tile_item_extras.remove(&(position.x, position.y, position.z, index as u16));
-        }
-        for index in 0..tile.items.len() as u16 {
-            let key = (position.x, position.y, position.z, index);
-            match part.tile_item_extras.get(&key) {
-                Some(extras) => map.tile_item_extras.insert(key, extras.clone()),
-                None => map.tile_item_extras.remove(&key),
-            };
         }
         let items: Vec<_> = tile.items.iter().map(|entry| part.full_item(&position, entry)).collect();
         map.set_tile(tile);
@@ -108,7 +96,7 @@ pub fn show(world: &GameWorld, area: Area) {
     for id in world.players.keys() {
         let Some(center) = world.creatures.get(id).map(|creature| creature.position) else { continue };
         if area.is_seen_from(center) {
-            world.send_to_player(*id, WorldToPlayerMessage::MapDescription { center });
+            world.show_map(*id);
         }
     }
 }
@@ -131,7 +119,6 @@ mod tests {
         let mut old = Item::new(0, 2000);
         old.tier = 3;
         map.set_ground(&position, &[old.clone(), old]);
-        map.tile_item_extras.insert((100, 100, 7, 1), Default::default());
 
         let mut part = Map::new();
         let mut tile = Tile::new(position);
@@ -148,7 +135,6 @@ mod tests {
         assert_eq!(tile.items.len(), 1);
         let item = map.full_item(&position, &tile.items[0]);
         assert_eq!((item.type_id, item.tier), (2001, 5));
-        assert!(map.tile_item_extras.is_empty());
         assert_eq!(map.zones_for_tile(&position), [9]);
     }
 

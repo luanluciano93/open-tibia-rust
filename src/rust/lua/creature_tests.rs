@@ -519,9 +519,9 @@ fn a_monster_of_the_night_leaves_by_day() {
     let mut scene = Scene::new("Night Rat");
     add_monster_type("Night Rat", |kind| kind.respawn = RespawnType { period: 2, underground: false });
     let world = &mut scene.world;
-    // The clock of the tests stands at noon.
-    assert!(crate::game::world_clock::is_day());
     process_monster_ai(world);
-    assert!(!world.creatures.contains_key(&MONSTER));
-    assert_eq!(world.respawn_queue.len(), 1, "it comes back at night");
+    // The clock of the tests starts at the real minute.
+    let day = crate::game::world_clock::is_day();
+    assert_eq!(!world.creatures.contains_key(&MONSTER), day);
+    assert_eq!(world.respawn_queue.len(), usize::from(day), "it comes back at night");
 }

@@ -1,0 +1,46 @@
+["step","login"]
+["step","create"]
+["player","Chat Private Channel One"]
+{"fields":[["u8:106","sendAddCreature:8506"],["u16:32371","sendAddCreature:8507"],["u16:32241","sendAddCreature:8507"],["u8:7","sendAddCreature:8507"],["u8:1","sendAddCreature:8508"],["u16:97","AddCreature:9527"],["u32:0","AddCreature:9528"],["u32:268440500","AddCreature:9529"],["u8:0","AddCreature:9533"],["\"Chat Private Channel Two","AddCreature:9547"],["u8:100","AddCreature:9554"],["u8:2","AddCreature:9557"],["u16:128","AddOutfit:9852"],["u8:78","AddOutfit:9854"],["u8:68","AddOutfit:9855"],["u8:58","AddOutfit:9856"],["u8:76","AddOutfit:9857"],["u8:0","AddOutfit:9858"],["u16:0","AddOutfit:9864"],["u8:0","AddCreature:9568"],["u8:215","AddCreature:9569"],["u16:209","AddCreature:9571"],["u8:0","addCreatureIcon:4144"],["u8:0","AddCreature:9576"],["u8:0","AddCreature:9578"],["u8:0","AddCreature:9579"],["u8:0","AddCreature:9582"],["u8:0","AddCreature:9596"],["u8:1","AddCreature:9609"],["u8:0","AddCreature:9616"],["u8:255","AddCreature:9617"],["u8:0","AddCreature:9619"],["u8:0","AddCreature:9628"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:32371","sendMagicEffect:8176"],["u16:32241","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:11","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}
+{"fields":[["u8:143","sendChangeSpeed:8060"],["u32:268440500","sendChangeSpeed:8061"],["u16:209","sendChangeSpeed:8062"],["u16:209","sendChangeSpeed:8063"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440500","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440500","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440500","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440500","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:146","sendCreatureWalkthrough:4192"],["u32:268440500","sendCreatureWalkthrough:4193"],["u8:0","sendCreatureWalkthrough:4194"]]}
+{"fields":[["u8:221","sendCyclopediaMapSetCurrentArea:4315"],["u8:10","sendCyclopediaMapSetCurrentArea:4316"],["u16:28","sendCyclopediaMapSetCurrentArea:4317"]],"optional":true}
+{"fields":[["u8:221","sendCyclopediaMapSetExploringArea:4352"],["u8:11","sendCyclopediaMapSetExploringArea:4353"],["u16:28","sendCyclopediaMapSetExploringArea:4354"]],"optional":true}
+{"fields":[["u8:221","sendCyclopediaMapSetDiscoveryArea:4382"],["u8:5","sendCyclopediaMapSetDiscoveryArea:4383"],["u16:28","sendCyclopediaMapSetDiscoveryArea:4384"],["u8:1","sendCyclopediaMapSetDiscoveryArea:4385"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4386"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4387"],["u16:32338","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32252","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32392","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32207","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32308","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32249","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32397","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32197","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32335","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32281","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32367","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32205","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32383","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32242","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"]],"optional":true}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:19","sendTextMessage:5839"],["\"You have entered Thais City. Exploration in progress: 0/7 viewpoints found.","sendTextMessage:5879"]],"optional":true}
+{"fields":[["u8:178","sendCreatePrivateChannel:5892"],["u16:100","sendCreatePrivateChannel:5893"],["\"Chat Private Channel One's Channel","sendCreatePrivateChannel:5894"],["u16:1","sendCreatePrivateChannel:5895"],["\"Chat Private Channel One","sendCreatePrivateChannel:5896"],["u16:0","sendCreatePrivateChannel:5897"]]}
+["player","Chat Private Channel Two"]
+["step","invite"]
+["player","Chat Private Channel One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Chat Private Channel Two has been invited.","sendTextMessage:5879"]]}
+{"fields":[["u8:243","sendChannelEvent:4079"],["u16:100","sendChannelEvent:4080"],["\"Chat Private Channel Two","sendChannelEvent:4081"],["u8:2","sendChannelEvent:4082"]]}
+["player","Chat Private Channel Two"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Chat Private Channel One invites you to his private chat channel.","sendTextMessage:5879"]]}
+["step","invite again"]
+["player","Chat Private Channel One"]
+["player","Chat Private Channel Two"]
+["step","enter"]
+["player","Chat Private Channel One"]
+{"fields":[["u8:243","sendChannelEvent:4079"],["u16:100","sendChannelEvent:4080"],["\"Chat Private Channel Two","sendChannelEvent:4081"],["u8:0","sendChannelEvent:4082"]]}
+["player","Chat Private Channel Two"]
+{"fields":[["u8:172","sendChannel:5917"],["u16:100","sendChannel:5919"],["\"Chat Private Channel One's Channel","sendChannel:5920"],["u16:2","sendChannel:5923"],["\"Chat Private Channel One","sendChannel:5925"],["\"Chat Private Channel Two","sendChannel:5925"],["u16:1","sendChannel:5932"],["\"Chat Private Channel Two","sendChannel:5934"]]}
+["step","speak"]
+["player","Chat Private Channel One"]
+{"fields":[["u8:170","sendToChannel:7982"],["u32:1","sendToChannel:7985"],["\"Chat Private Channel Two","sendToChannel:7998"],["u8:0","sendToChannel:8000"],["u16:100","sendToChannel:8005"],["u8:7","sendToChannel:8014"],["u16:100","sendToChannel:8017"],["\"hi","sendToChannel:8018"]]}
+["player","Chat Private Channel Two"]
+{"fields":[["u8:170","sendToChannel:7982"],["u32:2","sendToChannel:7985"],["\"Chat Private Channel Two","sendToChannel:7998"],["u8:0","sendToChannel:8000"],["u16:100","sendToChannel:8005"],["u8:7","sendToChannel:8014"],["u16:100","sendToChannel:8017"],["\"hi","sendToChannel:8018"]]}
+["step","exclude"]
+["player","Chat Private Channel One"]
+{"fields":[["u8:243","sendChannelEvent:4079"],["u16:100","sendChannelEvent:4080"],["\"Chat Private Channel Two","sendChannelEvent:4081"],["u8:1","sendChannelEvent:4082"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:34","sendTextMessage:5839"],["u16:0","sendTextMessage:5874"],["\"Chat Private Channel Two has been excluded.","sendTextMessage:5879"]]}
+{"fields":[["u8:243","sendChannelEvent:4079"],["u16:100","sendChannelEvent:4080"],["\"Chat Private Channel Two","sendChannelEvent:4081"],["u8:3","sendChannelEvent:4082"]]}
+["player","Chat Private Channel Two"]
+{"fields":[["u8:179","sendClosePrivate:5885"],["u16:100","sendClosePrivate:5886"]]}
+["step","close"]
+["player","Chat Private Channel One"]
+["player","Chat Private Channel Two"]

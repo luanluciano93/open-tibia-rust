@@ -1,0 +1,7 @@
+["step","login"]
+["step","throw far"]
+["player","Items Too Far One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"Destination is out of reach.","sendTextMessage:5879"]]}
+["step","use far"]
+["player","Items Too Far One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"You cannot use this object.","sendTextMessage:5879"]]}

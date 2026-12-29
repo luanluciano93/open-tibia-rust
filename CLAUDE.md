@@ -1,22 +1,22 @@
 # CLAUDE.md — Open Tibia Rust
 
 Servidor Open Tibia em Rust. **Base C++ de referencia: [Crystal Server](https://github.com/zimbadev/crystalserver)** (protocolo 15.30).
-O codigo foi portado do Canary (15.24), usa o protocolo 15.30 e esta sendo levado para o Crystal: ver
+O codigo foi portado do Canary (15.24) e depois levado para o Crystal, em nove etapas: ver
 [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
-**186.926 LOC Rust, 297 arquivos, 5.634 scripts Lua.**
+**186.634 LOC Rust, 311 arquivos, 5.634 scripts Lua.**
 
 ---
 
 ## Estado Atual (12/2026)
 
-**Beta: codigo completo, validacao operacional pendente.** Codigo limpo, testado, byte-a-byte compativel com C++ Canary quando era 15.24; o 15.30 ainda nao foi validado contra o Crystal nem com o client oficial. Etapas 1 a 8 do porte para o Crystal feitas; falta a validacao (9).
+**Beta: codigo completo, validacao operacional pendente.** O porte para o Crystal esta feito e os pacotes foram comparados com os dele; falta o teste com o client oficial 15.30.
 
 | Metrica | Valor |
 |---------|-------|
 | Build | `cargo build --release` — 0 warnings |
-| Testes | **4.199 PASS / 0 FAIL** |
+| Testes | **4.189 PASS / 0 FAIL** |
 | Metodos Lua do Crystal | 1.389 de 1.390 |
-| Cross-val byte-a-byte vs C++ Canary | 404/404 no 15.24; o 15.30 falta (etapa 9) |
+| Pacotes comparados com o Crystal | 90 de 92 casos iguais, 2 com diferenca conhecida |
 | C2S packets | 106/106 |
 | S2C variants | 70/70 |
 | `unimplemented!()` no codigo | 0 |
@@ -93,7 +93,7 @@ src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
 ```bash
 cargo build --release
 RUST_LOG=info cargo run --release -- --config config.lua
-cargo test --release    # 4.199 testes
+cargo test --release    # 4.188 testes (4.189 em debug)
 ```
 
 ## Estrutura
@@ -119,10 +119,10 @@ open-tibia-rust/
 │   ├── fuzz/              — protocol fuzzer (cargo-fuzz)
 │   ├── lua_audit/         — auditoria de bindings Lua
 │   ├── stress_test/       — bot pool tokio
-│   └── test_harness/      — replay harness vs C++ Canary
+│   └── test_harness/      — pacotes comparados com o Crystal
 └── src/
     ├── config/            — 2 arquivos C++ (include_str! no compile)
-    └── rust/              — 297 arquivos, 186.926 linhas
+    └── rust/              — 311 arquivos, 186.634 linhas
 ```
 
 ### Deploy auxiliar (Docker)
@@ -188,7 +188,7 @@ Client -> TCP (7173) -> [Header 2B][Checksum 4B][XTEA decrypt]
 
 | Ferramenta | Pasta | Uso |
 |-----------|-------|-----|
-| Test harness | `tools/test_harness/` | Record-replay byte-a-byte (404 cases, gravados contra o C++ Canary) |
+| Test harness | `tools/test_harness/` | Compara cada pacote com o que o Crystal manda (92 casos). Ver o `README.md` de la |
 | Stress test | `tools/stress_test/` | Bot pool tokio, metricas (latencia, RSS, throughput) |
 | Lua audit | `tools/lua_audit/` | Scan + run de bindings via talkaction `/test_lua_bindings` |
 | Fuzz | `tools/fuzz/` | cargo-fuzz no parser C2S (4 modos: dumb/opcode/mutation/mix) |

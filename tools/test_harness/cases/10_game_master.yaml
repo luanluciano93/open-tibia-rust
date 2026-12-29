@@ -1,0 +1,17 @@
+- name: commands
+  players: [{ group: 6 }]
+  steps:
+    - { do: create an item, say: "/i gold coin, 5" }
+    - { do: create an effect, say: "/effect 10" }
+    - { do: position, say: "/pos" }
+    - { do: magic, say: "/skill magic, 1" }
+    - { do: ghost, say: "/ghost" }
+    - { do: visible again, say: "/ghost" }
+    - { do: up, say: "/up" }
+    - { do: down, say: "/down" }
+- name: monsters
+  players: [{ group: 6, pos: [33060, 32416, 7] }]
+  steps:
+    - { do: create, say: "/m Harness Target" }
+    - { do: look, send: "8d id:Harness_Target" }
+    - { do: remove, say: "/r" }

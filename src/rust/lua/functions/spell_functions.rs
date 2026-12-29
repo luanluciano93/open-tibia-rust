@@ -247,22 +247,30 @@ fn blocking(lua: &Lua, (spell, args): (LuaTable, LuaMultiValue)) -> LuaResult<Lu
     true.into_lua_multi(lua)
 }
 
-/// `spell:vocation("knight;true", ...)`: the flag tells whether the
-/// description of the item names the vocation.
+/// `spell:vocation("knight;true", ...)`: the flag tells whether the vocation
+/// has it in its list of spells and in the description of the rune.
 fn vocation(lua: &Lua, (spell, args): (LuaTable, LuaMultiValue)) -> LuaResult<LuaValue> {
     let known = spell.raw_get::<Option<LuaTable>>("_vocations")?;
     if args.is_empty() {
         return known.map_or_else(|| lua.create_table(), Ok).map(LuaValue::Table);
     }
     let known = known.map_or_else(|| lua.create_table(), Ok)?;
+    let listed = spell.raw_get::<Option<LuaTable>>("_listed_for")?;
+    let listed = listed.map_or_else(|| lua.create_table(), Ok)?;
     for name in &args {
-        let name = value::text(name);
-        let name = name.split(';').next().unwrap_or_default().trim();
-        if !name.is_empty() {
-            known.raw_push(name)?;
+        let text = value::text(name);
+        let (name, flag) = text.split_once(';').unwrap_or((&text, ""));
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        known.raw_push(name)?;
+        if flag == "true" {
+            listed.raw_push(name)?;
         }
     }
     spell.raw_set("_vocations", known)?;
+    spell.raw_set("_listed_for", listed)?;
     Ok(LuaValue::Boolean(true))
 }
 
@@ -311,9 +319,9 @@ fn read_data(spell: &LuaTable) -> LuaResult<SpellData> {
         spell.raw_get::<Option<bool>>(field).map(|value| value.unwrap_or(default))
     };
     let text = |field: &str| spell.raw_get::<Option<String>>(field).map(Option::unwrap_or_default);
-    let vocations = match spell.raw_get::<Option<LuaTable>>("_vocations")? {
-        Some(names) => names.sequence_values::<String>().collect::<LuaResult<_>>()?,
-        None => Vec::new(),
+    let names = |field: &str| match spell.raw_get::<Option<LuaTable>>(field)? {
+        Some(names) => names.sequence_values::<String>().collect::<LuaResult<Vec<_>>>(),
+        None => Ok(Vec::new()),
     };
     Ok(SpellData {
         spell_id: short("_id")?,
@@ -336,7 +344,8 @@ fn read_data(spell: &LuaTable) -> LuaResult<SpellData> {
         premium: flag("_premium", default.premium)?,
         need_learn: flag("_need_learn", default.need_learn)?,
         need_weapon: flag("_need_weapon", default.need_weapon)?,
-        vocations,
+        vocations: names("_vocations")?,
+        listed_for: names("_listed_for")?,
         harmony: flag("_harmony", default.harmony)?,
         aggressive: flag("_aggressive", default.aggressive)?,
         pz_locked: flag("_pz_locked", default.pz_locked)?,
@@ -345,7 +354,7 @@ fn read_data(spell: &LuaTable) -> LuaResult<SpellData> {
         allow_on_self: flag("_allow_on_self", default.allow_on_self)?,
         blocking_solid: flag("_blocking_solid", default.blocking_solid)?,
         blocking_creature: flag("_blocking_creature", default.blocking_creature)?,
-        cast_sound: short("_cast_sound")?,
+        cast_sound: number("_cast_sound", default.cast_sound.into()).map(|value| u16::try_from(value).unwrap_or(0))?,
         impact_sound: short("_impact_sound")?,
         need_direction: flag("_need_direction", default.need_direction)?,
         need_position: flag("_need_position", default.need_position)?,

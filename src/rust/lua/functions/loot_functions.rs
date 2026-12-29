@@ -33,6 +33,7 @@ impl LuaLootItem {
     pub fn to_entry(&self) -> crate::creatures::monster::monster::LootEntry {
         crate::creatures::monster::monster::LootEntry {
             item_id: self.item_id,
+            name: self.name.clone(),
             count_min: self.min_count,
             count_max: self.count_max,
             chance: self.chance,

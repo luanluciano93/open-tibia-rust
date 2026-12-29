@@ -1,0 +1,80 @@
+- name: open and close the backpack
+  steps:
+    - &open { do: open the backpack, send: "82 slot:3 u16:2854 00 00" }
+    - { do: up, send: "88 00" }
+    - { do: close, send: "87 00" }
+    - { do: close again, send: "87 00" }
+    - { do: open parent, send: "95 slot:3" }
+- name: move inside the backpack
+  steps:
+    - *open
+    - { do: first to last, wait: 1000, send: "78 box:0,0 u16:3035 00 box:0,5 01" }
+    - { do: split, send: "78 box:0,0 u16:3035 00 slot:10 05" }
+    - { do: merge, send: "78 slot:10 u16:3035 00 slot:3 05" }
+- name: equip and unequip
+  steps:
+    - *open
+    - { do: sword to hand, wait: 1000, send: "78 box:0,3 u16:3264 03 slot:6 01" }
+    - { do: sword back, wait: 300, send: "78 slot:6 u16:3264 00 box:0,0 01" }
+    - { do: sword with a hotkey, wait: 300, send: "77 u16:3264" }
+    - { do: sword to the head, wait: 300, send: "78 slot:6 u16:3264 00 slot:1 01" }
+- name: drop and pick up
+  steps:
+    - { do: drop coins, send: "78 slot:3 u16:2854 00 pos:32369,32242,7 01" }
+    - { do: look at the ground, send: "8c pos:32369,32242,7 u16:2854 01" }
+    - { do: open from the ground, wait: 300, send: "82 pos:32369,32242,7 u16:2854 01 00" }
+    - { do: browse the tile, wait: 300, send: "cb pos:32369,32242,7" }
+    - { do: pick up, wait: 300, send: "78 pos:32369,32242,7 u16:2854 01 slot:3 01" }
+- name: look
+  steps:
+    - { do: the backpack, send: "8c slot:3 u16:2854 00" }
+    - { do: an empty slot, send: "8c slot:1 u16:2854 00" }
+    - { do: oneself, send: "8d id:1" }
+    - { do: the ground, send: "8c pos:32370,32241,7 u16:0 00" }
+- name: look at another character
+  players: [{}, { pos: [32370, 32241, 7], vocation: 7, level: 77, set: { sex: 0, looktype: 136 } }]
+  steps:
+    - { do: look, send: "8d id:2" }
+- name: use a potion
+  players: [{ set: { health: 300 } }]
+  steps:
+    - *open
+    - { do: on oneself with the hotkey, wait: 1000, quiet: 1200, setup: true, send: "84 slot:0 u16:266 00 id:1" }
+    - { do: on the ground, wait: 1000, send: "83 box:0,1 u16:266 01 pos:32370,32241,7 u16:0 00" }
+- name: use a rope where there is no hole
+  steps:
+    - { do: rope, send: "83 slot:0 u16:3003 00 pos:32370,32241,7 u16:0 00" }
+- name: use coins
+  steps:
+    - { do: change platinum, setup: true, send: "82 slot:0 u16:3035 00 00" }
+    - { do: change gold, wait: 1500, send: "82 slot:0 u16:3031 00 00" }
+- name: write a parchment
+  players: [{ items: [[10, 108, 2817, 1]] }]
+  steps:
+    - { do: open the text, send: "82 slot:10 u16:2817 00 00" }
+    - { do: write, send: '89 u32:1 "Dear_Rust"' }
+    - { do: read again, wait: 1500, send: "82 slot:10 u16:2819 00 00" }
+    - { do: text for a report, send: "9d slot:10 u16:2819 00" }
+- name: rotate and wrap
+  players: [{ items: [[10, 108, 2920, 1]] }]
+  steps:
+    - { do: rotate a torch, send: "85 slot:10 u16:2920 00" }
+    - { do: light the torch, wait: 300, send: "82 slot:10 u16:2920 00 00" }
+    - { do: wrap, wait: 300, send: "8b slot:10 u16:2922 00" }
+- name: seek in a container
+  steps:
+    - *open
+    - { do: seek, send: "cc 00 u16:0 00" }
+- name: inspect
+  steps:
+    - { do: the backpack, send: "cd 00 slot:3" }
+    - { do: a sword of the cyclopedia, send: "cd 03 u16:3264 01" }
+    - { do: a potion of the shop, send: "cd 01 u16:266 01" }
+- name: imbuement tracker
+  steps:
+    - { do: open, send: "60 01" }
+    - { do: close, send: "60 00" }
+- name: too far
+  steps:
+    - { do: throw far, send: "78 slot:3 u16:2854 00 pos:32300,32241,7 01" }
+    - { do: use far, wait: 300, send: "82 pos:32300,32241,7 u16:100 00 00" }

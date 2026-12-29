@@ -578,10 +578,11 @@ fn queries_work_on_the_migrated_database_and_see_only_their_world() {
 
         // Guildas e VIP
         assert_eq!(queries::load_guilds(pool).await.unwrap()[0].bank_balance, 9_000_000_000);
-        assert_eq!(queries::load_account_viplist(pool, 10).await.unwrap(), [(101, "Bia".to_string())]);
+        let friends = |vip: crate::game::vip::VipList| Vec::from_iter(vip.entries.into_iter().map(|(id, entry)| (id, entry.name)));
+        assert_eq!(friends(queries::load_vip(pool, 10).await.unwrap()), [(101, "Bia".to_string())]);
         queries::add_vip(pool, 10, 100).await.unwrap();
         queries::remove_vip(pool, 10, 101).await.unwrap();
-        assert_eq!(queries::load_account_viplist(pool, 10).await.unwrap(), [(100, "Ana".to_string())]);
+        assert_eq!(friends(queries::load_vip(pool, 10).await.unwrap()), [(100, "Ana".to_string())]);
 
         // Moedas da conta: tudo ou nada, com o extrato
         db.run("UPDATE accounts SET coins = 10, coins_transferable = 5 WHERE id = 10; DELETE FROM coins_transactions;").await;

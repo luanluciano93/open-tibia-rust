@@ -136,15 +136,13 @@ pub struct BountyTasks {
 
 impl Default for BountyTasks {
     fn default() -> Self {
-        let mut lists = vec![ListSlot::default(); LIST_SLOTS];
-        lists[0].unlocked = true;
         Self {
             state: BountyState::None,
             difficulty: 0,
             offers: Vec::new(),
             active: BountyTask::default(),
             talisman: [0; TALISMAN_PATHS],
-            lists,
+            lists: Vec::new(),
             points: 0,
             rerolls: 0,
             free_reroll_at: 0,
@@ -182,6 +180,7 @@ impl BountyTasks {
 
     /// Fills the offers up to three. C++ `fillMissingCreatures`.
     pub fn fill_offers(&mut self, bestiary: &[&MonsterType], rng: &mut impl Rng) {
+        self.prepare_lists();
         let of_lists = |pick: fn(&ListSlot) -> u16| {
             self.lists.iter().filter(|slot| slot.unlocked).map(pick).filter(|&race| race != 0)
         };
@@ -216,6 +215,14 @@ impl BountyTasks {
                 index: self.offers.len() as u8,
                 ..BountyTask::default()
             });
+        }
+    }
+
+    /// The first list is free. C++ `IOBountyTasks::initializeListSlots`.
+    pub fn prepare_lists(&mut self) {
+        if self.lists.is_empty() {
+            self.lists = vec![ListSlot::default(); LIST_SLOTS];
+            self.lists[0].unlocked = true;
         }
     }
 
@@ -497,6 +504,7 @@ mod tests {
             }
         }
         let mut tasks = BountyTasks::default();
+        tasks.prepare_lists();
         // Only two easy creatures are left, plus the wanted one.
         let few: Vec<&MonsterType> =
             kinds.iter().copied().filter(|kind| kind.race_id % 6 > 1 || kind.race_id <= 7).collect();

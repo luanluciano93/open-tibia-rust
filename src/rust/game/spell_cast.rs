@@ -9,7 +9,7 @@ use mlua::prelude::*;
 
 use crate::creatures::player::combat_state::{
     now_ms, FLAG_CANNOT_USE_SPELLS, FLAG_IGNORE_PROTECTION_ZONE, FLAG_IGNORE_SPELL_CHECK,
-    FLAG_INFINITE_HARMONY, FLAG_INFINITE_MANA, FLAG_INFINITE_SOUL, FLAG_NOT_GAIN_MANA,
+    FLAG_INFINITE_HARMONY, FLAG_INFINITE_MANA, FLAG_INFINITE_SOUL,
     FLAG_NO_EXHAUSTION,
 };
 use crate::creatures::player::wheel::WheelSpellBoostType;
@@ -831,14 +831,14 @@ fn start_cooldowns(world: &mut GameWorld, id: CreatureId, spell: &SpellData) {
     }
 }
 
-/// A cooldown already running only gets longer.
-fn start_spell_cooldown(world: &mut GameWorld, id: CreatureId, spell_id: u16, ms: i32) {
+/// A cooldown already running never gets shorter.
+pub(crate) fn start_spell_cooldown(world: &mut GameWorld, id: CreatureId, spell_id: u16, ms: i32) {
     let end = world.tick_count + u64::from(ms_to_ticks(ms));
     let Some(player) = world.players.get_mut(&id).filter(|_| ms > 0) else {
         return;
     };
     let running = player.spell_cooldowns.entry(spell_id).or_insert(0);
-    if end > *running {
+    if end >= *running {
         *running = end;
         if spell_id != 0 {
             let message = WorldToPlayerMessage::SpellCooldown { spell_id, time: ms as u32 };
@@ -847,18 +847,32 @@ fn start_spell_cooldown(world: &mut GameWorld, id: CreatureId, spell_id: u16, ms
     }
 }
 
-fn start_group_cooldown(world: &mut GameWorld, id: CreatureId, group: u8, ms: i32) {
+pub(crate) fn start_group_cooldown(world: &mut GameWorld, id: CreatureId, group: u8, ms: i32) {
     let end = world.tick_count + u64::from(ms_to_ticks(ms));
     let Some(player) = world.players.get_mut(&id).filter(|_| ms > 0) else {
         return;
     };
     let running = player.spell_group_cooldowns.entry(group).or_insert(0);
-    if end > *running {
+    if end >= *running {
         *running = end;
         if group != 0 {
             let message = WorldToPlayerMessage::SpellGroupCooldown { group_id: group, time: ms as u32 };
             world.send_to_player(id, message);
         }
+    }
+}
+
+/// End every cooldown (C++ `Player::clearCooldowns`).
+pub(crate) fn clear_cooldowns(world: &mut GameWorld, id: CreatureId) {
+    let now = world.tick_count;
+    let Some(player) = world.players.get_mut(&id) else { return };
+    let spells = std::mem::take(&mut player.spell_cooldowns);
+    let groups = std::mem::take(&mut player.spell_group_cooldowns);
+    for (spell_id, _) in spells.into_iter().filter(|&(_, end)| end > now) {
+        world.send_to_player(id, WorldToPlayerMessage::SpellCooldown { spell_id, time: 0 });
+    }
+    for (group_id, _) in groups.into_iter().filter(|&(_, end)| end > now) {
+        world.send_to_player(id, WorldToPlayerMessage::SpellGroupCooldown { group_id, time: 0 });
     }
 }
 
@@ -882,7 +896,7 @@ fn pay(world: &mut GameWorld, id: CreatureId, spell: &SpellData) {
         }
     }
     if mana > 0 {
-        train_magic(world, id, mana);
+        crate::game::rates::add_mana_spent(&mut *world, id, mana.into());
         hit::change_mana(world, id, -(mana as i32));
     }
     if let Some(player) = world.players.get_mut(&id) {
@@ -894,21 +908,6 @@ fn pay(world: &mut GameWorld, id: CreatureId, spell: &SpellData) {
         crate::game::monk::set_harmony(world, id, 0);
     }
     hit::send_stats(world, id);
-}
-
-/// Mana spent trains the magic level (C++ `Player::addManaSpent`).
-pub fn train_magic(world: &mut GameWorld, id: CreatureId, mana: u32) {
-    let Some(player) = world.players.get_mut(&id) else {
-        return;
-    };
-    if player.has_flag(FLAG_NOT_GAIN_MANA) {
-        return;
-    }
-    let (level, before) = (player.level, player.magic_level);
-    if player.add_magic_tries(u64::from(mana)) {
-        let after = player.magic_level;
-        crate::game::stance_system::check_spell_unlocks(world, id, (level, before), (level, after));
-    }
 }
 
 #[cfg(test)]

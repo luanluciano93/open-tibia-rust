@@ -11,9 +11,9 @@
   <img alt="Linguagem" src="https://img.shields.io/badge/Rust-1.85+-orange?logo=rust">
   <img alt="Licenca" src="https://img.shields.io/badge/license-GPL--3.0-blue">
   <img alt="Status" src="https://img.shields.io/badge/status-beta-yellow">
-  <img alt="LOC" src="https://img.shields.io/badge/lines-186.9k%20Rust-informational">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-4199%20PASS-brightgreen">
-  <img alt="Cross-val" src="https://img.shields.io/badge/cross--val%2015.24-404%2F404%20byte--match-brightgreen">
+  <img alt="LOC" src="https://img.shields.io/badge/lines-186.6k%20Rust-informational">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-4189%20PASS-brightgreen">
+  <img alt="Pacotes iguais ao Crystal" src="https://img.shields.io/badge/pacotes%20iguais%20ao%20Crystal-90%2F92-brightgreen">
   <img alt="Lua" src="https://img.shields.io/badge/lua%20API-1.389%2F1.390-brightgreen">
 </p>
 
@@ -203,7 +203,7 @@ open-tibia-rust/
 │
 ├── data-global/               # Datapack global, o do Crystal Server
 │
-└── src/rust/                  # Codigo-fonte Rust (297 arquivos, 186.9k linhas)
+└── src/rust/                  # Codigo-fonte Rust (311 arquivos, 186.6k linhas)
     ├── main.rs                #   Ponto de entrada do servidor
     ├── lib.rs                 #   Modulo raiz
     │
@@ -272,11 +272,11 @@ open-tibia-rust/
 
 ## Compatibilidade
 
-O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos formatos, mesma API e mesmo protocolo binario. O codigo foi portado do Canary 15.24, onde essa compatibilidade foi medida; no 15.30 ela ainda nao foi conferida com o client oficial. A migracao de um banco real ainda nao foi validada.
+O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos formatos, mesma API e mesmo protocolo binario. Os pacotes foram comparados com os do Crystal; o teste com o client oficial 15.30 ainda falta. A migracao de um banco real ainda nao foi validada.
 
 | Componente | Compativel? | Detalhes |
 |------------|:-----------:|---------|
-| **Client Tibia** | Parcial | Protocolo 15.30, ainda sem teste com o client oficial. No 15.24, 404/404 casos do harness eram identicos byte-a-byte ao Canary C++ (05/2026) |
+| **Client Tibia** | Parcial | Protocolo 15.30, ainda sem teste com o client oficial. Comparado com o Crystal: 90 de 92 casos iguais, 2 com diferenca conhecida ([como](tools/test_harness/README.md)) |
 | **Scripts Lua** | Sim | 5.634 scripts carregam; 1.389 dos 1.390 metodos do Crystal, com alguns ainda sem efeito (ver [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md)) |
 | **Banco MySQL** | Sim | Schema do Crystal na versao 70 (56 tabelas); migracao testada com dados criados para isso, nao com um banco real |
 | **Mapas OTBM** | Sim | Parser identico, carrega mapas existentes |
@@ -294,15 +294,15 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 
 | Metrica | Valor |
 |---------|-------|
-| Linhas de Rust | 186.926 (297 arquivos) |
+| Linhas de Rust | 186.634 (311 arquivos) |
 | Scripts Lua | 5.634 |
 | Pacotes C2S (client → server) | 106/106 (100%) |
 | Variantes S2C (server → client) | 70/70 (100%) |
 | Metodos Lua do Crystal | 1.389 de 1.390 |
 | Tabelas do banco | 56 |
 | Warnings de compilacao | 0 |
-| Testes | **4.199 PASS / 0 FAIL** |
-| Cross-val byte-a-byte vs C++ Canary | 404/404 no protocolo 15.24; falta refazer contra o Crystal |
+| Testes | **4.189 PASS / 0 FAIL** |
+| Pacotes comparados com o Crystal | 90 de 92 casos iguais, 2 com diferenca conhecida |
 | `unimplemented!()` no codigo | 0 |
 
 ### Sistemas Implementados

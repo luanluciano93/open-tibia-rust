@@ -42,6 +42,8 @@ pub struct SpellData {
     pub need_weapon: bool,
     /// Vocations allowed to cast it; empty means every one.
     pub vocations: Vec<String>,
+    /// The vocations that have it in their list of spells.
+    pub listed_for: Vec<String>,
     /// The spell spends the harmony of the monk.
     pub harmony: bool,
     pub aggressive: bool,
@@ -51,6 +53,7 @@ pub struct SpellData {
     pub allow_on_self: bool,
     pub blocking_solid: bool,
     pub blocking_creature: bool,
+    /// C++ `SPELL_OR_RUNE` when the script does not say.
     pub cast_sound: u16,
     pub impact_sound: u16,
 
@@ -96,6 +99,7 @@ impl Default for SpellData {
             need_learn: false,
             need_weapon: false,
             vocations: Vec::new(),
+            listed_for: Vec::new(),
             harmony: false,
             aggressive: true,
             pz_locked: false,
@@ -104,7 +108,7 @@ impl Default for SpellData {
             allow_on_self: true,
             blocking_solid: false,
             blocking_creature: false,
-            cast_sound: 0,
+            cast_sound: 10,
             impact_sound: 0,
             need_direction: false,
             need_position: false,
@@ -231,6 +235,20 @@ pub fn find_spell_with_param(text: &str) -> Option<(Arc<SpellData>, Option<&str>
     };
     let spell = find_spell(words).filter(|spell| spell.has_params == param.is_some())?;
     Some((spell, param))
+}
+
+/// The instant spells of a vocation that the client knows, by id (C++
+/// `Spells::getSpellsByVocation`).
+pub fn spells_of_vocation(vocation: &str) -> Vec<Arc<SpellData>> {
+    let registry = REGISTRY.read();
+    let mut spells: Vec<_> = registry
+        .instants
+        .values()
+        .filter(|spell| spell.spell_id != 0 && spell.listed_for.iter().any(|name| name.eq_ignore_ascii_case(vocation)))
+        .cloned()
+        .collect();
+    spells.sort_unstable_by_key(|spell| spell.spell_id);
+    spells
 }
 
 /// Ids of the spells `vocation` can cast at (level, magic level) `new` but

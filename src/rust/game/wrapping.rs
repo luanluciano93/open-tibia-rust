@@ -57,18 +57,22 @@ fn change(
     item_id: u16,
     stack_pos: u8,
 ) -> Result<bool, &'static str> {
-    if position.x == u16::MAX {
-        return Err(FLOOR_ONLY);
-    }
     let Some(at) = world.creatures.get(&id).map(|creature| creature.position) else { return Ok(false) };
     let Some(player) = world.players.get(&id) else { return Ok(false) };
+    if position.x == u16::MAX {
+        // What is carried counts as being where the player is.
+        let house = world.map.read().get_tile(&at).and_then(|tile| tile.house_id);
+        let house = house.and_then(|house| world.house_system.get_house(house)).ok_or(HOUSE_ONLY)?;
+        let is_owner = house.level_of(player) == HouseAccessLevel::Owner;
+        return Err(if is_owner { FLOOR_ONLY } else { NOT_ALLOWED });
+    }
     let (house_id, mut items) = {
         let map = world.map.read();
         let Some(tile) = map.get_tile(&position) else { return Ok(false) };
         let items: Vec<Item> = tile.items.iter().map(|entry| map.full_item(&position, entry)).collect();
         (tile.house_id, items)
     };
-    let Some(index) = items.iter().rposition(|item| item.type_id == item_id) else { return Ok(false) };
+    let Some(index) = items.iter().position(|item| item.type_id == item_id) else { return Ok(false) };
     let house = house_id.and_then(|house| world.house_system.get_house(house)).ok_or(HOUSE_ONLY)?;
     if house.level_of(player) != HouseAccessLevel::Owner {
         return Err(NOT_ALLOWED);

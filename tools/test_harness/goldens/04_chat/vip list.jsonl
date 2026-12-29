@@ -1,0 +1,59 @@
+["step","login"]
+["step","add"]
+["player","Chat Vip List One"]
+{"fields":[["u8:106","sendAddCreature:8506"],["u16:*","sendAddCreature:8507"],["u16:*","sendAddCreature:8507"],["u8:7","sendAddCreature:8507"],["u8:1","sendAddCreature:8508"],["u16:97","AddCreature:9527"],["u32:0","AddCreature:9528"],["u32:268440508","AddCreature:9529"],["u8:0","AddCreature:9533"],["\"Chat Vip List Two","AddCreature:9547"],["u8:100","AddCreature:9554"],["u8:2","AddCreature:9557"],["u16:128","AddOutfit:9852"],["u8:78","AddOutfit:9854"],["u8:68","AddOutfit:9855"],["u8:58","AddOutfit:9856"],["u8:76","AddOutfit:9857"],["u8:0","AddOutfit:9858"],["u16:0","AddOutfit:9864"],["u8:0","AddCreature:9568"],["u8:215","AddCreature:9569"],["u16:209","AddCreature:9571"],["u8:0","addCreatureIcon:4144"],["u8:0","AddCreature:9576"],["u8:0","AddCreature:9578"],["u8:0","AddCreature:9579"],["u8:0","AddCreature:9582"],["u8:0","AddCreature:9596"],["u8:1","AddCreature:9609"],["u8:0","AddCreature:9616"],["u8:255","AddCreature:9617"],["u8:0","AddCreature:9619"],["u8:0","AddCreature:9628"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:*","sendMagicEffect:8176"],["u16:*","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:11","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}
+{"fields":[["u8:143","sendChangeSpeed:8060"],["u32:268440508","sendChangeSpeed:8061"],["u16:209","sendChangeSpeed:8062"],["u16:209","sendChangeSpeed:8063"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440508","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440508","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440508","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440508","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:146","sendCreatureWalkthrough:4192"],["u32:268440508","sendCreatureWalkthrough:4193"],["u8:0","sendCreatureWalkthrough:4194"]]}
+{"fields":[["u8:221","sendCyclopediaMapSetCurrentArea:4315"],["u8:10","sendCyclopediaMapSetCurrentArea:4316"],["u16:28","sendCyclopediaMapSetCurrentArea:4317"]],"optional":true}
+{"fields":[["u8:221","sendCyclopediaMapSetExploringArea:4352"],["u8:11","sendCyclopediaMapSetExploringArea:4353"],["u16:28","sendCyclopediaMapSetExploringArea:4354"]],"optional":true}
+{"fields":[["u8:221","sendCyclopediaMapSetDiscoveryArea:4382"],["u8:5","sendCyclopediaMapSetDiscoveryArea:4383"],["u16:28","sendCyclopediaMapSetDiscoveryArea:4384"],["u8:1","sendCyclopediaMapSetDiscoveryArea:4385"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4386"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4387"],["u16:32408","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32237","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32401","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32189","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32342","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32248","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32407","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32172","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32371","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32189","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32390","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32227","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32388","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32186","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"]],"optional":true}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:19","sendTextMessage:5839"],["\"You have entered Thais City. Exploration in progress: 0/7 viewpoints found.","sendTextMessage:5879"]],"optional":true}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:17","sendTextMessage:5839"],["\"New record: 2 players are logged in.","sendTextMessage:5879"]]}
+{"fields":[["u8:210","sendVIP:9213"],["u32:5052","sendVIP:9214"],["\"Chat Vip List Two","sendVIP:9215"],["\"","sendVIP:9216"],["u32:0","sendVIP:9217"],["u8:0","sendVIP:9218"],["u8:1","sendVIP:9219"],["u8:0","sendVIP:9224"]]}
+["player","Chat Vip List Two"]
+{"fields":[["u8:221","sendCyclopediaMapSetCurrentArea:4315"],["u8:10","sendCyclopediaMapSetCurrentArea:4316"],["u16:28","sendCyclopediaMapSetCurrentArea:4317"]],"optional":true}
+{"fields":[["u8:221","sendCyclopediaMapSetExploringArea:4352"],["u8:11","sendCyclopediaMapSetExploringArea:4353"],["u16:28","sendCyclopediaMapSetExploringArea:4354"]],"optional":true}
+{"fields":[["u8:221","sendCyclopediaMapSetDiscoveryArea:4382"],["u8:5","sendCyclopediaMapSetDiscoveryArea:4383"],["u16:28","sendCyclopediaMapSetDiscoveryArea:4384"],["u8:1","sendCyclopediaMapSetDiscoveryArea:4385"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4386"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4387"],["u16:32378","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32216","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32290","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32256","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32423","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32207","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32405","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32254","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32386","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32172","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32430","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32188","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:32369","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:32177","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"]],"optional":true}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:19","sendTextMessage:5839"],["\"You have entered Thais City. Exploration in progress: 0/7 viewpoints found.","sendTextMessage:5879"]],"optional":true}
+["step","add again"]
+["player","Chat Vip List One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"You are exhausted.","sendTextMessage:5879"]]}
+["player","Chat Vip List Two"]
+["step","add nobody"]
+["player","Chat Vip List One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"A player with this name does not exist.","sendTextMessage:5879"]]}
+["player","Chat Vip List Two"]
+["step","edit"]
+["player","Chat Vip List One"]
+["player","Chat Vip List Two"]
+["step","new group"]
+["player","Chat Vip List One"]
+{"fields":[["u8:212","sendVIPGroups:9241"],["u8:4","sendVIPGroups:9242"],["u8:1","sendVIPGroups:9244"],["\"Enemies","sendVIPGroups:9245"],["u8:0","sendVIPGroups:9246"],["u8:2","sendVIPGroups:9244"],["\"Friends","sendVIPGroups:9245"],["u8:0","sendVIPGroups:9246"],["u8:3","sendVIPGroups:9244"],["\"Trading Partner","sendVIPGroups:9245"],["u8:0","sendVIPGroups:9246"],["u8:4","sendVIPGroups:9244"],["\"Hunters","sendVIPGroups:9245"],["u8:1","sendVIPGroups:9246"],["u8:4","sendVIPGroups:9248"]]}
+["player","Chat Vip List Two"]
+["step","rename a group"]
+["player","Chat Vip List One"]
+{"fields":[["u8:212","sendVIPGroups:9241"],["u8:4","sendVIPGroups:9242"],["u8:1","sendVIPGroups:9244"],["\"Enemies","sendVIPGroups:9245"],["u8:0","sendVIPGroups:9246"],["u8:2","sendVIPGroups:9244"],["\"Friends","sendVIPGroups:9245"],["u8:0","sendVIPGroups:9246"],["u8:3","sendVIPGroups:9244"],["\"Trading Partner","sendVIPGroups:9245"],["u8:0","sendVIPGroups:9246"],["u8:4","sendVIPGroups:9244"],["\"Killers","sendVIPGroups:9245"],["u8:1","sendVIPGroups:9246"],["u8:4","sendVIPGroups:9248"]]}
+["player","Chat Vip List Two"]
+["step","friend leaves"]
+["player","Chat Vip List One"]
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440508","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:*","sendMagicEffect:8176"],["u16:*","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:3","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}
+{"fields":[["u8:108","RemoveTileThing:10284"],["u16:*","RemoveTileThing:10285"],["u16:*","RemoveTileThing:10285"],["u8:7","RemoveTileThing:10285"],["u8:1","RemoveTileThing:10286"]]}
+{"fields":[["u8:211","sendUpdatedVIPStatus:9201"],["u32:5052","sendUpdatedVIPStatus:9202"],["u8:0","sendUpdatedVIPStatus:9203"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"Chat Vip List Two has logged out.","sendTextMessage:5879"]]}
+["player","Chat Vip List Two"]
+{"fields":[["u8:139","sendCreatureIcon:4160"],["u32:268440508","sendCreatureIcon:4161"],["u8:14","sendCreatureIcon:4163"],["u8:0","addCreatureIcon:4144"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:*","sendMagicEffect:8176"],["u16:*","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:3","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}
+{"fields":[["u8:24","sendSessionEndInformation:2476"],["u8:0","sendSessionEndInformation:2477"]]}
+["step","delete the group"]
+["player","Chat Vip List One"]
+{"fields":[["u8:212","sendVIPGroups:9241"],["u8:3","sendVIPGroups:9242"],["u8:1","sendVIPGroups:9244"],["\"Enemies","sendVIPGroups:9245"],["u8:0","sendVIPGroups:9246"],["u8:2","sendVIPGroups:9244"],["\"Friends","sendVIPGroups:9245"],["u8:0","sendVIPGroups:9246"],["u8:3","sendVIPGroups:9244"],["\"Trading Partner","sendVIPGroups:9245"],["u8:0","sendVIPGroups:9246"],["u8:5","sendVIPGroups:9248"]]}
+["player","Chat Vip List Two"]
+["step","remove"]
+["player","Chat Vip List One"]
+["player","Chat Vip List Two"]

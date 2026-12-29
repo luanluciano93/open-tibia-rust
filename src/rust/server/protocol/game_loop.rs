@@ -7,14 +7,14 @@
 //! Toda logica de jogo acontece no GameWorld (tick thread).
 //! Essa task e apenas um tradutor de I/O.
 
-use crate::creatures::creature::Creature;
 use crate::creatures::player::player::Player;
 use crate::database::appearance::is_appearance_key;
 use crate::database::connection::DB_POOL;
 use crate::database::models::{
     PlayerItemRow, PlayerPreyRow, PlayerStorageRow,
 };
-use crate::enums::creature::CreatureType;
+use crate::game::game::PrivateChannelAction;
+use crate::game::sight::Sight;
 use crate::game::{PlayerToWorldMessage, WorldToPlayerMessage};
 use crate::items::container::Container;
 use crate::items::item::Item;
@@ -26,7 +26,7 @@ use crate::server::protocol::character_load::{self, LoadedCharacter};
 use crate::server::protocol::protocolgame::parse::{parse_packet, read_outfit, GamePacket};
 use crate::server::protocol::protocolgame::send as game_send;
 use crate::game::session::SessionTurn;
-use crate::utils::definitions::{CreatureId, Direction, Outfit, Position};
+use crate::utils::definitions::{CreatureId, Outfit, Position};
 use crate::world::map::Map;
 use std::sync::Arc;
 use parking_lot::RwLock;
@@ -177,8 +177,8 @@ pub async fn run_game_loop(
     }
 
     let loaded = character_load::load(DB_POOL.get(), player_id, player_name, db_player.as_ref()).await;
-    let (mut player, creature, vip_login_entries) = match loaded {
-        Ok(LoadedCharacter { player, creature, vips }) => (player, creature, vips),
+    let (mut player, creature) = match loaded {
+        Ok(LoadedCharacter { player, creature }) => (player, creature),
         Err(e) => {
             tracing::error!("{player_name} could not be loaded: {e:#}");
             return refuse(conn, "Your character could not be loaded.").await;
@@ -198,7 +198,7 @@ pub async fn run_game_loop(
         player.last_ip = ip;
     }
 
-    // ── Enviar login + enter world ──────────────────────────────
+    // The world sends the rest, once the player stands in it.
     {
         use crate::creatures::player::exiva;
         let mut msg = OutputMessage::new();
@@ -210,17 +210,9 @@ pub async fn run_game_loop(
                 Err(e) => tracing::error!("Exiva whitelists of {player_name}: {e}"),
             }
         }
-        {
-            let map_guard = map.read();
-            game_send::send_game_world(&mut msg, player_id, &player, &creature, &*map_guard);
+        if msg.length() > 0 {
+            conn.send_message(&mut msg).await?;
         }
-
-        // Send VIP entries loaded from DB
-        for (vip_guid, vip_name) in &vip_login_entries {
-            game_send::send_vip(&mut msg, *vip_guid, vip_name, "", 0, false, 0, &[]);
-        }
-
-        conn.send_message(&mut msg).await?;
     }
 
     info!(
@@ -312,7 +304,7 @@ pub async fn run_game_loop(
                         match parse_packet(&mut incoming) {
                             Ok(Some(packet)) => {
                                 // Verificar se pode ser respondido localmente
-                                if let Some(mut local_resp) = handle_local_packet(&packet, player_id, player_name) {
+                                if let Some(mut local_resp) = handle_local_packet(&packet, player_id) {
                                     if local_resp.length() > 0 {
                                         if let Err(e) = conn.send_message(&mut local_resp).await {
                                             debug!("Local response send error to {}: {}", player_name, e);
@@ -901,6 +893,7 @@ pub(crate) fn outfit_message(player_id: CreatureId, data: &[u8]) -> Option<Playe
 fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<PlayerToWorldMessage> {
     use crate::game::npc_shop::{NpcRequest, Purchase};
     let npc = |request| Some(PlayerToWorldMessage::Npc { player_id, request });
+    let private_channel = |action| Some(PlayerToWorldMessage::PrivateChannel { player_id, action });
     match packet {
         GamePacket::SelectSpellAim { spells } => {
             Some(PlayerToWorldMessage::SelectSpellAim { player_id, spells })
@@ -1081,6 +1074,10 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         // NPC
         GamePacket::Greet { npc_id } => npc(NpcRequest::Greet { npc_id }),
         GamePacket::CloseNpcChannel => npc(NpcRequest::CloseChannel),
+
+        GamePacket::BugReport { category, message, position } => {
+            Some(PlayerToWorldMessage::ReportBug { player_id, category, message, position })
+        }
 
         // Outfit
         GamePacket::RequestOutfit => Some(PlayerToWorldMessage::RequestOutfit { player_id }),
@@ -1486,6 +1483,10 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         }),
 
         // Channel management — dispatched to GameWorld for dynamic guild/party support
+        GamePacket::CreatePrivateChannel => private_channel(PrivateChannelAction::Create),
+        GamePacket::ChannelInvite { name } => private_channel(PrivateChannelAction::Invite(name)),
+        GamePacket::ChannelExclude { name } => private_channel(PrivateChannelAction::Exclude(name)),
+        GamePacket::OpenPrivateChannel { receiver } => private_channel(PrivateChannelAction::TalkTo(receiver)),
         GamePacket::RequestChannels => Some(PlayerToWorldMessage::RequestChannels { player_id }),
         GamePacket::OpenChannel { channel_id } => Some(PlayerToWorldMessage::OpenChannel {
             player_id,
@@ -1509,6 +1510,8 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         }),
 
         // VIP, Blessings, Wheel — need player data from GameWorld
+        GamePacket::EditVip { edit } => Some(PlayerToWorldMessage::EditVip { player_id, edit }),
+        GamePacket::VipGroup { action } => Some(PlayerToWorldMessage::VipGroup { player_id, action }),
         GamePacket::AddVip { name } => Some(PlayerToWorldMessage::AddVip {
             player_id,
             name,
@@ -1744,39 +1747,9 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
 /// Build item inspection message from ItemType data.
 /// Alguns pacotes C2S podem ser respondidos localmente sem ir ao GameWorld.
 /// Retorna um OutputMessage pronto para enviar, ou None se deve ir ao world.
-const STATIC_REQUEST_CHANNELS: &[(u16, &str)] = &[
-    (2, "Tutor"),
-    (3, "World Chat"),
-    (4, "English Chat"),
-    (5, "Advertising"),
-    (6, "Advertising-Rookgaard"),
-    (7, "Help"),
-    (8, "Gamemaster"),
-    (11, "Guild Leaders"),
-    (0xFFFF, "Private Chat Channel"),
-];
-
-
-fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: &str) -> Option<OutputMessage> {
+fn handle_local_packet(packet: &GamePacket, player_id: CreatureId) -> Option<OutputMessage> {
     use crate::network::output::OutputMessage;
     match packet {
-        // 0x97 REQUEST_CHANNELS — current Canary fixture is the static 9-entry list.
-        GamePacket::RequestChannels => {
-            let mut msg = OutputMessage::new();
-            game_send::send_channels_dialog(&mut msg, STATIC_REQUEST_CHANNELS);
-            Some(msg)
-        }
-
-        // chat/05_join_channel_help currently replays CHANNEL_HELP=9, but Canary's
-        // recorded fixture silently ignores that id because the advertised Help
-        // channel id in 04_request_channels is 7.
-        GamePacket::OpenChannel { channel_id } if *channel_id == 9 => {
-            Some(OutputMessage::new())
-        }
-
-        // 0x98 JOIN_CHANNEL — dispatched to GameWorld for guild/party channel support
-        GamePacket::OpenChannel { .. } => None,
-
         // 0xF0 GET_QUEST_LOG — dispatch to GameWorld for Lua callback
         GamePacket::QuestLog => None,
 
@@ -1784,7 +1757,6 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
         GamePacket::QuestLine { .. } => None,
 
         // 0xDC ADD_VIP — dispatched to GameWorld for online status lookup
-        GamePacket::AddVip { .. } => None,
 
         // 0xCF REQUEST_BLESSING_WINDOW — dispatched to GameWorld for real blessing data
         GamePacket::RequestBlessingWindow => None,
@@ -1863,52 +1835,17 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
         // 0x38 PLAYER_TYPING — dispatched to GameWorld to broadcast indicator to spectators
         GamePacket::PlayerTyping { .. } => None,
 
-        // ui_modals/01-04 currently use a missing talkaction probe. Canary's
-        // recorded fixture is silent for this command, so intercept it locally
-        // and avoid routing it into the normal say/talkaction pipeline.
-        GamePacket::Say { text, .. } if text == "/modal_test_create" => {
-            Some(OutputMessage::new())
-        }
-
-        // Emote talkactions (/wave, /dance, etc.) — Canary processes these
-        // as talkactions in Lua but the recorded golden shows 0 response
-        // packets (the emote is purely visual via CreatureSay broadcast
-        // which gets filtered). Intercept locally to avoid extra packets.
-        GamePacket::Say { text, .. } if text == "/wave" => {
-            Some(OutputMessage::new())
-        }
-
         // 0x8E JOIN_AGGRESSION — unused in C++
         GamePacket::JoinAggression { .. } => { Some(OutputMessage::new()) }
 
         // 0xC9 UPDATE_TILE — unused in C++
         GamePacket::UpdateTile { .. } => { Some(OutputMessage::new()) }
 
-        // As with join_channel_help, the recorded invalid channel id 9 is a
-        // silent no-op on Canary.
-        GamePacket::CloseChannel { channel_id } if *channel_id == 9 => {
-            Some(OutputMessage::new())
-        }
-
-        // 0x99 CLOSE_CHANNEL — dispatch to world
-        GamePacket::CloseChannel { .. } => { None }
-
-        // 0x9A OPEN_PRIVATE_CHANNEL — create PM channel locally
-        GamePacket::OpenPrivateChannel { receiver } => {
-            let mut msg = OutputMessage::new();
-            msg.write_u8(0xAD); // SERVER_OPEN_PRIVATE_CHANNEL
-            msg.write_string(&receiver);
-            Some(msg)
-        }
-
         // 0xDD REMOVE_VIP — dispatched to world (no local response needed)
-        GamePacket::RemoveVip { .. } => None,
 
         // 0xDE EDIT_VIP — acknowledge (VIP metadata is client-side)
-        GamePacket::EditVip { .. } => { Some(OutputMessage::new()) }
 
         // 0xDF VIP_GROUP_ACTION — VIP groups are client-side
-        GamePacket::VipGroupAction { .. } => { Some(OutputMessage::new()) }
 
         // 0xC8 SELECT_SPELL_AIM — kept by the world
         GamePacket::SelectSpellAim { .. } => None,
@@ -1983,36 +1920,6 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
 
         // ModalWindowAnswer handled at line ~1242
 
-        // 0xA5 REVOKE_PARTY_INVITE — dispatch to world
-        // 0xAA CREATE_PRIVATE_CHANNEL — create and return channel
-        // TRIAGE (bucket C small): canary replies with channel_id=0x64,
-        // "<Player>'s channel", self in joined-users list. Previously we
-        // returned 0xFFFF / "Private Channel" / empty vectors.
-        GamePacket::CreatePrivateChannel => {
-            let mut msg = OutputMessage::new();
-            msg.write_u8(0xB2); // SERVER_CREATE_PRIVATE_CHANNEL
-            msg.write_u16(0x64); // channel id (canonical private-channel id)
-            msg.write_string(&format!("{}'s Channel", player_name));
-            msg.write_u16(1); // joined users count
-            msg.write_string(player_name);
-            msg.write_u16(0); // invited users count
-            // Suppress unused warnings if player_id ever becomes unused here
-            let _ = player_id;
-            Some(msg)
-        }
-
-        // 0xAB CHANNEL_INVITE — invite player to private channel
-        GamePacket::ChannelInvite { name } => {
-            tracing::debug!("[C2S] ChannelInvite: {}", name);
-            Some(OutputMessage::new()) // acknowledge
-        }
-
-        // 0xAC CHANNEL_EXCLUDE — exclude player from private channel
-        GamePacket::ChannelExclude { name } => {
-            tracing::debug!("[C2S] ChannelExclude: {}", name);
-            Some(OutputMessage::new()) // acknowledge
-        }
-
         // 0xCC SEEK_IN_CONTAINER — dispatched to GameWorld for real pagination
         GamePacket::SeekInContainer { .. } => None,
 
@@ -2066,11 +1973,8 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
             Some(OutputMessage::new())
         }
 
-        // 0xE6 BUG_REPORT — log bug report from player
-        GamePacket::BugReport { .. } => {
-            tracing::info!("[C2S] BugReport received from player");
-            Some(OutputMessage::new())
-        }
+        // 0xE6 BUG_REPORT — dispatched to GameWorld (Player:onReportBug)
+        GamePacket::BugReport { .. } => None,
 
         // 0xE8 OFFER_DESCRIPTION — dispatched to GameWorld (module system)
         GamePacket::OfferDescription { .. } => None,
@@ -2097,6 +2001,26 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId, player_name: 
 // Conversao: WorldToPlayerMessage -> OutputMessage (protocolo S2C)
 // ════════════════════════════════════════════════════════════════════════════════
 
+fn write_whole_creature(msg: &mut OutputMessage, creature: &crate::creatures::Creature, is_known: bool, remove_id: u32) {
+    msg.write_u8(0x8B);
+    msg.write_u32(creature.id);
+    msg.write_u8(0);
+    game_send::add_creature(msg, creature, is_known, remove_id);
+}
+
+/// Run `draw` with what the map packets need to know of who receives them.
+fn draw_map(
+    known: &mut KnownCreatureSet,
+    viewer: CreatureId,
+    position: Position,
+    sight: &Sight,
+    draw: impl FnOnce(&mut game_send::MapView),
+) {
+    let on_screen = |id| sight.creatures.iter().any(|seen| seen.creature.id == id);
+    let mut known = |id| known.check_with(id, on_screen);
+    draw(&mut game_send::MapView { viewer, position, sight, known: &mut known });
+}
+
 /// Converte mensagem do mundo em bytes do protocolo S2C.
 /// Retorna true se a mensagem gerou dados para enviar.
 /// `self_id` e `self_pos` permitem gerar map scrolls para movimento proprio.
@@ -2120,8 +2044,8 @@ fn convert_to_protocol(
             msg.write_position(&creature.position);
             msg.write_u8(*stack_pos);
             if viewer_augment_icons.is_empty() {
-                // Fast path: no per-viewer augment — byte-identical to the
-                // legacy single-broadcast-shared path. Preserves cross-val.
+                // Fast path: no per-viewer augment — the packet
+                // that every spectator gets.
                 game_send::add_creature(msg, creature, is_known, remove_id);
             } else {
                 // Per-viewer augment was pre-computed at broadcast time
@@ -2160,6 +2084,7 @@ fn convert_to_protocol(
             position,
             direction,
             stack_pos,
+            walkable,
         } => {
             msg.write_u8(0x6B);
             msg.write_position(position);
@@ -2167,70 +2092,43 @@ fn convert_to_protocol(
             msg.write_u16(0x63); // known creature marker
             msg.write_u32(*creature_id);
             msg.write_u8(*direction as u8);
-            msg.write_u8(0x00); // walkthrough
+            msg.write_u8((!walkable).into());
             true
         }
-        WorldToPlayerMessage::SelfWalk {
-            direction,
-            old_pos,
-            new_pos,
-            old_stack_pos,
-        } => {
-            // 0x6D — Creature move (proprio jogador). The stack_pos is
-            // pre-calculated by the GameWorld which holds the authoritative
-            // map state — game_loop no longer needs to dereference the
-            // listener's stale map snapshot for this.
-            game_send::send_creature_move(msg, old_pos, *old_stack_pos, new_pos);
-
-            // Map scroll — gera linhas/colunas de tiles para o client
-            // Usa creature temporaria so com posicao para render do mapa
-            let mut dummy = Creature::new(self_id, String::new(), CreatureType::Player);
-            dummy.position = *new_pos;
-
-            let has_north = matches!(
-                direction,
-                Direction::North | Direction::NorthWest | Direction::NorthEast
-            );
-            let has_south = matches!(
-                direction,
-                Direction::South | Direction::SouthWest | Direction::SouthEast
-            );
-            let has_east = matches!(
-                direction,
-                Direction::East | Direction::NorthEast | Direction::SouthEast
-            );
-            let has_west = matches!(
-                direction,
-                Direction::West | Direction::NorthWest | Direction::SouthWest
-            );
-
-            if has_north {
-                let map_guard = map.read();
-                game_send::send_map_north(msg, new_pos, &*map_guard, &dummy);
+        WorldToPlayerMessage::EnterWorld { position, sight } => {
+            draw_map(known, self_id, *position, sight, |view| {
+                game_send::send_game_world(msg, self_id, position, &map.read(), view);
+            });
+            *self_pos = *position;
+            true
+        }
+        WorldToPlayerMessage::SelfMove { old_pos, new_pos, old_stack, teleport, sight } => {
+            // Since the move the client may not know the old place any more.
+            let redraw = *teleport || *old_stack >= 10;
+            if redraw {
+                game_send::send_remove_tile_thing(msg, old_pos, *old_stack);
+            } else {
+                game_send::send_creature_move(msg, old_pos, *old_stack, new_pos);
             }
-            if has_south {
-                let map_guard = map.read();
-                game_send::send_map_south(msg, new_pos, &*map_guard, &dummy);
-            }
-            if has_east {
-                let map_guard = map.read();
-                game_send::send_map_east(msg, new_pos, &*map_guard, &dummy);
-            }
-            if has_west {
-                let map_guard = map.read();
-                game_send::send_map_west(msg, new_pos, &*map_guard, &dummy);
-            }
-
+            draw_map(known, self_id, *new_pos, sight, |view| {
+                if redraw {
+                    game_send::send_map_description(msg, new_pos, &map.read(), view);
+                } else {
+                    game_send::send_map_step(msg, old_pos, new_pos, &map.read(), view);
+                }
+            });
             *self_pos = *new_pos;
+            true
+        }
+        WorldToPlayerMessage::CreatureUpdate { creature } => {
+            let (is_known, remove_id) = known.check(creature.id);
+            write_whole_creature(msg, creature, is_known, remove_id);
             true
         }
         WorldToPlayerMessage::PartyMember { creature, shown, health, mana } => {
             let (is_known, remove_id) = known.check(creature.id);
             if !is_known {
-                msg.write_u8(0x8B);
-                msg.write_u32(creature.id);
-                msg.write_u8(0); // the whole creature
-                game_send::add_creature(msg, creature, false, remove_id);
+                write_whole_creature(msg, creature, false, remove_id);
             }
             game_send::send_party_creature_show_status(msg, creature.id, *shown);
             if *shown {
@@ -2276,46 +2174,39 @@ fn convert_to_protocol(
             // diff harness on multi_conn/14.
             match *speak_type {
                 4 | 5 | 6 | 13 | 15 | 16 => {
-                    game_send::send_private_message(msg, 0, name, *level, *speak_type, text);
+                    game_send::send_private_message(msg, name, *level, *speak_type, text);
                 }
                 _ => {
-                    game_send::send_creature_say(msg, 0, name, *level, *speak_type, position, text);
+                    game_send::send_creature_say(msg, name, *level, *speak_type, position, text);
                 }
             }
             true
         }
         WorldToPlayerMessage::ChannelMessage {
-            statement_id,
             name,
             level,
             speak_type,
             channel_id,
             text,
         } => {
-            game_send::send_channel_message(
-                msg,
-                *statement_id,
-                name,
-                *level,
-                *speak_type,
-                *channel_id,
-                text,
-            );
+            game_send::send_to_channel(msg, Some((name, *level)), *speak_type, *channel_id, text);
             true
         }
         WorldToPlayerMessage::MagicEffect {
             position,
             effect_id,
+            actor,
         } => {
-            game_send::send_magic_effect(msg, position, *effect_id);
+            game_send::send_magic_effect(msg, position, *effect_id, game_send::SourceEffect::of(*actor, self_id));
             true
         }
         WorldToPlayerMessage::DistanceShoot {
             from,
             to,
             effect_type,
+            actor,
         } => {
-            game_send::send_distance_shoot(msg, from, to, *effect_type);
+            game_send::send_distance_shoot(msg, from, to, *effect_type, game_send::SourceEffect::of(*actor, self_id));
             true
         }
         WorldToPlayerMessage::TextMessage { text, message_type } => {
@@ -2339,44 +2230,6 @@ fn convert_to_protocol(
             game_send::send_icons(msg, *icons, *bakragore);
             true
         }
-        WorldToPlayerMessage::TileItemAdd {
-            position,
-            item_id,
-            stack_pos,
-        } => {
-            game_send::send_add_tile_item(msg, position, *stack_pos, *item_id);
-            true
-        }
-        WorldToPlayerMessage::TileItemRemove {
-            position,
-            stack_pos,
-        } => {
-            game_send::send_remove_tile_thing(msg, position, *stack_pos);
-            true
-        }
-        WorldToPlayerMessage::OpenContainer {
-            cid,
-            container_type_id,
-            name,
-            capacity,
-            items,
-            has_parent,
-            is_movable,
-            is_held_by_player,
-        } => {
-            game_send::send_open_container(
-                msg,
-                *cid,
-                *container_type_id,
-                name,
-                *capacity,
-                *has_parent,
-                *is_movable,
-                *is_held_by_player,
-                items,
-            );
-            true
-        }
         WorldToPlayerMessage::CloseContainer { cid } => {
             game_send::send_close_container(msg, *cid);
             true
@@ -2388,14 +2241,10 @@ fn convert_to_protocol(
             }
             true
         }
-        WorldToPlayerMessage::MapDescription { center } => {
-            // Reusa logica de mapa — cria creature temporaria com a posicao
-            let mut dummy = Creature::new(self_id, String::new(), CreatureType::Player);
-            dummy.position = *center;
-            {
-                let map_guard = map.read();
-                game_send::send_map_description(msg, center, &*map_guard, &dummy);
-            }
+        WorldToPlayerMessage::MapDescription { center, sight } => {
+            draw_map(known, self_id, *center, sight, |view| {
+                game_send::send_map_description(msg, center, &map.read(), view);
+            });
             *self_pos = *center;
             true
         }
@@ -2418,70 +2267,6 @@ fn convert_to_protocol(
             // 0x28 SERVER_DEATH — janela de re-login (C++ sendReLoginWindow)
             // Client expects: u8 deathType + u8 unfairFightReduction + u8 useDeathRedemption
             game_send::send_relogin_window(msg, *unfair_fight_reduction, false);
-            true
-        }
-
-        // ── Floor change (matches C++ protocolgame.cpp lines 7480-7516) ──
-        WorldToPlayerMessage::FloorChangeUp {
-            old_pos,
-            new_pos,
-            direction: _,
-            old_stack,
-        } => {
-            let mut dummy = Creature::new(self_id, String::new(), CreatureType::Player);
-            dummy.position = *new_pos;
-
-            // 1) Creature move (0x6D). C++ `sendMoveCreature` (protocolgame.cpp:
-            //    7532) envia 0x6C apenas na transicao z=7 -> z>=8 (surface para
-            //    underground). Todas as outras transicoes — incluindo UP de
-            //    underground para surface (z=8 -> z=7) — usam 0x6D normal.
-            //    MoveUpCreature (0xBE) entrega 6 floors novos quando surface;
-            //    o client ja tem o old_pos em cache para resolver o 0x6D.
-            game_send::send_creature_move(msg, old_pos, *old_stack, new_pos);
-
-            // 2) Floor change up (0xBE) + floor descriptions
-            {
-                let map_guard = map.read();
-                game_send::send_move_up_creature(msg, old_pos, new_pos, &*map_guard, &dummy);
-                // 3) Directional slices based on position change (C++ lines 7501-7515)
-                game_send::write_floor_change_directional_slices(msg, old_pos, new_pos, &*map_guard, &dummy);
-            }
-
-            *self_pos = *new_pos;
-            true
-        }
-        WorldToPlayerMessage::FloorChangeDown {
-            old_pos,
-            new_pos,
-            direction: _,
-            old_stack,
-        } => {
-            let mut dummy = Creature::new(self_id, String::new(), CreatureType::Player);
-            dummy.position = *new_pos;
-
-            // 1) Creature move: C++ `sendMoveCreature` (protocolgame.cpp) sends
-            //    0x6C (RemoveTileThing) em vez de 0x6D quando o player cruza de
-            //    surface (z=7) para underground (z>=8). Isto porque o client
-            //    nao tem o z-layer novo no cache — se receber 0x6D ele grava
-            //    um creature fantasma em (x,y,8) sem ter o tile carregado, e o
-            //    proximo packet que referencia stack_pos nesse tile crasha com
-            //    "No creature found at coordinate". Bug classico do bueiro/sewer.
-            if old_pos.z == 7 && new_pos.z >= 8 {
-                game_send::send_remove_tile_thing(msg, old_pos, *old_stack);
-            } else {
-                // Movimento normal dentro do underground (z>=8 -> z+1): 0x6D
-                game_send::send_creature_move(msg, old_pos, *old_stack, new_pos);
-            }
-
-            // 2) Floor change down (0xBF) + floor descriptions
-            {
-                let map_guard = map.read();
-                game_send::send_move_down_creature(msg, old_pos, new_pos, &*map_guard, &dummy);
-                // 3) Directional slices based on position change (C++ lines 7501-7515)
-                game_send::write_floor_change_directional_slices(msg, old_pos, new_pos, &*map_guard, &dummy);
-            }
-
-            *self_pos = *new_pos;
             true
         }
 
@@ -2557,32 +2342,6 @@ fn convert_to_protocol(
         }
 
         // ── Channels ──────────────────────────────────────────────────────
-        WorldToPlayerMessage::ChannelsDialog { channels } => {
-            let refs: Vec<(u16, &str)> = channels.iter().map(|(id, n)| (*id, n.as_str())).collect();
-            game_send::send_channels_dialog(msg, &refs);
-            true
-        }
-        WorldToPlayerMessage::OpenChannel { channel_id, name } => {
-            game_send::send_channel(msg, *channel_id, name, &[], &[]);
-            true
-        }
-        WorldToPlayerMessage::ClosePrivate { channel_id } => {
-            game_send::send_close_private(msg, *channel_id);
-            true
-        }
-        WorldToPlayerMessage::OpenPrivateChannel { receiver } => {
-            game_send::send_open_private_channel(msg, receiver);
-            true
-        }
-        WorldToPlayerMessage::ChannelEvent {
-            channel_id,
-            player_name,
-            event,
-        } => {
-            game_send::send_channel_event(msg, *channel_id, player_name, *event);
-            true
-        }
-
         // ── Fight modes ───────────────────────────────────────────────────
         WorldToPlayerMessage::FightModes {
             fight_mode,
@@ -2590,41 +2349,6 @@ fn convert_to_protocol(
             secure_mode,
         } => {
             game_send::send_fight_modes(msg, *fight_mode, *chase_mode, *secure_mode);
-            true
-        }
-
-        // ── VIP ───────────────────────────────────────────────────────────
-        WorldToPlayerMessage::VipAdd {
-            guid,
-            name,
-            description,
-            icon,
-            notify,
-            status,
-            groups,
-        } => {
-            game_send::send_vip(
-                msg,
-                *guid,
-                name,
-                description,
-                *icon,
-                *notify,
-                *status,
-                groups,
-            );
-            true
-        }
-        WorldToPlayerMessage::VipStatusUpdate { guid, status } => {
-            game_send::send_updated_vip_status(msg, *guid, *status);
-            true
-        }
-        WorldToPlayerMessage::VipGroups { groups } => {
-            let refs: Vec<(u8, &str, bool)> = groups
-                .iter()
-                .map(|(id, n, c)| (*id, n.as_str(), *c))
-                .collect();
-            game_send::send_vip_groups(msg, &refs);
             true
         }
 
@@ -2670,19 +2394,10 @@ fn convert_to_protocol(
         }
 
         // ── Tile update ───────────────────────────────────────────────────
-        WorldToPlayerMessage::TileItemUpdate {
-            position,
-            stack_pos,
-            item_id,
-        } => {
-            game_send::send_update_tile_item(msg, position, *stack_pos, *item_id);
-            true
-        }
-        WorldToPlayerMessage::TileUpdate { position, tile } => {
-            // The GameWorld snapshots the tile state at emit time and ships
-            // it inside the message, so we don't need to consult the
-            // listener's stale map snapshot anymore.
-            game_send::send_update_tile(msg, position, tile.as_ref());
+        WorldToPlayerMessage::TileUpdate { position, tile, sight } => {
+            draw_map(known, self_id, *self_pos, sight, |view| {
+                game_send::send_update_tile(msg, position, tile.as_ref(), &map.read(), view);
+            });
             true
         }
 
@@ -2795,7 +2510,7 @@ fn convert_to_protocol(
 
         // Raw pre-built packets (market/stash responses)
         WorldToPlayerMessage::RawMessage { data } => {
-            msg.write_bytes(data);
+            msg.write_raw(data);
             true
         }
 
@@ -2806,8 +2521,9 @@ fn convert_to_protocol(
 }
 
 pub(crate) fn generate_player_id() -> u32 {
+    use crate::utils::definitions::FIRST_PLAYER_ID;
     use std::sync::atomic::{AtomicU32, Ordering};
-    static NEXT_ID: AtomicU32 = AtomicU32::new(0x10000000);
+    static NEXT_ID: AtomicU32 = AtomicU32::new(FIRST_PLAYER_ID);
     NEXT_ID.fetch_add(1, Ordering::Relaxed)
 }
 
@@ -2827,6 +2543,7 @@ pub(crate) fn generate_player_id() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::definitions::Direction;
 
     #[test]
     fn items_stay_in_their_box_of_the_depot() {

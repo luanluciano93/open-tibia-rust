@@ -1,0 +1,13 @@
+["step","login"]
+["step","create"]
+["player","Game Master Monsters One"]
+{"fields":[["u8:106","sendAddCreature:8506"],["u16:33060","sendAddCreature:8507"],["u16:32416","sendAddCreature:8507"],["u8:7","sendAddCreature:8507"],["u8:2","sendAddCreature:8508"],["u16:97","AddCreature:9527"],["u32:0","AddCreature:9528"],["u32:*","AddCreature:9529"],["u8:1","AddCreature:9533"],["\"Harness Target","AddCreature:9547"],["u8:100","AddCreature:9554"],["u8:2","AddCreature:9557"],["u16:21","AddOutfit:9852"],["u8:0","AddOutfit:9854"],["u8:0","AddOutfit:9855"],["u8:0","AddOutfit:9856"],["u8:0","AddOutfit:9857"],["u8:0","AddOutfit:9858"],["u16:0","AddOutfit:9864"],["u8:255","AddCreature:9568"],["u8:215","AddCreature:9569"],["u16:0","AddCreature:9571"],["u8:0","addCreatureIcon:4144"],["u8:0","AddCreature:9576"],["u8:0","AddCreature:9578"],["u8:0","AddCreature:9579"],["u8:0","AddCreature:9582"],["u8:1","AddCreature:9596"],["u8:0","AddCreature:9616"],["u8:255","AddCreature:9617"],["u8:0","AddCreature:9619"],["u8:0","AddCreature:9628"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:33060","sendMagicEffect:8176"],["u16:32416","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:11","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:33060","sendMagicEffect:8176"],["u16:32416","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:11","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:33060","sendMagicEffect:8176"],["u16:32416","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:14","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}
+["step","look"]
+["player","Game Master Monsters One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:22","sendTextMessage:5839"],["\"You see a harness target.\nHealth: 100000 / 100000.\nPosition: 33060, 32416, 7","sendTextMessage:5879"]]}
+["step","remove"]
+["player","Game Master Monsters One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"You may not remove a ground tile.","sendTextMessage:5879"]]}

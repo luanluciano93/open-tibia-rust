@@ -1,0 +1,18 @@
+["step","login"]
+["step","online"]
+["player","Chat Commands Of Players One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:48","sendTextMessage:5839"],["\"1 players online | Training: 0 | Idle: 0 | Active: 1","sendTextMessage:5879"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:48","sendTextMessage:5839"],["\"Active: Chat Commands Of Players One [100|K]","sendTextMessage:5879"]]}
+["step","server info"]
+["player","Chat Commands Of Players One"]
+{"fields":[["u8:150","sendTextWindow:8805"],["u32:1","sendTextWindow:8806"],["u16:34266","AddItem:546"],["u16:798","sendTextWindow:8814"],["\"Server Info Rates: \n\nExp rate: 1x\nSkill rate: 1x\nMagic rate: 1x\nLoot rate: 1x\nSpawns rate: 1x\nBestiary rate: 1x\nBestiary Charm Shop Price: 1x\nBoosted Boss Kill Bonus: 3x\nBoosted Boss Loot Bonus: 250%\nCritical Chance: 10%\nParty Share Range: 1.5x\nWheel Points per Level: 1\n\nAnimus Mastery: \n\nMax Monster XP: 4x\nMonster XP: 2x\nMonsters XP: 0.1x\nMonsters to Increase: 10\n\nHouse Info: \n\nLevel to buy: 100\nLose after inactivity: 30 days\nRent rate: 1x\n\nVIP System: \n\nVIP Bonus Exp: 0%\nVIP Bonus Loot: 0%\nVIP Bonus Skill: 0%\nVIP Auto Loot Only: No\nVIP Stay Online: No\nVIP Familiar Time Cooldown Reduction: 0 min\nVIP Keep House: No\n\nOther Info: \n\nProtection level: 7\nWorld Type: Open PvP\nKills/day to red skull: 3\nKills/week to red skull: 5\nKills/month to red skull: 10\nMax on Dummy: 1\nServer Save: 06:00:00","sendTextWindow:8815"],["u16:0","sendTextWindow:8822"],["u8:0","sendTextWindow:8826"],["u16:0","sendTextWindow:8833"]]}
+{"fields":[["u8:170","sendCreatureSay:7946"],["u32:8","sendCreatureSay:7949"],["\"Chat Commands Of Players One","sendCreatureSay:7951"],["u8:0","sendCreatureSay:7954"],["u16:100","sendCreatureSay:7959"],["u8:1","sendCreatureSay:7967"],["u16:32369","sendCreatureSay:7971"],["u16:32241","sendCreatureSay:7971"],["u8:7","sendCreatureSay:7971"],["\"!serverinfo","sendCreatureSay:7976"]]}
+["step","commands"]
+["player","Chat Commands Of Players One"]
+{"fields":[["u8:150","sendTextWindow:8805"],["u32:2","sendTextWindow:8806"],["u16:639","AddItem:546"],["u16:580","sendTextWindow:8814"],["*","sendTextWindow:8815"],["u16:0","sendTextWindow:8822"],["u8:0","sendTextWindow:8826"],["u16:0","sendTextWindow:8833"]]}
+["step","frags"]
+["player","Chat Commands Of Players One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:22","sendTextMessage:5839"],["\"You have 0 unjustified kills.","sendTextMessage:5879"]]}
+["step","unknown"]
+["player","Chat Commands Of Players One"]
+{"fields":[["u8:170","sendCreatureSay:7946"],["u32:9","sendCreatureSay:7949"],["\"Chat Commands Of Players One","sendCreatureSay:7951"],["u8:0","sendCreatureSay:7954"],["u16:100","sendCreatureSay:7959"],["u8:1","sendCreatureSay:7967"],["u16:32369","sendCreatureSay:7971"],["u16:32241","sendCreatureSay:7971"],["u8:7","sendCreatureSay:7971"],["\"!nothing","sendCreatureSay:7976"]]}

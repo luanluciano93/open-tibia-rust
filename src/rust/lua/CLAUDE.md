@@ -2,27 +2,27 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-VM Lua (mlua), proxies UserData, eventos e bindings das classes do datapack. **41.756 LOC, 76 arquivos**. Tem os 1.390 metodos
+VM Lua (mlua), proxies UserData, eventos e bindings das classes do datapack. **41.760 LOC, 77 arquivos**. Tem os 1.390 metodos
 do Crystal, menos `Condition:__gc`, que o Rust nao precisa; os que ainda nao fazem nada estao em `docs/CRYSTAL_PORT.md`.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
-| `refs.rs` | 4.053 | Refs de Player, Creature, Monster, Npc e Tile: a maior parte dos metodos `:foo()` |
-| `player_bindings.rs` | 1.372 | Metodos de Player registrados depois dos de `refs.rs` (valem sobre eles) |
+| `refs.rs` | 3.990 | Refs de Player, Creature, Monster, Npc e Tile: a maior parte dos metodos `:foo()` |
+| `player_bindings.rs` | 1.329 | Metodos de Player registrados depois dos de `refs.rs` (valem sobre eles) |
 | `carry_bindings.rs`, `bank_bindings.rs`, `task_board_bindings.rs` | 805 | Itens, dinheiro e peso; `Bank`; quadro de tarefas |
 | `creature_bindings.rs` | 629 | Metodos de Creature, comuns a Player, Monster e Npc (`add_creature_base_methods`) |
 | `monster_bindings.rs`, `monster_type_bindings.rs`, `npc_bindings.rs` | 1.155 | Metodos de Monster, MonsterType e Npc |
-| `tile_ref.rs`, `held_items.rs` | 518 | Metodos de Tile; itens do deposito e do inbox |
+| `tile_ref.rs`, `held_items.rs` | 512 | Metodos de Tile; itens do deposito e do inbox |
 | `constants.rs` | 908 | Constantes dos scripts. **Gerado** a partir de `lua_enums.cpp`: nao editar a mao |
 | `environment.rs` | 1.859 | Cria a VM, registra as classes e carrega os scripts e `modules.xml` |
 | `datapack.rs` | 52 | Ordem de carga do datapack, a de `CrystalServer::loadModules` |
-| `reload.rs` | 70 | `Game.reload`: config, events, modules e raids; os outros tipos devolvem false |
+| `reload.rs` | 75 | `Game.reload`: config, events, modules e raids; os outros tipos devolvem false |
 | `event_dispatch.rs`, `event_index.rs`, `events.rs`, `events_xml.rs` | 2.371 | Chama os eventos; qual script atende um item ou tile; classes de `events.xml` |
 | `creature_events.rs`, `combat_events.rs`, `monster_events.rs` | 1.048 | `onKill`, `onPrepareDeath`, `onAdvance`; quem ve ou muda um golpe; callbacks do MonsterType |
-| `item_requests.rs` | 338 | Ler, escrever e girar um item, do client aos scripts |
-| `runtime_bindings.rs`, `world_bridge.rs` | 580 | Ligacao com o `GameWorld` (`with_world`, `with_world_mut`) |
+| `item_requests.rs`, `player_requests.rs` | 430 | Ler, escrever e girar um item; storages e relatos de erro, do client aos scripts |
+| `runtime_bindings.rs`, `world_bridge.rs` | 590 | Ligacao com o `GameWorld` (`with_world`, `with_world_mut`) |
 | `logger.rs`, `webhook.rs` | 356 | `logger` e `Spdlog`; mensagens para o Discord |
 | `macros.rs` | 65 | `lua_nil_index_fallback!` e `lua_getters!` |
 | `char_bazaar_tests.rs`, `creature_tests.rs` | 778 | Testes com os modulos do datapack e com criaturas em um mapa pequeno |
@@ -33,19 +33,19 @@ Uma classe do datapack por arquivo.
 
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
-| `functions/item_ref.rs` | 1.055 | O que um `Item` do Lua representa (chao, container, mochila, slot, solto): ler, mudar, mover, remover |
-| `functions/item_methods.rs`, `functions/item_functions.rs`, `functions/item_container.rs` | 1.801 | Classes Item, Teleport e Container |
+| `functions/item_ref.rs` | 1.080 | O que um `Item` do Lua representa (chao, container, mochila, slot, solto): ler, mudar, mover, remover |
+| `functions/item_methods.rs`, `functions/item_functions.rs`, `functions/item_container.rs` | 1.837 | Classes Item, Teleport e Container |
 | `functions/itemtype_functions.rs` | 243 | ItemType |
-| `functions/global_functions.rs` | 2.541 | Funcoes globais |
-| `functions/game_functions.rs` | 1.460 | Game |
+| `functions/global_functions.rs` | 2.530 | Funcoes globais |
+| `functions/game_functions.rs` | 1.401 | Game |
 | `functions/player_functions.rs`, `functions/achievement_functions.rs`, `functions/progress_functions.rs`, `functions/title_functions.rs`, `functions/discovery_functions.rs`, `functions/bestiary_functions.rs` | 1.112 | Tabela da classe Player; conquistas; Roda; titulos e lealdade; metodos do 15.30; Bestiario |
 | `functions/combat_functions.rs`, `functions/condition_lua_functions.rs` | 1.008 | Combat e Condition |
-| `functions/spell_functions.rs`, `functions/weapon_functions.rs`, `functions/monsterspell_functions.rs` | 899 | Spell, Weapon e MonsterSpell |
+| `functions/spell_functions.rs`, `functions/weapon_functions.rs`, `functions/monsterspell_functions.rs` | 908 | Spell, Weapon e MonsterSpell |
 | `functions/creature_functions.rs`, `functions/monster_functions.rs`, `functions/npc_functions.rs` | 2.404 | Creature, Monster e MonsterType, Npc e NpcType |
 | `functions/position_functions.rs`, `functions/tile_functions.rs`, `functions/zone_functions.rs`, `functions/town_functions.rs` | 941 | Position (tabela com metatable), Tile, Zone, Town |
 | `functions/house_functions.rs`, `functions/guild_functions.rs` | 2.690 | House; Guild e Party |
-| `functions/action_functions.rs`, `functions/moveevent_functions.rs`, `functions/creatureevent_functions.rs`, `functions/globalevent_functions.rs`, `functions/talkaction_functions.rs` | 4.252 | Registro dos scripts de evento |
-| `functions/loot_functions.rs`, `functions/charm_functions.rs`, `functions/imbuement_functions.rs`, `functions/mount_functions.rs`, `functions/vocation_functions.rs`, `functions/group_functions.rs` | 1.910 | Loot, Charm, Imbuement, Mount, Vocation e Group |
+| `functions/action_functions.rs`, `functions/moveevent_functions.rs`, `functions/creatureevent_functions.rs`, `functions/globalevent_functions.rs`, `functions/talkaction_functions.rs` | 4.266 | Registro dos scripts de evento |
+| `functions/loot_functions.rs`, `functions/charm_functions.rs`, `functions/imbuement_functions.rs`, `functions/mount_functions.rs`, `functions/vocation_functions.rs`, `functions/group_functions.rs` | 1.904 | Loot, Charm, Imbuement, Mount, Vocation e Group |
 | `functions/db_functions.rs`, `functions/config_functions.rs` | 1.827 | `db` e resultados; `configManager` e `configKeys` |
 | `functions/network_functions.rs`, `functions/modalwindow_functions.rs`, `functions/metrics_functions.rs` | 504 | NetworkMessage, ModalWindow e `metrics` |
 | `functions/value.rs`, `functions/mod.rs` | 109 | Conversao de argumentos como no C++; registro das classes |

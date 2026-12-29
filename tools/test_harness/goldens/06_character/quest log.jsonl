@@ -1,0 +1,7 @@
+["step","login"]
+["step","open"]
+["player","Character Quest Log One"]
+{"fields":[["u8:240","luaNetworkMessageAddByte:157"],["u16:0","luaNetworkMessageAddU16:170"]]}
+["step","first quest"]
+["player","Character Quest Log One"]
+{"fields":[["u8:241","luaNetworkMessageAddByte:157"],["u16:1","luaNetworkMessageAddU16:170"],["u8:0","luaNetworkMessageAddByte:157"]]}

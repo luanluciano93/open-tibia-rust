@@ -248,7 +248,7 @@ fn apply_experience(
     let player = world.players.get_mut(&player_id)?;
     let creature = world.creatures.get_mut(&player_id)?;
 
-    let hazard_points = f64::from(player.hazard_system_points);
+    let hazard_points = f64::from(player.hazard_system_points());
     let hazard = in_hazard && hazard_points > 0.0;
     if hazard {
         let bonus = 1.75 * hazard_points * get_float("hazardExpBonusMultiplier");
@@ -335,18 +335,28 @@ fn send_experience_text(
     }
 }
 
+const PLAYER_MAX_SPEED: u16 = 65_535;
+
+/// `Player::updateBaseSpeed`.
+pub fn player_base_speed(player: &Player) -> u16 {
+    if player.has_flag(crate::creatures::player::combat_state::FLAG_SET_MAX_SPEED) {
+        return PLAYER_MAX_SPEED;
+    }
+    let of_vocation = get_vocation(player.vocation as u16).map_or(110, |vocation| vocation.base_speed);
+    (of_vocation + player.level.saturating_sub(1)).min(u32::from(PLAYER_MAX_SPEED)) as u16
+}
+
 /// Speed, health bar and party of who changed level.
 fn after_level_change(world: &mut GameWorld, player_id: CreatureId) {
-    const PLAYER_MAX_SPEED: u16 = 65_535;
     let Some(player) = world.players.get(&player_id) else {
         return;
     };
     let party_id = player.party_id;
     let level = player.level;
-    let base_speed = get_vocation(player.vocation as u16).map_or(220, |v| v.base_speed) + player.level - 1;
+    let base_speed = player_base_speed(player);
     if let Some(creature) = world.creatures.get_mut(&player_id) {
         if creature.base_speed < PLAYER_MAX_SPEED {
-            creature.base_speed = base_speed.min(u32::from(PLAYER_MAX_SPEED)) as u16;
+            creature.base_speed = base_speed;
         }
         let position = creature.position;
         world.broadcast_in_range(
@@ -544,7 +554,7 @@ fn add_tries(mut host: impl Host, player_id: CreatureId, skill: u8, tries: u64) 
     }
 }
 
-fn percent(player: &Player, skill: u8) -> u8 {
+fn percent(player: &Player, skill: u8) -> f64 {
     if skill == SKILL_MAGLEVEL {
         player.magic_level_percent
     } else {
@@ -643,5 +653,30 @@ mod tests {
         assert_eq!(scaled_spawn(60, 2, 200), 15);
         assert_eq!(scaled_spawn(60, 0, 100), 60, "an invalid rate changes nothing");
         assert_eq!(scaled_spawn(1, 100, 1000), 1);
+    }
+
+    #[test]
+    fn a_hit_trains_the_skill_and_tells_the_advance() {
+        use crate::enums::creature::VocationType;
+        const SWORD: usize = 2;
+        crate::io::xml::load_vocations_for_tests();
+        let mut world = GameWorld::default();
+        let mut player = Player::new(1, 1);
+        player.vocation = VocationType::Knight;
+        player.skills[SWORD].level = 10;
+        let level = 10;
+        world.players.insert(1, player);
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        world.player_senders.insert(1, sender);
+        world.add_skill_tries(1, SWORD, 1);
+        assert!(world.players[&1].skills[SWORD].percent > 0.0);
+        let (_, needed) = skill_state(&world.players[&1], SWORD as u8).unwrap();
+        world.add_skill_tries(1, SWORD, needed - 1);
+        assert_eq!(world.players[&1].skills[SWORD].level, level + 1);
+        let advance = format!("You advanced to sword fighting level {}.", level + 1);
+        let told = std::iter::from_fn(|| receiver.try_recv().ok()).any(|message| {
+            matches!(message, WorldToPlayerMessage::TextMessage { text, .. } if text == advance)
+        });
+        assert!(told);
     }
 }

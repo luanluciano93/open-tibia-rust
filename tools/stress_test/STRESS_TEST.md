@@ -10,8 +10,7 @@ and stability metrics. Produces a JSON timeline + a markdown summary.
 - Per-bot state machine: `LOGIN → loop(IDLE → random action) → LOGOUT`
 - Weighted random actions (walk 40%, say 20%, turn 10%, look 10%, channels 5%,
   stop_auto_walk 5%, fight_mode 5%, idle 5%)
-- Reuses `test_harness`'s `Connection` (HTTP login + TCP + XTEA + zlib) and
-  `Action::to_payload()` (single source of truth for C2S wire format)
+- Its own `Connection` (HTTP login + TCP + XTEA + zlib), in `src/connection.rs`
 - Single-task `Aggregator` consumes bot events via mpsc and emits a timeline
   sample every 1s (configurable)
 - Output: `<prefix>.json` (full dump) + `<prefix>.md` (human-readable)
@@ -22,7 +21,7 @@ and stability metrics. Produces a JSON timeline + a markdown summary.
    port 80 (or override via CLI flags).
 2. **Seed the DB** with the bot accounts:
    ```bash
-   mysql -u root -p canary < tools/test_harness/scripts/seed_stress_bots.sql
+   mysql -u root -p canary < tools/stress_test/scripts/seed_stress_bots.sql
    ```
    This creates 300 accounts/chars `stress_bot_001..stress_bot_300`, all
    knights level 50, password `test`, scattered around Thais temple.
@@ -109,15 +108,6 @@ The aggregator still writes a partial report on the way out.
 (`p99 > 1s`, `bots_failed > 0`, `bots_connected < spawned`, etc.).
 
 ## Design notes
-
-### Why reuse `test_harness`?
-
-- `Connection` already speaks the full login + TCP + XTEA + zlib protocol.
-  Reimplementing it for the stress_test would drift and cost us test coverage.
-- `Action::to_payload()` is the single source of truth for C2S wire format —
-  bugs there affect the test_harness too, so fixing one fixes both.
-- The stress test has `test_harness` as a path dep. It does NOT edit any
-  test_harness file.
 
 ### Why `group_id=1` (not GM) in the seed?
 

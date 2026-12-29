@@ -1,0 +1,2 @@
+06_character/highscores: o Crystal numera as posicoes com variaveis do MySQL antes de ordenar, entao o primeiro da lista sai em 10o e a pagina do proprio jogador vem errada
+07_trade_systems/quick loot: o Crystal abre o container de loot com o byte baixo do id do item no lugar do numero da janela

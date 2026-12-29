@@ -1,0 +1,60 @@
+- name: party
+  players: [{}, { pos: [32370, 32241, 7] }]
+  steps:
+    - { do: invite, send: "a3 id:2" }
+    - { do: revoke, send: "a5 id:2" }
+    - { do: invite again, send: "a3 id:2" }
+    - { do: join, by: 2, send: "a4 id:1" }
+    - { do: share the experience, send: "a8 01" }
+    - { do: look at the member, send: "8d id:2" }
+    - { do: price of the leader, send: "2b 01 01" }
+    - { do: prices, send: "2b 02 u16:1 u16:3031 u64:1" }
+    - { do: reset, send: "2b 00" }
+    - { do: pass the leadership, send: "a6 id:2" }
+    - { do: leave, by: 2, send: "a7" }
+- name: party that ends by logout
+  players: [{}, { pos: [32370, 32241, 7] }]
+  steps:
+    - { do: invite, send: "a3 id:2" }
+    - { do: join, by: 2, send: "a4 id:1" }
+    - { do: logout, by: 2, send: "14" }
+- name: party finder
+  steps:
+    - { do: my group, send: "2c 00" }
+    - { do: groups, send: "2d 00" }
+- name: guild
+  players:
+    - sql: &guild
+        - INSERT INTO guilds (id, name, ownerid, creationdata, motd) VALUES ({id}, 'Guild {id}', {id}, 1600000000, 'Be kind')
+        - INSERT INTO guild_membership (player_id, guild_id, rank_id, nick) SELECT {id}, {id}, id, 'Boss' FROM guild_ranks WHERE guild_id = {id} AND level = 3
+    - { pos: [32370, 32241, 7] }
+  steps:
+    - { do: join the channel, send: "98 u16:0" }
+    - { do: speak, send: '96 07 u16:0 "hello"' }
+    - { do: ask for the message of the day, send: "9b" }
+    - { do: change it, send: '9c "New_message"' }
+    - { do: look at the member, by: 2, send: "8d id:1" }
+    - { do: ask without a guild, by: 2, send: "9b" }
+- name: trade
+  players: [{}, { pos: [32370, 32241, 7], items: [[10, 108, 2920, 1]] }]
+  steps:
+    - { do: offer the backpack, send: "7d slot:3 u16:2854 00 id:2" }
+    - { do: offer a torch, by: 2, send: "7d slot:10 u16:2920 00 id:1" }
+    - { do: look at the torch, send: "7e 01 00" }
+    - { do: look inside the backpack, by: 2, send: "7e 01 02" }
+    - { do: accept, send: "7f" }
+    - { do: refuse, by: 2, send: "80" }
+- name: trade that ends well
+  players: [{ items: [[10, 108, 3277, 5]] }, { pos: [32370, 32241, 7], items: [[10, 108, 2920, 1]] }]
+  steps:
+    - { do: offer spears, send: "7d slot:10 u16:3277 00 id:2" }
+    - { do: offer a torch, by: 2, send: "7d slot:10 u16:2920 00 id:1" }
+    - { do: accept, send: "7f" }
+    - { do: accept too, by: 2, send: "7f" }
+- name: exiva restrictions
+  steps:
+    - { do: change, send: "ca 00 01 00 01 00 00 u16:0 u16:0 u16:0 u16:0" }
+- name: social pages
+  steps:
+    - { do: friends, send: "81 00" }
+    - { do: take the title off, send: "81 0e 00" }

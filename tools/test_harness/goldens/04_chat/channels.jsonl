@@ -1,0 +1,18 @@
+["step","login"]
+["step","list"]
+["player","Chat Channels One"]
+{"fields":[["u8:171","sendChannelsDialog:5903"],["u8:5","sendChannelsDialog:5906"],["u16:3","sendChannelsDialog:5908"],["\"World Chat","sendChannelsDialog:5909"],["u16:4","sendChannelsDialog:5908"],["\"English Chat","sendChannelsDialog:5909"],["u16:5","sendChannelsDialog:5908"],["\"Advertising","sendChannelsDialog:5909"],["u16:7","sendChannelsDialog:5908"],["\"Help","sendChannelsDialog:5909"],["u16:65535","sendChannelsDialog:5908"],["\"Private Chat Channel","sendChannelsDialog:5909"]]}
+["step","join world chat"]
+["player","Chat Channels One"]
+{"fields":[["u8:172","sendChannel:5917"],["u16:3","sendChannel:5919"],["\"World Chat","sendChannel:5920"],["u16:0","sendChannel:5928"],["u16:0","sendChannel:5937"]]}
+["step","speak"]
+["player","Chat Channels One"]
+{"fields":[["u8:170","sendToChannel:7982"],["u32:1","sendToChannel:7985"],["\"Chat Channels One","sendToChannel:7998"],["u8:0","sendToChannel:8000"],["u16:100","sendToChannel:8005"],["u8:7","sendToChannel:8014"],["u16:3","sendToChannel:8017"],["\"hello","sendToChannel:8018"]]}
+["step","join help"]
+["player","Chat Channels One"]
+{"fields":[["u8:172","sendChannel:5917"],["u16:7","sendChannel:5919"],["\"Help","sendChannel:5920"],["u16:0","sendChannel:5928"],["u16:0","sendChannel:5937"]]}
+["step","join tutor"]
+["player","Chat Channels One"]
+{"fields":[["u8:172","sendChannel:5917"],["u16:4","sendChannel:5919"],["\"English Chat","sendChannel:5920"],["u16:0","sendChannel:5928"],["u16:0","sendChannel:5937"]]}
+["step","leave world chat"]
+["player","Chat Channels One"]

@@ -5,7 +5,7 @@
 //! script can hold the world at day or night: the natural time goes on beneath
 //! it and comes back on release.
 
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
 
@@ -64,14 +64,16 @@ pub fn is_day() -> bool {
     (6 * 60..=18 * 60).contains(&now().minutes)
 }
 
-static CLOCK: Mutex<WorldClock> = Mutex::new(WorldClock::new());
+static CLOCK: LazyLock<Mutex<WorldClock>> =
+    LazyLock::new(|| Mutex::new(WorldClock::at(crate::game::death::now_ms() / 60_000)));
 
 impl WorldClock {
-    const fn new() -> Self {
-        let noon = SUNRISE + (SUNSET - SUNRISE) / 2;
+    /// A day of the world is a real hour. The server starts in full daylight all the same.
+    const fn at(real_minutes: u64) -> Self {
+        let minutes = (real_minutes % 60) as i32 * DAY_MINUTES / 60;
         Self {
-            natural: noon,
-            minutes: noon,
+            natural: minutes,
+            minutes,
             level: LEVEL_DAY,
             state: LightState::Day,
             forced: ForcedLight::None,
@@ -189,7 +191,7 @@ mod tests {
 
     #[test]
     fn a_whole_day_goes_through_the_four_periods() {
-        let mut clock = WorldClock::new();
+        let mut clock = WorldClock::at(30);
         let mut periods = vec![clock.state()];
         for _ in 0..DAY_MINUTES / STEP_MINUTES {
             clock.step();
@@ -199,23 +201,23 @@ mod tests {
         }
         use LightState::{Day, Night, Sunrise, Sunset};
         assert_eq!(periods, [Day, Sunset, Night, Sunrise, Day]);
-        assert_eq!((clock.minutes, clock.level), (705, LEVEL_DAY));
+        assert_eq!((clock.minutes, clock.level), (720, LEVEL_DAY));
     }
 
     #[test]
     fn forced_night_keeps_the_natural_time_running() {
-        let mut clock = WorldClock::new();
+        let mut clock = WorldClock::at(30);
         clock.force(ForcedLight::Night);
         assert_eq!((clock.minutes(), clock.level(), clock.state()), (1295, 40, LightState::Night));
         clock.step();
-        assert_eq!((clock.minutes(), clock.natural), (1295, 709));
+        assert_eq!((clock.minutes(), clock.natural), (1295, 724));
         clock.force(ForcedLight::None);
-        assert_eq!((clock.minutes(), clock.level(), clock.state()), (709, 250, LightState::Day));
+        assert_eq!((clock.minutes(), clock.level(), clock.state()), (724, 250, LightState::Day));
     }
 
     #[test]
     fn setting_the_time_releases_the_light() {
-        let mut clock = WorldClock::new();
+        let mut clock = WorldClock::at(30);
         clock.force(ForcedLight::Day);
         clock.set_time(23 * 60);
         assert_eq!((clock.minutes(), clock.level()), (1380, 40));

@@ -857,7 +857,9 @@ impl ItemSystem {
                     let used = |slot: &u8| items.iter().any(|other| other.ground_slot == *slot);
                     item.ground_slot = (1..=u8::MAX).find(|slot| !used(slot)).unwrap_or(0);
                 }
-                items.push(item);
+                let others = items.iter().map(|other| other.type_id);
+                let index = crate::io::appearances::place_on_tile(item.type_id, others);
+                items.insert(index, item);
             }
             ResolvedDestination::Inventory { slot } => {
                 let target = &mut self.player.inventory[slot as usize];
@@ -1297,7 +1299,7 @@ impl ItemSystem {
                 let ground_slot = self
                     .ground
                     .get(&position)
-                    .and_then(|items| items.last())
+                    .and_then(|items| items.first())
                     .map_or(0, |item| item.ground_slot);
                 if let Some(container) = self.player.open_containers.get_mut(&open_id) {
                     container.position = Some(position);
@@ -1420,6 +1422,7 @@ impl ResolvedDestination {
     }
 }
 
+/// Whether the item was moved; if not, the player was told.
 pub fn handle_throw_item(
     world: &mut GameWorld,
     player_id: CreatureId,
@@ -1428,51 +1431,14 @@ pub fn handle_throw_item(
     from_stack: u8,
     to_pos: Position,
     count: u8,
-) {
-    // ── Z-level pre-check for ground source ──
-    // Canary C++ playerMoveItem checks z-level before lateral distance:
-    //   if (playerPos.z != mapFromPos.z) → FIRSTGOUPSTAIRS / FIRSTGODOWNSTAIRS
-    if from_pos.x != INVENTORY_POS_X && from_pos.x != CONTAINER_POS_X {
-        if let Some(creature) = world.creatures.get(&player_id) {
-            let player_pos = creature.position;
-            if player_pos.z != from_pos.z {
-                let text = if player_pos.z > from_pos.z {
-                    "First go upstairs."
-                } else {
-                    "First go downstairs."
-                };
-                world.send_to_player(
-                    player_id,
-                    WorldToPlayerMessage::TextMessage {
-                        text: text.into(),
-                        message_type: 21,
-                    },
-                );
-                return;
-            }
-        }
-    }
-
-    // ── Destination tile existence check ──
-    // Canary C++ internalGetCylinder returns nullptr for non-existent ground
-    // tiles → RETURNVALUE_NOTPOSSIBLE ("Sorry, not possible.") before any
-    // distance check. We replicate this to avoid sending "Too far away."
-    // for tiles that simply don't exist.
-    if to_pos.x != INVENTORY_POS_X && to_pos.x != CONTAINER_POS_X {
-        let tile_exists = world.map.read().get_tile(&to_pos).is_some();
-        if !tile_exists {
-            send_move_error(world, player_id, ItemError::NotPossible);
-            return;
-        }
-    }
-
+) -> bool {
     if world.is_stash_in_locker(player_id, to_pos) {
         world.drop_on_stash(player_id, from_pos, sprite_id, count);
-        return;
+        return false;
     }
 
     let Some(mut system) = ItemSystem::from_world(world, player_id, [from_pos, to_pos]) else {
-        return;
+        return false;
     };
     let before = system.clone();
 
@@ -1481,7 +1447,7 @@ pub fn handle_throw_item(
     let (Some(from), Some(to)) = (from, to) else {
         // Canary C++ sends RETURNVALUE_NOTPOSSIBLE for move failures
         send_move_error(world, player_id, ItemError::NotPossible);
-        return;
+        return false;
     };
 
     let worn = system.peek_item(from).and_then(|item| wearable_place(world, player_id, item, from, to));
@@ -1489,7 +1455,7 @@ pub fn handle_throw_item(
         Ok(to) => to,
         Err(err) => {
             send_move_error(world, player_id, err);
-            return;
+            return false;
         }
     };
     let checked = system.peek_item(from).map(Item::clone).and_then(|item| {
@@ -1502,7 +1468,7 @@ pub fn handle_throw_item(
     });
     if let Err(err) = checked {
         send_move_error(world, player_id, err);
-        return;
+        return false;
     }
 
     match system.try_process_move_object(from, to, count as u16) {
@@ -1511,8 +1477,12 @@ pub fn handle_throw_item(
             if to_pos.x < CONTAINER_POS_X {
                 crate::game::floor_takers::landed(world, to_pos, sprite_id);
             }
+            true
         }
-        Err(err) => send_move_error(world, player_id, err),
+        Err(err) => {
+            send_move_error(world, player_id, err);
+            false
+        }
     }
 }
 
@@ -1562,17 +1532,20 @@ pub fn handle_use_item(
 ) {
     // ── Container cid sentinel: matches Canary Player::addContainer guard ──
     // C++ Canary (player.cpp:1227): `if (cid > 0xF) return;` — silent no-op.
-    // When client sends UseItem on a container with `index > 0x0F` (e.g. the
-    // 0xFF sentinel test_harness uses for "no specific container slot"),
-    // Canary drops the open request silently (zero packets emitted). Without
-    // this guard Rust would always open the container and emit 0x6E, causing
-    // 17+ inventory cross-val DIVERGEs.
+    // When client sends UseItem on a container with `index > 0x0F`,
+    // the C++ drops the open request and sends nothing.
     if _index > 0x0F {
         if let Some(it) = get_item_type(sprite_id) {
             if it.is_container() {
                 return;
             }
         }
+    }
+
+    // What needs a target (coins too, since the client 15.30) only works with one.
+    if get_item_type(sprite_id).is_some_and(|it| it.flags.multi_use) {
+        world.send_text_message(player_id, crate::game::movement::MESSAGE_FAILURE, crate::game::use_target::CANNOT_USE);
+        return;
     }
 
     // ── Distance pre-check for ground items BEFORE Lua dispatch ──
@@ -1760,7 +1733,7 @@ pub fn handle_use_item(
             .map
             .read()
             .get_tile(&pos)
-            .and_then(|tile| tile.items.iter().rposition(|item| item.type_id == sprite_id));
+            .and_then(|tile| tile.items.iter().position(|item| item.type_id == sprite_id));
         if let Some(index) = index {
             world.map.write().ensure_slot(&pos, index);
         }
@@ -1853,13 +1826,23 @@ pub fn handle_use_item(
     }
 
     match system.try_process_use_item_at(player_id, location, sprite_id) {
-        Ok(actions) => apply_item_system_changes(world, player_id, before, system, &actions),
+        Ok(actions) => {
+            apply_item_system_changes(world, player_id, before, system, &actions);
+            let opened = actions.iter().find_map(|action| match action {
+                PendingItemAction::OpenContainer { container_id, .. } => Some(*container_id),
+                _ => None,
+            });
+            let window = world.players.get(&player_id).zip(opened).and_then(|(player, cid)| player.open_containers.get(&cid.0));
+            if let Some((position, slot)) = window.filter(|_| pos.x != INVENTORY_POS_X).and_then(|window| Some((window.position?, window.ground_slot))) {
+                crate::game::ground_containers::stop_shining(world, position, slot);
+            }
+        }
         Err(err) => send_item_error(world, player_id, err),
     }
 }
 
 /// The whole item at a position of the client.
-fn used_item(world: &GameWorld, id: CreatureId, pos: Position, item_id: u16) -> Option<Item> {
+pub(crate) fn used_item(world: &GameWorld, id: CreatureId, pos: Position, item_id: u16) -> Option<Item> {
     if pos.x == INVENTORY_POS_X {
         let system = ItemSystem::from_world(world, id, [])?;
         let location = decode_use_location(world, id, &system, pos, item_id, pos.z)?;
@@ -1924,8 +1907,11 @@ pub fn item_at(world: &GameWorld, id: CreatureId, position: Position) -> Option<
     let map = world.map.read();
     let tile = map.get_tile(&position)?;
     let ground = tile.ground.map(|ground| ground as u16);
-    let top = tile.items.iter().rev().map(|item| item.type_id);
-    top.filter(|item| *item != 0 && Some(*item) != ground).next().or(ground)
+    // Above the creatures the first is the highest, below them the last.
+    let below = |item: &&crate::world::tile::TileItem| crate::io::appearances::is_item_on_top(item.type_id);
+    let above = tile.items.iter().filter(|item| !below(item));
+    let top = above.chain(tile.items.iter().rev().filter(below)).map(|item| item.type_id);
+    { top }.filter(|item| *item != 0 && Some(*item) != ground).next().or(ground)
 }
 
 /// Take one unit, or one charge, of an item just used.
@@ -2047,7 +2033,10 @@ fn apply_item_system_changes(
         creature.mana = after.player.mana;
     }
 
+    // The packets follow those of what the player carries.
+    let mut looks = Vec::new();
     for position in &changed_positions {
+        looks.push((*position, world.tile_look(*position)));
         write_ground_snapshot(world, &after, *position);
     }
 
@@ -2111,13 +2100,19 @@ fn apply_item_system_changes(
         }
     }
 
-    // ── Ground tile changes: emit individual 0x6A/0x6B/0x6C packets ──
-    // C++ sends AddTileItem (0x6A), UpdateTileItem (0x6B), RemoveTileThing
-    // (0x6C) for individual item changes on tiles, NOT a full TileUpdate
-    // (0x69). We diff the before/after ground items per position to emit
-    // the same individual packets.
-    for position in changed_positions {
-        send_ground_diff(world, &before, &after, position);
+    // A container that went somewhere else takes its window along.
+    let mut moved: Vec<ContainerId> = after.player.open_containers.keys().copied().collect();
+    moved.retain(|cid| containers_before.contains_key(cid) && !seen_containers.contains(cid));
+    moved.sort_unstable_by_key(|cid| cid.value());
+    for cid in moved {
+        let window = world.players.get(&player_id).and_then(|player| player.open_containers.get(&cid.value()));
+        if let Some(window) = window {
+            world.update_window(player_id, cid.value(), window);
+        }
+    }
+
+    for (position, before) in looks {
+        world.show_tile_changes(position, &before);
     }
 
     let stats_changed = before.player.free_capacity != after.player.free_capacity
@@ -2155,6 +2150,7 @@ fn apply_item_system_changes(
                         WorldToPlayerMessage::MagicEffect {
                             position: player_position,
                             effect_id: *magic_effect,
+                            actor: 0,
                         },
                     );
                     world.send_to_player(
@@ -2164,31 +2160,13 @@ fn apply_item_system_changes(
                 }
                 ItemUseEffect::Transform { location, .. } => {
                     if let ItemLocation::Ground { position, .. } = location {
-                        let snapshot = world.map.read().get_tile(position).cloned();
-                        world.broadcast_in_range(
-                            position,
-                            9,
-                            7,
-                            WorldToPlayerMessage::TileUpdate {
-                                position: *position,
-                                tile: snapshot,
-                            },
-                        );
+                        world.show_tile(*position);
                     }
                 }
                 ItemUseEffect::Key {
                     target_position, ..
                 } => {
-                    let snapshot = world.map.read().get_tile(target_position).cloned();
-                    world.broadcast_in_range(
-                        target_position,
-                        9,
-                        7,
-                        WorldToPlayerMessage::TileUpdate {
-                            position: *target_position,
-                            tile: snapshot,
-                        },
-                    );
+                    world.show_tile(*target_position);
                 }
             }
         }
@@ -2201,27 +2179,7 @@ pub(crate) fn send_open_container(
     container_id: ContainerId,
     container: &Container,
 ) {
-    if container.has_pages() {
-        world.send_container_page(player_id, container_id.value(), container);
-        return;
-    }
-    let is_movable = get_item_type(container.item_id as u16)
-        .map(|item_type| item_type.flags.moveable || item_type.flags.pickupable)
-        .unwrap_or(false);
-
-    world.send_to_player(
-        player_id,
-        WorldToPlayerMessage::OpenContainer {
-            cid: container_id.value(),
-            container_type_id: container.item_id as u16,
-            name: item_name(container.item_id as u16),
-            capacity: container.page_size(),
-            items: container.items.clone(),
-            has_parent: container.parent_cid.is_some(),
-            is_movable,
-            is_held_by_player: container.held_by_player,
-        },
-    );
+    world.send_container_page(player_id, container_id.value(), container);
 }
 
 /// Emit the minimal set of container packets that match C++ Canary behaviour.
@@ -2247,10 +2205,7 @@ pub(crate) fn send_container_diff(
 ) {
     // What enters or leaves a page depends on the items outside of it.
     if before.has_pages() {
-        if !same_item_list(&before.items, &after.items) {
-            world.send_container_page(player_id, container_id.value(), after);
-        }
-        return;
+        return world.update_window(player_id, container_id.value(), after);
     }
     let cid = container_id.value();
     let b_len = before.items.len();
@@ -2438,204 +2393,6 @@ pub(crate) fn send_container_diff(
             );
         }
     }
-}
-
-/// Emit individual tile item packets (0x6A/0x6B/0x6C) for ground changes,
-/// matching the C++ per-operation notifications (onAddTileItem,
-/// onUpdateTileItem, onRemoveTileThing).
-///
-/// The stack_pos in the client's view accounts for:
-///   0: ground tile
-///   1+: on-top items (clip/bottom/top flags)
-///   then: creatures
-///   then: regular items
-///
-/// We compute the correct stack_pos from the actual tile stored in the map
-/// (already updated by write_ground_snapshot).
-fn send_ground_diff(
-    world: &GameWorld,
-    before: &ItemSystem,
-    after: &ItemSystem,
-    position: Position,
-) {
-    let before_items = before.ground.get(&position).cloned().unwrap_or_default();
-    let after_items = after.ground.get(&position).cloned().unwrap_or_default();
-    let b_len = before_items.len();
-    let a_len = after_items.len();
-
-    // Read tile metadata to compute stack_pos offsets.
-    // The stack_pos offset accounts for ground tile + creatures on the tile.
-    let (has_ground, creature_count, top_item_count) = {
-        let map = world.map.read();
-        if let Some(tile) = map.get_tile(&position) {
-            let has_ground = tile.ground.is_some();
-            let creature_count = tile.creatures.len();
-            // Count on-top items in the tile's item list
-            let top_count = tile
-                .items
-                .iter()
-                .filter(|ti| crate::io::appearances::is_item_on_top(ti.type_id))
-                .count();
-            (has_ground, creature_count, top_count)
-        } else {
-            (false, 0, 0)
-        }
-    };
-
-    // Stack_pos base for regular (non-top) items:
-    //   ground (1 if present) + top items + creatures
-    let regular_base = (if has_ground { 1u8 } else { 0u8 })
-        + top_item_count as u8
-        + creature_count as u8;
-
-    // Helper: compute the index of item in the tile's regular (non-top) items
-    // given its index in the ItemSystem.ground items vec.
-    // ItemSystem.ground stores ALL items (top + regular) in the same order as
-    // tile.items. We need to compute how many non-top items precede this index.
-    let regular_index_of = |items: &[Item], item_index: usize| -> u8 {
-        let mut regular_count = 0u8;
-        for i in 0..item_index {
-            if !crate::io::appearances::is_item_on_top(items[i].type_id) {
-                regular_count += 1;
-            }
-        }
-        if crate::io::appearances::is_item_on_top(items[item_index].type_id) {
-            // On-top items: stack_pos = ground_offset + position_among_top_items
-            let mut top_count = 0u8;
-            for i in 0..item_index {
-                if crate::io::appearances::is_item_on_top(items[i].type_id) {
-                    top_count += 1;
-                }
-            }
-            return (if has_ground { 1 } else { 0 }) + top_count;
-        }
-        regular_base.wrapping_sub(
-            // After removal, the creature_count in `regular_base` was computed
-            // from the updated tile. For additions, this is already correct.
-            0,
-        ) + regular_count
-    };
-
-    // ── Case 1: item removed (one fewer item) ──
-    if a_len + 1 == b_len {
-        // Find which item was removed
-        let mut removed_index = b_len - 1;
-        for i in 0..a_len {
-            if !same_client_item(&before_items[i], &after_items[i]) {
-                removed_index = i;
-                break;
-            }
-        }
-        // Compute stack_pos from the BEFORE state (C++ computes it before removal)
-        let before_top_count = before_items[..removed_index]
-            .iter()
-            .filter(|it| crate::io::appearances::is_item_on_top(it.type_id))
-            .count() as u8;
-        let stack_pos = if crate::io::appearances::is_item_on_top(
-            before_items[removed_index].type_id,
-        ) {
-            (if has_ground { 1 } else { 0 }) + before_top_count
-        } else {
-            // For the removal stack_pos, we need the base from BEFORE tile state
-            // (creature count might differ, but for item moves it stays the same)
-            let before_regular_count = before_items[..removed_index]
-                .iter()
-                .filter(|it| !crate::io::appearances::is_item_on_top(it.type_id))
-                .count() as u8;
-            let before_top_total = before_items
-                .iter()
-                .filter(|it| crate::io::appearances::is_item_on_top(it.type_id))
-                .count() as u8;
-            let base =
-                (if has_ground { 1u8 } else { 0 }) + before_top_total + creature_count as u8;
-            base + before_regular_count
-        };
-        world.broadcast_in_range(
-            &position,
-            9,
-            7,
-            WorldToPlayerMessage::TileItemRemove {
-                position,
-                stack_pos,
-            },
-        );
-        // Check for in-place updates on remaining items
-        for i in 0..a_len {
-            let bi = if i < removed_index { i } else { i + 1 };
-            if bi < b_len && !same_client_item(&before_items[bi], &after_items[i]) {
-                let sp = regular_index_of(&after_items, i);
-                world.broadcast_in_range(
-                    &position,
-                    9,
-                    7,
-                    WorldToPlayerMessage::TileItemUpdate {
-                        position,
-                        stack_pos: sp,
-                        item_id: after_items[i].type_id,
-                    },
-                );
-            }
-        }
-        return;
-    }
-
-    // ── Case 2: item added (one more item) ──
-    if a_len == b_len + 1 {
-        // Find which index was added
-        let mut added_index = a_len - 1; // default: last
-        let mut bi = 0usize;
-        for ai in 0..a_len {
-            if bi < b_len && same_client_item(&before_items[bi], &after_items[ai]) {
-                bi += 1;
-            } else if ai <= added_index {
-                added_index = ai;
-            }
-        }
-        let stack_pos = regular_index_of(&after_items, added_index);
-        world.broadcast_in_range(
-            &position,
-            9,
-            7,
-            WorldToPlayerMessage::TileItemAdd {
-                position,
-                item_id: after_items[added_index].type_id,
-                stack_pos,
-            },
-        );
-        return;
-    }
-
-    // ── Case 3: same count, in-place update (e.g. stack count change) ──
-    if a_len == b_len {
-        for i in 0..a_len {
-            if !same_client_item(&before_items[i], &after_items[i]) {
-                let stack_pos = regular_index_of(&after_items, i);
-                world.broadcast_in_range(
-                    &position,
-                    9,
-                    7,
-                    WorldToPlayerMessage::TileItemUpdate {
-                        position,
-                        stack_pos,
-                        item_id: after_items[i].type_id,
-                    },
-                );
-            }
-        }
-        return;
-    }
-
-    // ── Case 4: complex change — fallback to full TileUpdate ──
-    let snapshot = world.map.read().get_tile(&position).cloned();
-    world.broadcast_in_range(
-        &position,
-        9,
-        7,
-        WorldToPlayerMessage::TileUpdate {
-            position,
-            tile: snapshot,
-        },
-    );
 }
 
 fn changed_ground_positions(before: &ItemSystem, after: &ItemSystem) -> Vec<Position> {
@@ -2836,7 +2593,7 @@ pub fn handle_move_up_container(world: &mut GameWorld, player_id: CreatureId, ci
             return;
         };
         let Some(parent_cid) = current.parent_cid else {
-            return;
+            return world.browse_around(player_id, cid);
         };
 
         let descendants = collect_descendant_container_ids(&player.open_containers, cid);
@@ -3126,13 +2883,6 @@ fn is_food(item_id: u16) -> bool {
     get_item_type(item_id)
         .map(|item_type| item_type.category == ObjectCategory::Food)
         .unwrap_or(false)
-}
-
-pub(crate) fn item_name(item_id: u16) -> String {
-    get_item_type(item_id)
-        .map(|item_type| item_type.name.clone())
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| format!("item {}", item_id))
 }
 
 fn send_item_error(world: &GameWorld, player_id: CreatureId, err: ItemError) {
@@ -3712,23 +3462,6 @@ mod tests {
     fn test_is_food_helmet_false() {
         ensure_item_registry();
         assert!(!is_food(100), "helmet nao deve ser food");
-    }
-
-    #[test]
-    fn test_item_name_with_unknown_id_returns_fallback() {
-        ensure_item_registry();
-        // Item nao registrado vira "item N"
-        assert_eq!(item_name(60000), "item 60000");
-    }
-
-    #[test]
-    fn test_item_name_with_registered_id_returns_name() {
-        ensure_item_registry();
-        // Items registrados em ensure_item_registry tem name=""
-        // (default na ItemType::new). Por isso devem cair no fallback.
-        let name = item_name(100);
-        // Como name == "" o filter no helper o rejeita -> fallback usado
-        assert_eq!(name, "item 100");
     }
 
     #[test]

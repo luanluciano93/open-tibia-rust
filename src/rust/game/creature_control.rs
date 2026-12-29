@@ -5,6 +5,7 @@ use crate::creatures::monster::monster::get_monster_type;
 use crate::creatures::player::combat_state::FLAG_CAN_SENSE_INVISIBILITY;
 use crate::game::chat_constants::TALKTYPE_YELL;
 use crate::game::npc_events::TALKTYPE_MONSTER_YELL;
+use crate::game::combat_validation;
 use crate::game::condition_system::ConditionType;
 use crate::game::game::{GameWorld, RespawnEntry, WorldToPlayerMessage};
 use crate::game::hit;
@@ -99,6 +100,10 @@ fn change_target(world: &mut GameWorld, id: CreatureId, target: Option<CreatureI
         }
     }
     put_target(world, id, target);
+    if let Some(target) = target {
+        combat_validation::on_attack(world, id, target);
+        combat_validation::on_attacked(world, target);
+    }
     let summons = world.creatures.get(&id).map(|creature| creature.summons.clone());
     for summon in summons.unwrap_or_default() {
         change_target(world, summon, target);
@@ -311,15 +316,34 @@ pub fn step_to(world: &mut GameWorld, id: CreatureId, to: Position, flags: u32) 
     ReturnValue::NoError
 }
 
+/// C++ `Game::internalTeleport`.
+fn place_at(world: &mut GameWorld, id: CreatureId, from: Position, to: Position) -> bool {
+    if from == to || world.map.read().get_tile(&to).is_none() || house_refuses(world, id, to) {
+        return false;
+    }
+    world.teleport_player(id, to);
+    true
+}
+
+/// The same, showing the effects to who went.
+pub fn force_teleport(world: &mut GameWorld, id: CreatureId, to: Position) -> bool {
+    let from = position_of(world, id);
+    let moved = from.is_some_and(|from| place_at(world, id, from, to));
+    if let Some(from) = from.filter(|_| moved) {
+        world.show_teleport(id, from, to);
+    }
+    moved
+}
+
 /// C++ `Game::internalTeleport`, turning towards the new place unless pushed.
 pub fn teleport(world: &mut GameWorld, id: CreatureId, to: Position, pushed: bool) -> bool {
     let Some(from) = position_of(world, id) else {
         return false;
     };
-    if from == to || world.map.read().get_tile(&to).is_none() || house_refuses(world, id, to) {
+    let moved = if pushed { place_at(world, id, from, to) } else { force_teleport(world, id, to) };
+    if !moved {
         return false;
     }
-    world.teleport_player(id, to);
     if !pushed {
         let direction = match (from.x.cmp(&to.x), from.y < to.y) {
             (std::cmp::Ordering::Equal, true) => Direction::South,
@@ -397,27 +421,8 @@ fn viewers(world: &GameWorld, id: CreatureId) -> Vec<CreatureId> {
 /// Send the creature again (C++ `Game::reloadCreature`): it leaves the tile and
 /// comes back with what changed.
 pub fn reload(world: &GameWorld, id: CreatureId) {
-    let Some(creature) = world.creatures.get(&id) else {
-        return;
-    };
-    let stack_pos = world.compute_existing_creature_stack_pos(&creature.position, id);
     for viewer in viewers(world, id) {
-        world.send_to_player(
-            viewer,
-            WorldToPlayerMessage::CreatureDisappear {
-                creature_id: id,
-                position: creature.position,
-                stack_pos,
-            },
-        );
-        world.send_to_player(
-            viewer,
-            WorldToPlayerMessage::CreatureAppear {
-                creature: creature.clone(),
-                stack_pos,
-                viewer_augment_icons: world.compute_creature_appear_augment(viewer, id),
-            },
-        );
+        world.show_again(viewer, id);
     }
 }
 
@@ -478,13 +483,7 @@ pub fn despawn(world: &mut GameWorld, id: CreatureId) -> bool {
     else {
         return false;
     };
-    let stack_pos = world.compute_existing_creature_stack_pos(&position, id);
-    world.broadcast_in_range(
-        &position,
-        9,
-        7,
-        WorldToPlayerMessage::CreatureDisappear { creature_id: id, position, stack_pos },
-    );
+    world.show_removal(&world.departure(id));
     release_attackers(world, id);
     erase(world, id, position);
     for summon in summons {
@@ -502,15 +501,11 @@ pub fn release_attackers(world: &mut GameWorld, id: CreatureId) {
         let Some(creature) = world.creatures.get_mut(&fighter) else {
             continue;
         };
-        let was_attacking = creature.attack_target == Some(id);
+        let had_it = [creature.attack_target, creature.follow_target].contains(&Some(id));
         creature.on_target_disappeared(id);
-        // Who only followed is not told.
-        if was_attacking && world.player_senders.contains_key(&fighter) {
+        // "Target lost." is only for a target that is still in the world.
+        if had_it && world.player_senders.contains_key(&fighter) {
             world.send_to_player(fighter, WorldToPlayerMessage::CancelTarget);
-            world.send_to_player(
-                fighter,
-                WorldToPlayerMessage::TextMessage { text: "Target lost.".into(), message_type: 21 },
-            );
         }
     }
 }

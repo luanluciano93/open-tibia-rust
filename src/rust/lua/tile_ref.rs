@@ -92,14 +92,8 @@ fn top_item(tile: &Tile) -> Option<usize> {
     tile.items.iter().rposition(|item| is_item_on_top(item.type_id))
 }
 
-/// 1: borders, 2: ladders and signs, 3: doors, as C++ `alwaysOnTopOrder`.
 fn top_order(item: &TileItem) -> i64 {
-    match get_appearance_flags(item.type_id) {
-        Some(flags) if flags.clip => 1,
-        Some(flags) if flags.bottom => 2,
-        Some(flags) if flags.top => 3,
-        _ => 0,
-    }
+    crate::io::appearances::top_order(item.type_id).into()
 }
 
 fn is_access(world: &GameWorld, id: CreatureId) -> bool {

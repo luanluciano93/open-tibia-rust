@@ -1,7 +1,7 @@
 //! Loot, supplies, damage and healing of each member of a party (0x2B).
 //!
 //! C++ side: the analyzer of `Party` (`creatures/players/grouping/party.cpp`).
-//! The members are told together, some ticks after what changed.
+//! The members are told at once of what the leader does, and some ticks later of the rest.
 
 use std::collections::HashMap;
 
@@ -48,8 +48,8 @@ pub fn note(world: &mut GameWorld, id: CreatureId, event: Event) {
 
 /// What the leader does in the window of the client.
 pub fn act(world: &mut GameWorld, id: CreatureId, action: u8, price_type: Option<u8>, prices: &[(u16, u64)]) {
-    let party_id = world.players.get(&id).and_then(|player| player.party_id);
-    let Some(party) = party_id.and_then(|party| world.parties.get_mut(&party)) else { return };
+    let Some(party_id) = world.players.get(&id).and_then(|player| player.party_id) else { return };
+    let Some(party) = world.parties.get_mut(&party_id) else { return };
     if !party.is_leader(id) {
         return;
     }
@@ -71,7 +71,7 @@ pub fn act(world: &mut GameWorld, id: CreatureId, action: u8, price_type: Option
         }
         _ => return,
     }
-    party.analyzer_changed = true;
+    tell(world, party_id);
 }
 
 fn worth(world: &GameWorld, party: PartyId, items: &HashMap<u16, u64>, asked: bool) -> u64 {
@@ -160,10 +160,12 @@ mod tests {
         assert_eq!(loot(&world), 50, "it starts with the prices of the market");
         act(&mut world, 1, ACTION_PRICE_TYPE, None, &[]);
         assert_eq!(loot(&world), 3050);
+        let mut told = || receivers.iter_mut().map(|receiver| std::iter::from_fn(|| receiver.try_recv().ok()).count()).collect::<Vec<_>>();
+        assert_eq!(told(), [2, 2], "at once");
         update(&mut world);
-        assert!(receivers.iter_mut().all(|receiver| receiver.try_recv().is_ok()));
+        assert_eq!(told(), [1, 1], "what was noted before");
         update(&mut world);
-        assert!(receivers.iter_mut().all(|receiver| receiver.try_recv().is_err()), "nothing changed");
+        assert_eq!(told(), [0, 0], "nothing changed");
         act(&mut world, 1, ACTION_RESET, None, &[]);
         assert!(world.parties[&1].analyzer.is_empty());
     }

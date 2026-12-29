@@ -99,21 +99,7 @@ pub(crate) fn handle_death(
     }
 
     creature_leaves(world, target_id);
-    let stack_pos = world
-        .map
-        .read()
-        .get_tile(target_pos)
-        .map_or(1, |tile| tile.get_creature_stack_pos(target_id));
-    world.broadcast_in_range(
-        target_pos,
-        9,
-        7,
-        WorldToPlayerMessage::CreatureDisappear {
-            creature_id: target_id,
-            position: *target_pos,
-            stack_pos,
-        },
-    );
+    world.show_removal(&world.departure(target_id));
     creature_control::release_attackers(world, target_id);
     creature_control::erase(world, target_id, *target_pos);
 }

@@ -240,13 +240,13 @@ pub fn pronouns(world: &GameWorld, id: CreatureId) -> (String, String) {
 }
 
 pub fn show_effect(world: &GameWorld, position: Position, effect_id: u16) {
+    show_effect_of(world, position, effect_id, NOBODY);
+}
+
+/// The client can hide the effects of others, so it is told whose they are.
+pub fn show_effect_of(world: &GameWorld, position: Position, effect_id: u16, actor: CreatureId) {
     if effect_id != 0 {
-        world.broadcast_in_range(
-            &position,
-            9,
-            7,
-            WorldToPlayerMessage::MagicEffect { position, effect_id },
-        );
+        world.broadcast_in_range(&position, 9, 7, WorldToPlayerMessage::MagicEffect { position, effect_id, actor });
     }
 }
 
@@ -411,7 +411,7 @@ pub(crate) fn condition_damage(
     if combat_validation::can_do_combat_creature(world, attacker, target, true).is_err() {
         let hidden = world.players.get(&target).is_some_and(|player| player.ghost_mode);
         if let Some(position) = position_of(world, target).filter(|_| !hidden) {
-            show_effect(world, position, EFFECT_POFF);
+            show_effect_of(world, position, EFFECT_POFF, attacker);
         }
         return false;
     }
@@ -859,7 +859,7 @@ fn block_hit(world: &mut GameWorld, attacker: CreatureId, target: CreatureId, hi
         if (chance > 0 && uniform_random(0, 10_000) < chance)
             || (defies && uniform_random(0, 10_000) < 1500)
         {
-            show_effect(world, position, EFFECT_DODGE);
+            show_effect_of(world, position, EFFECT_DODGE, attacker);
             send_text(world, target, MESSAGE_ATTENTION, "You dodged an attack.".into());
             return true;
         }
@@ -896,7 +896,7 @@ fn block_hit(world: &mut GameWorld, attacker: CreatureId, target: CreatureId, hi
         let (left, block) = defend(world, attacker, target, kind, value, shield, armor, hit.from_field);
         hit.primary = left;
         primary_block = block;
-        show_block(world, position, block, kind);
+        show_block(world, attacker, position, block, kind);
         if !hit.extension && attacker != NOBODY {
             reflected.primary = reflection(world, attacker, target, kind, left);
             reflected.primary_type = if world.players.contains_key(&target) {
@@ -912,7 +912,7 @@ fn block_hit(world: &mut GameWorld, attacker: CreatureId, target: CreatureId, hi
         let (left, block) = defend(world, attacker, target, kind, value, false, false, hit.from_field);
         hit.secondary = left;
         secondary_block = block;
-        show_block(world, position, block, kind);
+        show_block(world, attacker, position, block, kind);
         if !hit.extension && attacker != NOBODY {
             let value = reflection(world, attacker, target, kind, left);
             if reflected.primary > 0 {
@@ -983,7 +983,7 @@ fn reflection(
     (flat + percent_of(value, percent)).min(limit)
 }
 
-fn show_block(world: &GameWorld, position: Position, block: Block, kind: CombatType) {
+fn show_block(world: &GameWorld, attacker: CreatureId, position: Position, block: Block, kind: CombatType) {
     let effect = match block {
         Block::None => return,
         Block::Defense => EFFECT_POFF,
@@ -1000,7 +1000,7 @@ fn show_block(world: &GameWorld, position: Position, block: Block, kind: CombatT
             _ => EFFECT_POFF,
         },
     };
-    show_effect(world, position, effect);
+    show_effect_of(world, position, effect, attacker);
 }
 
 /// Slots of `Creature::var_buffs` (C++ `buffs_t`), in percent.
@@ -1304,7 +1304,7 @@ pub fn change_target_health(
     let attackable = world.creatures.get(&target).is_some_and(|creature| creature.is_attackable());
     if !hit.is_healing() && !attackable {
         if let Some(position) = position_of(world, target) {
-            show_effect(world, position, EFFECT_POFF);
+            show_effect_of(world, position, EFFECT_POFF, attacker);
         }
         return true;
     }
@@ -1339,7 +1339,7 @@ fn heal(world: &mut GameWorld, attacker: CreatureId, target: CreatureId, hit: &m
         return;
     }
     if hit.critical {
-        show_effect(world, position, EFFECT_CRITICAL);
+        show_effect_of(world, position, EFFECT_CRITICAL, attacker);
     }
     crate::game::analyzers::healed(world, attacker, healed);
 
@@ -1383,7 +1383,7 @@ fn heal(world: &mut GameWorld, attacker: CreatureId, target: CreatureId, hit: &m
 fn send_raw(world: &GameWorld, player_id: CreatureId, packet: &OutputMessage) {
     world.send_to_player(
         player_id,
-        WorldToPlayerMessage::RawMessage { data: packet.as_bytes().to_vec() },
+        WorldToPlayerMessage::RawMessage { data: packet.to_raw() },
     );
 }
 
@@ -1462,9 +1462,9 @@ fn hurt(world: &mut GameWorld, attacker: CreatureId, target: CreatureId, hit: &m
         return true;
     }
     if hit.fatal {
-        show_effect(world, position, EFFECT_FATAL);
+        show_effect_of(world, position, EFFECT_FATAL, attacker);
     } else if hit.critical {
-        show_effect(world, position, EFFECT_CRITICAL);
+        show_effect_of(world, position, EFFECT_CRITICAL, attacker);
     }
     if !hit.extension && defensive_charms(world, attacker, target, hit.total()) {
         return true;
@@ -1512,6 +1512,10 @@ fn hurt(world: &mut GameWorld, attacker: CreatureId, target: CreatureId, hit: &m
         death::record_damage(world, attacker, target, damage);
     }
 
+    if world.monsters.contains_key(&target) {
+        // The C++ counts the second part here and with the texts.
+        crate::game::analyzers::show_dealt(world, attacker, hit.secondary_type, hit.secondary);
+    }
     show_health(world, target);
     show_damage(world, attacker, target, position, hit, damage);
     if world.players.contains_key(&attacker) && !hit.extension && hit.origin != CombatOrigin::Condition {
@@ -1641,13 +1645,13 @@ fn creature_modifiers(world: &GameWorld, attacker: CreatureId, target: CreatureI
 
 /// Lowest hazard level of the party, which is the one that counts.
 fn hazard_points(world: &GameWorld, player: &Player) -> i32 {
-    let own = i32::from(player.hazard_system_points);
+    let own = i32::from(player.hazard_system_points());
     let party = player.party_id.and_then(|id| world.parties.get(&id));
     party
         .into_iter()
         .flat_map(|party| &party.members)
         .filter_map(|id| world.players.get(id))
-        .map(|member| i32::from(member.hazard_system_points))
+        .map(|member| i32::from(member.hazard_system_points()))
         .fold(own, i32::min)
 }
 
@@ -1726,7 +1730,7 @@ fn hazard_dodged(world: &GameWorld, attacker: CreatureId, target: CreatureId, po
         };
         send_text(world, viewer, MESSAGE_DAMAGE_OTHERS, text);
     }
-    show_effect(world, position, EFFECT_DODGE);
+    show_effect_of(world, position, EFFECT_DODGE, attacker);
 }
 
 // ── Mana shield and surviving ────────────────────────────────────────────────
@@ -1783,13 +1787,16 @@ fn mana_shield(world: &mut GameWorld, attacker: CreatureId, target: CreatureId, 
     let Some(position) = position_of(world, target) else {
         return true;
     };
-    show_effect(world, position, EFFECT_LOSEENERGY);
+    show_effect_of(world, position, EFFECT_LOSEENERGY, attacker);
     show_mana_loss(world, attacker, target, position, hit, spent);
     send_target_stats_if_player(world, target, true);
 
     let first = absorbed.min(hit.primary);
-    crate::game::analyzers::damage(world, attacker, target, hit.primary_type, first);
-    crate::game::analyzers::damage(world, attacker, target, hit.secondary_type, absorbed - first);
+    for (kind, amount) in [(hit.primary_type, first), (hit.secondary_type, absorbed - first)] {
+        if amount > 0 {
+            crate::game::analyzers::damage(world, attacker, target, kind, amount);
+        }
+    }
     hit.primary -= first;
     hit.secondary = (hit.secondary - (absorbed - first)).max(0);
     false
@@ -1908,8 +1915,10 @@ fn show_damage(
         if value > 0 {
             let (own, effect, fluid) = type_info(world, target, kind);
             *color = own;
-            show_effect(world, position, effect);
-            if let Some(fluid) = fluid {
+            show_effect_of(world, position, effect, attacker);
+            let protected =
+                || world.map.read().get_tile(&position).is_some_and(|tile| tile.flags.protection_zone);
+            if let Some(fluid) = fluid.filter(|_| !protected()) {
                 world.drop_splash(position, SMALL_SPLASH, fluid);
             }
         }
@@ -1929,7 +1938,7 @@ fn show_damage(
     let source = name_of(world, attacker);
     for viewer in spectators(world, position) {
         let (kind, text) = if viewer == attacker && attacker != target {
-            let mut text = format!("{victim} loses {amount} due to your {critical}attack.");
+            let mut text = format!("{victim} loses {amount} due to your {}attack.", if hit.critical { "critical " } else { " " });
             text.push_str(critical_charm_label(world, attacker, target, hit));
             text.push_str(&label);
             if hit.fatal {
@@ -2351,7 +2360,7 @@ fn drain_mana(world: &mut GameWorld, attacker: CreatureId, target: CreatureId, h
         return false;
     };
     if !attackable {
-        show_effect(world, position, EFFECT_POFF);
+        show_effect_of(world, position, EFFECT_POFF, attacker);
         return false;
     }
     if crate::game::combat_validation::is_black_skull_against_innocent(world, attacker, target) {
@@ -2383,7 +2392,7 @@ fn drain_mana(world: &mut GameWorld, attacker: CreatureId, target: CreatureId, h
         loss = mana.min(hit.primary);
     }
     if block == Block::Armor && loss == 0 {
-        show_effect(world, position, EFFECT_POFF);
+        show_effect_of(world, position, EFFECT_POFF, attacker);
         return false;
     }
     if loss <= 0 {

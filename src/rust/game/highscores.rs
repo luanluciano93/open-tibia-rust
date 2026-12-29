@@ -115,7 +115,7 @@ impl GameWorld {
         let query = HighscoreQuery {
             category: request.category,
             vocations: vocations_of(request.vocation),
-            world: if own_world { crate::config::get_string("serverName") } else { request.world },
+            world: if own_world { crate::database::worlds::current_name() } else { request.world },
             place: if request.our_rank { Place::Of(guid) } else { Place::Page(request.page) },
             per_page: request.per_page,
         };
@@ -135,7 +135,7 @@ impl GameWorld {
                 None => send::send_highscores_no_data(&mut msg),
             }
             // The player may have left meanwhile.
-            let _ = sender.send(WorldToPlayerMessage::RawMessage { data: msg.as_bytes().to_vec() });
+            let _ = sender.send(WorldToPlayerMessage::RawMessage { data: msg.to_raw() });
         };
 
         let highscores = Arc::clone(&self.highscores);

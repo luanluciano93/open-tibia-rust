@@ -1,0 +1,15 @@
+["step","login"]
+["step","at the target"]
+["player","Combat Rune One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"You are exhausted.","sendTextMessage:5879"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:33063","sendMagicEffect:8176"],["u16:32406","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:3","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}
+["step","again"]
+["player","Combat Rune One"]
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"You are exhausted.","sendTextMessage:5879"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:33063","sendMagicEffect:8176"],["u16:32406","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:3","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}
+["step","at the ground"]
+["player","Combat Rune One"]
+{"fields":[["u8:169","sendRestingStatus:8125"],["u8:0","sendRestingStatus:8126"],["u8:0","sendRestingStatus:8134"],["\"Resting Area (no active bonus)","sendRestingStatus:8136"]]}
+{"fields":[["u8:162","sendIcons:5956"],["u64:0","sendIcons:5970"],["u8:0","sendIcons:5971"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:21","sendTextMessage:5839"],["\"You can only use this rune on creatures.","sendTextMessage:5879"]]}
+{"fields":[["u8:131","sendMagicEffect:8175"],["u16:33063","sendMagicEffect:8176"],["u16:32406","sendMagicEffect:8176"],["u8:7","sendMagicEffect:8176"],["u8:3","sendMagicEffect:8177"],["u16:3","sendMagicEffect:8178"],["u8:0","sendMagicEffect:8179"],["u8:0","sendMagicEffect:8180"]]}

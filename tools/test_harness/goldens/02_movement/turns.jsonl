@@ -1,0 +1,19 @@
+["step","login"]
+["step","north"]
+["player","Movement Turns One"]
+{"fields":[["u8:107","sendCreatureTurn:7934"],["u16:32369","sendCreatureTurn:7935"],["u16:32241","sendCreatureTurn:7935"],["u8:7","sendCreatureTurn:7935"],["u8:1","sendCreatureTurn:7936"],["u16:99","sendCreatureTurn:7937"],["u32:268440471","sendCreatureTurn:7938"],["u8:0","sendCreatureTurn:7939"],["u8:0","sendCreatureTurn:7940"]]}
+{"fields":[["u8:221","sendCyclopediaMapSetCurrentArea:4315"],["u8:10","sendCyclopediaMapSetCurrentArea:4316"],["u16:28","sendCyclopediaMapSetCurrentArea:4317"]]}
+{"fields":[["u8:221","sendCyclopediaMapSetExploringArea:4352"],["u8:11","sendCyclopediaMapSetExploringArea:4353"],["u16:28","sendCyclopediaMapSetExploringArea:4354"]]}
+{"fields":[["u8:221","sendCyclopediaMapSetDiscoveryArea:4382"],["u8:5","sendCyclopediaMapSetDiscoveryArea:4383"],["u16:28","sendCyclopediaMapSetDiscoveryArea:4384"],["u8:1","sendCyclopediaMapSetDiscoveryArea:4385"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4386"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4387"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u16:*","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:7","sendCyclopediaMapSetDiscoveryArea:4389"],["u8:0","sendCyclopediaMapSetDiscoveryArea:4390"]]}
+{"fields":[["u8:180","sendTextMessage:5838"],["u8:19","sendTextMessage:5839"],["\"You have entered Thais City. Exploration in progress: 0/7 viewpoints found.","sendTextMessage:5879"]]}
+["step","east"]
+["player","Movement Turns One"]
+{"fields":[["u8:107","sendCreatureTurn:7934"],["u16:32369","sendCreatureTurn:7935"],["u16:32241","sendCreatureTurn:7935"],["u8:7","sendCreatureTurn:7935"],["u8:1","sendCreatureTurn:7936"],["u16:99","sendCreatureTurn:7937"],["u32:268440471","sendCreatureTurn:7938"],["u8:1","sendCreatureTurn:7939"],["u8:0","sendCreatureTurn:7940"]]}
+["step","south"]
+["player","Movement Turns One"]
+{"fields":[["u8:107","sendCreatureTurn:7934"],["u16:32369","sendCreatureTurn:7935"],["u16:32241","sendCreatureTurn:7935"],["u8:7","sendCreatureTurn:7935"],["u8:1","sendCreatureTurn:7936"],["u16:99","sendCreatureTurn:7937"],["u32:268440471","sendCreatureTurn:7938"],["u8:2","sendCreatureTurn:7939"],["u8:0","sendCreatureTurn:7940"]]}
+["step","west"]
+["player","Movement Turns One"]
+{"fields":[["u8:107","sendCreatureTurn:7934"],["u16:32369","sendCreatureTurn:7935"],["u16:32241","sendCreatureTurn:7935"],["u8:7","sendCreatureTurn:7935"],["u8:1","sendCreatureTurn:7936"],["u16:99","sendCreatureTurn:7937"],["u32:268440471","sendCreatureTurn:7938"],["u8:3","sendCreatureTurn:7939"],["u8:0","sendCreatureTurn:7940"]]}
+["step","west again"]
+["player","Movement Turns One"]

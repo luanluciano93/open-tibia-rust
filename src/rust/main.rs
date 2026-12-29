@@ -382,40 +382,7 @@ async fn main() -> Result<()> {
         data
     };
 
-    info!("[startup] monster types ok, extraindo NPC types...");
-    // Extrair NPC type data do Lua (outfit, name)
-    let npc_type_data: std::collections::HashMap<String, (u16, u8, u8, u8, u8, u8)> = {
-        let mut data = std::collections::HashMap::new();
-        if let Ok(registry) = lua.globals().get::<mlua::Table>("__npcTypes") {
-            for pair in registry.pairs::<String, mlua::Table>() {
-                if let Ok((name, ntype)) = pair {
-                    let (look_type, head, body, legs, feet, addons) =
-                        if let Ok(outfit) = ntype.get::<mlua::Table>("outfit") {
-                            (
-                                outfit.get::<u16>("lookType").unwrap_or(0),
-                                outfit.get::<u8>("lookHead").unwrap_or(0),
-                                outfit.get::<u8>("lookBody").unwrap_or(0),
-                                outfit.get::<u8>("lookLegs").unwrap_or(0),
-                                outfit.get::<u8>("lookFeet").unwrap_or(0),
-                                outfit.get::<u8>("lookAddons").unwrap_or(0),
-                            )
-                        } else {
-                            (0, 0, 0, 0, 0, 0)
-                        };
-                    data.insert(
-                        name.to_lowercase(),
-                        (look_type, head, body, legs, feet, addons),
-                    );
-                }
-            }
-        }
-        if !data.is_empty() {
-            info!("Extracted {} NPC types with outfits from Lua", data.len());
-        }
-        data
-    };
-
-    info!("[startup] NPC types ok");
+    info!("[startup] monster types ok");
     // Lua state será movido para GameWorld após criação do world
 
     // ── Phase 4b: Load vocations ────────────────────────────────
@@ -788,7 +755,6 @@ async fn main() -> Result<()> {
         use open_tibia_rust::creatures::monster::monster::Monster;
         use open_tibia_rust::enums::creature::CreatureType;
 
-        let mut next_id = 0x40000000u32; // monstros comecam em range alto, separado dos players
         let mut with_outfit = 0u32;
         let mut monster_count = 0u32;
 
@@ -803,8 +769,7 @@ async fn main() -> Result<()> {
                     open_tibia_rust::game::creature_control::schedule_respawn(&mut world, name, entry.position, wait);
                     continue;
                 }
-                let id = next_id;
-                next_id += 1;
+                let id = world.next_creature_id();
                 let mut creature = Creature::new(id, name.clone(), CreatureType::Monster);
                 creature.position = entry.position;
 
@@ -858,46 +823,23 @@ async fn main() -> Result<()> {
             }
         }
 
-        // Spawn NPCs — aplicar outfit dos Lua NPC types
         let mut npc_count = 0u32;
-        let mut npc_with_outfit = 0u32;
-        for area in &spawn_data.1 {
-            for entry in &area.entries {
-                let id = next_id;
-                next_id += 1;
-                let mut creature = Creature::new(id, entry.name.clone(), CreatureType::Npc);
-                creature.position = entry.position;
-                let health = open_tibia_rust::config::get_float("rateNpcHealth").max(0.01) * 100.0;
-                creature.health = health as i32;
-                creature.health_max = health as i32;
-                creature.speed = 0;
-                creature.base_speed = 0;
-                creature.speech_bubble = 1;
-
-                // Aplicar outfit do NPC type Lua
-                if let Some(&(look_type, head, body, legs, feet, addons)) =
-                    npc_type_data.get(&entry.name.to_lowercase())
-                {
-                    creature.outfit.look_type = look_type;
-                    creature.outfit.look_head = head;
-                    creature.outfit.look_body = body;
-                    creature.outfit.look_legs = legs;
-                    creature.outfit.look_feet = feet;
-                    creature.outfit.look_addons = addons;
-                    if look_type > 0 {
-                        npc_with_outfit += 1;
-                    }
-                }
-
-                world.add_creature(creature);
-                world.register_npc(id);
+        for entry in spawn_data.1.iter().flat_map(|area| &area.entries) {
+            let Some(lua) = &world.lua else { break };
+            let kind = open_tibia_rust::creatures::npc::NpcType::find(&lua.0, &entry.name);
+            let id = world.new_npc(kind);
+            if world.place_npc(id, entry.position, entry.direction, true) {
                 npc_count += 1;
+            } else {
+                tracing::warn!("The NPC {} has no tile at {:?}", entry.name, entry.position);
+                world.creatures.remove(&id);
+                world.npcs.remove(&id);
             }
         }
 
         info!(
-            "Creatures in GameWorld: {} monsters ({} with outfits), {} NPCs ({} with outfits)",
-            monster_count, with_outfit, npc_count, npc_with_outfit
+            "Creatures in GameWorld: {} monsters ({} with outfits), {} NPCs",
+            monster_count, with_outfit, npc_count
         );
     }
 
@@ -994,6 +936,11 @@ async fn main() -> Result<()> {
         }
     }
 
+    let channels = std::path::Path::new(&config.core_directory).join("chatchannels");
+    match open_tibia_rust::game::chat::load(&mut world, &channels) {
+        Ok(count) => info!("Chat channels loaded: {}", count),
+        Err(e) => tracing::error!("{e:?}"),
+    }
     match open_tibia_rust::game::raids::load(&mut world, std::path::Path::new(&config.data_pack_directory)) {
         Ok(count) => info!("Raids loaded: {}", count),
         Err(e) => tracing::error!("{e:?}"),
@@ -1126,8 +1073,8 @@ async fn main() -> Result<()> {
                         // socket in CLOSE_WAIT until the process exits.
                         // After ~hundreds of sequential logins this exhausts
                         // the per-process handle table on the OT host —
-                        // exactly the symptom reported on cross-val
-                        // replay_all.py at iteration ~100. Calling
+                        // exactly the symptom reported at
+                        // login ~100 of a replay. Calling
                         // `conn.close()` here is idempotent (Connection
                         // tracks its own state) and ensures the FIN is
                         // sent immediately on every error/normal exit

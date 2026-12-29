@@ -1,0 +1,46 @@
+- name: steps
+  steps:
+    - { do: north, send: "65" }
+    - { do: east, wait: 800, send: "66" }
+    - { do: south, wait: 800, send: "67" }
+    - { do: west, wait: 800, send: "68" }
+- name: diagonal steps
+  steps:
+    - { do: north east, send: "6a" }
+    - { do: south east, wait: 1500, send: "6b" }
+    - { do: south west, wait: 1500, send: "6c" }
+    - { do: north west, wait: 1500, send: "6d" }
+- name: turns
+  steps:
+    - { do: north, send: "6f" }
+    - { do: east, send: "70" }
+    - { do: south, send: "71" }
+    - { do: west, send: "72" }
+    - { do: west again, send: "72" }
+- name: auto walk
+  steps:
+    - { do: walk three tiles, send: "64 03 01 01 03" }
+    - { do: arrive, wait: 1500 }
+    - { do: walk back, send: "64 03 05 05 07", at_once: true }
+    - { do: stop, send: "69", at_once: true }
+    - { do: stand still, wait: 1500 }
+    - { do: cancel everything, send: "be" }
+- name: steps in a queue
+  steps:
+    - { do: east, send: "66", at_once: true }
+    - { do: west, send: "68", at_once: true }
+    - { do: arrive, wait: 1500 }
+- name: seen by another character
+  players: [{}, { pos: [32371, 32241, 7] }]
+  steps:
+    - { do: turn, send: "6f" }
+    - { do: north, send: "65" }
+    - { do: into the other, by: 2, send: "68", wait: 800 }
+    - { do: again, by: 2, send: "68", wait: 800 }
+- name: map click of a game master
+  players: [{ group: 6 }]
+  steps:
+    - { do: teleport, send: "73 pos:32345,32224,7" }
+- name: map click of a player
+  steps:
+    - { do: teleport, send: "73 pos:32345,32224,7" }

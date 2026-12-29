@@ -19,7 +19,7 @@ use crate::lua::event_index::{self, Ids};
 use crate::lua::events_xml;
 use crate::lua::functions::item_ref;
 use crate::lua::world_bridge::scripts_can_run;
-use crate::utils::definitions::CreatureId;
+use crate::utils::definitions::{CreatureId, LightInfo};
 
 const SLOTS: std::ops::RangeInclusive<usize> = 1..=10;
 const SLOT_RIGHT: usize = 5;
@@ -119,6 +119,16 @@ fn wear_event(lua: &Lua, moment: &str, id: CreatureId, item: (Ids, LuaValue), sl
     dispatch_wear(lua, moment, id, item, slot, false);
 }
 
+impl Player {
+    pub(crate) fn worn_light(&self) -> LightInfo {
+        let worn = SLOTS.filter_map(|slot| get_item_type(self.inventory.get(slot)?.as_ref()?.type_id));
+        worn.fold(LightInfo::default(), |light, it| {
+            let brighter = it.light_level > light.level;
+            if brighter { LightInfo { level: it.light_level, color: it.light_color } } else { light }
+        })
+    }
+}
+
 impl GameWorld {
     pub(crate) fn worn_by(&self, id: CreatureId) -> Worn {
         self.players.get(&id).map_or_else(Worn::default, |player| worn_in(&player.inventory))
@@ -127,6 +137,20 @@ impl GameWorld {
     /// Bring the player up to date after the inventory changed: `before` is what
     /// was worn until then.
     pub(crate) fn worn_changed(&mut self, id: CreatureId, before: &Worn) {
+        self.worn_changes(id, before);
+        self.update_items_light(id);
+    }
+
+    /// C++ `Player::updateItemsLight`: the strongest light worn.
+    fn update_items_light(&mut self, id: CreatureId) {
+        let light = self.players.get(&id).map(Player::worn_light).unwrap_or_default();
+        if let Some(creature) = self.creatures.get_mut(&id).filter(|creature| creature.items_light != light) {
+            creature.items_light = light;
+            condition_system::show_light(self, id);
+        }
+    }
+
+    fn worn_changes(&mut self, id: CreatureId, before: &Worn) {
         let now = self.worn_by(id);
         let changed: Vec<usize> =
             SLOTS.filter(|&slot| before[slot].item != now[slot].item).collect();
@@ -162,6 +186,10 @@ impl GameWorld {
         let put_on = now;
         let now = self.worn_by(id);
         self.wear_conditions(id, &changed, &now);
+        let backpack = usize::from(crate::game::quick_loot::BACKPACK_SLOT);
+        if changed.contains(&backpack) {
+            self.keep_loot_in_main_backpack(id);
+        }
         self.wear_scripts(id, changed, before, &put_on);
         self.sync_abilities(id);
         self.equipment_changed(id, [before[SLOT_RIGHT].item, before[SLOT_LEFT].item]);
@@ -263,7 +291,7 @@ mod tests {
     use super::*;
     use crate::creatures::Creature;
     use crate::enums::creature::{CreatureType, VocationType};
-    use crate::game::game::PlayerToWorldMessage;
+    use crate::game::game::{PlayerToWorldMessage, WorldToPlayerMessage};
     use crate::items::abilities::Abilities;
     use crate::items::container::Container;
     use crate::items::item_script::ItemScript;
@@ -352,6 +380,8 @@ mod tests {
     }
 
     fn drag(world: &mut GameWorld, item: u16, from: Position, to: Position) {
+        // The delay of the action before is over.
+        world.tick_count += 20;
         world.handle_message(PlayerToWorldMessage::MoveObject {
             player_id: ID,
             from_pos: from,
@@ -443,6 +473,28 @@ mod tests {
         let floor: Vec<u16> =
             world.map.read().get_tile(&here).unwrap().items.iter().map(|item| item.type_id).collect();
         assert_eq!(floor, [RING]);
+    }
+
+    #[test]
+    fn what_was_picked_up_leaves_the_window_of_the_tile() {
+        let mut world = world(&[]);
+        let here = Position::new(100, 100, 7);
+        world.put_on_floor(here, vec![Item::from_type(PLAIN_RING, 1)]);
+        world.browse_field(ID, here);
+        let shown = |world: &GameWorld| {
+            let windows = world.players[&ID].open_containers.values();
+            windows.filter(|window| window.position == Some(here)).map(|window| window.items.len()).sum::<usize>()
+        };
+        assert_eq!(shown(&world), 1);
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        world.player_senders.insert(ID, sender);
+        drag(&mut world, PLAIN_RING, here, slot(SLOT_RING));
+        assert_eq!((worn_id(&world, SLOT_RING), shown(&world)), (PLAIN_RING, 0));
+        let mut packets = std::iter::from_fn(|| receiver.try_recv().ok()).filter_map(|message| match message {
+            WorldToPlayerMessage::RawMessage { data } => data.first().copied(),
+            _ => None,
+        });
+        assert!(packets.all(|opcode| opcode != 0x70), "it does not come back");
     }
 
     #[test]

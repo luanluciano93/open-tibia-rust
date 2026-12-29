@@ -23,6 +23,24 @@ pub enum CombatType {
 }
 
 impl CombatType {
+    /// Every damage type, by its index.
+    pub const ALL: [Self; 14] = [
+        Self::PhysicalDamage,
+        Self::EnergyDamage,
+        Self::EarthDamage,
+        Self::FireDamage,
+        Self::UndefinedDamage,
+        Self::LifeDrain,
+        Self::ManaDrain,
+        Self::Healing,
+        Self::DrownDamage,
+        Self::IceDamage,
+        Self::HolyDamage,
+        Self::DeathDamage,
+        Self::AgonyDamage,
+        Self::NeutralDamage,
+    ];
+
     /// Safe conversion from `u8` (Lua bindings, datapack input). Returns `None`
     /// for invalid discriminants — callers should fallback to `CombatType::None`.
     /// Use instead of `mem::transmute` to avoid UB on out-of-range bytes.

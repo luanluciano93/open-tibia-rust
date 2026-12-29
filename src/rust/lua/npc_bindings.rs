@@ -211,7 +211,7 @@ impl LuaUserData for LuaNpcRef {
             |lua, this, (to, _extended, force): (LuaValue, Option<bool>, Option<bool>)| {
                 let to = lua_value_to_pos(&to).unwrap_or_default();
                 let placed =
-                    act(this.0, |world| world.place_npc(this.0, to, force.unwrap_or(true)));
+                    act(this.0, |world| world.place_npc(this.0, to, Direction::South, force.unwrap_or(true)));
                 if placed.unwrap_or(false) {
                     lua.create_userdata(Self(this.0)).map(LuaValue::UserData)
                 } else {

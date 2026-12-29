@@ -224,7 +224,7 @@ pub fn dispatch_kill(world: &GameWorld, killer: CreatureId, victim: CreatureId, 
 }
 
 pub fn magic_effect(world: &GameWorld, position: Position, effect_id: u16) {
-    let message = WorldToPlayerMessage::MagicEffect { position, effect_id };
+    let message = WorldToPlayerMessage::MagicEffect { position, effect_id, actor: 0 };
     world.broadcast_in_range(&position, 9, 7, message);
 }
 

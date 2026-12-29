@@ -307,18 +307,18 @@ impl GameWorld {
         };
         let index = usize::from(slot != 1);
         if boss_id != 0 {
-            // C++ takes whatever the client sends.
+            // C++ takes whatever the client sends; here the window only comes back as it was.
             let known = u16::try_from(boss_id)
                 .is_ok_and(|race_id| player_boss_level(player, race_id) >= 1);
             let points = if index == 1 { u64::from(SLOT_TWO_POINTS) } else { 0 };
             if !known || player.bestiary.boss_slots.contains(&boss_id) || player.boss_points < points {
-                return;
+                return self.send_bosstiary_slots(player_id);
             }
         } else if player.bestiary.boss_slots[index] != u32::from(boosted_boss_id()) {
             let price = boss_remove_price(player.bestiary.boss_remove_times);
             // C++ empties the slot for free when the gold is missing.
             if !player.pay_with_bank(u64::from(price)) {
-                return;
+                return self.send_bosstiary_slots(player_id);
             }
             let times = &mut player.bestiary.boss_remove_times;
             *times = times.saturating_add(1);

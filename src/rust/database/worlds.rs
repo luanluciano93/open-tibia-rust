@@ -9,9 +9,17 @@ use crate::config::ServerConfig;
 use crate::server::protocol::protocolgame::view_context::WorldType;
 use anyhow::{bail, Result};
 use sqlx::{MySqlPool, Row};
+use std::sync::OnceLock;
 use tracing::{info, warn};
 
 const LOCATIONS: [&str; 4] = ["Europe", "North America", "South America", "Oceania"];
+
+static CURRENT_NAME: OnceLock<String> = OnceLock::new();
+
+/// O nome que o mundo tem na tabela, por onde o ranking o procura.
+pub fn current_name() -> String {
+    CURRENT_NAME.get().cloned().unwrap_or_else(|| crate::config::get_string("serverName"))
+}
 
 /// Linha de `worlds` montada a partir do `config.lua`.
 #[derive(Debug, PartialEq, Eq)]
@@ -101,8 +109,8 @@ pub async fn ensure_current_world(pool: &MySqlPool, config: &ServerConfig) -> Re
     .await?
     .rows_affected();
 
+    let mut name: String = current.get("name");
     if updated == 0 {
-        let name: String = current.get("name");
         let world_type: String = current.get("type");
         if name != world.name || world_type != world.world_type {
             warn!(
@@ -112,6 +120,10 @@ pub async fn ensure_current_world(pool: &MySqlPool, config: &ServerConfig) -> Re
             );
         }
     }
+    if updated != 0 {
+        name.clone_from(&world.name);
+    }
+    let _ = CURRENT_NAME.set(name);
     info!("World {id}: {} ({}, {})", world.name, world.world_type, world.location);
     Ok(())
 }

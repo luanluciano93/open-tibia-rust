@@ -9,6 +9,7 @@
 //! Opcodes validados contra TibiaTrace ClientOpcodes.hpp / ServerOpcodes.hpp.
 //! Branches oldProtocol IGNORADAS — somente protocolo mais recente (15.23+).
 
+pub mod character_pages;
 pub mod opcodes;
 pub mod parse;
 pub mod send;

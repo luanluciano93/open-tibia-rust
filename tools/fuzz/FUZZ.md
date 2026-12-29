@@ -149,7 +149,7 @@ Cada `.json` tem:
 
 | Ferramenta | Relação |
 |------------|--------|
-| `tools/test_harness/` | Quando um crash é minimizado, converta em um YAML case em `tools/test_harness/cases/fuzz/*.yaml` para virar regressão gate. |
+| `tools/test_harness/` | Compara os pacotes com os do Crystal. Um crash minimizado vira teste unitário do parser, não um caso daqui. |
 | `tools/stress_test/` | `stress_test` emula players válidos; `fuzz` emula **clientes hostis**. São complementares — rode os dois em CI noturno para cobrir load + robustez. |
 | TibiaTrace | Exporte packets capturados em `.oxr` para `seeds/` e use `--mode mutation`. |
 
@@ -188,7 +188,7 @@ Quando rodar pela primeira vez contra o servidor atual, esperamos descobrir:
 Cada finding deve virar:
 
 - Fix em `src/rust/server/parse.rs` usando `bail!` em vez de `unwrap/expect`.
-- Test case em `tools/test_harness/cases/negative/fuzz_<n>.yaml`.
+- Teste unitário do parser com os bytes do crash.
 - Entry em `plan.md` com link pro commit.
 
 ---

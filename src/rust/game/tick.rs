@@ -138,6 +138,7 @@ pub fn run_tick_loop(
         crate::game::push::run_delayed(&mut world);
         world.check_trades();
         crate::game::party_list::update(&mut world);
+        world.tell_carried();
         crate::game::party_analyzer::update(&mut world);
         crate::game::item_prices::refresh(&mut world);
         crate::game::player_moves::process(&mut world);
@@ -152,7 +153,8 @@ pub fn run_tick_loop(
 
         // Autowalk queue processing — per-creature walk delay (C++ addEventWalk pattern)
         let t_autowalk = Instant::now();
-        process_autowalk(&mut world, tick_count);
+        world.process_walks();
+        crate::game::chat::process(&mut world);
         let autowalk_elapsed = t_autowalk.elapsed();
         metrics.record_autowalk(autowalk_elapsed.as_micros() as u64);
 
@@ -308,9 +310,6 @@ pub fn run_tick_loop(
 
             // Remove empty position entries (leftover from creatures that moved away)
             world.positions.retain(|_, ids| !ids.is_empty());
-
-            // Remove stale empty channel entries
-            world.channels.retain(|_, members| !members.is_empty());
 
             // Drop imbuement-decay timestamps for players that logged out.
         }
@@ -502,59 +501,6 @@ pub fn run_tick_loop(
     persist_house_tile_store(&world, "shutdown");
 
     info!("Game tick loop stopped after {} ticks", tick_count);
-}
-
-/// Process autowalk queue: check per-creature walk delay before stepping.
-/// Maps to C++ Creature::addEventWalk / onCreatureWalk pattern —
-/// each creature can only step when getWalkDelay() <= 0.
-fn process_autowalk(world: &mut crate::game::game::GameWorld, tick_count: u64) {
-    // Collect candidates: players with queued directions whose walk delay has expired
-    let walkers: Vec<(u32, crate::utils::definitions::Direction)> = world
-        .players
-        .iter()
-        .filter(|(_, p)| !p.walk_queue.is_empty())
-        .filter_map(|(&pid, _p)| {
-            let creature = world.creatures.get(&pid)?;
-            let map_guard = world.map.read();
-            let ground_speed =
-                crate::game::movement::get_ground_speed(&*map_guard, &creature.position);
-            drop(map_guard);
-            if creature.get_walk_delay(tick_count, ground_speed, None) > 0 {
-                return None; // Still on cooldown — skip this tick
-            }
-            Some(pid)
-        })
-        .collect::<Vec<_>>()
-        .into_iter()
-        .filter_map(|pid| {
-            world
-                .players
-                .get_mut(&pid)
-                .and_then(|p| p.walk_queue.pop_front().map(|dir| (pid, dir)))
-        })
-        .collect();
-
-    for (player_id, direction) in walkers {
-        // Validate tile using full check_player_walk (block_solid, block_path,
-        // creature cap, floor-change) — same validation as handle_walk uses.
-        // The old code only checked tile.ground.is_some() with unwrap_or(true),
-        // which allowed walking through walls/BLOCKSOLID tiles.
-        let Some(from) = world.creatures.get(&player_id).map(|creature| creature.position) else {
-            continue;
-        };
-        let checked =
-            crate::game::movement::check_player_walk(&world.map.read(), &from, direction);
-        match checked {
-            Ok(_) => world.handle_walk(player_id, direction),
-            Err(reason) => {
-                // Cancel autowalk — tile blocked
-                if let Some(p) = world.players.get_mut(&player_id) {
-                    p.walk_queue.clear();
-                }
-                world.refuse_step(player_id, direction, reason);
-            }
-        }
-    }
 }
 
 /// Process chase mode: players with chase_mode ON walk toward their attack target.

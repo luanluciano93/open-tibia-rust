@@ -5,6 +5,7 @@
 //! Branches oldProtocol IGNORADAS — somente protocolo mais recente (15.23+).
 
 use super::opcodes::ClientOpcodes;
+use crate::game::vip::{VipEdit, VipGroupAction};
 use crate::creatures::player::exiva::ExivaRequest;
 use crate::network::message::NetworkMessage;
 use crate::utils::definitions::{CreatureId, Direction, Position};
@@ -415,18 +416,8 @@ pub enum GamePacket {
     RemoveVip {
         player_id: u32,
     }, // 0xDD
-    EditVip {
-        // 0xDE
-        guid: u32,
-        description: String,
-        icon: u32,
-        notify: bool,
-        groups: Vec<u8>,
-    },
-    VipGroupAction {
-        action: u8,
-        data: Vec<u8>,
-    }, // 0xDF
+    EditVip { edit: VipEdit }, // 0xDE
+    VipGroup { action: VipGroupAction }, // 0xDF
 
     // ── Imbuement ──────────────────────────────────────────────────
     ApplyImbuement {
@@ -989,9 +980,6 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
             for _ in 0..count {
                 directions.push(msg.read_u8()?);
             }
-            // Client sends directions in reverse order (last-to-first)
-            // Reverse to chronological order like C++ parseAutoWalk
-            directions.reverse();
             GamePacket::AutoWalk { directions }
         }
 
@@ -1687,21 +1675,16 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
                     groups.push(msg.read_u8()?);
                 }
             }
-            GamePacket::EditVip {
-                guid,
-                description,
-                icon,
-                notify,
-                groups,
-            }
+            GamePacket::EditVip { edit: VipEdit { guid, description, icon, notify, groups } }
         }
         0xDF => {
-            let action = msg.read_u8()?;
-            let mut data = Vec::new();
-            while msg.remaining() > 0 {
-                data.push(msg.read_u8()?);
-            }
-            GamePacket::VipGroupAction { action, data }
+            let action = match msg.read_u8()? {
+                1 => VipGroupAction::Add { name: msg.read_string()? },
+                2 => VipGroupAction::Rename { id: msg.read_u8()?, name: msg.read_string()? },
+                3 => VipGroupAction::Remove { id: msg.read_u8()? },
+                _ => return Ok(None),
+            };
+            GamePacket::VipGroup { action }
         }
 
         // ── Bestiary ───────────────────────────────────────────────
@@ -1743,9 +1726,6 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
                 // RECENTDEATHS = 3, RECENTPVPKILLS = 4 per
                 // Cipsoft / Canary `CYCLOPEDIA_CHARACTERINFO_*` enum.
                 // C++ clamps: entriesPerPage min(30, max(5, val)), page max(1, val).
-                // Previous code gated on {4,5} which was an off-by-one — the
-                // test_harness cases in cases/cyclopedia/04_recent_deaths.yaml
-                // exposed this via a length mismatch against the Canary golden.
                 3 | 4 => {
                     let epp = msg.read_u16()?.max(5).min(30);
                     let p = msg.read_u16()?.max(1);
@@ -2466,7 +2446,7 @@ mod tests {
         match packet {
             GamePacket::AutoWalk { directions } => {
                 assert_eq!(directions.len(), 3);
-                assert_eq!(directions, vec![3, 2, 1]);
+                assert_eq!(directions, vec![1, 2, 3]);
             }
             _ => panic!("Expected AutoWalk"),
         }
@@ -4648,13 +4628,7 @@ mod tests {
         let mut msg = NetworkMessage::from_bytes(data);
         let packet = parse_packet(&mut msg).unwrap().unwrap();
         match packet {
-            GamePacket::EditVip {
-                guid,
-                description,
-                icon,
-                notify,
-                groups,
-            } => {
+            GamePacket::EditVip { edit: VipEdit { guid, description, icon, notify, groups } } => {
                 assert_eq!(guid, 12345);
                 assert_eq!(description, "best friend");
                 assert_eq!(icon, 7);
@@ -4679,13 +4653,7 @@ mod tests {
         let mut msg = NetworkMessage::from_bytes(data);
         let packet = parse_packet(&mut msg).unwrap().unwrap();
         match packet {
-            GamePacket::EditVip {
-                guid,
-                description,
-                icon,
-                notify,
-                groups,
-            } => {
+            GamePacket::EditVip { edit: VipEdit { guid, description, icon, notify, groups } } => {
                 assert_eq!(guid, 1);
                 assert_eq!(description, "");
                 assert_eq!(icon, 0);
@@ -4698,35 +4666,16 @@ mod tests {
 
     #[test]
     fn test_parse_vip_group_action() {
-        // 0xDF VipGroupAction — u8 action + drain remaining.
-        let mut data = vec![0xDF];
-        data.push(2u8); // action
-        data.extend_from_slice(&[0xAA, 0xBB, 0xCC]); // payload arbitrario
-
-        let mut msg = NetworkMessage::from_bytes(data);
-        let packet = parse_packet(&mut msg).unwrap().unwrap();
-        match packet {
-            GamePacket::VipGroupAction { action, data } => {
-                assert_eq!(action, 2);
-                assert_eq!(data, vec![0xAA, 0xBB, 0xCC]);
-            }
-            _ => panic!("Expected VipGroupAction"),
-        }
-    }
-
-    #[test]
-    fn test_parse_vip_group_action_no_payload() {
-        // Apenas action, sem payload extra.
-        let data = vec![0xDF, 0x01];
-        let mut msg = NetworkMessage::from_bytes(data);
-        let packet = parse_packet(&mut msg).unwrap().unwrap();
-        match packet {
-            GamePacket::VipGroupAction { action, data } => {
-                assert_eq!(action, 1);
-                assert!(data.is_empty());
-            }
-            _ => panic!("Expected VipGroupAction"),
-        }
+        let parse = |data: &[u8]| parse_packet(&mut NetworkMessage::from_bytes(data.to_vec()));
+        let action = |data: &[u8]| match parse(data).unwrap() {
+            Some(GamePacket::VipGroup { action }) => Some(action),
+            _ => None,
+        };
+        assert_eq!(action(&[0xDF, 1, 2, 0, b'M', b'e']), Some(VipGroupAction::Add { name: "Me".into() }));
+        assert_eq!(action(&[0xDF, 2, 4, 1, 0, b'X']), Some(VipGroupAction::Rename { id: 4, name: "X".into() }));
+        assert_eq!(action(&[0xDF, 3, 5]), Some(VipGroupAction::Remove { id: 5 }));
+        assert_eq!(action(&[0xDF, 9]), None);
+        assert!(parse(&[0xDF, 1]).is_err());
     }
 
     #[test]

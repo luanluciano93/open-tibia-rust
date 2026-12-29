@@ -53,7 +53,7 @@ fn run_late_scripts(world: &mut GameWorld) {
                 let index = {
                     let map = world.map.read();
                     let items = map.get_tile(&position).map_or(&[][..], |tile| &tile.items);
-                    items.iter().rposition(|item| item.type_id == item_id)
+                    items.iter().position(|item| item.type_id == item_id)
                 };
                 if let Some(index) = index {
                     item_added(world, position, index);

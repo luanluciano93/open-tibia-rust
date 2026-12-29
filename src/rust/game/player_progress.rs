@@ -43,10 +43,8 @@ impl GameWorld {
             player.load_titles();
             player.check_new_titles();
         }
-        self.add_weapon_proficiency_experience(player_id, 0);
         self.send_skills_update(player_id);
         self.send_wheel_spell_grades(player_id);
-        self.send_gift_of_life_cooldown(player_id);
         self.send_monster_tracker(player_id, true);
         self.send_monster_tracker(player_id, false);
         self.send_bosstiary_cooldowns(player_id);

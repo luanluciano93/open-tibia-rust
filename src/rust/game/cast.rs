@@ -311,7 +311,7 @@ fn land_on_creature(world: &mut GameWorld, cast: &Cast, target: CreatureId) {
     }
 
     if cast.caster != NOBODY && (cast.caster == target || may_reach) {
-        hit::show_effect(world, position, spec.effect);
+        hit::show_effect_of(world, position, spec.effect, cast.caster);
     }
     let heals_monster = spec.kind == CombatType::Healing && world.monsters.contains_key(&target);
     if !may_reach || (heals_monster && target != cast.caster) {
@@ -470,7 +470,7 @@ fn tile_effects(world: &mut GameWorld, cast: &Cast, tile: Position) {
             function.call::<()>((creature_arg(&lua, cast.caster), position))
         }));
     }
-    hit::show_effect(world, tile, cast.spec.effect);
+    hit::show_effect_of(world, tile, cast.spec.effect, cast.caster);
 }
 
 /// The fields a spell makes hurt with a guilty owner, or nobody where players
@@ -525,7 +525,7 @@ pub fn show_shot(world: &GameWorld, caster: CreatureId, from: Position, to: Posi
             &from,
             9,
             7,
-            WorldToPlayerMessage::DistanceShoot { from, to, effect_type: effect },
+            WorldToPlayerMessage::DistanceShoot { from, to, effect_type: effect, actor: caster },
         );
     }
 }
@@ -590,7 +590,7 @@ pub fn play_sounds(
         }
         world.send_to_player(
             listener,
-            WorldToPlayerMessage::RawMessage { data: packet.as_bytes().to_vec() },
+            WorldToPlayerMessage::RawMessage { data: packet.to_raw() },
         );
     }
 }

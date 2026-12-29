@@ -288,7 +288,7 @@ impl<'a> Subject<'a> {
             return None;
         }
         let room = match inside {
-            Some(container) if !self.it.is_container() => container.max_size.into(),
+            Some(container) if !self.it.is_container() => container.page_size().into(),
             _ => self.it.max_items.into(),
         };
         (room != 0).then_some(room)
@@ -321,7 +321,7 @@ impl<'a> Subject<'a> {
             .get()
             .into_iter()
             .flat_map(|all| all.values())
-            .filter(|voc| rune.vocations.iter().any(|name| name.eq_ignore_ascii_case(&voc.name)))
+            .filter(|voc| rune.listed_for.iter().any(|name| name.eq_ignore_ascii_case(&voc.name)))
             .map(|vocation| (vocation.id, format!("{}s", vocation.name.to_lowercase())))
             .collect();
         vocations.sort_unstable();
@@ -608,7 +608,7 @@ impl<'a> Subject<'a> {
         match self.item {
             Some(item) => {
                 if let Some(container) = item.container.as_deref() {
-                    add("Capacity", container.max_size.to_string());
+                    add("Capacity", container.page_size().to_string());
                 }
                 if it.flags.show_charges && item.charges != 0 {
                     add("Charges", item.charges.to_string());

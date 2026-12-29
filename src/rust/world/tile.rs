@@ -10,10 +10,9 @@ use crate::utils::definitions::{CreatureId, ItemId, Position};
 /// Item stored on a tile, with type ID and subtype.
 /// subtype = count for stackable items, fluid type for fluid containers.
 ///
-/// Rich OTBM attributes (teleport destination, depot id, charges, duration) are
-/// stored out-of-band in [`crate::world::map::Map::tile_item_extras`] and looked
-/// up by tile position so that the common-path `TileItem` stays small — there
-/// are ~18M tiles at load time.
+/// The rest of the state of the few items that have more is in
+/// `Map::ground_items`, by `slot`, so that this stays small: there are ~18M
+/// tiles at load time.
 #[derive(Debug, Clone)]
 pub struct TileItem {
     pub type_id: u16,
@@ -26,10 +25,8 @@ pub struct TileItem {
     pub slot: u8,
 }
 
-/// Sidecar for rich OTBM attributes that only a minority of items carry.
-/// Stored on [`crate::world::map::Map::tile_item_extras`] keyed by
-/// `(x, y, z, item_index)`. Maps to C++ `BasicItem` fields in
-/// `src/map/mapcache.hpp` that don't fit the small `TileItem`.
+/// Attributes of the map file that only a minority of items carry. Maps to the
+/// fields of C++ `BasicItem` (`src/map/mapcache.hpp`) not in `TileItem`.
 #[derive(Debug, Clone, Default)]
 pub struct TileItemExtras {
     /// Teleport destination (x, y, z) — set for teleport-type items in OTBM.
@@ -203,11 +200,34 @@ impl Tile {
     }
 
     pub fn add_item(&mut self, item_id: ItemId) {
-        self.items.push(TileItem::new(item_id as u16));
+        self.add_tile_item(TileItem::new(item_id as u16));
     }
 
-    pub fn add_tile_item(&mut self, item: TileItem) {
-        self.items.push(item);
+    /// Put an item where it belongs in the stack; returns its index.
+    pub fn add_tile_item(&mut self, item: TileItem) -> usize {
+        let others = self.items.iter().map(|other| other.type_id);
+        let index = crate::io::appearances::place_on_tile(item.type_id, others);
+        self.items.insert(index, item);
+        index
+    }
+
+    /// Give the items their places after all were pushed as the map file has
+    /// them. Returns where each one went.
+    pub fn settle_loaded_items(&mut self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.items.len()).rev().collect();
+        let kind = |index: usize| crate::io::appearances::top_order(self.items[index].type_id);
+        // The newest first above the creatures, the oldest first below them.
+        order.sort_by_key(|&index| match kind(index) {
+            0 => (0, 0),
+            top => (top, index),
+        });
+        let mut places = vec![0; order.len()];
+        for (place, &index) in order.iter().enumerate() {
+            places[index] = place;
+        }
+        let mut items: Vec<Option<TileItem>> = std::mem::take(&mut self.items).into_iter().map(Some).collect();
+        self.items = order.into_iter().filter_map(|index| items[index].take()).collect();
+        places
     }
 
     pub fn remove_item(&mut self, item_id: ItemId) -> bool {
@@ -294,12 +314,8 @@ impl Tile {
     /// - `flags`: bitmask of `FLAG_*` constants (NOLIMIT/IGNOREBLOCKITEM/...).
     /// - `is_monster`: whether the moving thing is a Monster (enables PZ
     ///   check, harmful-field gating, push-* exemptions for walls).
-    /// - `is_npc`: whether the moving thing is an NPC. Used as a forward
-    ///   placeholder so callers can pass the right flag — an NPC-specific
-    ///   walk-into rule (`Npc::canWalkIntoTile`, `tile.cpp:608`) is not yet
-    ///   ported. TODO: implement `checkNpcCanWalkIntoTile` to gate NPC
-    ///   walks (allow_walk_into_pz, blocking_creature_categories) — wide
-    ///   scope (touches `creatures/npc/`), tracked separately.
+    /// - `is_npc`: whether it is an NPC. Who asks also looks for fields that
+    ///   hurt (C++ `checkNpcCanWalkIntoTile`).
     pub fn query_add_creature(
         &self,
         flags: u32,
@@ -313,10 +329,6 @@ impl Tile {
             return Ok(());
         }
 
-        // NPC: placeholder for C++ `checkNpcCanWalkIntoTile`. Today we fall
-        // through to the generic creature checks (same as a player). When the
-        // NPC walk-rule is ported, dispatch here BEFORE the FLAG_PATHFINDING
-        // block.
         let _ = is_npc;
 
         // Pathfinding queries cannot enter floor-change / teleport tiles (C++ line 610).

@@ -22,7 +22,7 @@ const VIEW_RANGE_X: i32 = 9;
 const VIEW_RANGE_Y: i32 = 7;
 const SEARCH_INTERVAL_TICKS: u64 = 10; // 500ms
 const PATH_RECALC_TICKS: u64 = 4; // 200ms
-const IDLE_WALK_INTERVAL_TICKS: u64 = 20; // 1s
+const IDLE_STEP_TICKS: u64 = 20; // 1s
 const DEFAULT_AGGRO_RANGE: i32 = 8;
 /// Grace window before an orphaned, non-spawn-anchored, masterless monster
 /// (a `Game.createMonster` script add) is idle-despawned. 1200 ticks @ 50ms
@@ -115,7 +115,7 @@ fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
     let from_spawn = world.monsters.get(&monster_id).is_some_and(|monster| monster.from_spawn);
     if from_spawn && !is_in_spawn_range(spawn_pos, monster_pos) {
         clear_targets(world, monster_id);
-        crate::game::creature_control::teleport(world, monster_id, spawn_pos, false);
+        crate::game::creature_control::teleport(world, monster_id, spawn_pos, true);
         return;
     }
 
@@ -199,17 +199,13 @@ fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
             }
         } else if walk_on(world, monster_id, monster_pos, &monster_type, current_tick) {
             // On its way to where a script sent it.
+        } else if is_watched(world, monster_pos) {
+            let last = world.creatures.get(&monster_id).map_or(current_tick, |creature| creature.last_step_time);
+            if current_tick >= last + IDLE_STEP_TICKS {
+                random_walk(world, monster_id, monster_pos, &monster_type, current_tick);
+            }
         } else if monster_pos != spawn_pos {
-            move_towards(
-                world,
-                monster_id,
-                monster_pos,
-                spawn_pos,
-                &monster_type,
-                current_tick,
-            );
-        } else if current_tick % IDLE_WALK_INTERVAL_TICKS == u64::from(monster_id % 20) {
-            random_walk(world, monster_id, monster_pos, &monster_type, current_tick);
+            move_towards(world, monster_id, monster_pos, spawn_pos, &monster_type, current_tick);
         }
         return;
     };
@@ -312,6 +308,7 @@ fn refresh_target(
         world.combat_active.insert(monster_id);
         if let Some(tid) = next_target {
             world.combat_active.insert(tid);
+            crate::game::combat_validation::on_attacked(world, tid);
         }
     } else {
         world.combat_active.remove(&monster_id);
@@ -640,29 +637,30 @@ fn walk_on(
     walked
 }
 
+/// Somebody has the monster on the screen: it wanders and does not go home.
+fn is_watched(world: &GameWorld, position: Position) -> bool {
+    world.spatial.get_in_range(&position, 9, 7).iter().any(|id| world.player_senders.contains_key(id))
+}
+
+/// C++ `Monster::getRandomStep`.
 fn random_walk(
     world: &mut GameWorld,
     monster_id: CreatureId,
-    monster_pos: Position,
+    from: Position,
     monster_type: &MonsterType,
     current_tick: u64,
 ) {
-    let directions = [
-        Direction::North,
-        Direction::East,
-        Direction::South,
-        Direction::West,
-    ];
-    let preferred = directions[(seed(monster_id, current_tick, 7) as usize) % directions.len()];
-    let _ = try_move(
-        world,
-        monster_id,
-        monster_pos,
-        preferred,
-        monster_type,
-        current_tick,
-        None,
-    );
+    const SIDES: [Direction; 4] = [Direction::North, Direction::East, Direction::South, Direction::West];
+    let Some(monster) = world.monsters.get(&monster_id) else { return };
+    let (home, stays) = (monster.spawn_position, monster.from_spawn);
+    let first = seed(monster_id, current_tick, 7) as usize;
+    let free = (0..SIDES.len()).map(|turn| SIDES[(first + turn) % SIDES.len()]).find(|&side| {
+        let to = from + side;
+        (!stays || is_in_spawn_range(home, to)) && can_step_on(world, monster_id, to, false)
+    });
+    if let Some(side) = free {
+        try_move(world, monster_id, from, side, monster_type, current_tick, None);
+    }
 }
 
 fn flee_from_target(
@@ -897,7 +895,7 @@ fn push_items(world: &mut GameWorld, tile_pos: &Position, direction: Direction) 
                     if let Some(item) = removed_item {
                         let mut map = world.map.write();
                         if let Some(target_tile) = map.get_tile_mut(&target) {
-                            target_tile.items.push(item);
+                            target_tile.add_tile_item(item);
                         }
                         pushed = true;
                         move_count += 1;
@@ -930,6 +928,7 @@ fn push_items(world: &mut GameWorld, tile_pos: &Position, direction: Direction) 
             WorldToPlayerMessage::MagicEffect {
                 position: *tile_pos,
                 effect_id: 3, // CONST_ME_POFF (C++ utils_definitions.hpp)
+                actor: 0,
             },
         );
     }
@@ -1015,6 +1014,7 @@ fn push_creatures(world: &mut GameWorld, tile_pos: &Position, pusher_id: Creatur
             WorldToPlayerMessage::MagicEffect {
                 position: *tile_pos,
                 effect_id: 4, // CONST_ME_BLOCKHIT (C++ utils_definitions.hpp)
+                actor: 0,
             },
         );
     }
@@ -1039,7 +1039,7 @@ fn can_step(
     current_tick: u64,
     direction: Direction,
 ) -> bool {
-    let Some(creature) = world.creatures.get(&monster_id) else {
+    let Some(creature) = world.creatures.get(&monster_id).filter(|creature| creature.speed > 0) else {
         return false;
     };
     let map_guard = world.map.read();
@@ -1182,6 +1182,7 @@ mod tests {
             can_push_creatures: false,
             is_boss: false,
             is_bosstiary: false,
+            in_bestiary: false,
             attackable: true,
             can_walk: true,
             can_target: true,

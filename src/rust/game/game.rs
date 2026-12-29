@@ -4,6 +4,13 @@
 //! GameWorld vive na thread do tick (ownership direto, sem Arc/Mutex).
 //! Conexoes comunicam via channels mpsc.
 
+use crate::game::item_move;
+use crate::game::sight::Sight;
+use crate::network::output::RawPacket;
+use crate::utils::definitions::{FIRST_MONSTER_ID, FIRST_NPC_ID};
+use crate::game::login_state;
+use crate::game::chat;
+use crate::game::vip::{self, VipEdit, VipGroupAction, VipStatus};
 use crate::game::party;
 use crate::game::party_share::{self, ShareStatus};
 use crate::creatures::creature::Creature;
@@ -111,19 +118,13 @@ impl SendLua {
 pub enum WorldToPlayerMessage {
     /// A companion in the party list, or a summon of it.
     PartyMember { creature: Box<Creature>, shown: bool, health: u8, mana: Option<u8> },
+    /// All of a creature, wherever it is.
+    CreatureUpdate { creature: Box<Creature> },
     // Criaturas
     CreatureAppear {
         creature: Creature,
         stack_pos: u8,
-        /// Per-viewer task icon augment (bounty/weekly task icons computed
-        /// from the *receiving* player's state). Empty for non-monsters
-        /// (race_id=0) and viewers without active tasks targeting this race
-        /// — the common case, which preserves the byte-identical fast path
-        /// in `convert_to_protocol`. Computed by world-side broadcast
-        /// helpers that iterate spectators (e.g.
-        /// `send_creature_appears_in_range_to`,
-        /// `broadcast_creature_appear_per_viewer`); legacy
-        /// `broadcast_in_range[_except]` paths leave it empty (no augment).
+        /// Icons of the bounty and weekly tasks of who receives it.
         viewer_augment_icons: Vec<(u8, u8, u16)>,
     },
     CreatureMove {
@@ -142,6 +143,7 @@ pub enum WorldToPlayerMessage {
         position: Position,
         direction: Direction,
         stack_pos: u8,
+        walkable: bool,
     },
     CreatureHealth {
         creature_id: CreatureId,
@@ -163,7 +165,6 @@ pub enum WorldToPlayerMessage {
         text: String,
     },
     ChannelMessage {
-        statement_id: u32,
         name: String,
         level: u16,
         speak_type: u8,
@@ -175,11 +176,14 @@ pub enum WorldToPlayerMessage {
     MagicEffect {
         position: Position,
         effect_id: u16,
+        /// Whose it is, 0 for nobody.
+        actor: CreatureId,
     },
     DistanceShoot {
         from: Position,
         to: Position,
         effect_type: u16,
+        actor: CreatureId,
     },
     TextMessage {
         text: String,
@@ -200,8 +204,14 @@ pub enum WorldToPlayerMessage {
     },
 
     // Map / Tiles
+    /// The first packets of the session, up to the map.
+    EnterWorld {
+        position: Position,
+        sight: Sight,
+    },
     MapDescription {
         center: Position,
+        sight: Sight,
     },
     TileUpdate {
         position: Position,
@@ -211,15 +221,7 @@ pub enum WorldToPlayerMessage {
         /// `None` means "tile is empty / unknown" — the player serializer will
         /// emit a tile-removed update.
         tile: Option<crate::world::tile::Tile>,
-    },
-    TileItemAdd {
-        position: Position,
-        item_id: u16,
-        stack_pos: u8,
-    },
-    TileItemRemove {
-        position: Position,
-        stack_pos: u8,
+        sight: Sight,
     },
 
     // Inventario
@@ -229,45 +231,20 @@ pub enum WorldToPlayerMessage {
     },
 
     // Container
-    OpenContainer {
-        cid: u8,
-        container_type_id: u16,
-        name: String,
-        capacity: u8,
-        items: Vec<Item>,
-        has_parent: bool,
-        is_movable: bool,
-        is_held_by_player: bool,
-    },
     CloseContainer {
         cid: u8,
     },
 
     // Movimento proprio (jogador que andou — inclui direcao para map scroll)
-    SelfWalk {
-        direction: Direction,
+    SelfMove {
         old_pos: Position,
         new_pos: Position,
-        /// Pre-calculated stack position of the player on the OLD tile,
-        /// computed by the GameWorld using its authoritative map state.
-        /// The player thread used to call `map.get_tile(old_pos)` here, but
-        /// that required the player thread to hold a (stale) Map reference.
-        /// Now the GameWorld supplies it directly.
-        old_stack_pos: u8,
-    },
-
-    // Floor change (subir/descer andar) — inclui dados para o packet combinado
-    FloorChangeUp {
-        old_pos: Position,
-        new_pos: Position,
-        direction: Direction,
+        /// Where the client had the player on the old tile.
         old_stack: u8,
-    },
-    FloorChangeDown {
-        old_pos: Position,
-        new_pos: Position,
-        direction: Direction,
-        old_stack: u8,
+        /// The map is drawn all over again.
+        teleport: bool,
+        /// Who stands on the tiles that come into view.
+        sight: Sight,
     },
 
     // Outfit
@@ -326,49 +303,11 @@ pub enum WorldToPlayerMessage {
         minutes: u8,
     },
 
-    // Channels
-    ChannelsDialog {
-        channels: Vec<(u16, String)>,
-    },
-    OpenChannel {
-        channel_id: u16,
-        name: String,
-    },
-    ClosePrivate {
-        channel_id: u16,
-    },
-    OpenPrivateChannel {
-        receiver: String,
-    },
-    ChannelEvent {
-        channel_id: u16,
-        player_name: String,
-        event: u8,
-    },
-
     // Fight modes
     FightModes {
         fight_mode: u8,
         chase_mode: u8,
         secure_mode: u8,
-    },
-
-    // VIP
-    VipAdd {
-        guid: u32,
-        name: String,
-        description: String,
-        icon: u32,
-        notify: bool,
-        status: u8,
-        groups: Vec<u8>,
-    },
-    VipStatusUpdate {
-        guid: u32,
-        status: u8,
-    },
-    VipGroups {
-        groups: Vec<(u8, String, bool)>,
     },
 
     // Cooldowns
@@ -408,16 +347,11 @@ pub enum WorldToPlayerMessage {
     },
 
     // Tile update
-    TileItemUpdate {
-        position: Position,
-        stack_pos: u8,
-        item_id: u16,
-    },
 
     // Trade
     TradeItemRequest {
         name: String,
-        items: Vec<Item>,
+        items: Vec<(Item, crate::server::protocol::protocolgame::send::ContainerMark)>,
         ack: bool,
     },
     CloseTrade,
@@ -491,13 +425,22 @@ pub enum WorldToPlayerMessage {
 
     /// Raw pre-built packet bytes (for market/stash responses that are built in the handler).
     RawMessage {
-        data: Vec<u8>,
+        data: RawPacket,
     },
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
 // Mensagens Player -> World (recebidas pelo tick loop)
 // ════════════════════════════════════════════════════════════════════════════════
+
+/// C++ private channels, and the window of private messages.
+#[derive(Debug, Clone)]
+pub enum PrivateChannelAction {
+    Create,
+    Invite(String),
+    Exclude(String),
+    TalkTo(String),
+}
 
 /// Mensagens que jogadores enviam para o mundo.
 #[derive(Debug)]
@@ -570,6 +513,12 @@ pub enum PlayerToWorldMessage {
     },
 
     // Items
+    ReportBug {
+        player_id: CreatureId,
+        category: u8,
+        message: String,
+        position: Option<Position>,
+    },
     MoveObject {
         player_id: CreatureId,
         from_pos: Position,
@@ -827,6 +776,14 @@ pub enum PlayerToWorldMessage {
     RemoveVip {
         player_id: CreatureId,
         vip_guid: u32,
+    },
+    EditVip {
+        player_id: CreatureId,
+        edit: VipEdit,
+    },
+    VipGroup {
+        player_id: CreatureId,
+        action: VipGroupAction,
     },
     // Blessings
     RequestBlessingWindow {
@@ -1101,6 +1058,10 @@ pub enum PlayerToWorldMessage {
         player_id: CreatureId,
         channel_id: u16,
     },
+    PrivateChannel {
+        player_id: CreatureId,
+        action: PrivateChannelAction,
+    },
 
     // Mount toggle
     ToggleMount {
@@ -1148,6 +1109,7 @@ impl PlayerToWorldMessage {
             PlayerToWorldMessage::Follow { .. } => "Follow",
             PlayerToWorldMessage::CancelAttackAndFollow { .. } => "CancelAttackAndFollow",
             PlayerToWorldMessage::FightModes { .. } => "FightModes",
+            PlayerToWorldMessage::ReportBug { .. } => "ReportBug",
             PlayerToWorldMessage::MoveObject { .. } => "MoveObject",
             PlayerToWorldMessage::UseItem { .. } => "UseItem",
             PlayerToWorldMessage::UseItemEx { .. } => "UseItemEx",
@@ -1196,6 +1158,8 @@ impl PlayerToWorldMessage {
             PlayerToWorldMessage::StashAction { .. } => "StashAction",
             PlayerToWorldMessage::AddVip { .. } => "AddVip",
             PlayerToWorldMessage::RemoveVip { .. } => "RemoveVip",
+            PlayerToWorldMessage::EditVip { .. } => "EditVip",
+            PlayerToWorldMessage::VipGroup { .. } => "VipGroup",
             PlayerToWorldMessage::RequestBlessingWindow { .. } => "RequestBlessingWindow",
             PlayerToWorldMessage::OpenWheel { .. } => "OpenWheel",
             PlayerToWorldMessage::DailyReward { .. } => "DailyReward",
@@ -1238,6 +1202,7 @@ impl PlayerToWorldMessage {
             PlayerToWorldMessage::RequestChannels { .. } => "RequestChannels",
             PlayerToWorldMessage::OpenChannel { .. } => "OpenChannel",
             PlayerToWorldMessage::CloseChannel { .. } => "CloseChannel",
+            PlayerToWorldMessage::PrivateChannel { .. } => "PrivateChannel",
             PlayerToWorldMessage::ToggleMount { .. } => "ToggleMount",
             PlayerToWorldMessage::Ping { .. } => "Ping",
             PlayerToWorldMessage::Logout { .. } => "Logout",
@@ -1318,11 +1283,13 @@ pub struct GameWorld {
     pub respawn_queue: Vec<RespawnEntry>,
     /// Places where more than one kind of monster may be born.
     pub spawn_kinds: crate::game::spawn_kinds::SpawnKinds,
+    pub shown: crate::game::shown::Shown,
     pub party_lists: crate::game::party_list::PartyLists,
     pub market_prices: crate::game::item_prices::MarketPrices,
 
     // Geradores de ID
     next_creature_id: AtomicU32,
+    next_npc_id: AtomicU32,
     next_item_id: AtomicU32,
     next_party_id: AtomicU32,
 
@@ -1358,8 +1325,7 @@ pub struct GameWorld {
     // Active trades: player_id -> TradeState
     pub active_trades: HashMap<CreatureId, crate::game::trade::TradeState>,
 
-    // Channel system: channel_id -> set of player_ids
-    pub channels: HashMap<u16, HashSet<CreatureId>>,
+    pub chat: chat::Chat,
 
     // Lua VM — vive dentro do GameWorld para acesso direto durante callbacks
     // Wrapped em SendLua porque LuaJIT's Lua não é Send, mas o acesso é
@@ -1388,16 +1354,6 @@ pub struct GameWorld {
     /// Equivalente ao `Game::teamFinderMap` em C++ Canary.
     pub team_finders: HashMap<CreatureId, crate::game::team_finder::TeamFinder>,
 
-    /// Audit P2 #11 (sessao audit game.rs 7000-end): sequential cid allocator
-    /// for browse-field containers. The previous hash
-    /// `(0x0F - ((pos.x % 3) * 3 + (pos.y % 3))) & 0x0F` collides for any
-    /// pair of tiles sharing `(x % 3, y % 3)` (1/9 of all tiles), causing
-    /// the second BrowseField to overwrite the first player's open
-    /// container under the same cid. Now we hand out cids 1..=255 in a
-    /// rotating counter (cid 0 is reserved for "no browse"). 255 unique
-    /// browse containers per player is well above the practical limit of
-    /// open containers (Tibia client tracks ~16 open at a time).
-    pub next_browse_cid: u8,
 }
 
 pub(crate) fn unix_now_ms() -> u64 {
@@ -1429,6 +1385,7 @@ impl GameWorld {
             pushes: HashMap::new(),
             respawn_queue: Vec::new(),
             spawn_kinds: Default::default(),
+            shown: Default::default(),
             party_lists: Default::default(),
             market_prices: Default::default(),
             positions: FxHashMap::default(),
@@ -1436,7 +1393,8 @@ impl GameWorld {
             web_orders: crate::game::web_orders::WebOrders::new(),
             map: Arc::new(RwLock::new(Map::new())),
             house_system: HouseSystem::new(),
-            next_creature_id: AtomicU32::new(0x10000000),
+            next_creature_id: AtomicU32::new(FIRST_MONSTER_ID),
+            next_npc_id: AtomicU32::new(FIRST_NPC_ID),
             next_item_id: AtomicU32::new(1),
             next_party_id: AtomicU32::new(1),
             tick_count: 0,
@@ -1451,7 +1409,7 @@ impl GameWorld {
             guid_to_cid: HashMap::new(),
             bed_sleepers: HashMap::new(),
             active_trades: HashMap::new(),
-            channels: HashMap::new(),
+            chat: Default::default(),
             lua: None,
             combat_active: FxHashSet::default(),
             field_steps: Vec::new(),
@@ -1462,7 +1420,6 @@ impl GameWorld {
             field_owners: HashMap::new(),
             team_finders: HashMap::new(),
             // Audit P2 #11: start at 1 — cid 0 is reserved for "no browse".
-            next_browse_cid: 1,
         }
     }
 
@@ -1480,7 +1437,11 @@ impl GameWorld {
         self.combat_active.remove(&creature_id);
     }
 
-    /// Gera novo ID unico de criatura.
+    pub fn next_npc_id(&self) -> CreatureId {
+        self.next_npc_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Of a monster: players and NPCs have ranges of their own.
     pub fn next_creature_id(&self) -> CreatureId {
         self.next_creature_id.fetch_add(1, Ordering::Relaxed)
     }
@@ -1517,15 +1478,9 @@ impl GameWorld {
         condition_system::add(self, id, condition)
     }
 
-    /// Train a skill, telling the player when it advances.
+    /// Train a skill by a hit or a block, at the rates of the server.
     pub fn add_skill_tries(&mut self, id: CreatureId, skill: usize, tries: u64) {
-        let Some(player) = self.players.get_mut(&id) else {
-            return;
-        };
-        if player.add_skill_tries(skill, tries) {
-            let player = player.clone();
-            self.send_to_player(id, WorldToPlayerMessage::SkillsUpdate { player });
-        }
+        crate::game::rates::add_skill_advance(self, id, skill as u8, tries);
     }
 
     /// Shorten every spell cooldown that is running (C++
@@ -1614,6 +1569,7 @@ impl GameWorld {
         use crate::items::item_type::get_item_type;
         let is_field = get_item_type(item_id).is_some_and(|kind| kind.is_magic_field());
         let mut replaced = None;
+        let before = self.tile_look(position);
         let index = {
             let mut map = self.map.write();
             let Some(tile) = map.get_tile_mut(&position) else {
@@ -1633,27 +1589,15 @@ impl GameWorld {
                     None => {}
                 }
             }
-            tile.add_tile_item(crate::world::tile::TileItem::new(item_id));
-            tile.items.len() - 1
+            tile.add_tile_item(crate::world::tile::TileItem::new(item_id))
         };
         if let Some((index, id)) = replaced {
             self.decay_system.remove_decay(position, index, id);
-            let stack_pos = index as u8 + 1;
-            self.broadcast_in_range(
-                &position,
-                9,
-                7,
-                WorldToPlayerMessage::TileItemRemove { position, stack_pos },
-            );
         }
+        self.decay_system.make_room(position, index);
         self.decay_system.add_decay(position, index, item_id);
         self.tiles_to_clean.insert(position);
-        self.broadcast_in_range(
-            &position,
-            9,
-            7,
-            WorldToPlayerMessage::TileItemAdd { position, item_id, stack_pos: 1 },
-        );
+        self.show_tile_changes(position, &before);
         true
     }
 
@@ -1662,35 +1606,27 @@ impl GameWorld {
         let is_splash = |id: u16| {
             crate::items::item_type::get_item_type(id).is_some_and(|kind| kind.is_splash())
         };
+        let before = self.tile_look(position);
         let mut map = self.map.write();
-        let Some(tile) = map.get_tile_mut(&position).filter(|tile| !tile.flags.protection_zone) else {
-            return;
-        };
+        let Some(tile) = map.get_tile_mut(&position) else { return };
         let old = tile.items.iter().position(|item| is_splash(item.type_id));
         let old = old.map(|index| (index, tile.items.remove(index).type_id));
-        let index = old.map_or(0, |(index, _)| index);
-        tile.items.insert(index, crate::world::tile::TileItem::with_subtype(item_id, fluid));
         drop(map);
-        let stack_pos = index as u8 + 1;
+        let mut cleaned = before;
         if let Some((index, id)) = old {
             self.decay_system.remove_decay(position, index, id);
-            self.broadcast_in_range(
-                &position,
-                9,
-                7,
-                WorldToPlayerMessage::TileItemRemove { position, stack_pos },
-            );
+            self.show_tile_changes(position, &cleaned);
+            cleaned = self.tile_look(position);
         }
+        let splash = crate::world::tile::TileItem::with_subtype(item_id, fluid);
+        let index = self.map.write().get_tile_mut(&position).map(|tile| tile.add_tile_item(splash));
+        let Some(index) = index else { return };
+        self.decay_system.make_room(position, index);
         self.decay_system.add_decay(position, index, item_id);
-        self.broadcast_in_range(
-            &position,
-            9,
-            7,
-            WorldToPlayerMessage::TileItemAdd { position, item_id, stack_pos },
-        );
+        self.show_tile_changes(position, &cleaned);
     }
 
-    fn mute(&mut self, id: CreatureId, seconds: u32) {
+    pub(crate) fn mute(&mut self, id: CreatureId, seconds: u32) {
         let ticks = condition_system::ms_to_ticks(seconds as i32 * 1000);
         self.add_condition(id, Condition::new(ConditionType::Muted, ticks));
     }
@@ -1713,40 +1649,26 @@ impl GameWorld {
             player.total_abilities.speed + mount.map_or(0, |mount| i32::from(mount.speed))
         });
 
-        let (position, base_speed, speed) = match self.creatures.get_mut(&creature_id) {
-            Some(creature) => {
-                // Speed = baseSpeed + conditionDeltas + equipmentBonus
-                let condition_delta: i32 = creature
-                    .conditions
-                    .iter()
-                    .map(|condition| condition.speed_delta)
-                    .sum();
-                let total_delta = condition_delta + equipment_speed_bonus + creature.speed_change;
-                let next_speed = if creature.base_speed == 0 {
-                    0
-                } else {
-                    (i32::from(creature.base_speed) + total_delta).clamp(1, i32::from(u16::MAX))
-                        as u16
-                };
-                if creature.speed == next_speed {
-                    return;
-                }
-                creature.speed = next_speed;
-                (creature.position, creature.base_speed, creature.speed)
-            }
-            None => return,
+        let Some(creature) = self.creatures.get_mut(&creature_id) else { return };
+        let condition_delta: i32 = creature.conditions.iter().map(|condition| condition.speed_delta).sum();
+        let total_delta = condition_delta + equipment_speed_bonus + creature.speed_change;
+        let next_speed = match creature.base_speed {
+            0 => 0,
+            base => (i32::from(base) + total_delta).clamp(1, i32::from(u16::MAX)) as u16,
         };
+        if creature.speed != next_speed {
+            creature.speed = next_speed;
+            self.show_speed(creature_id);
+        }
+    }
 
-        self.broadcast_in_range(
-            &position,
-            9,
-            7,
-            WorldToPlayerMessage::CreatureSpeed {
-                creature_id,
-                base_speed,
-                speed,
-            },
-        );
+    /// Tell who sees the creature how fast it walks (C++ `sendChangeSpeed`).
+    pub(crate) fn show_speed(&self, creature_id: CreatureId) {
+        let Some(creature) = self.creatures.get(&creature_id) else { return };
+        let (base_speed, speed) = (creature.base_speed, creature.speed);
+        for viewer in self.watchers(creature.position) {
+            self.send_to_player(viewer, WorldToPlayerMessage::CreatureSpeed { creature_id, base_speed, speed });
+        }
     }
 
     pub fn player_count(&self) -> usize {
@@ -2191,8 +2113,7 @@ impl GameWorld {
     /// Compute the per-viewer task-icon augment for a `CreatureAppear` event.
     /// Returns empty Vec for non-monster creatures, viewers without active
     /// bounty/weekly tasks, or when no task targets this creature's race —
-    /// the common case. Empty result keeps `convert_to_protocol` on the
-    /// byte-identical fast path (no behavioral change for crossval goldens).
+    /// the common case.
     ///
     /// `viewer_id` is the spectator who will RECEIVE the appear; `creature_id`
     /// is the creature that just appeared (the augment is computed against
@@ -2212,105 +2133,12 @@ impl GameWorld {
         crate::server::protocol::protocolgame::send::compute_viewer_task_icons(viewer, race_id)
     }
 
-    /// Broadcast `CreatureAppear` to every spectator in viewport range,
-    /// computing the per-viewer bounty/weekly task icon augment for each.
-    /// Replaces a `broadcast_in_range(&pos, 9, 7, CreatureAppear { ... })`
-    /// for monster appears so each spectator gets icons matching THEIR own
-    /// task state (mirrors C++ `Game::sendAddCreature` -> per-spectator
-    /// `Spectators().find<Player>()...->sendAddCreature(...)`).
-    ///
-    /// For non-monster `creature_id` (race_id=0), the augment is empty for
-    /// every viewer and the message is byte-identical to the legacy path.
-    pub fn broadcast_creature_appear_per_viewer(
-        &self,
-        center: &Position,
-        creature_id: CreatureId,
-        creature: Creature,
-        stack_pos: u8,
-    ) {
-        let race_id = self.resolve_creature_race_id_local(creature_id);
-        for spectator_id in self.spatial.get_in_range(center, 9, 7) {
-            if !self.player_senders.contains_key(&spectator_id) {
-                continue;
-            }
-            // Compute per-viewer augment — empty for non-monsters or
-            // viewers without matching tasks.
-            let augment = if race_id == 0 {
-                Vec::new()
-            } else if let Some(viewer) = self.players.get(&spectator_id) {
-                crate::server::protocol::protocolgame::send::compute_viewer_task_icons(
-                    viewer, race_id,
-                )
-            } else {
-                Vec::new()
-            };
-            self.send_to_player(
-                spectator_id,
-                WorldToPlayerMessage::CreatureAppear {
-                    creature: creature.clone(),
-                    stack_pos,
-                    viewer_augment_icons: augment,
-                },
-            );
+    pub fn turn_creature_for_spectators(&mut self, creature_id: CreatureId, direction: Direction) -> bool {
+        match self.creatures.get_mut(&creature_id) {
+            Some(creature) if creature.direction != direction => creature.direction = direction,
+            _ => return false,
         }
-    }
-
-    fn in_viewport(observer: &Position, target: &Position) -> bool {
-        observer.z == target.z
-            && (observer.x as i32 - target.x as i32).abs() <= 9
-            && (observer.y as i32 - target.y as i32).abs() <= 7
-    }
-
-    fn spectator_players_for_positions(&self, positions: &[Position]) -> Vec<CreatureId> {
-        let mut result = HashSet::new();
-        for position in positions {
-            for creature_id in self.spatial.get_in_range(position, 9, 7) {
-                if self.player_senders.contains_key(&creature_id) {
-                    result.insert(creature_id);
-                }
-            }
-        }
-        result.into_iter().collect()
-    }
-
-    pub fn turn_creature_for_spectators(
-        &mut self,
-        creature_id: CreatureId,
-        direction: Direction,
-    ) -> bool {
-        let position = match self.creatures.get_mut(&creature_id) {
-            Some(creature) => {
-                if creature.direction == direction {
-                    return false;
-                }
-                creature.direction = direction;
-                creature.position
-            }
-            None => return false,
-        };
-
-        for player_id in self.spectator_players_for_positions(&[position]) {
-            let Some(player_pos) = self
-                .creatures
-                .get(&player_id)
-                .map(|creature| creature.position)
-            else {
-                continue;
-            };
-            if !Self::in_viewport(&player_pos, &position) {
-                continue;
-            }
-            self.send_to_player(
-                player_id,
-                WorldToPlayerMessage::CreatureTurn {
-                    creature_id,
-                    position,
-                    direction,
-                    stack_pos: 1,
-                },
-            );
-        }
-
+        self.show_turn(creature_id);
         true
     }
 
@@ -2335,8 +2163,8 @@ impl GameWorld {
         direction: Direction,
         force: bool,
     ) -> bool {
-        let (old_pos, old_direction) = match self.creatures.get(&creature_id) {
-            Some(creature) => (creature.position, creature.direction),
+        let old_pos = match self.creatures.get(&creature_id) {
+            Some(creature) => creature.position,
             None => return false,
         };
 
@@ -2357,7 +2185,7 @@ impl GameWorld {
             }
         }
 
-        let old_stack = self.compute_existing_creature_stack_pos(&old_pos, creature_id);
+        let departure = self.departure(creature_id);
 
         if let Some(creature) = self.creatures.get_mut(&creature_id) {
             creature.position = new_pos;
@@ -2389,75 +2217,7 @@ impl GameWorld {
             self.dispatch_zone_after(creature_id, &old_pos, &new_pos);
         }
 
-        let Some(creature) = self.creatures.get(&creature_id).cloned() else {
-            return false;
-        };
-
-        for player_id in self.spectator_players_for_positions(&[old_pos, new_pos]) {
-            let Some(player_pos) = self
-                .creatures
-                .get(&player_id)
-                .map(|current| current.position)
-            else {
-                continue;
-            };
-
-            let old_visible = Self::in_viewport(&player_pos, &old_pos);
-            let new_visible = Self::in_viewport(&player_pos, &new_pos);
-
-            match (old_visible, new_visible) {
-                (true, true) => {
-                    self.send_to_player(
-                        player_id,
-                        WorldToPlayerMessage::CreatureMove {
-                            creature_id,
-                            old_pos,
-                            new_pos,
-                            old_stack,
-                        },
-                    );
-                    if old_direction != direction {
-                        self.send_to_player(
-                            player_id,
-                            WorldToPlayerMessage::CreatureTurn {
-                                creature_id,
-                                position: new_pos,
-                                direction,
-                                stack_pos: 1,
-                            },
-                        );
-                    }
-                }
-                (true, false) => {
-                    self.send_to_player(
-                        player_id,
-                        WorldToPlayerMessage::CreatureDisappear {
-                            creature_id,
-                            position: old_pos,
-                            stack_pos: old_stack,
-                        },
-                    );
-                }
-                (false, true) => {
-                    // Per-viewer augment: this branch is single-target
-                    // (player_id is the receiving spectator). For monster
-                    // creatures with bounty/weekly task matching the viewer,
-                    // pre-compute the augment so convert_to_protocol can
-                    // emit a per-viewer-correct addCreature.
-                    let augment = self.compute_creature_appear_augment(player_id, creature.id);
-                    self.send_to_player(
-                        player_id,
-                        WorldToPlayerMessage::CreatureAppear {
-                            creature: creature.clone(),
-                            stack_pos: 1,
-                            viewer_augment_icons: augment,
-                        },
-                    );
-                }
-                (false, false) => {}
-            }
-        }
-
+        self.show_move(&departure);
         true
     }
 
@@ -2517,7 +2277,8 @@ impl GameWorld {
             creature.position = entry;
             player.position = entry;
         }
-        let pos = creature.position;
+        let pos = player_moves::login_place(self, &player, creature.position);
+        (creature.position, player.position) = (pos, pos);
         let name_lower = creature.name.to_lowercase();
 
         // ── Waitlist: reject if server full (C++ waitlist check) ──
@@ -2606,9 +2367,6 @@ impl GameWorld {
             .unwrap_or(2000);
         creature.attack_speed = voc_attack_speed;
 
-        // Guardar clone para broadcast antes de inserir
-        let creature_clone = creature.clone();
-
         player.online = true;
         player.last_stamina_tick = self.tick_count;
         player.login_protection_until_tick =
@@ -2631,85 +2389,35 @@ impl GameWorld {
             if let Some(guild) = self.guild_system.get_mut(gid) {
                 guild.set_member_online(id);
             }
-            // Set guild emblem (GUILDEMBLEM_MEMBER = 4 for players in a guild)
             if let Some(creature) = self.creatures.get_mut(&id) {
-                creature.guild_emblem = 4; // GUILDEMBLEM_MEMBER (default)
                 creature.guild_id = Some(gid);
             }
         }
 
-        // 1) Notificar jogadores proximos que este jogador apareceu
-        // (login appear: race_id=0, augment is irrelevant — empty.)
-        // MEDIUM #9: stack_pos was hardcoded `1`. On tiles with multiple
-        // top-items (carpets, marks, walls) the appear arrived with a wrong
-        // stack index, causing the client to render the player below an
-        // existing item or at a wrong z-stack — visible as "ghost" sprites
-        // when logging in on busy tiles. Use the same helper that walk/
-        // teleport paths use so login matches `compute_creature_stack_pos`.
-        let appear_stack = self.compute_creature_stack_pos(&pos);
-        self.broadcast_in_range_except(
-            &pos,
-            9,
-            7,
-            id,
-            WorldToPlayerMessage::CreatureAppear {
-                creature: creature_clone,
-                stack_pos: appear_stack,
-                viewer_augment_icons: Vec::new(),
-            },
-        );
+        vip::tell_friends(self, id, VipStatus::Online, true);
+        login_state::send_before_world(self, id);
+        self.show_world(id);
+        login_state::send_after_world(self, id);
+        self.show_arrival(id);
 
+        // C++ `Player::onCreatureAppear`, and then `Player::onPlacedCreature`.
+        self.worn_changed(id, &Default::default());
+        crate::game::outfit::log_in(self, id);
+        self.send_progress_on_login(id);
         for condition in saved_conditions {
             self.add_condition(id, condition);
         }
+        crate::game::condition_system::update_regeneration(self, id);
+        crate::game::beds::log_in(self, id);
+        self.show_speed(id);
+        crate::game::special_tiles::log_in(self, id);
 
-        // ── CreatureEvent onLogin dispatch ──
         if !self.session_event_allows(id, "login") {
             self.remove_player(id);
         }
-        crate::game::condition_system::update_regeneration(self, id);
-        crate::game::beds::log_in(self, id);
         crate::game::daily_reward::init_player(self, id);
-
-        // ── MoveEvent onEquipInventory — fire equip callbacks for all equipped items (C++ Player::onEquipInventory) ──
-        self.worn_changed(id, &Default::default());
-        self.send_progress_on_login(id);
-
-        crate::game::outfit::log_in(self, id);
-        crate::game::special_tiles::log_in(self, id);
-        crate::game::item_prices::log_in(self, id);
-
-        self.send_houses_info(id);
-        self.show_task_board_on_login(id);
-
-        // The guild bank did not go in the login packet: its balance is here.
-        if let Some(balance) = self.players.get(&id).and_then(|p| self.guild_bank_balance(p)) {
-            let mut msg = crate::network::output::OutputMessage::new();
-            crate::server::protocol::protocolgame::send::send_resource_balance(
-                &mut msg,
-                crate::enums::network::Resource::GuildBank as u8,
-                balance,
-            );
-            self.send_raw(id, &msg);
-        }
-
-        // ── VIP: notify online friends that this player logged in ──
-        let player_guid = self.players.get(&id).map(|p| p.id).unwrap_or(0);
-        if player_guid > 0 {
-            let player_name = self.creatures.get(&id).map(|c| c.name.clone()).unwrap_or_default();
-            for (&friend_id, friend) in &self.players {
-                if friend_id != id && friend.vip_list.contains(&player_guid) {
-                    let mut msg = crate::network::output::OutputMessage::new();
-                    msg.write_u8(0xD3); // SERVER_VIP_STATE
-                    msg.write_u32(player_guid);
-                    msg.write_string(&player_name);
-                    msg.write_u8(1); // online
-                    self.send_to_player(friend_id, WorldToPlayerMessage::RawMessage {
-                        data: msg.as_bytes().to_vec(),
-                    });
-                }
-            }
-        }
+        player_moves::enter_first_zone(self, id);
+        self.send_unjustified_points(id);
 
         id
     }
@@ -2740,24 +2448,7 @@ impl GameWorld {
             self.dispatch_zone_leave_only(player_id, &pos);
         }
 
-        // ── VIP: notify online friends that this player logged out ──
-        if let Some(player) = self.players.get(&player_id) {
-            let player_guid = player.id;
-            let player_name = self.creatures.get(&player_id).map(|c| c.name.clone()).unwrap_or_default();
-            for (&friend_id, friend) in &self.players {
-                if friend_id != player_id && friend.vip_list.contains(&player_guid) {
-                    let mut msg = crate::network::output::OutputMessage::new();
-                    msg.write_u8(0xD3); // SERVER_VIP_STATE
-                    msg.write_u32(player_guid);
-                    msg.write_string(&player_name);
-                    msg.write_u8(0); // offline
-                    self.send_to_player(friend_id, WorldToPlayerMessage::RawMessage {
-                        data: msg.as_bytes().to_vec(),
-                    });
-                }
-            }
-        }
-
+        vip::tell_friends(self, player_id, VipStatus::Offline, true);
         crate::game::daily_reward::remove_player(self, player_id);
 
         // Guild offline tracking
@@ -2784,51 +2475,7 @@ impl GameWorld {
         self.force_leave_party(player_id);
         self.team_finders.remove(&player_id);
 
-        // Remove from all chat channels + notify other members (sessao 61
-        // iter 15, audit chat #5). Antes: apenas `members.remove(&player_id)`.
-        // Bugs:
-        //   - Outros members nao recebiam CHANNELEVENT_LEAVE → UI desatualizada,
-        //     "vai falar para o nada"
-        //   - Private channels (>= 0x8000) ficavam orfaos no HashMap apos
-        //     todo mundo sair → memory leak
-        // C++ Chat::removeUserFromAllChannels (chat.cpp:531-567) faz dispatch
-        // de event LEAVE + cleanup do channel quando vazio.
-        let leaver_name = self
-            .players
-            .get(&player_id)
-            .map(|p| p.name.clone())
-            .unwrap_or_default();
-        let mut to_notify: Vec<(u16, Vec<CreatureId>)> = Vec::new();
-        let mut empty_private_channels: Vec<u16> = Vec::new();
-        for (&channel_id, members) in self.channels.iter_mut() {
-            if members.remove(&player_id) {
-                let remaining: Vec<CreatureId> = members.iter().copied().collect();
-                if !leaver_name.is_empty() && !remaining.is_empty() {
-                    to_notify.push((channel_id, remaining));
-                }
-                // Private channels que ficam vazios sao removidos para liberar
-                // o slot id (sem isso, next_private_id nunca recicla esses).
-                if channel_id >= crate::game::chat_constants::CHANNEL_PRIVATE_START
-                    && members.is_empty()
-                {
-                    empty_private_channels.push(channel_id);
-                }
-            }
-        }
-        for empty_id in empty_private_channels {
-            self.channels.remove(&empty_id);
-        }
-        for (channel_id, remaining) in to_notify {
-            // CHANNELEVENT_LEAVE = 1 (C++ chat.cpp).
-            let msg = WorldToPlayerMessage::ChannelEvent {
-                channel_id,
-                player_name: leaver_name.clone(),
-                event: 1,
-            };
-            for member_id in remaining {
-                self.send_to_player(member_id, msg.clone());
-            }
-        }
+        chat::log_out(self, player_id);
 
         self.npcs_lose_player(player_id);
         crate::game::combat_system::creature_leaves(self, player_id);
@@ -2863,200 +2510,19 @@ impl GameWorld {
         }
         self.players.remove(&player_id);
         self.player_senders.remove(&player_id);
+        self.shown.forget(player_id);
         self.combat_active.remove(&player_id);
         save
     }
 
-    /// Computa o stack_pos correto para uma creature que esta ENTRANDO em um tile
-    /// (CreatureAppear, sendAddCreature, spawn). Em C++ Canary a creature
-    /// recem-adicionada vai na posicao `ground_count + top_items_count` —
-    /// antes das creatures ja existentes no tile (C++ insere no FRONT do vec
-    /// de creatures). Stack layout:
-    ///   - 0: ground
-    ///   - 1..N: top items (clip/bottom/top flags)
-    ///   - N+1: nova creature (inserida antes das anteriores)
-    ///   - ...: creatures antigas empurradas para stacks maiores
-    ///   - ...: items regulares
-    #[inline]
-    pub fn compute_creature_stack_pos(&self, pos: &Position) -> u8 {
-        use crate::io::appearances::is_item_on_top;
-        let map_guard = self.map.read();
-        match map_guard.get_tile(pos) {
-            Some(tile) => {
-                let base: u8 = if tile.ground.is_some() { 1 } else { 0 };
-                let top_count = tile
-                    .items
-                    .iter()
-                    .filter(|item| is_item_on_top(item.type_id))
-                    .count() as u8;
-                base.saturating_add(top_count).min(9)
-            }
-            None => 1,
-        }
-    }
-
-    /// Computa o stack_pos de uma creature JA PRESENTE num tile (para
-    /// CreatureMove old_stack, CreatureDisappear, CreatureTurn stack_pos).
-    /// Difere de `compute_creature_stack_pos` porque precisa contar quantas
-    /// creatures foram inseridas APOS esta no tile — em C++ as creatures
-    /// sao inseridas no FRONT, entao iter reverso da os mais novos primeiro.
-    /// A creature alvo esta em:
-    ///   stack = ground + top_items + (num_creatures_inserted_after_target)
-    ///
-    /// Nossa `positions` map reflete a ordem de insercao (push_back), entao
-    /// iterando ao contrario obtemos a ordem C++ de reverse iter.
-    #[inline]
-    pub fn compute_existing_creature_stack_pos(
-        &self,
-        pos: &Position,
-        target: CreatureId,
-    ) -> u8 {
-        use crate::io::appearances::is_item_on_top;
-        let map_guard = self.map.read();
-        let (ground_count, top_count) = match map_guard.get_tile(pos) {
-            Some(tile) => {
-                let base: u8 = if tile.ground.is_some() { 1 } else { 0 };
-                let tops = tile
-                    .items
-                    .iter()
-                    .filter(|item| is_item_on_top(item.type_id))
-                    .count() as u8;
-                (base, tops)
-            }
-            None => (0, 0),
-        };
-        drop(map_guard);
-
-        // Quantas creatures foram inseridas apos o target? Em C++ insere no
-        // front → a primeira inserida fica no fim do vec, a ultima inserida
-        // fica no front. Iter reverso vai do FRONT ao END: encontra as mais
-        // novas primeiro, target por ultimo. Entao: count_after = quantas
-        // veem ANTES de target quando iterando reverso = quantas estao DEPOIS
-        // no vec (indice maior) que o target.
-        //
-        // Nosso positions.Vec usa push (append at end). Entao creatures
-        // inseridas APOS o target estao em indices maiores que o target.
-        let key = (pos.x, pos.y, pos.z);
-        let after: u8 = match self.positions.get(&key) {
-            Some(ids) => {
-                let idx = ids.iter().position(|&id| id == target);
-                match idx {
-                    Some(i) => (ids.len().saturating_sub(i + 1)) as u8,
-                    None => 0,
-                }
-            }
-            None => 0,
-        };
-        ground_count
-            .saturating_add(top_count)
-            .saturating_add(after)
-            .min(9)
-    }
-
     // ── Queries espaciais ──────────────────────────────────────────────
-
-    /// Retorna clones de todas criaturas dentro do range (multifloor).
-    /// Surface (z<=7): ve todos os floors 0-7. Underground (z>7): ve z-2..z+2.
-    /// Usa spatial index (chunks 16x16) para busca O(chunks).
-    pub fn get_creatures_in_range(
-        &self,
-        center: &Position,
-        range_x: i32,
-        range_y: i32,
-    ) -> Vec<Creature> {
-        let t0 = std::time::Instant::now();
-        let ids = self
-            .spatial
-            .get_in_range_multifloor(center, range_x, range_y);
-        let min_x = (center.x as i32 - range_x).max(0) as u16;
-        let max_x = (center.x as i32 + range_x).min(u16::MAX as i32) as u16;
-        let min_y = (center.y as i32 - range_y).max(0) as u16;
-        let max_y = (center.y as i32 + range_y).min(u16::MAX as i32) as u16;
-
-        let out: Vec<Creature> = ids
-            .into_iter()
-            .filter_map(|id| self.creatures.get(&id))
-            .filter(|c| {
-                c.position.x >= min_x
-                    && c.position.x <= max_x
-                    && c.position.y >= min_y
-                    && c.position.y <= max_y
-            })
-            .cloned()
-            .collect();
-        if let Some(m) = crate::metrics::GLOBAL_METRICS.get() {
-            m.record_creatures_in_range(t0.elapsed().as_micros() as u64);
-        }
-        out
-    }
-
-    /// Hot-path variant: broadcasts `CreatureAppear` directly to `target_player`
-    /// for every visible creature in range, WITHOUT allocating an intermediate
-    /// `Vec<Creature>`. Skips invisible creatures (outfit cleared) and the
-    /// target player itself. Clones each sent Creature once (the message
-    /// requires ownership). Used in teleport/floor-change flood paths where
-    /// the parent call used to `.cloned().collect()` -> iterate -> send.
-    ///
-    /// Commit 38e833b introduced this send-for-every-visible pattern to fix
-    /// a client crash after ladders; sessao 19 stress showed it regresses
-    /// p95/p99 when players are packed (depot). Still O(visible), but now
-    /// without the full Vec clone pass.
-    pub fn send_creature_appears_in_range_to(
-        &self,
-        target_player: CreatureId,
-        center: &Position,
-        range_x: i32,
-        range_y: i32,
-    ) {
-        let min_x = (center.x as i32 - range_x).max(0) as u16;
-        let max_x = (center.x as i32 + range_x).min(u16::MAX as i32) as u16;
-        let min_y = (center.y as i32 - range_y).max(0) as u16;
-        let max_y = (center.y as i32 + range_y).min(u16::MAX as i32) as u16;
-
-        // Resolve sender once; bail if the target is gone (disconnect race).
-        let Some(sender) = self.player_senders.get(&target_player).cloned() else {
-            return;
-        };
-
-        let ids = self
-            .spatial
-            .get_in_range_multifloor(center, range_x, range_y);
-        for id in ids {
-            if id == target_player {
-                continue;
-            }
-            let Some(creature) = self.creatures.get(&id) else {
-                continue;
-            };
-            if creature.position.x < min_x
-                || creature.position.x > max_x
-                || creature.position.y < min_y
-                || creature.position.y > max_y
-            {
-                continue;
-            }
-            if creature.outfit.look_type == 0 && creature.outfit.look_type_ex == 0 {
-                continue;
-            }
-            let appear_stack = self.compute_creature_stack_pos(&creature.position);
-            // Per-viewer augment: target_player is the single receiving
-            // spectator — compute bounty/weekly task icons matching that
-            // viewer's tasks and the creature's race.
-            let augment = self.compute_creature_appear_augment(target_player, id);
-            let _ = sender.send(WorldToPlayerMessage::CreatureAppear {
-                creature: creature.clone(),
-                stack_pos: appear_stack,
-                viewer_augment_icons: augment,
-            });
-        }
-    }
 
     // ── Comunicacao com conexoes ─────────────────────────────────────
 
     /// Envia mensagem para uma conexao especifica.
     pub fn send_to_player(&self, player_id: CreatureId, msg: WorldToPlayerMessage) {
         if let Some(sender) = self.player_senders.get(&player_id) {
-            let _ = sender.send(msg);
+            let _ = sender.send(self.track_shown(player_id, msg));
         }
     }
 
@@ -3208,33 +2674,13 @@ impl GameWorld {
         );
     }
 
-    /// Returns the new `shared_experience` flag (the value just written),
-    /// allowing callers to avoid a second `parties.get()` re-read race.
-    /// Returns `false` if the party no longer exists.
-    /// Audit P1 #6 (sessao audit game.rs 7000-end): non-atomic read-check-use
-    /// — caller computed `shared_experience_active && shared_experience` from
-    /// a fresh `parties.get()` after this function returned, but a Lua
-    /// callback dispatched between the write and the re-read could disband
-    /// the party or toggle the flag. Now the write+read happen here under a
-    /// single &mut borrow and the result is returned directly.
+    /// Whether the party shares its experience, as it is now.
     pub(crate) fn update_party_shared_experience_state(&mut self, party_id: PartyId) -> bool {
-        let active = self
-            .parties
-            .get(&party_id)
-            .map(|party| party.shared_experience_active)
-            .unwrap_or(false);
-        let enabled = active && party_share::party_status(self, party_id) == ShareStatus::Ok;
-
-        if let Some(party) = self.parties.get_mut(&party_id) {
-            party.shared_experience = enabled;
-            // Active && enabled is the runtime state seen by award path.
-            party.shared_experience_active && party.shared_experience
-        } else {
-            false
-        }
+        party::update_sharing(self, party_id);
+        self.parties.get(&party_id).is_some_and(|party| party.shared_experience_active && party.shared_experience)
     }
 
-    fn player_party_shield(&self, viewer_id: CreatureId, target_id: CreatureId) -> u8 {
+    pub(crate) fn player_party_shield(&self, viewer_id: CreatureId, target_id: CreatureId) -> u8 {
         let Some(viewer) = self.players.get(&viewer_id) else {
             return PartyShield::None as u8;
         };
@@ -3291,46 +2737,28 @@ impl GameWorld {
         PartyShield::None as u8
     }
 
-    pub(crate) fn refresh_creature_shields(&self, target_ids: &[CreatureId], direct_viewers: &[CreatureId]) {
-        let direct_viewer_ids: HashSet<CreatureId> = direct_viewers
-            .iter()
-            .copied()
-            .filter(|viewer_id| self.players.contains_key(viewer_id))
-            .collect();
-        let mut seen_targets = HashSet::new();
-
-        for &target_id in target_ids {
-            if !seen_targets.insert(target_id) || !self.players.contains_key(&target_id) {
-                continue;
+    /// The scripts send the quests (C++ `Game::playerShowQuestLog`).
+    fn ask_quest_script(&mut self, player_id: CreatureId, event: &str, quest_id: Option<u16>) {
+        // C++ limits only the list.
+        if quest_id.is_none() {
+            if !self.can_do_action(player_id, ActionDelay::Ui) {
+                return;
             }
-
-            let Some(target_pos) = self
-                .creatures
-                .get(&target_id)
-                .map(|creature| creature.position)
-            else {
-                continue;
-            };
-
-            let mut viewer_ids = direct_viewer_ids.clone();
-            viewer_ids.extend(self.nearby_player_ids(&target_pos, 9, 7));
-
-            for viewer_id in viewer_ids {
-                self.send_to_player(
-                    viewer_id,
-                    WorldToPlayerMessage::CreatureShield {
-                        creature_id: target_id,
-                        party_shield: self.player_party_shield(viewer_id, target_id),
-                    },
-                );
-            }
+            self.start_action_delay(player_id, ActionDelay::Ui);
         }
+        let Some(lua) = &self.lua else { return };
+        let player = crate::lua::event_dispatch::make_player_ref_pub(lua, player_id);
+        let quest = quest_id.map(|id| mlua::Value::Integer(id.into()));
+        let args: Vec<_> = std::iter::once(player).chain(quest).collect();
+        crate::lua::event_dispatch::dispatch_event_callback(lua, event, &args);
     }
 
-    fn refresh_party_state(&mut self, party_id: PartyId) {
-        self.update_party_shared_experience_state(party_id);
-        let related_ids = self.party_related_ids(party_id);
-        self.refresh_creature_shields(&related_ids, &related_ids);
+    /// The whole creature again, for who may not have it on the screen (C++
+    /// `sendPartyCreatureUpdate`).
+    pub(crate) fn send_creature_update(&self, viewer: CreatureId, id: CreatureId) {
+        if let Some(creature) = self.creature_for(viewer, id) {
+            self.send_to_player(viewer, WorldToPlayerMessage::CreatureUpdate { creature: Box::new(creature) });
+        }
     }
 
     fn handle_invite_to_party(&mut self, player_id: CreatureId, target_id: CreatureId) {
@@ -3482,16 +2910,10 @@ impl GameWorld {
         self.process_corpse_decay();
         let corpse_us = t_corp.elapsed().as_micros() as u64;
 
-        // Processar autowalk queues
-        let t_aw = std::time::Instant::now();
-        self.process_autowalk();
-        let autowalk_us = t_aw.elapsed().as_micros() as u64;
-
         if let Some(m) = crate::metrics::GLOBAL_METRICS.get() {
             m.record_handler_time("__sub_respawns", respawns_us);
             m.record_handler_time("__sub_stamina", stamina_us);
             m.record_handler_time("__sub_corpse_decay", corpse_us);
-            m.record_handler_time("__sub_autowalk", autowalk_us);
         }
     }
 
@@ -3612,12 +3034,7 @@ impl GameWorld {
             self.monsters.insert(id, monster);
             self.add_creature(creature.clone());
             self.note_spawn(id);
-            // Per-viewer broadcast: each spectator may have different
-            // bounty/weekly tasks targeting this monster's race. Iterate
-            // explicitly to compute augment per receiver. For viewers
-            // without a matching task (the common case), `augment` is
-            // empty and the message is byte-identical to the legacy path.
-            self.broadcast_creature_appear_per_viewer(&pos, id, creature.clone(), 1);
+            self.show_arrival(id);
 
             debug!("Respawned {} at {}", entry.name, pos);
         }
@@ -3675,77 +3092,13 @@ impl GameWorld {
         });
 
         for (pos, item_id, _) in expired {
+            let before = self.tile_look(pos);
             if let Some(tile) = self.map.write().get_tile_mut(&pos) {
                 tile.remove_item_by_id(item_id);
             }
-
-            self.broadcast_in_range(
-                &pos,
-                9,
-                7,
-                WorldToPlayerMessage::TileItemRemove {
-                    position: pos,
-                    stack_pos: 1,
-                },
-            );
+            self.show_tile_changes(pos, &before);
 
             debug!("Decayed corpse {} at {}", item_id, pos);
-        }
-    }
-
-    /// Processa autowalk para todos jogadores com walk_queue.
-    /// Walk cooldown e baseado na speed real do player (C++ getWalkDelay).
-    ///
-    /// Sessao 44: itera `self.players` (~100 entries em stress) em vez de
-    /// `self.creatures` (~86k em mapas densos). O bug
-    /// gemeo em tick.rs::process_autowalk foi fixado em sessao 43; este
-    /// path legacy era chamado de `process_incoming` e sumia com 49-54ms
-    /// de tempo de tick durante login burst (16 OVERRUNs com
-    /// incoming=49-54ms, combat=1us — comprovando que o gargalo era aqui).
-    fn process_autowalk(&mut self) {
-        let current_tick = self.tick_count;
-
-        // Sessao 43 fix: era iterando `self.creatures` (86k+ entries — monsters +
-        // NPCs + players) e filtrando por player. Com 100 players e 86k
-        // creatures, isso varria 86k registros por tick para no maximo 100
-        // matches. Custava 3ms p99 no incoming phase. Iterar `self.players`
-        // direto e ~870x menos trabalho.
-        // Coleta candidatos (apenas players com walk_queue), sem segurar lock
-        // do mapa durante a iteracao do HashMap.
-        let mut candidates: Vec<(CreatureId, Direction)> = Vec::new();
-        for (&pid, p) in self.players.iter() {
-            if p.walk_queue.is_empty() {
-                continue;
-            }
-            if let Some(dir) = p.walk_queue.front().copied() {
-                candidates.push((pid, dir));
-            }
-        }
-
-        // Filtra por walk delay com um unico lock do mapa.
-        let walkers: Vec<(CreatureId, Direction)> = {
-            let map_guard = self.map.read();
-            candidates
-                .into_iter()
-                .filter(|&(pid, _)| {
-                    let c = match self.creatures.get(&pid) {
-                        Some(c) => c,
-                        None => return false,
-                    };
-                    let ground_speed =
-                        crate::game::movement::get_ground_speed(&*map_guard, &c.position);
-                    c.get_walk_delay(current_tick, ground_speed, None) == 0
-                })
-                .collect()
-        };
-
-        for (pid, dir) in walkers {
-            // Pop da queue e dispatch
-            if let Some(p) = self.players.get_mut(&pid) {
-                p.walk_queue.pop_front();
-                p.last_walk_tick = current_tick;
-            }
-            self.handle_walk(pid, dir);
         }
     }
 
@@ -3763,21 +3116,7 @@ impl GameWorld {
                 let _ = reply.send(id);
             }
             PlayerToWorldMessage::Unregister { player_id, reply } => {
-                // Notificar jogadores proximos que a criatura desapareceu
-                if let Some(creature) = self.creatures.get(&player_id) {
-                    let pos = creature.position;
-                    self.broadcast_in_range_except(
-                        &pos,
-                        9,
-                        7,
-                        player_id,
-                        WorldToPlayerMessage::CreatureDisappear {
-                            creature_id: player_id,
-                            position: pos,
-                            stack_pos: 1,
-                        },
-                    );
-                }
+                self.show_removal(&self.departure(player_id));
                 self.force_leave_party(player_id);
                 if let Some(save) = self.unregister_player(player_id) {
                     save.write_and_leave(reply);
@@ -3795,32 +3134,7 @@ impl GameWorld {
                     return;
                 }
                 crate::game::push::cancel(self, player_id);
-                // Check walk delay (C++ getWalkDelay).
-                // Se o player ainda nao pode andar, enfileira em vez de cancelar
-                // (evita stutter quando o client envia walks mais rapido que a step duration).
-                let can_walk_now = self
-                    .creatures
-                    .get(&player_id)
-                    .map(|c| {
-                        let map_guard = self.map.read();
-                        let ground_speed =
-                            crate::game::movement::get_ground_speed(&*map_guard, &c.position);
-                        c.get_walk_delay(self.tick_count, ground_speed, None) == 0
-                    })
-                    .unwrap_or(false);
-                if can_walk_now {
-                    // Limpa queue de autowalk e anda imediatamente
-                    if let Some(p) = self.players.get_mut(&player_id) {
-                        p.walk_queue.clear();
-                    }
-                    self.handle_walk(player_id, direction);
-                } else {
-                    // Substitui a queue pela nova direcao (prioriza o ultimo input do usuario)
-                    if let Some(p) = self.players.get_mut(&player_id) {
-                        p.walk_queue.clear();
-                        p.walk_queue.push_back(direction);
-                    }
-                }
+                self.start_walk(player_id, [direction]);
             }
             PlayerToWorldMessage::AutoWalk {
                 player_id,
@@ -3830,31 +3144,22 @@ impl GameWorld {
                     return;
                 }
                 crate::game::push::cancel(self, player_id);
-                if let Some(p) = self.players.get_mut(&player_id) {
-                    p.walk_queue.clear();
-                    // Converter raw direction bytes em Direction enum
-                    for &d in &directions {
-                        let dir = match d {
-                            1 => Direction::East,
-                            2 => Direction::NorthEast,
-                            3 => Direction::North,
-                            4 => Direction::NorthWest,
-                            5 => Direction::West,
-                            6 => Direction::SouthWest,
-                            7 => Direction::South,
-                            8 => Direction::SouthEast,
-                            _ => continue,
-                        };
-                        p.walk_queue.push_back(dir);
-                    }
-                    p.last_walk_tick = self.tick_count;
-                }
+                let path = directions.into_iter().filter_map(|direction| {
+                    Some(match direction {
+                        1 => Direction::East,
+                        2 => Direction::NorthEast,
+                        3 => Direction::North,
+                        4 => Direction::NorthWest,
+                        5 => Direction::West,
+                        6 => Direction::SouthWest,
+                        7 => Direction::South,
+                        8 => Direction::SouthEast,
+                        _ => return None,
+                    })
+                });
+                self.start_walk(player_id, path);
             }
-            PlayerToWorldMessage::StopAutoWalk { player_id } => {
-                if let Some(p) = self.players.get_mut(&player_id) {
-                    p.walk_queue.clear();
-                }
-            }
+            PlayerToWorldMessage::StopAutoWalk { player_id } => self.stop_walk(player_id),
             PlayerToWorldMessage::SelectSpellAim { player_id, spells } => {
                 if let Some(p) = self.players.get_mut(&player_id) {
                     for (spell_id, aim) in spells {
@@ -3871,7 +3176,7 @@ impl GameWorld {
                 direction,
             } => {
                 crate::game::push::cancel(self, player_id);
-                self.handle_turn(player_id, direction);
+                player_moves::turn(self, player_id, direction);
             }
             PlayerToWorldMessage::Say {
                 player_id,
@@ -3884,18 +3189,7 @@ impl GameWorld {
                 if let Some(player) = self.players.get_mut(&player_id) {
                     player.spell_aim_position = aim_position;
                 }
-                self.log_statement(player_id, &receiver, channel_id, &text);
-                // Private message: C2S OTClient 1055+ uses 5=PRIVATE_TO with a
-                // receiver string. 16=PRIVATE_RED_TO is the GM red variant.
-                // Legacy code accepted 0x04 (PRIVATE_FROM) too — keep it to not
-                // break older recordings. handle_private_message normalizes
-                // delivery_type to PRIVATE_FROM/PRIVATE_RED_FROM for the
-                // recipient.
-                if matches!(speak_type, 4 | 5 | 16) && !receiver.is_empty() {
-                    self.handle_private_message(player_id, &receiver, &text, speak_type);
-                } else {
-                    self.handle_say(player_id, text, speak_type, channel_id);
-                }
+                chat::say(self, player_id, speak_type, &receiver, channel_id, &text);
             }
             PlayerToWorldMessage::Attack {
                 player_id,
@@ -3921,6 +3215,7 @@ impl GameWorld {
                 }
                 self.clear_combat_active(player_id);
                 self.send_to_player(player_id, WorldToPlayerMessage::CancelTarget);
+                self.stop_walk(player_id);
             }
             PlayerToWorldMessage::FightModes {
                 player_id,
@@ -4030,38 +3325,22 @@ impl GameWorld {
                 self.handle_member_finder_cancel(player_id, leader_id);
             }
 
+            PlayerToWorldMessage::ReportBug { player_id, category, message, position } => {
+                if let Some(lua) = self.lua.as_ref().map(|lua| lua.0.clone()) {
+                    crate::lua::player_requests::report_bug(&lua, player_id, category, &message, position);
+                }
+            }
             PlayerToWorldMessage::MoveObject {
                 player_id,
                 from_pos,
                 from_sprite,
                 from_stack,
                 to_pos,
-                to_sprite,
-                to_stack,
                 count,
+                ..
             } => {
-                info!(
-                    "MoveObject: from=({},{},{}) sprite={} stack={} to=({},{},{}) count={}",
-                    from_pos.x,
-                    from_pos.y,
-                    from_pos.z,
-                    from_sprite,
-                    from_stack,
-                    to_pos.x,
-                    to_pos.y,
-                    to_pos.z,
-                    count
-                );
-                self.handle_move_object(
-                    player_id,
-                    from_pos,
-                    from_sprite,
-                    from_stack,
-                    to_pos,
-                    to_sprite,
-                    to_stack,
-                    count,
-                );
+                let drag = item_move::Drag { from: from_pos, item_id: from_sprite, stack: from_stack, to: to_pos, count };
+                item_move::drag(self, player_id, drag);
             }
             PlayerToWorldMessage::UseItem {
                 player_id,
@@ -4103,7 +3382,7 @@ impl GameWorld {
                 crate::game::item_system::handle_move_up_container(self, player_id, cid);
             }
             PlayerToWorldMessage::BrowseField { player_id, pos } => {
-                self.handle_browse_field(player_id, pos);
+                self.browse_field(player_id, pos);
             }
             PlayerToWorldMessage::UpdateExiva { player_id, request } => {
                 crate::creatures::player::exiva::update(self, player_id, &request);
@@ -4507,140 +3786,26 @@ impl GameWorld {
                 self.handle_modal_window_answer(player_id, window_id, button, choice);
             }
 
-            // ── CloseChannel — remove player from channel ──
-            // ── Channel management ──
-            PlayerToWorldMessage::RequestChannels { player_id } => {
-                self.handle_request_channels(player_id);
-            }
-            PlayerToWorldMessage::OpenChannel {
-                player_id,
-                channel_id,
-            } => {
-                self.handle_open_channel(player_id, channel_id);
-            }
-            PlayerToWorldMessage::CloseChannel {
-                player_id,
-                channel_id,
-            } => {
-                if let Some(members) = self.channels.get_mut(&channel_id) {
-                    members.remove(&player_id);
-                }
-            }
+            PlayerToWorldMessage::RequestChannels { player_id } => chat::show_list(self, player_id),
+            PlayerToWorldMessage::OpenChannel { player_id, channel_id } => chat::open(self, player_id, channel_id),
+            PlayerToWorldMessage::CloseChannel { player_id, channel_id } => chat::close(self, player_id, channel_id),
+            PlayerToWorldMessage::PrivateChannel { player_id, action } => match action {
+                PrivateChannelAction::Create => chat::create_private(self, player_id),
+                PrivateChannelAction::Invite(name) => chat::invite(self, player_id, &name),
+                PrivateChannelAction::Exclude(name) => chat::exclude(self, player_id, &name),
+                PrivateChannelAction::TalkTo(name) => chat::open_window(self, player_id, &name),
+            },
 
             // ── ToggleMount — change creature outfit mount ──
             PlayerToWorldMessage::ToggleMount { player_id, mount } => {
                 crate::game::outfit::toggle_mount(self, player_id, mount);
             }
 
-            // ── VIP: Add with real online status ──
-            PlayerToWorldMessage::AddVip { player_id, name } => {
-                // C++ Game::playerRequestAddVip: validate name length
-                if name.len() > 25 {
-                    return;
-                }
-
-                // Look up the target player by name to get GUID and online status
-                let target_info = self.players.values()
-                    .find(|p| p.name.eq_ignore_ascii_case(&name))
-                    .map(|p| (p.id, true)); // (guid, online)
-
-                let (vip_guid, online) = target_info.unwrap_or_else(|| {
-                    // Player offline — try DB lookup
-                    if let Some((pool, handle)) = Self::db_context() {
-                        if let Ok(Some(guid)) = handle.block_on(
-                            crate::database::queries::find_player_id(pool, &name)
-                        ) {
-                            (guid, false)
-                        } else { (0, false) }
-                    } else { (0, false) }
-                });
-
-                if vip_guid == 0 {
-                    // C++ sends "A player with this name does not exist."
-                    self.send_to_player(player_id, WorldToPlayerMessage::TextMessage {
-                        text: "A player with this name does not exist.".into(),
-                        message_type: 21, // MESSAGE_FAILURE
-                    });
-                    return;
-                }
-
-                // C++ PlayerVIP::add: check duplicate and max entries
-                let already_in_list = self.players.get(&player_id)
-                    .map(|p| p.vip_list.contains(&vip_guid))
-                    .unwrap_or(false);
-
-                if already_in_list {
-                    // C++ sends "This player is already in your list."
-                    self.send_to_player(player_id, WorldToPlayerMessage::TextMessage {
-                        text: "This player is already in your list.".into(),
-                        message_type: 21, // MESSAGE_FAILURE
-                    });
-                    return;
-                }
-
-                let max_entries = self.players.get(&player_id)
-                    .map(|p| p.get_max_vip_entries())
-                    .unwrap_or(200);
-                let at_max = self.players.get(&player_id)
-                    .map(|p| p.vip_list.len() >= max_entries || p.vip_list.len() >= 200)
-                    .unwrap_or(false);
-
-                if at_max {
-                    self.send_to_player(player_id, WorldToPlayerMessage::TextMessage {
-                        text: "You cannot add more buddies.".into(),
-                        message_type: 21, // MESSAGE_FAILURE
-                    });
-                    return;
-                }
-
-                if let Some(player) = self.players.get_mut(&player_id) {
-                    player.vip_list.insert(vip_guid);
-                    // Persist to DB — sessao 46: hoist off-tick (mirror sessao 18 autosave async pattern).
-                    // Response sent below regardless; DB write fire-and-forget.
-                    let account_id = player.account_id;
-                    if let Some((pool, handle)) = Self::db_context() {
-                        let pool = pool.clone();
-                        handle.spawn(async move {
-                            if let Err(e) = crate::database::queries::add_vip(&pool, account_id as i32, vip_guid as i32).await {
-                                tracing::warn!("AddVip DB write failed: {}", e);
-                            }
-                        });
-                    }
-                }
-
-                // C++ PlayerVIP::add sends: sendVIP(guid, name, "", 0, false, vipStatus)
-                // notify is always false for newly added entries
-                // status: 0=Offline, 1=Online
-                let mut msg = crate::network::output::OutputMessage::new();
-                msg.write_u8(0xD2); // VipAdd
-                msg.write_u32(vip_guid);
-                msg.write_string(&name);
-                msg.write_string(""); // description
-                msg.write_u32(0);   // icon (clamped to max 10 in C++)
-                msg.write_u8(0x00); // notify — always false for new entry (C++ IOLoginData::addVIPEntry uses false)
-                msg.write_u8(if online { 1 } else { 0 }); // status (VipStatus_t: 0=Offline, 1=Online)
-                msg.write_u8(0);    // vip groups count
-                self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                    data: msg.as_bytes().to_vec(),
-                });
-            }
-
-            // ── VIP: Remove with DB persistence ──
-            PlayerToWorldMessage::RemoveVip { player_id, vip_guid } => {
-                if let Some(player) = self.players.get_mut(&player_id) {
-                    player.vip_list.remove(&vip_guid);
-                    let account_id = player.account_id;
-                    // Sessao 46: hoist DB write off-tick.
-                    if let Some((pool, handle)) = Self::db_context() {
-                        let pool = pool.clone();
-                        handle.spawn(async move {
-                            if let Err(e) = crate::database::queries::remove_vip(&pool, account_id as i32, vip_guid as i32).await {
-                                tracing::warn!("RemoveVip DB write failed: {}", e);
-                            }
-                        });
-                    }
-                }
-            }
+            // ── VIP ──
+            PlayerToWorldMessage::AddVip { player_id, name } => vip::add(self, player_id, &name),
+            PlayerToWorldMessage::RemoveVip { player_id, vip_guid } => vip::remove(self, player_id, vip_guid),
+            PlayerToWorldMessage::EditVip { player_id, edit } => vip::edit(self, player_id, edit),
+            PlayerToWorldMessage::VipGroup { player_id, action } => vip::change_group(self, player_id, action),
 
             // ── Blessing Window: real blessing data ──
             PlayerToWorldMessage::RequestBlessingWindow { player_id } => {
@@ -4653,7 +3818,7 @@ impl GameWorld {
                     crate::server::protocol::protocolgame::view_context::WorldType::from_config().is_retro(),
                 );
                 self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                    data: msg.as_bytes().to_vec(),
+                    data: msg.to_raw(),
                 });
             }
 
@@ -4691,41 +3856,10 @@ impl GameWorld {
 
             // ── Quest Log: dispatch Lua callback, fallback to empty ──
             PlayerToWorldMessage::RequestQuestLog { player_id } => {
-                // Dispatch to Lua playerOnRequestQuestLog callback.
-                // Script side uses: function callback.playerOnRequestQuestLog(player) ...
-                if let Some(ref lua) = self.lua {
-                    // C++ Events::eventPlayerOnRequestQuestLog pushes Player
-                    // userdata + Player metatable. The script (player/on_request_quest_log.lua)
-                    // calls `player:sendQuestLog()` which only exists on LuaPlayerRef
-                    // — passing a Creature ref would silently fail the call.
-                    crate::lua::event_dispatch::dispatch_event_callback(
-                        lua, "playerOnRequestQuestLog",
-                        &[crate::lua::event_dispatch::make_player_ref_pub(lua, player_id)],
-                    );
-                }
-                // Fallback: send empty quest log if Lua didn't handle
-                let mut msg = crate::network::output::OutputMessage::new();
-                crate::server::protocol::protocolgame::send::send_quest_log(&mut msg, &[]);
-                self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                    data: msg.as_bytes().to_vec(),
-                });
+                self.ask_quest_script(player_id, "playerOnRequestQuestLog", None);
             }
             PlayerToWorldMessage::RequestQuestLine { player_id, quest_id } => {
-                if let Some(ref lua) = self.lua {
-                    // C++ pushes Player userdata, not Creature — see comment above.
-                    let player_ref = crate::lua::event_dispatch::make_player_ref_pub(lua, player_id);
-                    let quest_val = mlua::Value::Integer(quest_id as i64);
-                    crate::lua::event_dispatch::dispatch_event_callback(
-                        lua, "playerOnRequestQuestLine",
-                        &[player_ref, quest_val],
-                    );
-                }
-                // Fallback: send empty quest line
-                let mut msg = crate::network::output::OutputMessage::new();
-                crate::server::protocol::protocolgame::send::send_quest_line(&mut msg, quest_id, &[]);
-                self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                    data: msg.as_bytes().to_vec(),
-                });
+                self.ask_quest_script(player_id, "playerOnRequestQuestLine", Some(quest_id));
             }
 
             // ── Resource Balance: only the requested one (0xED) ──
@@ -4765,7 +3899,7 @@ impl GameWorld {
                     .map(|p| p.has_flag(crate::creatures::player::combat_state::FLAG_CAN_MAP_CLICK_TELEPORT))
                     .unwrap_or(false);
                 if is_gm {
-                    self.teleport_player(player_id, position);
+                    crate::game::creature_control::force_teleport(self, player_id, position);
                     info!("GM teleport: player {} -> {}", player_id, position);
                 }
             }
@@ -4873,7 +4007,7 @@ impl GameWorld {
                                 total > capacity as u16, total, 0, &page_items,
                             );
                             self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                                data: msg.as_bytes().to_vec(),
+                                data: msg.to_raw(),
                             });
                         }
                     }
@@ -4963,13 +4097,6 @@ impl GameWorld {
         refuses
     }
 
-    fn cancel_walk(&self, id: CreatureId) {
-        if let Some(creature) = self.creatures.get(&id) {
-            let direction = creature.direction as u8;
-            self.send_to_player(id, WorldToPlayerMessage::CancelWalk { direction });
-        }
-    }
-
     pub(crate) fn handle_walk(&mut self, player_id: CreatureId, direction: Direction) {
         let _walk_timer = WalkTimer::new();
         if self.is_rooted(player_id) {
@@ -5020,7 +4147,7 @@ impl GameWorld {
     /// stairs or teleport lead.
     pub(crate) fn take_step(&mut self, player_id: CreatureId, old_pos: Position, direction: Direction) {
         let new_pos = old_pos + direction;
-        // Atualizar posicao e direcao
+        let departure = self.departure(player_id);
         let is_diagonal = direction.is_diagonal();
         if let Some(creature) = self.creatures.get_mut(&player_id) {
             creature.position = new_pos;
@@ -5033,6 +4160,7 @@ impl GameWorld {
             creature.record_step(self.tick_count, is_diagonal, false);
         }
         self.position_move(player_id, &old_pos, &new_pos);
+        self.show_move(&departure);
 
         // ── Zone transitions (Lua EventCallback) ──
         // Dispara zoneBefore/AfterCreatureLeave + zoneBefore/AfterCreatureEnter
@@ -5073,472 +4201,42 @@ impl GameWorld {
                 .get(&player_id)
                 .and_then(|player| player.party_id)
             {
-                self.refresh_party_state(party_id);
+                party::update_sharing(self, party_id);
             }
             return;
         }
 
         // ── Floor change (escadas/buracos) ──
-        // Usa FloorChangeUp (0xBE) / FloorChangeDown (0xBF) com floor descriptions corretos.
-        // NOTE: debug-log block previously here was removed (sessao 41 perf): it
-        // acquired `self.map.read()` and iterated all items on the new tile to
-        // build a tracing::info! string on EVERY walk — work that
-        // `check_floor_change` (called immediately below) already performs.
-        // Under 100-bot stress this hot path was running 5-6 separate
-        // `map.read()` acquisitions + dead string allocations per walk,
-        // contributing materially to `incoming` p99. If diagnostic output is
-        // needed, gate it behind `tracing::enabled!(Level::DEBUG)` so the
-        // string + iter cost is paid only when DEBUG is on.
         let floor_dest = self.check_floor_change(&new_pos);
         if let Some(dest) = floor_dest {
-            // Mover criatura para destino final (andar + offset direcional)
+            // The stairs take the player further, as another move of its own.
+            let departure = self.departure(player_id);
             if let Some(creature) = self.creatures.get_mut(&player_id) {
                 creature.position = dest;
                 // Floor change costs extra (C++ WALK_FLOOR_CHANGE_EXTRA_COST)
                 creature.record_step(self.tick_count, false, true);
             }
             self.position_move(player_id, &new_pos, &dest);
-
-            // Zone transitions entre o tile intermediario (new_pos) e o final
-            // (dest). Usa `new_pos` como ponto de saida e `dest` como entrada;
-            // o proprio walk ja disparou a transicao old_pos -> new_pos acima.
+            self.show_move(&departure);
             let _zone_allowed_fc = self.dispatch_zone_transitions(player_id, &new_pos, &dest);
-
-            // Calcular stack_pos do jogador no tile antigo (conta outras
-            // creatures para estar alinhado com a view do client).
-            let old_stack = self.compute_existing_creature_stack_pos(&old_pos, player_id);
-
-            // Enviar packet combinado: 0x6D (move) + 0xBE/0xBF (floor change) + map slices
-            // Tudo em UMA mensagem — client espera isso junto (como no C++ sendMoveCreature)
-            if dest.z < new_pos.z {
-                self.send_to_player(
-                    player_id,
-                    WorldToPlayerMessage::FloorChangeUp {
-                        old_pos,
-                        new_pos: dest,
-                        direction,
-                        old_stack,
-                    },
-                );
-            } else {
-                self.send_to_player(
-                    player_id,
-                    WorldToPlayerMessage::FloorChangeDown {
-                        old_pos,
-                        new_pos: dest,
-                        direction,
-                        old_stack,
-                    },
-                );
-            }
-
-            // 3) Broadcast disappear no andar antigo, appear no novo
-            self.broadcast_in_range_except(
-                &old_pos,
-                9,
-                7,
-                player_id,
-                WorldToPlayerMessage::CreatureDisappear {
-                    creature_id: player_id,
-                    position: old_pos,
-                    stack_pos: old_stack,
-                },
-            );
-            if let Some(creature) = self.creatures.get(&player_id).cloned() {
-                let appear_stack = self.compute_creature_stack_pos(&dest);
-                // Player appearing on the new floor — race_id=0, augment empty.
-                self.broadcast_in_range_except(
-                    &dest,
-                    9,
-                    7,
-                    player_id,
-                    WorldToPlayerMessage::CreatureAppear {
-                        creature,
-                        stack_pos: appear_stack,
-                        viewer_augment_icons: Vec::new(),
-                    },
-                );
-            }
-
-            // Send CreatureAppear to the moving player for every creature now
-            // visible in the new viewport. The 0xBE/0xBF packet's east+south
-            // strips do not include creatures (write_tile_at only emits the
-            // viewer), so without this the client renders a tile with ground
-            // + items but no creature. A later CreatureMove/UpdateTileCreature
-            // from the server then references a stack_pos the client never
-            // received, producing "No creature found at coordinate" and
-            // crashing the client. Seen reproducibly after multiple ladder
-            // up/down cycles (depot area).
-            //
-            // Sessao 19b: usa variante que itera spatial_index sem alocar
-            // Vec<Creature> intermediario (flood em depot chegava ate 20+
-            // creatures por ladder hop).
-            self.send_creature_appears_in_range_to(player_id, &dest, 9, 7);
 
             if let Some(party_id) = self
                 .players
                 .get(&player_id)
                 .and_then(|player| player.party_id)
             {
-                self.refresh_party_state(party_id);
+                party::update_sharing(self, party_id);
             }
             return;
         }
 
-        // Calcula stack_pos real do tile antigo. Reutilizado em (1) SelfWalk
-        // (player thread precisa pra serializar 0x6D) e (2) CreatureMove
-        // (broadcast a outros players). Usa `compute_existing_creature_stack_pos`
-        // que considera outras creatures presentes no tile — sem isso, tiles
-        // com NPCs/summons/players extra (ex: depot com player estacionado,
-        // tile do templo com NPC guide) produzem old_stack errado e crasham
-        // o client com "No creature found at coordinate".
-        let old_stack = self.compute_existing_creature_stack_pos(&old_pos, player_id);
-
-        // 1) Enviar SelfWalk para o jogador que andou (inclui direcao para map scroll)
-        self.send_to_player(
-            player_id,
-            WorldToPlayerMessage::SelfWalk {
-                direction,
-                old_pos,
-                new_pos,
-                old_stack_pos: old_stack,
-            },
-        );
-
-        // 2) Enviar CreatureMove para outros jogadores que podem ver
-        let move_msg = WorldToPlayerMessage::CreatureMove {
-            creature_id: player_id,
-            old_pos,
-            new_pos,
-            old_stack,
-        };
-        self.broadcast_in_range_except(&old_pos, 9, 7, player_id, move_msg.clone());
-        self.broadcast_in_range_except(&new_pos, 9, 7, player_id, move_msg);
-
-        // 3) Criaturas que entraram no viewport do jogador (novo - antigo).
-        // Sessao 19b: antes alocavamos Vec<Creature> inteiro via
-        // get_creatures_in_range, agora iteramos spatial_index direto e so
-        // clonamos as criaturas que realmente precisam de Appear (fora do
-        // viewport antigo).
-        if let Some(sender) = self.player_senders.get(&player_id).cloned() {
-            let ids = self.spatial.get_in_range_multifloor(&new_pos, 9, 7);
-            let min_x = (new_pos.x as i32 - 9).max(0) as u16;
-            let max_x = (new_pos.x as i32 + 9).min(u16::MAX as i32) as u16;
-            let min_y = (new_pos.y as i32 - 7).max(0) as u16;
-            let max_y = (new_pos.y as i32 + 7).min(u16::MAX as i32) as u16;
-            for id in ids {
-                if id == player_id {
-                    continue;
-                }
-                let Some(visible) = self.creatures.get(&id) else {
-                    continue;
-                };
-                if visible.position.x < min_x
-                    || visible.position.x > max_x
-                    || visible.position.y < min_y
-                    || visible.position.y > max_y
-                {
-                    continue;
-                }
-                if visible.outfit.look_type == 0 && visible.outfit.look_type_ex == 0 {
-                    continue;
-                }
-                // Criatura estava fora do viewport antigo?
-                if visible.position.distance_to(&old_pos) <= 9 {
-                    continue;
-                }
-                let appear_stack = self.compute_creature_stack_pos(&visible.position);
-                // Per-viewer augment: player_id is the single recipient
-                // (their viewport scrolled to include this creature).
-                let augment = self.compute_creature_appear_augment(player_id, id);
-                let _ = sender.send(WorldToPlayerMessage::CreatureAppear {
-                    creature: visible.clone(),
-                    stack_pos: appear_stack,
-                    viewer_augment_icons: augment,
-                });
-            }
-        }
         if let Some(party_id) = self
             .players
             .get(&player_id)
             .and_then(|player| player.party_id)
         {
-            self.refresh_party_state(party_id);
+            party::update_sharing(self, party_id);
         }
-    }
-
-    fn handle_move_object(
-        &mut self,
-        player_id: CreatureId,
-        from_pos: Position,
-        from_sprite: u16,
-        from_stack: u8,
-        to_pos: Position,
-        to_sprite: u16,
-        to_stack: u8,
-        count: u8,
-    ) {
-        const INVENTORY_POS_X: u16 = 0xFFFF;
-        const CONTAINER_POS_X: u16 = 0xFFFE;
-
-        let _ = to_sprite;
-        // The item of the imbuing window stays where it is.
-        if self.players.get(&player_id).is_some_and(|player| player.imbuing.is_some()) {
-            return;
-        }
-        if from_sprite == crate::game::push::CREATURE_SPRITE {
-            return crate::game::push::drag(self, player_id, from_pos, to_pos);
-        }
-        crate::game::push::cancel(self, player_id);
-
-        tracing::info!(
-            "MoveObject: from=({},{},{}) sprite={} stack={} → to=({},{},{}) stack={} count={}",
-            from_pos.x,
-            from_pos.y,
-            from_pos.z,
-            from_sprite,
-            from_stack,
-            to_pos.x,
-            to_pos.y,
-            to_pos.z,
-            to_stack,
-            count
-        );
-
-        // ── Ground source/destination validation (C++ playerMoveItem) ──
-        // When picking up from ground, player must be on the same floor
-        // and within 1 tile. When dropping to ground, destination tile
-        // must exist and not block solid.
-        let is_ground_source = from_pos.x != INVENTORY_POS_X && from_pos.x != CONTAINER_POS_X;
-        let is_ground_dest = to_pos.x != INVENTORY_POS_X && to_pos.x != CONTAINER_POS_X;
-        if let Some(creature) = self.creatures.get(&player_id) {
-            let player_pos = creature.position;
-            if is_ground_source {
-                if player_pos.z != from_pos.z {
-                    let text = if player_pos.z > from_pos.z {
-                        "First go upstairs."
-                    } else {
-                        "First go downstairs."
-                    };
-                    self.send_text_message(player_id, 21, text);
-                    return;
-                }
-                if player_pos.distance_to(&from_pos) > 1 {
-                    self.send_text_message(player_id, 21, "Too far away.");
-                    return;
-                }
-            }
-            if is_ground_dest {
-                if player_pos.z != to_pos.z {
-                    self.send_text_message(player_id, 21, "Sorry, not possible.");
-                    return;
-                }
-                let tile_check = self.map.read().get_tile(&to_pos).map(|t| {
-                    (true, t.blocks_movement(), t.items.len())
-                });
-                match tile_check {
-                    None => {
-                        self.send_text_message(player_id, 21, "Sorry, not possible.");
-                        return;
-                    }
-                    Some((_, blocks, item_count)) => {
-                        if blocks {
-                            self.send_text_message(player_id, 21, "There is not enough room.");
-                            return;
-                        }
-                        // C++ MAX_ITEMS_ON_TILE = 10 (items only, excluding ground)
-                        if item_count >= 10 {
-                            self.send_text_message(player_id, 21, "You cannot put more items there.");
-                            return;
-                        }
-                    }
-                }
-            }
-        }
-
-        let in_container = |position: Position| position.x == INVENTORY_POS_X && position.y & 0x40 != 0;
-        // Dropped on a worn container, it goes inside.
-        let onto_container = from_pos != to_pos
-            && self.players.get(&player_id).is_some_and(|player| {
-                let worn = player.inventory.get(usize::from(to_pos.y)).and_then(Option::as_ref);
-                worn.is_some_and(|item| item.is_container())
-            });
-        if from_pos.x == INVENTORY_POS_X
-            && to_pos.x == INVENTORY_POS_X
-            && !in_container(from_pos)
-            && !in_container(to_pos)
-            && !onto_container
-        {
-            let from_slot = from_pos.y as usize;
-            let to_slot = to_pos.y as usize;
-            // Audit P2 #15 (sessao audit game.rs 7000-end): the audit
-            // suggested `(0..=10).contains(...)`, but C++
-            // `creatures_definitions.hpp` defines:
-            //   CONST_SLOT_WHEREEVER = 0  (sentinel, not a body slot)
-            //   CONST_SLOT_HEAD      = 1  (= CONST_SLOT_FIRST)
-            //   ...
-            //   CONST_SLOT_AMMO      = 10 (= CONST_SLOT_LAST)
-            //   CONST_SLOT_STORE_INBOX = 11
-            // So `(1..=10)` corresponds exactly to
-            // `CONST_SLOT_FIRST..=CONST_SLOT_LAST` (HEAD..AMMO body slots).
-            // Slot 0 is WHEREEVER — a destination sentinel meaning "any
-            // free inventory slot", never a body equip target.
-            const SLOT_FIRST: usize = 1; // CONST_SLOT_HEAD
-            const SLOT_LAST: usize = 10; // CONST_SLOT_AMMO
-            if !(SLOT_FIRST..=SLOT_LAST).contains(&from_slot)
-                || !(SLOT_FIRST..=SLOT_LAST).contains(&to_slot)
-            {
-                return;
-            }
-
-            let worn = self.worn_by(player_id);
-            if let Some(player) = self.players.get_mut(&player_id) {
-                let source_matches = player.inventory[from_slot]
-                    .as_ref()
-                    .map(|item| item.type_id == from_sprite)
-                    .unwrap_or(false);
-                if !source_matches {
-                    return;
-                }
-
-                // What was there goes to the slot the item left.
-                let check = |slot: usize, item: Option<&crate::items::item::Item>| {
-                    let it = item.and_then(|item| crate::items::item_type::get_item_type(item.type_id));
-                    it.map_or(Ok(()), |it| player.equip_check(slot, it))
-                };
-                let checked = check(to_slot, player.inventory[from_slot].as_ref())
-                    .and_then(|()| check(from_slot, player.inventory[to_slot].as_ref()));
-                if let Err(code) = checked {
-                    let text = crate::game::return_message::return_message(code);
-                    self.send_text_message(player_id, crate::game::movement::MESSAGE_FAILURE, text);
-                    return;
-                }
-
-                player.inventory.swap(from_slot, to_slot);
-            } else {
-                return;
-            }
-            self.worn_changed(player_id, &worn);
-
-            let (item_from, item_to) = self
-                .players
-                .get(&player_id)
-                .map(|player| {
-                    (
-                        player.inventory[from_slot].clone(),
-                        player.inventory[to_slot].clone(),
-                    )
-                })
-                .unwrap_or((None, None));
-
-            self.send_to_player(
-                player_id,
-                WorldToPlayerMessage::InventoryUpdate {
-                    slot: from_pos.y as u8,
-                    item: item_from,
-                },
-            );
-            self.send_to_player(
-                player_id,
-                WorldToPlayerMessage::InventoryUpdate {
-                    slot: to_pos.y as u8,
-                    item: item_to,
-                },
-            );
-            return;
-        }
-
-        // Fallback: ground → ground movement
-        self.refresh_depot_windows(player_id);
-        crate::game::item_system::handle_throw_item(
-            self,
-            player_id,
-            from_pos,
-            from_sprite,
-            from_stack,
-            to_pos,
-            count,
-        );
-    }
-
-    /// BrowseField — open tile items as a virtual container (C++ playerBrowseField).
-    /// Sends OpenContainer with filtered movable items from the tile.
-    fn handle_browse_field(&mut self, player_id: CreatureId, pos: Position) {
-        use crate::items::item::Item;
-        use crate::items::item_type::get_item_type;
-
-        // Verify player exists and is on same floor
-        let player_pos = match self.creatures.get(&player_id) {
-            Some(c) => c.position,
-            None => return,
-        };
-        if player_pos.z != pos.z {
-            return;
-        }
-
-        // Get tile items — filter to movable/container items (C++ logic)
-        let items: Vec<Item> = match self.map.read().get_tile(&pos) {
-            Some(tile) => tile
-                .items
-                .iter()
-                .filter(|ti| {
-                    get_item_type(ti.type_id).map_or(false, |it| {
-                        it.flags.moveable || it.flags.container
-                    })
-                })
-                .map(|ti| {
-                    let mut item = Item::new(0, ti.type_id);
-                    item.count = ti.subtype as u16;
-                    item
-                })
-                .collect(),
-            None => return,
-        };
-
-        // Audit P2 #11 (sessao audit game.rs 7000-end): allocate cid via
-        // sequential counter instead of weak position hash. The old formula
-        // `(0x0F - ((pos.x % 3) * 3 + (pos.y % 3))) & 0x0F` collided for
-        // tiles sharing `(x%3, y%3)` (1 in 9), letting a second BrowseField
-        // overwrite the first under the same cid for the same player.
-        let cid = {
-            let mut next = self.next_browse_cid;
-            // Wrap 255 -> 1 (cid 0 reserved for "no browse").
-            if next == 0 {
-                next = 1;
-            }
-            self.next_browse_cid = next.wrapping_add(1);
-            if self.next_browse_cid == 0 {
-                self.next_browse_cid = 1;
-            }
-            next
-        };
-
-        // Assign to player's open containers
-        if let Some(player) = self.players.get_mut(&player_id) {
-            let mut container = crate::items::container::Container::new(470, 30); // ITEM_BROWSEFIELD
-            for item in &items {
-                let _ = container.add_item(item.clone());
-            }
-            container.position = Some(pos);
-            player.open_containers.insert(cid, container);
-        }
-
-        // Send OpenContainer
-        // C++ uses ITEM_BAG (2853) as the visual container sprite for
-        // browse field, not ITEM_BROWSEFIELD (470) which is internal only.
-        self.send_to_player(
-            player_id,
-            WorldToPlayerMessage::OpenContainer {
-                cid,
-                container_type_id: 2853, // ITEM_BAG — C++ uses this sprite for browse field
-                name: "Browse Field".to_string(),
-                capacity: 30,
-                items,
-                has_parent: false,
-                is_movable: false,
-                is_held_by_player: false,
-            },
-        );
     }
 
     /// Verifica se a tile na posição tem um item com floorchange.
@@ -5570,6 +4268,7 @@ impl GameWorld {
         }
         let worn = self.worn_by(player_id);
         let Some(player) = self.players.get_mut(&player_id) else { return };
+        let worn_before = player.inventory.get(slot).and_then(Option::as_ref).map_or(0, |item| item.type_id);
         let tier = (it.upgrade_classification > 0).then_some(tier);
         match player.equip_by_hotkey(it, tier) {
             Ok(closed) => {
@@ -5579,6 +4278,11 @@ impl GameWorld {
                 self.refresh_held_windows(player_id);
                 self.worn_changed(player_id, &worn);
                 crate::game::use_target::equipped(self, player_id, slot);
+                let player = self.players.get(&player_id);
+                let is_worn = player.and_then(|player| player.inventory.get(slot)).and_then(Option::as_ref);
+                let is_worn = is_worn.is_some_and(|item| item.type_id != worn_before);
+                let to = if is_worn { slot as u16 } else { crate::game::quick_loot::BACKPACK_SLOT };
+                crate::game::item_move::play_move(self, None, player_id, it, Position::new(0xFFFF, to, 0));
             }
             Err(code) => self.send_text_message(
                 player_id,
@@ -5868,7 +4572,7 @@ impl GameWorld {
             && current != facing
             && self.players.get(&player_id).is_some_and(|p| p.turn_towards_refused_step);
         if turn {
-            self.handle_turn(player_id, facing);
+            self.turn_creature_for_spectators(player_id, facing);
         } else {
             self.send_text_message(
                 player_id,
@@ -5917,6 +4621,9 @@ impl GameWorld {
         }
         let Some(guild_id) = self.guild_led_by(player_id).map(|guild| guild.id) else { return };
         self.guild_system.set_motd(guild_id, message.clone());
+        if let Some(guild) = self.guild_system.get(guild_id).filter(|_| !message.is_empty()) {
+            guild.members_online.iter().for_each(|&id| crate::game::chat::tell_motd(self, id, &message));
+        }
         if let Some((pool, handle)) = Self::db_context() {
             let message = message.clone();
             handle.spawn(async move {
@@ -5925,28 +4632,6 @@ impl GameWorld {
                 {
                     warn!("Failed to save the message of guild {guild_id}: {error}");
                 }
-            });
-        }
-        for member in self.guild_system.get_online_members(guild_id) {
-            self.send_guild_motd(member);
-        }
-    }
-
-    fn send_guild_motd(&self, player_id: CreatureId) {
-        let motd = self
-            .players
-            .get(&player_id)
-            .and_then(|player| self.guild_system.get(player.guild_id?))
-            .map(|guild| guild.motd.clone())
-            .unwrap_or_default();
-        if !motd.is_empty() {
-            self.send_to_player(player_id, WorldToPlayerMessage::ChannelMessage {
-                statement_id: 0,
-                name: "Message of the Day".into(),
-                level: 0,
-                speak_type: 14, // TALKTYPE_CHANNEL_R1 (red)
-                channel_id: 0x00,
-                text: motd,
             });
         }
     }
@@ -5967,7 +4652,7 @@ impl GameWorld {
                 let map = self.map.read();
                 map.get_tile(&pos)
                     .filter(|_| near)
-                    .and_then(|tile| tile.items.iter().rev().find(|i| i.type_id == item_id))
+                    .and_then(|tile| tile.items.iter().find(|i| i.type_id == item_id))
                     .map(|item| (item.text.clone().unwrap_or_default(), String::new()))
             }
             Some(ItemLocation::Inventory { slot }) => player
@@ -5987,526 +4672,6 @@ impl GameWorld {
                 &mut msg, 0, &text, &author,
             );
             self.send_raw(player_id, &msg);
-        }
-    }
-
-    fn handle_turn(&mut self, player_id: CreatureId, direction: Direction) {
-        let pos = if let Some(creature) = self.creatures.get_mut(&player_id) {
-            creature.direction = direction;
-            creature.position
-        } else {
-            return;
-        };
-
-        self.broadcast_in_range(
-            &pos,
-            9,
-            7,
-            WorldToPlayerMessage::CreatureTurn {
-                creature_id: player_id,
-                position: pos,
-                direction,
-                stack_pos: 1,
-            },
-        );
-    }
-
-    fn handle_private_message(
-        &mut self,
-        sender_id: CreatureId,
-        receiver_name: &str,
-        text: &str,
-        speak_type: u8,
-    ) {
-        // C++ Game::playerSay calls `isMuted()` BEFORE branching to playerSpeakTo,
-        // and bumps `removeMessageBuffer()` for any non-PRIVATE_PN type. Private
-        // messages (TALKTYPE_PRIVATE_TO=5 in C++ wire = 4 here, RED=5) count.
-        let current_tick = self.tick_count;
-        let mute_remaining = self
-            .players
-            .get(&sender_id)
-            .map(|p| p.is_muted_seconds(current_tick))
-            .unwrap_or(0);
-        if mute_remaining > 0 {
-            self.send_to_player(
-                sender_id,
-                WorldToPlayerMessage::TextMessage {
-                    text: format!("You are still muted for {} seconds.", mute_remaining),
-                    message_type: 21, // MESSAGE_FAILURE
-                },
-            );
-            return;
-        }
-        if let Some(player) = self.players.get_mut(&sender_id) {
-            if let Some((mute_seconds, _)) = player.message_buffer_increment(current_tick) {
-                self.mute(sender_id, mute_seconds);
-                self.send_to_player(
-                    sender_id,
-                    WorldToPlayerMessage::TextMessage {
-                        text: format!("You are muted for {} seconds.", mute_seconds),
-                        message_type: 21, // MESSAGE_FAILURE
-                    },
-                );
-                return;
-            }
-        }
-
-        // C++ Game::playerSpeakTo
-        let sender_name = self
-            .creatures
-            .get(&sender_id)
-            .map(|c| c.name.clone())
-            .unwrap_or_default();
-        let sender_level = self
-            .players
-            .get(&sender_id)
-            .map(|p| p.level as u16)
-            .unwrap_or(1);
-
-        // Find receiver by name
-        let receiver_id = self
-            .creatures
-            .iter()
-            .find(|(id, c)| {
-                c.name.eq_ignore_ascii_case(receiver_name) && self.players.contains_key(id)
-            })
-            .map(|(&id, _)| id);
-
-        let Some(receiver_id) = receiver_id else {
-            self.send_to_player(
-                sender_id,
-                WorldToPlayerMessage::TextMessage {
-                    text: "A player with this name is not online.".into(),
-                    message_type: 21, // MESSAGE_FAILURE (C++ uses MESSAGE_FAILURE = 21)
-                },
-            );
-            return;
-        };
-
-        // C++ Canary: TALKTYPE_PRIVATE_RED_TO (16) becomes PRIVATE_RED_FROM
-        // (15) iff the sender is a GM/access player; otherwise it falls back
-        // to PRIVATE_FROM (4). All other inbound speak_types deliver as
-        // PRIVATE_FROM (4). Note SpeakClasses values (utils_definitions.hpp):
-        //   PRIVATE_FROM=4, PRIVATE_TO=5, PRIVATE_RED_FROM=15, PRIVATE_RED_TO=16.
-        // (13 is TALKTYPE_BROADCAST, NOT PRIVATE_RED_FROM — do not route here.)
-        let delivery_type: u8 = if speak_type == 16 {
-            let is_access = self
-                .players
-                .get(&sender_id)
-                .map(|p| p.is_access())
-                .unwrap_or(false);
-            if is_access { 15 } else { 4 } // 15 = TALKTYPE_PRIVATE_RED_FROM
-        } else {
-            4 // TALKTYPE_PRIVATE_FROM
-        };
-
-        // Send to receiver via sendPrivateMessage (C++ format: no position)
-        self.send_to_player(
-            receiver_id,
-            WorldToPlayerMessage::CreatureSay {
-                creature_id: sender_id,
-                name: sender_name.clone(),
-                level: sender_level,
-                speak_type: delivery_type,
-                position: Position::new(0, 0, 0),
-                text: text.to_string(),
-            },
-        );
-
-        // C++ sends "Message sent to <name>." to sender via sendTextMessage
-        let receiver_actual_name = self
-            .creatures
-            .get(&receiver_id)
-            .map(|c| c.name.clone())
-            .unwrap_or_default();
-        self.send_to_player(
-            sender_id,
-            WorldToPlayerMessage::TextMessage {
-                text: format!("Message sent to {}.", receiver_actual_name),
-                message_type: 21, // MESSAGE_FAILURE
-            },
-        );
-    }
-
-    /// Runs the talkaction of a text. True when a script consumed it.
-    fn say_talkaction(&self, player_id: CreatureId, text: &str, speak_type: u8, channel_id: u16) -> bool {
-        const TALKTYPE_SAY: u8 = 1;
-        /// Not a channel of the game: what is said out loud.
-        const CHANNEL_DEFAULT: u16 = 0xFFFE;
-        let Some(ref lua) = self.lua else { return false };
-        let group_id = self.players.get(&player_id).map_or(0, |player| player.group_id);
-        let channel_id = if speak_type == TALKTYPE_SAY { CHANNEL_DEFAULT } else { channel_id };
-        crate::lua::event_dispatch::dispatch_talkaction(lua, player_id, text, group_id, speak_type, channel_id)
-    }
-
-    fn handle_say(&mut self, player_id: CreatureId, text: String, speak_type: u8, channel_id: u16) {
-        // C++ internalCreatureSay: if (text.empty()) return false;
-        if text.is_empty() {
-            return;
-        }
-
-        // C++ Game::playerSay: anti-flood check via Player::MessageBuffer.
-        // Mirrors `isMuted()` early-return + `removeMessageBuffer()` post-spell-check.
-        let current_tick = self.tick_count;
-        let mute_remaining = self
-            .players
-            .get(&player_id)
-            .map(|p| p.is_muted_seconds(current_tick))
-            .unwrap_or(0);
-        if mute_remaining > 0 {
-            self.send_to_player(
-                player_id,
-                WorldToPlayerMessage::TextMessage {
-                    text: format!("You are still muted for {} seconds.", mute_remaining),
-                    message_type: 21, // MESSAGE_FAILURE
-                },
-            );
-            return;
-        }
-
-        let (name, level, pos) = if let Some(creature) = self.creatures.get(&player_id) {
-            let lvl = self
-                .players
-                .get(&player_id)
-                .map(|p| p.level as u16)
-                .unwrap_or(1);
-            (creature.name.clone(), lvl, creature.position)
-        } else {
-            return;
-        };
-
-        // ── Comandos GOD ──
-        let is_god = self
-            .players
-            .get(&player_id)
-            .map(|p| p.is_access())
-            .unwrap_or(false);
-        if is_god && text.starts_with('/') {
-            let parts: Vec<&str> = text.split_whitespace().collect();
-            match parts.first().map(|s| *s) {
-                Some("/goto") | Some("/teleport") | Some("/tp") => {
-                    // /goto x y z
-                    if parts.len() >= 4 {
-                        let x = parts[1].parse::<u16>().unwrap_or(0);
-                        let y = parts[2].parse::<u16>().unwrap_or(0);
-                        let z = parts[3].parse::<u8>().unwrap_or(7);
-                        let dest = Position::new(x, y, z);
-                        self.teleport_player(player_id, dest);
-                    } else {
-                        self.send_to_player(
-                            player_id,
-                            WorldToPlayerMessage::TextMessage {
-                                text: "Usage: /goto x y z".into(),
-                                message_type: 21, // MESSAGE_FAILURE
-                            },
-                        );
-                    }
-                    return;
-                }
-                Some("/town") | Some("/temple") => {
-                    let town_id = self.players.get(&player_id).map(|p| p.town_id).unwrap_or(1);
-                    let dest = self.temple_position(town_id);
-                    self.teleport_player(player_id, dest);
-                    return;
-                }
-                Some("/pos") | Some("/position") => {
-                    self.send_to_player(
-                        player_id,
-                        WorldToPlayerMessage::TextMessage {
-                            text: format!("Position: {} {} {}", pos.x, pos.y, pos.z),
-                            message_type: 21, // MESSAGE_FAILURE
-                        },
-                    );
-                    return;
-                }
-                Some("/up") => {
-                    let dest = Position::new(pos.x, pos.y, pos.z.saturating_sub(1));
-                    self.teleport_player(player_id, dest);
-                    return;
-                }
-                Some("/down") => {
-                    let dest = Position::new(pos.x, pos.y, (pos.z + 1).min(15));
-                    self.teleport_player(player_id, dest);
-                    return;
-                }
-                _ => {
-                    // Unknown GOD command — fall through to TalkAction dispatch
-                }
-            }
-        }
-
-        // ── Channel messages (speak_type 5=channel_y, 7=channel_y, 10=channel_o, etc.) ──
-        // INCLUI channel_id=0 (Guild Chat) — antes era excluido, fazendo guild
-        // chat nao broadcast (sessao 61 iter 13).
-        if speak_type == 5 || speak_type == 7 || speak_type == 10 {
-            if text.starts_with(['/', '!']) && self.say_talkaction(player_id, &text, speak_type, channel_id) {
-                return;
-            }
-            // Auto-join: ensure sender is in channel
-            self.channels
-                .entry(channel_id)
-                .or_default()
-                .insert(player_id);
-
-            // Para Guild Chat (channel_id=0), filtrar members pela guild_id do
-            // sender — bug HIGH (audit chat #1): TODAS guilds compartilhavam o
-            // mesmo channel_id=0 → players de guild B viam mensagens de guild
-            // A. Vazava info de guild war / estrategia. C++ Chat::talkToChannel
-            // (chat.cpp:418-426, 657-663) usa guildChannels: map<guildId, ...>
-            // separados; aqui replicamos via filtro no broadcast.
-            let sender_guild_id = if channel_id == 0 {
-                self.players.get(&player_id).and_then(|p| p.guild_id)
-            } else {
-                None
-            };
-
-            // Audit P2 #12 (sessao audit game.rs 7000-end): if sender targets
-            // Guild Chat (channel_id=0) without being in a guild, the
-            // previous code silently dropped the message, leaving the
-            // sender with no feedback. Now we log a warn and echo a
-            // private message back so the sender sees why nothing
-            // happened. Side effect: also catches the case where guild
-            // membership was revoked between joining the channel and
-            // sending — a stale subscription.
-            if channel_id == 0 && sender_guild_id.is_none() {
-                tracing::warn!(
-                    "Guild chat send rejected: player {} has no guild (text='{}')",
-                    player_id,
-                    text
-                );
-                self.send_to_player(
-                    player_id,
-                    WorldToPlayerMessage::TextMessage {
-                        text: "You are not in a guild.".into(),
-                        message_type: 21, // MESSAGE_FAILURE
-                    },
-                );
-                return;
-            }
-            let members: Vec<CreatureId> = self
-                .channels
-                .get(&channel_id)
-                .map(|s| {
-                    s.iter()
-                        .copied()
-                        .filter(|m| {
-                            // Filtro guild apenas no Guild Chat (channel_id=0).
-                            // Outros channels nao filtram (todos members veem).
-                            if channel_id != 0 {
-                                return true;
-                            }
-                            let Some(gid) = sender_guild_id else {
-                                return false; // sender sem guild → drop msg (defensive — caught above)
-                            };
-                            self.players
-                                .get(m)
-                                .and_then(|p| p.guild_id)
-                                .map_or(false, |mg| mg == gid)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-
-            // C++ Chat::talkToChannel (chat.cpp:576-585):
-            //   - Guild channel (id=0): if rank.level > 1 (Vice/Leader),
-            //     promote to TALKTYPE_CHANNEL_O (8 = orange). Otherwise force
-            //     TALKTYPE_CHANNEL_Y (7 = yellow).
-            //   - Private/Party channels: force TALKTYPE_CHANNEL_Y unless
-            //     already CHANNEL_Y.
-            // Plus: Help channel (id=7) staff echo as ORANGE (Rust extension
-            // mirroring Canary datapack onSpeak script behavior).
-            let is_access = self
-                .players
-                .get(&player_id)
-                .map(|p| p.is_access())
-                .unwrap_or(false);
-            let echo_speak_type: u8 = if channel_id == 0 {
-                // Guild channel — check rank level
-                let promote = self
-                    .players
-                    .get(&player_id)
-                    .is_some_and(|p| p.guild_id.is_some() && p.guild_rank.is_some_and(|level| level > 1));
-                if promote { 8 } else { 7 }
-            } else if channel_id == 7 && is_access {
-                8
-            } else {
-                7
-            };
-            let msg = WorldToPlayerMessage::ChannelMessage {
-                statement_id: player_id,
-                name: name.clone(),
-                level,
-                speak_type: echo_speak_type,
-                channel_id,
-                text: text.clone(),
-            };
-            for &member_id in &members {
-                self.send_to_player(member_id, msg.clone());
-            }
-            return;
-        }
-
-        // ── TalkAction dispatch (antes de spells) ──
-        // C++ Talkactions::playerSaySpell: if talkaction handles the message,
-        // playerSay returns immediately WITHOUT broadcasting the text.
-        if speak_type <= 0x03 {
-            if self.say_talkaction(player_id, &text, speak_type, channel_id) {
-                return;
-            }
-        }
-
-        // C++ playerSay: if text starts with '/' and player is access player,
-        // silently drop the message. This prevents unknown /commands from being broadcast
-        // as normal speech for GMs and GODs.
-        let is_access = self
-            .players
-            .get(&player_id)
-            .map(|p| p.is_access())
-            .unwrap_or(false);
-        if !text.is_empty() && text.starts_with('/') && is_access {
-            return;
-        }
-
-        if speak_type <= 0x03 {
-            use crate::game::spell_cast::{say, Said};
-            let aim = self.players.get(&player_id).and_then(|p| p.spell_aim_position);
-            match say(self, player_id, &text, aim) {
-                Said::Nothing => {}
-                Said::Refused => return,
-                Said::Cast(words) => {
-                    let speak_type = match crate::config::get_boolean("emoteSpells") {
-                        true => crate::game::chat_constants::TALKTYPE_MONSTER_SAY,
-                        false => crate::game::chat_constants::TALKTYPE_SAY,
-                    };
-                    self.broadcast_in_range(
-                        &pos,
-                        9,
-                        7,
-                        WorldToPlayerMessage::CreatureSay {
-                            creature_id: player_id,
-                            name,
-                            level,
-                            speak_type,
-                            position: pos,
-                            text: words,
-                        },
-                    );
-                    return;
-                }
-            }
-        }
-
-        // C++ Game::playerSay: `if (type != TALKTYPE_PRIVATE_PN) { player->removeMessageBuffer(); }`
-        // Increment the anti-flood counter and apply mute if it overflows.
-        // PRIVATE_PN (0x0C) is the NPC->player private channel and is exempt.
-        if speak_type != 0x0C {
-            let current_tick = self.tick_count;
-            if let Some(player) = self.players.get_mut(&player_id) {
-                if let Some((mute_seconds, _)) = player.message_buffer_increment(current_tick) {
-                    self.mute(player_id, mute_seconds);
-                    self.send_to_player(
-                        player_id,
-                        WorldToPlayerMessage::TextMessage {
-                            text: format!("You are muted for {} seconds.", mute_seconds),
-                            message_type: 21, // MESSAGE_FAILURE
-                        },
-                    );
-                    return;
-                }
-            }
-        }
-
-        match speak_type {
-            crate::game::npc_events::TALKTYPE_PRIVATE_PN => self.speak_to_npcs(player_id, &text),
-            0x04 | 0x05 => {
-                // TALKTYPE_PRIVATE_FROM (4) / TALKTYPE_PRIVATE_TO (5)
-                // C++ handles via playerPrivateMessage → sendPrivateMessage to target.
-                // We don't have full PM routing yet. Do NOT broadcast as CreatureSay.
-                // The golden shows 0 packets (PM goes to target, not back to sender).
-            }
-            0x0A => {
-                // TALKTYPE_NPC_SAY (10) — C++ playerSay has no handler, falls through
-                // to no-op. We must NOT broadcast this; NPC conversations go through
-                // TALKTYPE_PRIVATE_PN (0x0C) or Lua callbacks.
-            }
-            0x07 | 0x08 => {
-                // Canal — broadcast para todos (simplificado)
-                self.broadcast_in_range(
-                    &pos,
-                    9,
-                    7,
-                    WorldToPlayerMessage::ChannelMessage {
-                        statement_id: 0,
-                        name,
-                        level,
-                        speak_type,
-                        channel_id,
-                        text,
-                    },
-                );
-            }
-            _ => {
-                // Say/Yell/Whisper — broadcast no viewport
-                // C++ Game::playerYell (game.cpp:6612-6630): level 1 nao pode
-                // yell + cooldown CONDITION_YELLTICKS de 30s. GMs (group_id >=
-                // 2) bypassam ambos. Antes Rust nao tinha nenhum check —
-                // player level 1 podia floodar yell global trivialmente.
-                if speak_type == 3 {
-                    let (player_level, player_group) = self
-                        .players
-                        .get(&player_id)
-                        .map(|p| (p.level, p.group_id))
-                        .unwrap_or((1, 0));
-                    let bypass = player_group >= 2;
-                    if !bypass {
-                        if player_level == 1 {
-                            self.send_to_player(
-                                player_id,
-                                WorldToPlayerMessage::TextMessage {
-                                    text: "You may not yell as long as you are on level 1."
-                                        .to_string(),
-                                    message_type: 21, // MESSAGE_FAILURE
-                                },
-                            );
-                            return;
-                        }
-                        if let Some(creature) = self.creatures.get(&player_id) {
-                            if creature.has_condition(
-                                crate::enums::combat::ConditionType::YellTicks,
-                            ) {
-                                self.send_to_player(
-                                    player_id,
-                                    WorldToPlayerMessage::TextMessage {
-                                        text: "You are exhausted.".to_string(),
-                                        message_type: 21,
-                                    },
-                                );
-                                return;
-                            }
-                        }
-                        let wait = Condition::new(ConditionType::YellTicks, 600);
-                        self.add_condition(player_id, wait);
-                    }
-                }
-
-                // C++ Game::playerYell uses asUpperCaseString(text)
-                let broadcast_text = if speak_type == 3 { text.to_uppercase() } else { text };
-                self.broadcast_in_range(
-                    &pos,
-                    9,
-                    7,
-                    WorldToPlayerMessage::CreatureSay {
-                        creature_id: player_id,
-                        name,
-                        level,
-                        speak_type,
-                        position: pos,
-                        text: broadcast_text.clone(),
-                    },
-                );
-                self.npcs_hear(player_id, speak_type, &broadcast_text);
-                self.note_speech(player_id, speak_type, &broadcast_text, None);
-            }
         }
     }
 
@@ -6536,203 +4701,23 @@ impl GameWorld {
             return;
         }
 
-        if let Some(creature) = self.get_creature_mut(player_id) {
-            creature.attack_target = Some(target_id);
-        }
-        // Attacker + target entram em combat-active para process_combat
-        // (target entra porque pode receber dano; agilera resposta de mobs vizinhos).
-        self.mark_combat_active(player_id);
-        self.mark_combat_active(target_id);
+        crate::game::creature_control::set_target(self, player_id, Some(target_id));
     }
 
     /// Teleporta jogador para uma posição qualquer (GOD command, floor change, etc).
     /// Usado por Lua `player:teleportTo()` e floor change.
-    ///
-    /// C++ `ProtocolGame::sendMoveCreature` (linhas 7521-7563) quando `creature == player`
-    /// e `teleport == true`:
-    ///   1. `RemoveTileThing(msg, oldPos, oldStackPos)` — remove do tile antigo PARA O SELF.
-    ///   2. `sendMapDescription(newPos)` — refresca o mapa no novo centro.
-    ///
-    /// Sem passo (1), o client mantem o ref da criatura no tile antigo do seu cache
-    /// quando o `MapDescription` novo nao cobre o old_pos (floor change + ladder down
-    /// deixam "clone" no tile inferior).
     pub fn teleport_player(&mut self, player_id: CreatureId, dest: Position) {
         let _tp_timer = TeleportTimer::new();
-        let old_pos = self
-            .creatures
-            .get(&player_id)
-            .map(|c| c.position)
-            .unwrap_or(dest);
-
-        // Calcula o stackpos real da criatura no tile antigo ANTES de mover.
-        // C++ Tile::getCreatureStackpos: ground + top items + creatures (em ordem).
-        // Precisa contar outras creatures no tile para estar sincronizado com a
-        // view do client — depot tiles, temple tiles e spots com NPCs podem
-        // ter 2+ creatures coexistindo. Ver `compute_existing_creature_stack_pos`.
-        let old_stack = self.compute_existing_creature_stack_pos(&old_pos, player_id);
-
-        // Atualizar posição
-        if let Some(creature) = self.creatures.get_mut(&player_id) {
-            creature.position = dest;
-        }
+        let departure = self.departure(player_id);
+        let Some(creature) = self.creatures.get_mut(&player_id) else { return };
+        let old_pos = std::mem::replace(&mut creature.position, dest);
         if let Some(player) = self.players.get_mut(&player_id) {
             player.position = dest;
         }
         self.position_move(player_id, &old_pos, &dest);
-
-        // ── Zone transitions (teleport tambem cruza zonas) ──
-        // Mirrors C++ `Creature::onChangeZone` disparado por qualquer movement
-        // (walk, teleport, floor change, spell).
+        self.show_move(&departure);
+        // Teleport tambem cruza zonas (C++ `Creature::onChangeZone`).
         let _zone_allowed_tp = self.dispatch_zone_transitions(player_id, &old_pos, &dest);
-
-        // ── Detecta floor-change "local" (ladder/hole/stair) ──
-        // Quando o teleport muda apenas o andar e o X/Y se mantem proximo (<=1 tile),
-        // enviamos FloorChangeUp/Down (0xBE/0xBF) com deltas corretos em vez de
-        // MapDescription completa. Sem isto, o client aplica o 0x64 centrado em
-        // new_pos mas mantem tiles em cache do andar antigo, causando paredes/tiles
-        // visualmente deslocados apos sobe/desce ladders repetidas.
-        //
-        // Teleports arbitrarios de longa distancia (scroll, spell, /goto) continuam
-        // com MapDescription completa pois 0xBE/0xBF so sao validos quando o client
-        // consegue aproveitar o cache do oldPos como referencia.
-        let dx = (old_pos.x as i32 - dest.x as i32).abs();
-        let dy = (old_pos.y as i32 - dest.y as i32).abs();
-        let is_local_floor_change = old_pos.z != dest.z && dx <= 1 && dy <= 1;
-
-        if is_local_floor_change {
-            // Nao envia RemoveTileThing pro self: 0x6D + 0xBE/0xBF ja cuidam do
-            // clone do player no andar antigo (matches C++ sendMoveCreature
-            // branch non-teleport com z-change).
-            //
-            // Disappear na posicao antiga para OUTROS players que viam o player.
-            self.broadcast_in_range_except(
-                &old_pos,
-                9,
-                7,
-                player_id,
-                WorldToPlayerMessage::CreatureDisappear {
-                    creature_id: player_id,
-                    position: old_pos,
-                    stack_pos: old_stack,
-                },
-            );
-
-            // FloorChangeUp/Down packet combinado (0x6D + 0xBE/0xBF + map slices).
-            let direction = if dest.z < old_pos.z {
-                crate::utils::definitions::Direction::North
-            } else {
-                crate::utils::definitions::Direction::South
-            };
-            if dest.z < old_pos.z {
-                self.send_to_player(
-                    player_id,
-                    WorldToPlayerMessage::FloorChangeUp {
-                        old_pos,
-                        new_pos: dest,
-                        direction,
-                        old_stack,
-                    },
-                );
-            } else {
-                self.send_to_player(
-                    player_id,
-                    WorldToPlayerMessage::FloorChangeDown {
-                        old_pos,
-                        new_pos: dest,
-                        direction,
-                        old_stack,
-                    },
-                );
-            }
-        } else {
-            // Teleport arbitrario (mesmo andar ou longa distancia):
-            // 1) RemoveTileThing para o PROPRIO player — sem isso o client mantem
-            //    clone da creature no tile antigo do cache quando o MapDescription
-            //    novo nao cobre o old_pos. Matches C++ sendMoveCreature teleport=true.
-            self.send_to_player(
-                player_id,
-                WorldToPlayerMessage::CreatureDisappear {
-                    creature_id: player_id,
-                    position: old_pos,
-                    stack_pos: old_stack,
-                },
-            );
-
-            // 2) Disappear na posição antiga para OUTROS players que viam o player.
-            self.broadcast_in_range_except(
-                &old_pos,
-                9,
-                7,
-                player_id,
-                WorldToPlayerMessage::CreatureDisappear {
-                    creature_id: player_id,
-                    position: old_pos,
-                    stack_pos: old_stack,
-                },
-            );
-
-            // 3) Mapa completo pro player centrado no destino.
-            self.send_to_player(
-                player_id,
-                WorldToPlayerMessage::MapDescription { center: dest },
-            );
-        }
-
-        // Appear pro player e espectadores no destino — player teleporting,
-        // race_id=0, augment empty.
-        // Audit P0 #2 (sessao audit game.rs 7000-end): snapshot the creature
-        // (Position, Outfit, etc. via `.cloned()`) BEFORE
-        // `send_creature_appears_in_range_to`. Verified by inspection
-        // (`send_creature_appears_in_range_to` takes `&self`, only reads
-        // `self.creatures` and `self.player_senders` for the duration of
-        // the loop, no callsite re-enters with `&mut`). The clone here
-        // releases the immutable borrow on `self.creatures` before any
-        // subsequent dispatch, so even if a future refactor turns the
-        // helper into `&mut self`, this remains safe.
-        if let Some(creature) = self.creatures.get(&player_id).cloned() {
-            let appear_stack = self.compute_creature_stack_pos(&dest);
-            self.broadcast_in_range_except(
-                &dest,
-                9,
-                7,
-                player_id,
-                WorldToPlayerMessage::CreatureAppear {
-                    creature,
-                    stack_pos: appear_stack,
-                    viewer_augment_icons: Vec::new(),
-                },
-            );
-        }
-
-        // Send CreatureAppear to the teleported player for every creature
-        // now visible in the new viewport. Local floor changes (0xBE/0xBF)
-        // rely on east+south strips that do not include creatures, and
-        // arbitrary teleports replace the viewport via 0x64 which also
-        // omits creatures from other tiles. Without this, a later
-        // CreatureMove from the server references a stack_pos the client
-        // never received, crashing it with "No creature found at
-        // coordinate".
-        //
-        // Sessao 19b: usa variante que itera spatial_index sem alocar
-        // Vec<Creature> intermediario.
-        // Audit P0 #2: at this point the optional borrow on
-        // `self.creatures.get(&player_id)` was released by `.cloned()`
-        // above, so `send_creature_appears_in_range_to` (which itself
-        // borrows `self.creatures` and `self.player_senders` immutably)
-        // does not nest a conflicting borrow.
-        self.send_creature_appears_in_range_to(player_id, &dest, 9, 7);
-
-        // Stats
-        if let (Some(player), Some(creature)) = (
-            self.players.get(&player_id).cloned(),
-            self.creatures.get(&player_id).cloned(),
-        ) {
-            self.send_to_player(
-                player_id,
-                WorldToPlayerMessage::StatsUpdate { player, creature },
-            );
-        }
-
         info!("Teleported player {} to {}", player_id, dest);
     }
 
@@ -6748,10 +4733,7 @@ impl GameWorld {
             .map(|c| c.position)
             .unwrap_or(temple_pos);
 
-        // Computar old_stack ANTES de position_move (que limpa o player do
-        // positions map em old_pos). Broadcast Disappear precisa do stack
-        // correto no tile antigo para o client remover a creature certa.
-        let old_stack = self.compute_existing_creature_stack_pos(&old_pos, player_id);
+        let departure = self.departure(player_id);
 
         // Restaurar HP/mana ao maximo e marcar como vivo
         if let Some(creature) = self.creatures.get_mut(&player_id) {
@@ -6788,24 +4770,8 @@ impl GameWorld {
         // Atualizar indice espacial
         self.position_move(player_id, &old_pos, &temple_pos);
 
-        // Notificar espectadores na posicao antiga que o jogador sumiu
-        self.broadcast_in_range_except(
-            &old_pos,
-            9,
-            7,
-            player_id,
-            WorldToPlayerMessage::CreatureDisappear {
-                creature_id: player_id,
-                position: old_pos,
-                stack_pos: old_stack,
-            },
-        );
-
-        // Enviar mapa e stats ao jogador
-        self.send_to_player(
-            player_id,
-            WorldToPlayerMessage::MapDescription { center: temple_pos },
-        );
+        self.show_removal(&departure);
+        self.show_map(player_id);
         if let (Some(player), Some(creature)) = (
             self.players.get(&player_id).cloned(),
             self.creatures.get(&player_id).cloned(),
@@ -6816,22 +4782,7 @@ impl GameWorld {
             );
         }
 
-        // Notificar espectadores na posicao nova que o jogador apareceu
-        // (death respawn: player creature, race_id=0 → augment empty).
-        if let Some(creature) = self.creatures.get(&player_id).cloned() {
-            let appear_stack = self.compute_creature_stack_pos(&temple_pos);
-            self.broadcast_in_range_except(
-                &temple_pos,
-                9,
-                7,
-                player_id,
-                WorldToPlayerMessage::CreatureAppear {
-                    creature,
-                    stack_pos: appear_stack,
-                    viewer_augment_icons: Vec::new(),
-                },
-            );
-        }
+        self.show_arrival(player_id);
 
         info!(
             "Player {} (id={}) respawned at {}",
@@ -6936,7 +4887,7 @@ impl GameWorld {
             msg.write_u8(0x2C);
             msg.write_u8(0x01);
             self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                data: msg.as_bytes().to_vec(),
+                data: msg.to_raw(),
             });
             return;
         }
@@ -7008,7 +4959,7 @@ impl GameWorld {
             &members_ref,
         );
         self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
+            data: msg.to_raw(),
         });
     }
 
@@ -7087,7 +5038,7 @@ impl GameWorld {
             &listings,
         );
         self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
+            data: msg.to_raw(),
         });
     }
 
@@ -7267,108 +5218,13 @@ impl GameWorld {
         let mut msg = crate::network::output::OutputMessage::new();
         crate::server::protocol::protocolgame::send::send_open_stash(&mut msg, &items);
         self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
+            data: msg.to_raw(),
         });
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // Channel system (dynamic guild/party channels)
-    // ════════════════════════════════════════════════════════════════════════
-
-    fn handle_request_channels(&self, player_id: CreatureId) {
-        let player = match self.players.get(&player_id) {
-            Some(p) => p,
-            None => return,
-        };
-
-        // Static channels
-        let mut channels: Vec<(u16, String)> = vec![
-            (5, "Game Chat".into()),
-            (6, "Help".into()),
-        ];
-
-        // Guild channel (C++ uses CHANNEL_GUILD = 0x00, but we use GUILD_BASE + guild_id)
-        if let Some(gid) = player.guild_id {
-            if let Some(guild) = self.guild_system.get(gid) {
-                channels.insert(0, (0x00, guild.name.clone()));
-            }
-        }
-
-        // Party channel
-        if player.party_id.is_some() {
-            channels.push((1, "Party".into()));
-        }
-
-        let mut msg = crate::network::output::OutputMessage::new();
-        msg.write_u8(0xAB); // CHANNELS_DIALOG
-        msg.write_u8(channels.len() as u8);
-        for (id, name) in &channels {
-            msg.write_u16(*id);
-            msg.write_string(name);
-        }
-        self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
-        });
-    }
-
-    pub fn handle_open_channel(&mut self, player_id: CreatureId, channel_id: u16) {
-        let player = match self.players.get(&player_id) {
-            Some(p) => p,
-            None => return,
-        };
-
-        // Validate channel access and determine name (C++ g_chat().addUserToChannel)
-        use crate::game::chat_constants::*;
-        let name: String = if channel_id == 0x00 {
-            // Guild channel — requires guild membership
-            match player.guild_id {
-                Some(gid) => self.guild_system.get(gid)
-                    .map(|g| g.name.clone())
-                    .unwrap_or_else(|| "Guild".into()),
-                None => return, // No guild, do nothing (C++ returns nullptr)
-            }
-        } else if channel_id == CHANNEL_PARTY {
-            if player.party_id.is_none() { return; }
-            "Party".into()
-        } else if channel_id >= CHANNEL_GUILD_BASE && channel_id < CHANNEL_PRIVATE_START {
-            if player.guild_id.is_none() { return; }
-            "Guild".into()
-        } else {
-            match channel_id {
-                CHANNEL_WORLD => "World Chat".into(),
-                CHANNEL_ENGLISH => "English Chat".into(),
-                CHANNEL_ADVERTISING => "Advertising".into(),
-                CHANNEL_HELP => "Help".into(),
-                CHANNEL_TRADE => "Trade".into(),
-                CHANNEL_TRADE_ROOK => "Trade - Rookgaard".into(),
-                CHANNEL_RL_CHAT => "RL Chat".into(),
-                _ => return, // Unknown channel, do nothing (C++ returns nullptr)
-            }
-        };
-
-        // Track channel membership
-        self.channels.entry(channel_id).or_insert_with(HashSet::new).insert(player_id);
-
-        // Send open channel response
-        let mut msg = crate::network::output::OutputMessage::new();
-        msg.write_u8(0xAC); // OPEN_CHANNEL
-        msg.write_u16(channel_id);
-        msg.write_string(&name);
-        msg.write_u16(0); // players count
-        msg.write_u16(0); // invitees count
-        self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
-        });
-
-        // Send guild MOTD if opening guild channel
-        if channel_id == 0x00 {
-            self.send_guild_motd(player_id);
-        }
     }
 
     /// Grava a fala em `player_statements` com `logPlayersStatements = true`, sem esperar o banco.
     /// Comandos da equipe ficam de fora, como no C++ `Game::playerSay`.
-    fn log_statement(&self, player_id: CreatureId, receiver: &str, channel_id: u16, text: &str) {
+    pub(crate) fn log_statement(&self, player_id: CreatureId, receiver: &str, channel_id: u16, text: &str) {
         if !crate::config::get_boolean("logPlayersStatements") {
             return;
         }
@@ -7400,242 +5256,8 @@ impl GameWorld {
             &mut msg, true, crate::config::get_boolean("enableMarket"),
         );
         self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
+            data: msg.to_raw(),
         });
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // Cyclopedia Character Info
-    // ════════════════════════════════════════════════════════════════════════
-
-    /// Equipment, outfit, level and vocation of `subject`.
-    pub(crate) fn send_character_inspection(&self, player_id: CreatureId, subject: &Player) {
-        use crate::server::protocol::protocolgame::send::{
-            send_cyclopedia_character_inspection, InspectionItem,
-        };
-        let Some(creature) = self.creatures.get(&subject.creature_id) else { return };
-        let equipped: Vec<InspectionItem<'_>> = (1..=10u8)
-            .filter_map(|slot| Some((slot, subject.inventory[usize::from(slot)].as_ref()?)))
-            .map(|(slot, item)| InspectionItem {
-                slot,
-                item,
-                imbuement_icons: (0..item.imbuement_slot_count())
-                    .filter_map(|slot| item.get_imbuement(slot))
-                    .filter_map(|(id, _)| crate::game::imbuement_system::get_imbuement(id.into()))
-                    .map(|imbuement| imbuement.icon_id)
-                    .collect(),
-                descriptions: crate::items::description::inspect(item),
-            })
-            .collect();
-        let extra = if subject.creature_id == player_id {
-            subject.own_inspection_lines()
-        } else {
-            Vec::new()
-        };
-        let mut msg = crate::network::output::OutputMessage::new();
-        send_cyclopedia_character_inspection(
-            &mut msg,
-            &subject.name,
-            &creature.outfit,
-            subject.level as u16,
-            subject.vocation_name(),
-            &equipped,
-            subject.current_title_name(),
-            &extra,
-        );
-        self.send_raw(player_id, &msg);
-    }
-
-    fn handle_cyclopedia_character_info(
-        &self,
-        player_id: CreatureId,
-        character_id: u32,
-        info_type: u8,
-        page: u16,
-        _entries_per_page: u16,
-    ) {
-        // Parity with C++ sendCyclopediaCharacter*: ALWAYS emit a 0xDA reply,
-        // even if the player or creature records are transiently missing
-        // (duplicate-login kick race etc.). Client waits for this frame.
-        let player_opt = self.players.get(&player_id);
-        if player_opt.is_none() {
-            use crate::server::protocol::protocolgame::send as s;
-            let mut msg = crate::network::output::OutputMessage::new();
-            s::send_cyclopedia_character_no_data(&mut msg, info_type, 1);
-            self.send_to_player(
-                player_id,
-                WorldToPlayerMessage::RawMessage { data: msg.as_bytes().to_vec() },
-            );
-            return;
-        }
-        let player = player_opt.unwrap();
-        // Creature may be transiently missing too. Fall back to blank outfit.
-        let default_outfit = crate::utils::definitions::Outfit::default();
-        let (creature_outfit, creature_exists) = match self.creatures.get(&player_id) {
-            Some(c) => (&c.outfit, true),
-            None => (&default_outfit, false),
-        };
-
-        // TRIAGE (bucket C small): cyclopedia_character_recent_deaths.
-        // Canary answers a zero-entry type-3 frame when character_id is 0
-        // (empty placeholder query) or doesn't match an online player.
-        // Previously we always bound to the current player and serialized
-        // their real death rows, producing a diverging payload.
-        let target_is_self = character_id == 0 || character_id == player.id as u32;
-
-        const INSPECTION: u8 = 9;
-        if info_type == INSPECTION && !target_is_self {
-            return self.inspect_social_character(player_id, character_id);
-        }
-
-        use crate::server::protocol::protocolgame::send as s;
-        let mut msg = crate::network::output::OutputMessage::new();
-
-        let voc_name = player.vocation_name();
-
-        match info_type {
-            0 => s::send_cyclopedia_character_base_info(&mut msg, &player.name, voc_name, player.level as u16, creature_outfit, ""),
-            1 => {
-                if let Some(creature) = self.creatures.get(&player_id) {
-                    s::send_cyclopedia_character_general_stats(&mut msg, player, creature, &[0i16; 14]);
-                } else {
-                    s::send_cyclopedia_character_no_data(&mut msg, info_type, 0);
-                }
-            }
-            3 => {
-                // Query recent deaths from DB only for self; placeholder
-                // character_id=0 returns a zero-entry frame (matches C++).
-                let death_refs: Vec<(u32, &str)> = if target_is_self && character_id != 0 {
-                    let deaths = if let Some((pool, handle)) = Self::db_context() {
-                        handle.block_on(sqlx::query(
-                            "SELECT time, level, killed_by FROM player_deaths WHERE player_id = ? ORDER BY time DESC LIMIT 20"
-                        ).bind(player.id as i32).fetch_all(pool))
-                        .unwrap_or_default()
-                        .iter()
-                        .map(|r| {
-                            use sqlx::Row;
-                            let ts = r.get::<i64, _>("time") as u32;
-                            let lvl = r.get::<i32, _>("level");
-                            let killer = r.get::<String, _>("killed_by");
-                            (ts, format!("Killed at level {} by {}", lvl, killer))
-                        })
-                        .collect::<Vec<_>>()
-                    } else { Vec::new() };
-                    // Leak the strings to get 'static &str refs? No — just inline.
-                    // We keep `deaths` alive for the duration of this call by
-                    // shadowing `death_refs` in a let-binding that borrows it.
-                    let refs: Vec<(u32, &str)> = deaths
-                        .iter()
-                        .map(|(t, cause)| (*t, cause.as_str()))
-                        .collect();
-                    // We need `deaths` alive while `refs` is borrowed — but we
-                    // can't return `refs` from this block because it borrows
-                    // `deaths`. Solve by serializing here inside the block.
-                    s::send_cyclopedia_character_recent_deaths(&mut msg, page, 1, &refs);
-                    Vec::new()
-                } else {
-                    // Zero-entry frame for character_id=0: page=0, pages=0,
-                    // count=0 — this is what C++ Canary emits literally.
-                    s::send_cyclopedia_character_recent_deaths(&mut msg, 0, 0, &[]);
-                    Vec::new()
-                };
-                let _ = death_refs;
-            }
-            4 => s::send_cyclopedia_character_recent_pvp_kills(&mut msg, page, 1, &[]),
-            5 => {
-                use crate::lua::functions::achievement_functions as achievements;
-                let unlocked = self.lua.as_ref().map(|lua| achievements::unlocked(lua, player.id));
-                let unlocked = unlocked.transpose().unwrap_or_else(|error| {
-                    tracing::error!("Achievements of {}: {error}", player.name);
-                    None
-                });
-                let unlocked = unlocked.unwrap_or_default();
-                let secrets = unlocked.iter().filter(|(achievement, _)| achievement.secret).count();
-                let unlocked: Vec<_> = unlocked
-                    .iter()
-                    .map(|(a, time)| (a.id, *time, a.secret, a.name.as_str(), a.description.as_str(), a.grade))
-                    .collect();
-                let points = achievements::points(player.id);
-                s::send_cyclopedia_character_achievements(&mut msg, points, secrets as u16, &unlocked);
-            }
-            6 => {
-                // Item summary: count items in inventory, stash, depot
-                let inv_count = player.inventory.iter()
-                    .filter(|item| item.is_some())
-                    .count() as u16;
-                let stash_count = player.stash_items.len() as u16;
-                let depot_count = player.open_containers.values()
-                    .map(|c| c.items.len() as u16)
-                    .sum::<u16>();
-                s::send_cyclopedia_character_item_summary_real(&mut msg, inv_count, 0, stash_count, depot_count, 0);
-            }
-            7 => s::send_cyclopedia_character_outfits_mounts(&mut msg, player),
-            8 => {
-                // Store summary: blessings count, prey slots
-                let blessing_count = player.blessings.iter().filter(|&&b| b > 0).count() as u8;
-                let prey_slots = player.prey.slots.iter()
-                    .filter(|s| s.state != crate::creatures::player::prey::PreySlotState::Locked)
-                    .count() as u8;
-                s::send_cyclopedia_character_store_summary_real(&mut msg, blessing_count, prey_slots);
-            }
-            9 => {
-                return self.send_character_inspection(player_id, player);
-            }
-            10 => {
-                // Badges: online + premium status
-                let is_online = creature_exists;
-                let badges: Vec<(u32, &str)> = crate::creatures::player::systems::badges::BADGES
-                    .iter()
-                    .filter(|badge| player.has_badge(badge.id))
-                    .map(|badge| (u32::from(badge.id), badge.name))
-                    .collect();
-                s::send_cyclopedia_character_badges(
-                    &mut msg,
-                    is_online,
-                    player.is_premium(),
-                    &player.progress.loyalty_title,
-                    &badges,
-                );
-            }
-            11 => {
-                s::send_cyclopedia_character_titles(&mut msg, player);
-            }
-            13 => s::send_cyclopedia_character_offence_stats(&mut msg),
-            14 => s::send_cyclopedia_character_defence_stats(&mut msg),
-            15 => s::send_cyclopedia_character_misc_stats(&mut msg),
-            _ => s::send_cyclopedia_character_no_data(&mut msg, info_type, 1),
-        }
-
-        self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-            data: msg.as_bytes().to_vec(),
-        });
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // Cyclopedia Character Base Information helper
-    // ════════════════════════════════════════════════════════════════════════
-
-    /// Send 0xDA cyclopedia character base info for `player_id`.
-    /// Used after friend-system title updates so the UI reflects the change.
-    pub(crate) fn send_cyclopedia_character_base_information(&mut self, player_id: CreatureId) {
-        let Some(player) = self.players.get(&player_id) else { return };
-        let Some(creature) = self.creatures.get(&player_id) else { return };
-        let voc_name = player.vocation_name();
-        let mut msg = crate::network::output::OutputMessage::new();
-        crate::server::protocol::protocolgame::send::send_cyclopedia_character_base_info(
-            &mut msg,
-            &player.name,
-            voc_name,
-            player.level as u16,
-            &creature.outfit,
-            player.current_title_name(),
-        );
-        self.send_to_player(
-            player_id,
-            WorldToPlayerMessage::RawMessage {
-                data: msg.as_bytes().to_vec(),
-            },
-        );
     }
 }
 
@@ -8184,135 +5806,6 @@ mod tests {
         assert!(augment.is_empty());
     }
 
-    /// `broadcast_creature_appear_per_viewer` for a NON-MONSTER creature
-    /// (race_id=0) emits byte-identical packets to every spectator —
-    /// preserves the cross-val golden invariant. Verifies that the legacy
-    /// fast-path is preserved when augment computation short-circuits.
-    #[test]
-    fn test_broadcast_creature_appear_for_player_or_npc_emits_identical_packets() {
-        use super::{GameWorld, WorldToPlayerMessage};
-        use crate::creatures::creature::Creature;
-        use crate::creatures::player::player::Player;
-        use crate::enums::creature::CreatureType;
-        use crate::utils::definitions::Position;
-        use tokio::sync::mpsc;
-
-        let mut world = GameWorld::default();
-        let pos = Position::new(200, 200, 7);
-
-        // Two spectators. Both have ACTIVE bounty/weekly tasks — but the
-        // appearing creature is a Player (race_id=0), so the augment is
-        // empty for both viewers.
-        let mut viewer_a = Player::new(1, 1);
-        viewer_a.bounty_tasks = crate::creatures::player::systems::task_board::BountyTasks::hunting(42);
-        world.players.insert(1, viewer_a);
-        let mut creature_a = Creature::new(1, "A".into(), CreatureType::Player);
-        creature_a.position = pos;
-        world.add_creature(creature_a);
-
-        let mut viewer_b = Player::new(2, 2);
-        viewer_b.bounty_tasks = crate::creatures::player::systems::task_board::BountyTasks::hunting(99);
-        world.players.insert(2, viewer_b);
-        let mut creature_b = Creature::new(2, "B".into(), CreatureType::Player);
-        creature_b.position = pos;
-        world.add_creature(creature_b);
-
-        let (tx_a, mut rx_a) = mpsc::unbounded_channel::<WorldToPlayerMessage>();
-        let (tx_b, mut rx_b) = mpsc::unbounded_channel::<WorldToPlayerMessage>();
-        world.player_senders.insert(1, tx_a);
-        world.player_senders.insert(2, tx_b);
-
-        // Subject: player creature (race_id=0 path).
-        let mut subject = Creature::new(3, "Subject".into(), CreatureType::Player);
-        subject.position = pos;
-
-        world.broadcast_creature_appear_per_viewer(&pos, 3, subject, 1);
-
-        // Both spectators receive a CreatureAppear with empty augment.
-        let msg_a = rx_a.try_recv().expect("viewer A received CreatureAppear");
-        let msg_b = rx_b.try_recv().expect("viewer B received CreatureAppear");
-        match (&msg_a, &msg_b) {
-            (
-                WorldToPlayerMessage::CreatureAppear {
-                    viewer_augment_icons: aug_a,
-                    ..
-                },
-                WorldToPlayerMessage::CreatureAppear {
-                    viewer_augment_icons: aug_b,
-                    ..
-                },
-            ) => {
-                assert!(aug_a.is_empty(), "non-monster: viewer A augment must be empty");
-                assert!(aug_b.is_empty(), "non-monster: viewer B augment must be empty");
-            }
-            _ => panic!("expected CreatureAppear messages"),
-        }
-    }
-
-    /// `broadcast_creature_appear_per_viewer` for a creature without a
-    /// registered MonsterType (`world.monsters` does not contain the cid)
-    /// short-circuits to empty augment — reaches every spectator-with-sender
-    /// in spatial range. Verifies the per-viewer iteration path itself
-    /// without needing a populated MONSTER_TYPES global.
-    #[test]
-    fn test_broadcast_creature_appear_per_viewer_visits_each_spectator_once() {
-        use super::{GameWorld, WorldToPlayerMessage};
-        use crate::creatures::creature::Creature;
-        use crate::creatures::player::player::Player;
-        use crate::enums::creature::CreatureType;
-        use crate::utils::definitions::Position;
-        use tokio::sync::mpsc;
-
-        let mut world = GameWorld::default();
-        let pos = Position::new(150, 150, 7);
-
-        // Three spectators in range, one out-of-range.
-        for (id, spec_pos) in [
-            (10, Position::new(150, 150, 7)),
-            (11, Position::new(155, 150, 7)),
-            (12, Position::new(150, 155, 7)),
-            (13, Position::new(300, 300, 7)), // far away — must NOT receive
-        ] {
-            let p = Player::new(id, id as u32);
-            world.players.insert(id, p);
-            let mut c = Creature::new(id, format!("p{}", id), CreatureType::Player);
-            c.position = spec_pos;
-            world.add_creature(c);
-        }
-
-        // Each spectator gets its own sender.
-        let mut receivers: std::collections::HashMap<
-            super::CreatureId,
-            mpsc::UnboundedReceiver<WorldToPlayerMessage>,
-        > = std::collections::HashMap::new();
-        for id in [10u32, 11, 12, 13] {
-            let (tx, rx) = mpsc::unbounded_channel::<WorldToPlayerMessage>();
-            world.player_senders.insert(id, tx);
-            receivers.insert(id, rx);
-        }
-
-        // Subject: a creature not in world.monsters (so race_id=0 short-
-        // circuits) — exercises the iteration without needing MONSTER_TYPES.
-        let mut subject = Creature::new(99, "Phantom".into(), CreatureType::Monster);
-        subject.position = pos;
-
-        world.broadcast_creature_appear_per_viewer(&pos, 99, subject, 1);
-
-        // Spectators 10, 11, 12 should each receive exactly one CreatureAppear.
-        for id in [10u32, 11, 12] {
-            let msg = receivers
-                .get_mut(&id)
-                .unwrap()
-                .try_recv()
-                .unwrap_or_else(|_| panic!("spectator {} should have received CreatureAppear", id));
-            assert!(matches!(msg, WorldToPlayerMessage::CreatureAppear { .. }));
-            // Only one message per spectator.
-            assert!(receivers.get_mut(&id).unwrap().try_recv().is_err());
-        }
-        // Spectator 13 (far away) must NOT have received anything.
-        assert!(receivers.get_mut(&13).unwrap().try_recv().is_err());
-    }
-
     // ─────────────────────────────────────────────────────────────────────
     // Sessao audit — HIGH/MEDIUM regression tests
     // ─────────────────────────────────────────────────────────────────────
@@ -8421,55 +5914,6 @@ mod tests {
             }
         }
         assert!(got_feedback, "Alice should be told to accept the existing invite");
-    }
-
-    /// MEDIUM #9: register_player must compute stack_pos via
-    /// compute_creature_stack_pos rather than the hardcoded 1. This makes
-    /// login appears match walk/teleport appears on busy tiles.
-    #[test]
-    fn test_register_player_uses_real_stack_pos() {
-        use super::{GameWorld, WorldToPlayerMessage};
-        use crate::creatures::creature::Creature;
-        use crate::creatures::player::player::Player;
-        use crate::enums::creature::CreatureType;
-        use crate::utils::definitions::Position;
-        use tokio::sync::mpsc;
-
-        let mut world = GameWorld::default();
-        let pos = Position::new(100, 100, 7);
-
-        // Existing spectator who will receive the appear.
-        let mut spectator_c = Creature::new(50, "Watcher".into(), CreatureType::Player);
-        spectator_c.position = pos;
-        world.add_creature(spectator_c);
-        let (sp_tx, mut sp_rx) = mpsc::unbounded_channel::<WorldToPlayerMessage>();
-        world.player_senders.insert(50, sp_tx);
-
-        // Newcomer.
-        let new_creature = {
-            let mut c = Creature::new(51, "Newcomer".into(), CreatureType::Player);
-            c.position = pos;
-            c
-        };
-        let new_player = Player::new(51, 51);
-        let (tx, _rx) = mpsc::unbounded_channel::<WorldToPlayerMessage>();
-        world.register_player(new_creature, new_player, tx);
-
-        // The spectator should have received a CreatureAppear with a stack_pos
-        // that matches compute_creature_stack_pos for an empty tile.
-        let expected = world.compute_creature_stack_pos(&pos);
-        let mut found = false;
-        while let Ok(msg) = sp_rx.try_recv() {
-            if let WorldToPlayerMessage::CreatureAppear { stack_pos, .. } = msg {
-                assert_eq!(
-                    stack_pos, expected,
-                    "register_player must use compute_creature_stack_pos, not literal 1"
-                );
-                found = true;
-                break;
-            }
-        }
-        assert!(found, "spectator should have received CreatureAppear");
     }
 
     // ─────────────────────────────────────────────────────────────────────

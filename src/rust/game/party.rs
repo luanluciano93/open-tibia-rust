@@ -7,18 +7,21 @@ use mlua::prelude::*;
 
 use crate::creatures::player::party::{Party, PartyId};
 use crate::game::combat_validation::send_skull;
+use crate::game::chat::{self, Place};
+use crate::game::chat_constants::CHANNEL_PARTY;
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
 use crate::game::hit::pronouns;
 use crate::game::party_share::{self, ShareStatus};
 use crate::game::rates::Host;
+use crate::game::stance_system::send_packet;
 use crate::lua::creature_events::creature_value;
 use crate::lua::event_dispatch::event_callback_allows;
 use crate::lua::events_xml;
 use crate::lua::functions::guild_functions::create_party_ref;
+use crate::server::protocol::protocolgame::send;
 use crate::utils::definitions::CreatureId;
 
 const MESSAGE_PARTY_MANAGEMENT: u8 = 34;
-const CHANNEL_PARTY: u16 = 1;
 
 fn event_allows(lua: &Lua, method: &str, party: PartyId, player: Option<CreatureId>) -> bool {
     let Some(event) = events_xml::event(lua, &format!("Party:{method}")) else {
@@ -68,18 +71,77 @@ fn name_of(world: &GameWorld, id: CreatureId) -> String {
     world.players.get(&id).map_or_else(String::new, |player| player.name.clone())
 }
 
-/// Show everybody in `ids` the shields and the skulls of each other.
-fn refresh_icons(world: &GameWorld, ids: &[CreatureId]) {
-    world.refresh_creature_shields(ids, ids);
-    for &viewer in ids {
-        for &id in ids {
-            send_skull(world, viewer, id);
+fn is_on_screen(world: &GameWorld, viewer: CreatureId, id: CreatureId) -> bool {
+    let places = world.creatures.get(&viewer).zip(world.creatures.get(&id));
+    places.is_some_and(|(from, to)| GameWorld::can_see_position(&from.position, &to.position))
+        && world.can_see_creature(viewer, id)
+}
+
+fn show_shield(world: &GameWorld, viewer: CreatureId, id: CreatureId) {
+    if is_on_screen(world, viewer, id) {
+        show_member_shield(world, viewer, id);
+    }
+}
+
+/// Also of a companion who is not on the screen.
+fn show_member_shield(world: &GameWorld, viewer: CreatureId, id: CreatureId) {
+    let party_shield = world.player_party_shield(viewer, id);
+    world.send_to_player(viewer, WorldToPlayerMessage::CreatureShield { creature_id: id, party_shield });
+}
+
+/// C++ `Game::updatePlayerShield`.
+fn update_shield(world: &GameWorld, id: CreatureId) {
+    let Some(creature) = world.creatures.get(&id) else { return };
+    for viewer in world.nearby_player_ids(&creature.position, 9, 7) {
+        show_shield(world, viewer, id);
+    }
+}
+
+fn show_skull(world: &GameWorld, viewer: CreatureId, id: CreatureId) {
+    if is_on_screen(world, viewer, id) {
+        send_skull(world, viewer, id);
+    }
+}
+
+/// C++ `Player::sendPlayerPartyIcons`.
+fn show_icons(world: &GameWorld, viewer: CreatureId, id: CreatureId) {
+    show_member_shield(world, viewer, id);
+    send_skull(world, viewer, id);
+}
+
+/// C++ `Party::updateAllPartyIcons`.
+fn update_all_icons(world: &mut GameWorld, id: PartyId) {
+    let Some(party) = world.parties.get_mut(&id) else { return };
+    party.analyzer_changed = true;
+    let members = party.members.clone();
+    for &viewer in &members {
+        for &member in &members {
+            show_member_shield(world, viewer, member);
         }
     }
 }
 
-fn close_channel(world: &GameWorld, id: CreatureId) {
-    world.send_to_player(id, WorldToPlayerMessage::ClosePrivate { channel_id: CHANNEL_PARTY });
+/// C++ `Party::updateSharedExperience`: the shields say whether it is shared.
+pub(crate) fn update_sharing(world: &mut GameWorld, id: PartyId) {
+    let Some(party) = world.parties.get(&id).filter(|party| party.shared_experience_active) else { return };
+    let (before, now) = (party.shared_experience, party_share::party_status(world, id) == ShareStatus::Ok);
+    if before != now {
+        if let Some(party) = world.parties.get_mut(&id) {
+            party.shared_experience = now;
+        }
+        update_all_icons(world, id);
+    }
+}
+
+fn note_analyzer(world: &mut GameWorld, id: PartyId) {
+    if let Some(party) = world.parties.get_mut(&id) {
+        party.analyzer_changed = true;
+    }
+}
+
+fn close_channel(world: &mut GameWorld, party: PartyId, id: CreatureId) {
+    chat::expel(world, id, Place::Party(party));
+    send_packet(world, id, |msg| send::send_close_private(msg, CHANNEL_PARTY));
 }
 
 /// C++ `Party::create`. `None` when the player is gone or has a party.
@@ -91,7 +153,6 @@ pub fn create(world: &mut GameWorld, leader: CreatureId) -> Option<PartyId> {
     if crate::config::get_boolean("partyAutoShareExperience") {
         set_shared_experience(world, id, true);
     }
-    refresh_icons(world, &[leader]);
     Some(id)
 }
 
@@ -116,19 +177,32 @@ fn dissolve(world: &mut GameWorld, id: PartyId) {
     let Some(party) = world.parties.remove(&id) else {
         return;
     };
+    let leader = party.leader;
+    let members: Vec<CreatureId> = party.members.iter().copied().filter(|member| *member != leader).collect();
     for member in &party.members {
         if let Some(player) = world.players.get_mut(member) {
             player.party_id = None;
         }
     }
-    for &member in &party.members {
-        close_channel(world, member);
+    close_channel(world, id, leader);
+    update_shield(world, leader);
+    show_skull(world, leader, leader);
+    say(world, leader, "Your party has been disbanded.");
+    for invited in party.invites {
+        show_shield(world, leader, invited);
+    }
+    for &member in &members {
+        close_channel(world, id, member);
         say(world, member, "Your party has been disbanded.");
     }
-    let mut ids = party.members;
-    refresh_icons(world, &ids);
-    ids.extend(party.invites);
-    world.refresh_creature_shields(&ids, &ids);
+    for &member in &members {
+        update_shield(world, member);
+        for &other in &members {
+            show_skull(world, other, member);
+        }
+        show_skull(world, member, leader);
+        show_skull(world, leader, member);
+    }
 }
 
 /// C++ `Party::leaveParty`. A `forced` player (who is leaving the game) goes
@@ -161,7 +235,8 @@ pub fn leave(host: &mut impl Host, party: PartyId, id: CreatureId, forced: bool)
 fn remove_member(world: &mut GameWorld, id: PartyId, member: CreatureId) -> Option<bool> {
     let party = world.parties.get(&id)?;
     let mut alone = false;
-    if party.leader == member {
+    let led = party.leader == member;
+    if led {
         let next = party.members.iter().copied().find(|id| *id != member);
         match next {
             Some(_) if party.members.len() == 2 && party.invites.is_empty() => alone = true,
@@ -175,21 +250,32 @@ fn remove_member(world: &mut GameWorld, id: PartyId, member: CreatureId) -> Opti
     let party = world.parties.get_mut(&id)?;
     party.members.retain(|id| *id != member);
     party.last_action.remove(&member);
-    let remaining = party.members.clone();
+    let (remaining, leader) = (party.members.clone(), party.leader);
     let alone = alone || party.is_empty();
     if let Some(player) = world.players.get_mut(&member) {
         player.party_id = None;
     }
-    close_channel(world, member);
+    close_channel(world, id, member);
+    update_shield(world, member);
+    for &other in &remaining {
+        show_skull(world, other, member);
+        show_icons(world, member, other);
+        world.send_creature_update(other, member);
+    }
+    if !remaining.contains(&leader) {
+        show_icons(world, member, leader);
+    }
+    show_skull(world, member, member);
+    if led {
+        world.send_creature_update(member, member);
+    }
     say(world, member, "You have left the party.");
+    update_sharing(world, id);
     let text = format!("{} has left the party.", name_of(world, member));
-    for &id in &remaining {
+    let still_leads = (leader == member).then_some(leader);
+    for id in remaining.into_iter().chain(still_leads) {
         say(world, id, &text);
     }
-    world.update_party_shared_experience_state(id);
-    let mut ids = remaining;
-    ids.push(member);
-    refresh_icons(world, &ids);
     Some(alone)
 }
 
@@ -212,8 +298,14 @@ pub fn pass_leadership(world: &mut GameWorld, id: PartyId, new_leader: CreatureI
     for &id in ids.iter().filter(|id| **id != new_leader) {
         say(world, id, &text);
     }
-    world.update_party_shared_experience_state(id);
-    world.refresh_creature_shields(&ids, &ids);
+    update_sharing(world, id);
+    note_analyzer(world, id);
+    let party = world.parties.get(&id);
+    let (members, invites) = party.map(|party| (party.members.clone(), party.invites.clone())).unwrap_or_default();
+    for changed in [old_leader, new_leader] {
+        members.iter().for_each(|&member| show_member_shield(world, member, changed));
+        invites.iter().for_each(|&invited| show_shield(world, invited, changed));
+    }
     say(world, new_leader, "You are now the leader of the party.");
     true
 }
@@ -241,9 +333,15 @@ fn add_member(world: &mut GameWorld, id: PartyId, player_id: CreatureId) -> bool
     for &id in &others {
         say(world, id, &text);
     }
-    world.update_party_shared_experience_state(id);
-    let ids = world.party_related_ids(id);
-    refresh_icons(world, &ids);
+    update_shield(world, player_id);
+    for &other in &others {
+        show_skull(world, other, player_id);
+        show_icons(world, other, player_id);
+        show_icons(world, player_id, other);
+    }
+    show_skull(world, player_id, player_id);
+    update_sharing(world, id);
+    note_analyzer(world, id);
     let leader = name_of(world, leader);
     let ending = if leader.ends_with('s') { "" } else { "s" };
     let text = format!(
@@ -273,10 +371,12 @@ pub fn invite(world: &mut GameWorld, id: PartyId, player: CreatureId) -> bool {
         format!("{} has been invited to join the party {range}", name_of(world, player));
     if was_empty {
         text.push_str(" Open the party channel to communicate with your members.");
-        refresh_icons(world, &[leader]);
+        update_shield(world, leader);
+        show_skull(world, leader, leader);
     }
     say(world, leader, &text);
-    world.refresh_creature_shields(&[leader, player], &[leader, player]);
+    show_shield(world, leader, player);
+    show_shield(world, player, leader);
     let text = format!(
         "{} has invited you to {} party {range}",
         name_of(world, leader),
@@ -294,7 +394,8 @@ pub fn remove_invite(host: &mut impl Host, party: PartyId, player: CreatureId) -
             return None;
         }
         let (leader, empty) = (state.leader, state.is_empty());
-        world.refresh_creature_shields(&[leader, player], &[leader, player]);
+        show_shield(world, leader, player);
+        show_shield(world, player, leader);
         Some(empty)
     });
     match left_empty.flatten() {
@@ -343,8 +444,7 @@ pub fn set_shared_experience(world: &mut GameWorld, id: PartyId, active: bool) -
         false => "Shared Experience has been deactivated.",
     };
     say(world, leader, text);
-    let ids = world.party_related_ids(id);
-    world.refresh_creature_shields(&ids, &ids);
+    update_all_icons(world, id);
     true
 }
 

@@ -1,9 +1,0 @@
-{
-  "version": 2,
-  "script_name": "connection_ping_back",
-  "recorded_against": "canary",
-  "recorded_at": 1776571163,
-  "notes": "",
-  "login_burst_count": 4,
-  "actions": []
-}

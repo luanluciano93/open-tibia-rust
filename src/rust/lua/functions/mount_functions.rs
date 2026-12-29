@@ -1,45 +1,38 @@
-//! Lua bindings for Mount class.
+//! Lua class `Mount` (C++ `MountFunctions`).
 
 use mlua::prelude::*;
 
-#[derive(Debug, Clone)]
-pub struct LuaMount {
-    pub id: u16,
-    pub name: String,
-    pub speed: u16,
-    pub client_id: u16,
-    pub premium: bool,
-}
+use crate::io::{get_all_mounts, MountData};
 
-impl Default for LuaMount {
-    fn default() -> Self {
-        Self {
-            id: 0,
-            name: String::new(),
-            speed: 0,
-            client_id: 0,
-            premium: false,
-        }
-    }
-}
+#[derive(Debug, Clone, Copy)]
+pub struct LuaMount(&'static MountData);
 
 impl mlua::UserData for LuaMount {
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method("getId", |_, m, ()| Ok(m.id));
-        methods.add_method("getName", |_, m, ()| Ok(m.name.clone()));
-        methods.add_method("getSpeed", |_, m, ()| Ok(m.speed));
-        methods.add_method("getClientId", |_, m, ()| Ok(m.client_id));
-        methods.add_method("isPremium", |_, m, ()| Ok(m.premium));
+        methods.add_method("getId", |_, mount, ()| Ok(mount.0.id));
+        methods.add_method("getName", |_, mount, ()| Ok(mount.0.name.clone()));
+        methods.add_method("getSpeed", |_, mount, ()| Ok(mount.0.speed));
+        methods.add_method("getClientId", |_, mount, ()| Ok(mount.0.client_id));
+        methods.add_meta_method(LuaMetaMethod::Eq, |_, mount, other: LuaAnyUserData| {
+            Ok(other.borrow::<Self>().is_ok_and(|other| other.0.id == mount.0.id))
+        });
     }
 }
 
+fn find(key: &LuaValue) -> Option<LuaMount> {
+    let mounts = get_all_mounts().iter();
+    let found = match key {
+        LuaValue::Integer(id) => mounts.into_iter().find(|mount| i64::from(mount.id) == *id),
+        LuaValue::Number(id) => mounts.into_iter().find(|mount| f64::from(mount.id) == *id),
+        LuaValue::String(name) => {
+            let name = name.to_string_lossy();
+            mounts.into_iter().find(|mount| mount.name.eq_ignore_ascii_case(&name))
+        }
+        _ => None,
+    };
+    found.map(LuaMount)
+}
+
 pub fn register_mount(lua: &Lua) -> LuaResult<()> {
-    let mount_new = lua.create_function(|_, id: u16| {
-        Ok(LuaMount {
-            id,
-            ..Default::default()
-        })
-    })?;
-    lua.globals().set("Mount", mount_new)?;
-    Ok(())
+    lua.globals().set("Mount", lua.create_function(|_, key: LuaValue| Ok(find(&key)))?)
 }

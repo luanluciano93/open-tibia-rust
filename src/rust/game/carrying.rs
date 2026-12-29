@@ -53,22 +53,18 @@ impl GameWorld {
         if items.is_empty() {
             return;
         }
-        let snapshot = {
+        let before = self.tile_look(position);
+        {
             let mut map = self.map.write();
             let entries: Vec<_> = items.iter().map(|item| map.tile_item_of(&position, item)).collect();
             let Some(tile) = map.get_tile_mut(&position) else { return };
             for (item, entry) in items.iter().zip(entries) {
-                tile.add_tile_item(entry);
-                self.decay_system.add_decay_for_item(position, tile.items.len() - 1, item);
+                let index = tile.add_tile_item(entry);
+                self.decay_system.make_room(position, index);
+                self.decay_system.add_decay_for_item(position, index, item);
             }
-            tile.clone()
-        };
-        self.broadcast_in_range(
-            &position,
-            9,
-            7,
-            WorldToPlayerMessage::TileUpdate { position, tile: Some(snapshot) },
-        );
+        }
+        self.show_tile_changes(position, &before);
         for item in items {
             crate::game::floor_takers::landed(self, position, item.type_id);
         }

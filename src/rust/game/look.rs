@@ -21,9 +21,10 @@ use crate::lua::creature_events::creature_value;
 use crate::lua::event_dispatch::dispatch_event_callback;
 use crate::lua::events_xml;
 use crate::lua::functions::item_functions::push_item_ref;
+use crate::lua::functions::item_ref;
 use crate::lua::functions::position_functions::make_position_table;
 use crate::network::output::OutputMessage;
-use crate::server::protocol::protocolgame::send;
+use crate::server::protocol::protocolgame::send::{self, ContainerMark};
 use crate::utils::definitions::{CreatureId, Position};
 use crate::world::map::Map;
 
@@ -169,9 +170,17 @@ impl GameWorld {
         let Some((seen, distance)) = seen else {
             return self.send_text_message(player_id, MESSAGE_FAILURE, "Sorry, not possible.");
         };
+        let held = match &seen {
+            Seen::Item { item, .. } if position.x == HELD => self.path_of_held(player_id, position, item.type_id),
+            _ => None,
+        };
         self.fire_look("Player:onLook", "playerOnLook", |lua| {
             let thing = match &seen {
                 Seen::Creature(id) => creature_value(lua, Some(*id)),
+                Seen::Item { item, .. } if position.x == HELD => match &held {
+                    Some(path) => item_ref::push_held(lua, player_id, path)?,
+                    None => item_ref::push_loose(lua, item.clone())?,
+                },
                 Seen::Item { item, index, .. } => {
                     push_item_ref(lua, None, item.type_id, Some(position), *index, item.count)?
                 }
@@ -183,6 +192,13 @@ impl GameWorld {
                 LuaValue::Integer(distance.into()),
             ])
         });
+    }
+
+    /// Where the item of a slot or of a window is among what the player carries.
+    fn path_of_held(&mut self, player_id: CreatureId, position: Position, type_id: u16) -> Option<Vec<u16>> {
+        let player = self.players.get_mut(&player_id)?;
+        player.store_open_windows();
+        player.held_path(position).filter(|path| player.held_item(path, type_id).is_some())
     }
 
     pub(crate) fn look_in_battle_list(&mut self, player_id: CreatureId, target_id: CreatureId) {
@@ -224,7 +240,7 @@ impl GameWorld {
             Ok(vec![
                 creature_value(lua, Some(player_id)),
                 creature_value(lua, Some(partner_id)),
-                push_item_ref(lua, None, item.type_id, None, None, item.count)?,
+                item_ref::push_loose(lua, item.clone())?,
                 LuaValue::Integer(distance.into()),
             ])
         });
@@ -296,7 +312,7 @@ impl GameWorld {
     fn describe_guild(&self, player: &Player, is: &str) -> Option<String> {
         const TOO_MANY: u32 = 1000;
         let guild = self.guild_system.get(player.guild_id?)?;
-        let rank = guild.get_rank_by_id(player.guild_rank?)?;
+        let rank = guild.get_rank_by_level(player.guild_rank?)?;
         if guild.member_count_total >= TOO_MANY {
             return None;
         }
@@ -318,8 +334,12 @@ impl GameWorld {
         let Some(Seen::Item { item, .. }) = self.thing_at(player_id, position, false) else {
             return self.send_text_message(player_id, MESSAGE_FAILURE, "Sorry, not possible.");
         };
+        let own = position.x == HELD;
+        let holder = self.players.get(&player_id).filter(|_| own);
+        let mark = holder.map_or(ContainerMark::None, |player| player.container_mark(&item));
         let mut msg = OutputMessage::new();
-        send::send_item_inspection(&mut msg, player_id, 0, &item, &description::inspect(&item));
+        let seen = (&item, mark);
+        send::send_item_inspection(&mut msg, player_id, 0, seen, &description::inspect(&item));
         self.send_raw(player_id, &msg);
     }
 
@@ -335,7 +355,7 @@ impl GameWorld {
         };
         let item = Item::from_type(item_id, count.max(1).into());
         let mut msg = OutputMessage::new();
-        send::send_item_inspection(&mut msg, player_id, window, &item, &description::inspect_type(it));
+        send::send_item_inspection(&mut msg, player_id, window, (&item, ContainerMark::None), &description::inspect_type(it));
         self.send_raw(player_id, &msg);
     }
 }

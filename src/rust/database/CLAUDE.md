@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal. **7.556 LOC, 16 arquivos**.
+Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal. **7.797 LOC, 17 arquivos**.
 
 ## Estrutura
 
@@ -17,6 +17,7 @@ Acesso ao banco MySQL via `sqlx`. Schema na versao 70 do Crystal. **7.556 LOC, 1
 | `appearance.rs` | Outfits e montarias: storages em memoria, tabelas proprias no banco |
 | `socials.rs` | Relacoes entre contas (`account_socials`): regras e consultas |
 | `bans.rs` | Banimento de conta e de IP, nome bloqueado |
+| `deaths.rs` | Mortes recentes e jogadores mortos |
 | `guilds.rs` | Guildas criadas e mudadas pelo jogo |
 | `highscores.rs` | Paginas dos highscores |
 | `progress.rs` | Bestiario, bosstiary, charms, Roda, proficiencia e o resto do progresso |

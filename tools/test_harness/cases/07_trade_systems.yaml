@@ -1,0 +1,67 @@
+- name: store
+  steps:
+    - { do: open, send: "fa 00 00" }
+    - { do: home, send: "fb 00 00 00 00" }
+    - { do: category, send: 'fb 02 "Premium_Time" 00 00' }
+    - { do: description, send: "e8 u32:1" }
+    - { do: history, send: "fd 1a" }
+    - { do: another page of the history, wait: 400, send: "fe u32:0" }
+    - { do: gift coins, wait: 400, send: 'ef "Nobody_Here" u32:25' }
+    - { do: settle, wait: 500 }
+- name: market away from a depot
+  steps:
+    - { do: browse, send: "f5 03 u16:3264" }
+    - { do: own offers, send: "f5 02" }
+    - { do: history, send: "f5 01" }
+    - { do: offer, send: "f6 01 u16:3264 u16:1 u64:100 00" }
+    - { do: leave, send: "f4" }
+- name: forge
+  players: [{ set: { forge_dusts: 100 } }]
+  steps:
+    - { do: history, send: "c0 00" }
+    - { do: convert dust, send: "bf 02" }
+    - { do: convert slivers, wait: 1100, send: "bf 03" }
+    - { do: raise the limit, wait: 1100, send: "bf 04" }
+- name: imbuements
+  steps:
+    - { do: open, send: "b2 00" }
+    - { do: choose the sword, send: "b2 01 slot:3 u16:2854 00" }
+    - { do: scroll, send: "b2 02" }
+    - { do: clear, send: "d6 00" }
+    - { do: close, send: "d7" }
+- name: houses
+  steps:
+    - { do: of a town, send: 'ad 00 "Thais"' }
+    - { do: of the character, send: 'ad 00 ""' }
+    - { do: bid, send: "ad 01 u32:2370 u64:1000" }
+    - { do: move out, send: "ad 02 u32:2370 u32:0" }
+    - { do: accept a transfer, send: "ad 04 u32:2370" }
+    - { do: refuse a transfer, send: "ad 05 u32:2370" }
+- name: quick loot
+  steps:
+    - { do: list, send: "91 00 u16:2 u16:3031 u16:3035" }
+    - { do: container for gold, send: "90 00 1f slot:3 u16:2854 00" }
+    - { do: fallback, send: "90 03 01" }
+    - { do: open the container, send: "90 02 1f" }
+    - { do: clear the container, send: "90 01 1f" }
+    - { do: loot nothing, send: "8f 00 pos:32370,32241,7 u16:0 00" }
+- name: stash away from a depot
+  steps:
+    - { do: withdraw, send: "28 03 u16:3031 u32:1 00" }
+    - { do: depot search, send: "94 u16:3264" }
+    - { do: close the search, send: "93" }
+- name: podium
+  steps:
+    - { do: show off, send: "86 slot:3 u16:2854 00" }
+    - { do: monster, send: "9f u32:21 slot:3 u16:2854 00 02 01 01" }
+- name: windows that are not open
+  steps:
+    - { do: modal answer, send: "f9 u32:1000 01 00" }
+    - { do: house text, send: '8a 01 u32:1 "me"' }
+    - { do: shop, send: "7a u16:266 00 u16:1 00 00" }
+    - { do: sell, send: "7b u16:266 00 u16:1 00" }
+    - { do: look in the shop, send: "79 u16:266 00" }
+    - { do: close the shop, send: "7c" }
+    - { do: reward chest, send: "ff pos:32370,32241,7 u16:0 00" }
+    - { do: offline training, send: "74 01" }
+    - { do: tutorial vocation, send: "6e 01" }

@@ -4,7 +4,7 @@
 //! Maps to C++ `src/map/map.hpp`.
 
 use crate::utils::definitions::Position;
-use crate::world::tile::{NestedItem, Tile, TileItemExtras};
+use crate::world::tile::{NestedItem, Tile};
 use fxhash::FxHashMap;
 
 /// Key for the tile-item extras sidecar: tile position + item index within `Tile::items`.
@@ -18,7 +18,6 @@ pub struct Map {
     height: u16,
     /// Sidecar for rich OTBM attributes on tile items (teleport dest, depot id, charges, duration).
     /// Keyed by `(x, y, z, item_index)`. Maps to C++ `BasicItem` extra fields.
-    pub tile_item_extras: FxHashMap<TileItemKey, TileItemExtras>,
     /// Sidecar for nested items inside containers placed in the map editor.
     /// Keyed by `(x, y, z, item_index)`. Maps to C++ `BasicItem::items`
     /// in `src/map/mapcache.hpp`. Only containers that actually carry
@@ -66,7 +65,6 @@ impl Map {
             tiles: FxHashMap::default(),
             width: 0,
             height: 0,
-            tile_item_extras: FxHashMap::default(),
             tile_item_contents: FxHashMap::default(),
             ground_items: Default::default(),
             unique_items: FxHashMap::default(),
@@ -101,17 +99,6 @@ impl Map {
     /// purchase). Rarely needed — typical runtime leaves house_id static.
     pub fn invalidate_house_tile_index(&mut self) {
         self.house_tile_index.take();
-    }
-
-    /// Record the extras for the item at `(pos, idx)`. Used by the OTBM loader.
-    pub fn set_tile_item_extras(&mut self, pos: Position, idx: u16, extras: TileItemExtras) {
-        self.tile_item_extras
-            .insert((pos.x, pos.y, pos.z, idx), extras);
-    }
-
-    /// Fetch the extras for the item at `(pos, idx)` if any.
-    pub fn get_tile_item_extras(&self, pos: &Position, idx: u16) -> Option<&TileItemExtras> {
-        self.tile_item_extras.get(&(pos.x, pos.y, pos.z, idx))
     }
 
     /// Record container contents for the item at `(pos, idx)`. Used by the OTBM loader.
@@ -352,6 +339,47 @@ impl Map {
                 || self.is_ray_clear(to, from))
     }
 
+    /// Whether something can be thrown there, also to another floor (C++
+    /// `Map::canThrowObjectTo`).
+    pub fn can_throw(&self, from: Position, to: Position) -> bool {
+        const VIEW: (u16, u16) = (8, 6);
+        const FLOORS: u8 = 2;
+        const SURFACE: u8 = 7;
+        let floors = from.z.abs_diff(to.z);
+        let far = |a: u16, b: u16, range: u16| a.abs_diff(b) > range + u16::from(floors);
+        if (from.z > SURFACE) != (to.z > SURFACE)
+            || floors > FLOORS
+            || far(from.x, to.x, VIEW.0)
+            || far(from.y, to.y, VIEW.1)
+        {
+            return false;
+        }
+        if from.z == to.z && (from.z == 0 || self.is_sight_clear(from, to)) {
+            return true;
+        }
+        if from.z > to.z + 1 {
+            return false;
+        }
+        let closed = |x: u16, y: u16, z: u8| {
+            let tile = self.get_tile(&Position::new(x, y, z));
+            tile.is_some_and(|tile| tile.ground.is_some() || tile.blocks_projectile())
+        };
+        let mut floor = from.z;
+        if from.z > to.z || !self.is_ray_clear(from, Position { z: from.z, ..to }) {
+            // Over what is in the way.
+            let Some(above) = from.z.checked_sub(1) else { return false };
+            let ray = (Position { z: above, ..from }, Position { z: above, ..to });
+            if closed(from.x, from.y, above) || !self.is_ray_clear(ray.0, ray.1) {
+                return false;
+            }
+            if from.z > to.z {
+                return true;
+            }
+            floor = above;
+        }
+        (floor..to.z).all(|z| !closed(to.x, to.y, z))
+    }
+
     /// C++ `Map::checkSightLine`: walks the tiles closest to the straight line.
     fn is_ray_clear(&self, from: Position, to: Position) -> bool {
         let (mut x, mut y) = (i64::from(from.x), i64::from(from.y));
@@ -409,8 +437,6 @@ mod tests {
 
     #[test]
     fn test_map_zones_add_and_query() {
-        use crate::world::tile::TileItemExtras;
-
         let mut map = Map::new();
         let a = Position::new(100, 200, 7);
         let b = Position::new(101, 200, 7);
@@ -439,20 +465,6 @@ mod tests {
         map.remove_tile_from_zone(1, a);
         assert!(!map.tile_in_zone(&a, 1));
         assert!(map.tile_in_zone(&a, 2));
-
-        // Extras sidecar round-trip.
-        let extras = TileItemExtras {
-            teleport_dest: Some(Position::new(500, 600, 7)),
-            depot_id: Some(42),
-            charges: 50,
-            duration: 120_000,
-        };
-        map.set_tile_item_extras(a, 0, extras);
-        let fetched = map.get_tile_item_extras(&a, 0).unwrap();
-        assert_eq!(fetched.teleport_dest, Some(Position::new(500, 600, 7)));
-        assert_eq!(fetched.depot_id, Some(42));
-        assert_eq!(fetched.charges, 50);
-        assert_eq!(fetched.duration, 120_000);
 
         // Zone 0 is reserved for "no zone" — add is a no-op.
         map.add_tile_to_zone(0, a);
@@ -852,37 +864,6 @@ mod tests {
     }
 
     #[test]
-    fn test_map_tile_item_extras_independent_per_index() {
-        let mut map = Map::new();
-        let p = Position::new(5, 5, 7);
-        let extras_a = TileItemExtras { teleport_dest: None, depot_id: Some(1), charges: 0, duration: 0 };
-        let extras_b = TileItemExtras { teleport_dest: None, depot_id: Some(2), charges: 0, duration: 0 };
-        map.set_tile_item_extras(p, 0, extras_a);
-        map.set_tile_item_extras(p, 1, extras_b);
-        assert_eq!(map.get_tile_item_extras(&p, 0).unwrap().depot_id, Some(1));
-        assert_eq!(map.get_tile_item_extras(&p, 1).unwrap().depot_id, Some(2));
-    }
-
-    #[test]
-    fn test_map_tile_item_extras_overwrite_in_place() {
-        let mut map = Map::new();
-        let p = Position::new(5, 5, 7);
-        let e1 = TileItemExtras { teleport_dest: None, depot_id: Some(1), charges: 5, duration: 100 };
-        let e2 = TileItemExtras { teleport_dest: None, depot_id: Some(1), charges: 99, duration: 200 };
-        map.set_tile_item_extras(p, 0, e1);
-        map.set_tile_item_extras(p, 0, e2);
-        let fetched = map.get_tile_item_extras(&p, 0).unwrap();
-        assert_eq!(fetched.charges, 99);
-        assert_eq!(fetched.duration, 200);
-    }
-
-    #[test]
-    fn test_map_tile_item_extras_unknown_returns_none() {
-        let map = Map::new();
-        assert!(map.get_tile_item_extras(&Position::new(5, 5, 7), 0).is_none());
-    }
-
-    #[test]
     fn test_map_tile_item_contents_independent_per_index() {
         let mut map = Map::new();
         let p = Position::new(20, 20, 7);
@@ -986,5 +967,24 @@ mod tests {
         map.add_tile_to_zone(7, p);
         assert!(!map.tile_in_zone(&p, 999));
         assert!(map.tile_in_zone(&p, 7));
+    }
+
+    #[test]
+    fn a_throw_needs_a_free_way() {
+        let mut map = Map::new();
+        let at = |x: u16, z: u8| Position::new(x, 100, z);
+        for x in 100..=110 {
+            let mut tile = Tile::new(at(x, 7));
+            tile.ground = Some(1);
+            map.set_tile(tile);
+        }
+        assert!(map.can_throw(at(100, 7), at(104, 7)));
+        assert!(!map.can_throw(at(100, 7), at(109, 7)), "out of the screen");
+        assert!(!map.can_throw(at(100, 7), at(100, 8)), "under the ground");
+        assert!(map.can_throw(at(100, 6), at(104, 7)), "down to the street");
+        let mut roof = Tile::new(at(104, 6));
+        roof.ground = Some(1);
+        map.set_tile(roof);
+        assert!(!map.can_throw(at(100, 6), at(104, 7)), "a floor above it");
     }
 }

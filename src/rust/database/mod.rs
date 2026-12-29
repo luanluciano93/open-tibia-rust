@@ -7,6 +7,7 @@ pub mod appearance;
 pub mod bans;
 pub mod connection;
 pub mod guilds;
+pub mod deaths;
 pub mod highscores;
 pub mod maintenance;
 pub mod migrations;

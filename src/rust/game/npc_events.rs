@@ -286,7 +286,7 @@ impl GameWorld {
     }
 
     /// Put on the map an NPC that is nowhere yet (C++ `Game::placeCreature`).
-    pub(crate) fn place_npc(&mut self, id: CreatureId, to: Position, force: bool) -> bool {
+    pub fn place_npc(&mut self, id: CreatureId, to: Position, facing: Direction, force: bool) -> bool {
         let nowhere =
             self.creatures.get(&id).is_some_and(|npc| npc.position == Position::default());
         let free = self
@@ -301,17 +301,13 @@ impl GameWorld {
             return false;
         };
         creature.position = to;
+        creature.direction = facing;
         if let Some(npc) = self.npcs.get_mut(&id) {
             npc.spawn_position = to;
             npc.master_pos = to;
         }
-        self.add_creature(creature.clone());
-        let message = WorldToPlayerMessage::CreatureAppear {
-            creature,
-            stack_pos: 1,
-            viewer_augment_icons: Vec::new(),
-        };
-        self.broadcast_in_range(&to, 9, 7, message);
+        self.add_creature(creature);
+        self.show_arrival(id);
         true
     }
 
@@ -409,7 +405,7 @@ impl GameWorld {
         self.npc_witnessed_steps.retain(|(id, _, _)| *id != player_id);
     }
 
-    /// C++ `Npc::onThink` and `onThinkYell`, once a second, for the NPCs that
+    /// C++ `Npc::onThink`, once a second, for the NPCs that
     /// somebody can see.
     pub(crate) fn process_npc_think(&mut self) {
         let mut awake: Vec<CreatureId> = Vec::new();
@@ -423,6 +419,7 @@ impl GameWorld {
         for npc_id in awake {
             self.call_npc(npc_id, "onThink", |_| Ok(vec![LuaValue::Integer(i64::from(THINK_INTERVAL_MS))]));
             self.npc_calls_out(npc_id);
+            self.npc_strolls(npc_id, THINK_INTERVAL_MS);
         }
     }
 

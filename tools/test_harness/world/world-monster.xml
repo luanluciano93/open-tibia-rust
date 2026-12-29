@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<monsters>
+	<monster centerx="33066" centery="32406" centerz="7" radius="1">
+		<monster name="Harness Target" x="0" y="0" z="7" spawntime="3600" />
+	</monster>
+	<monster centerx="33066" centery="32411" centerz="7" radius="1">
+		<monster name="Harness Prey" x="0" y="0" z="7" spawntime="3600" />
+	</monster>
+</monsters>

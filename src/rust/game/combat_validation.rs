@@ -415,7 +415,7 @@ fn attack_player(world: &mut GameWorld, attacker: CreatureId, target: CreatureId
     }
     if white {
         set_skull(world, attacker, Skull::White);
-    } else {
+    } else if clean && (defends || attacked_first && !fair) {
         send_skull(world, target, attacker);
     }
 }
@@ -468,7 +468,7 @@ pub fn skull_seen_by(world: &GameWorld, viewer: CreatureId, id: CreatureId) -> S
         Skull::Orange
     } else if player.has_attacked(watching) {
         Skull::Yellow
-    } else if is_partner(watching, player) {
+    } else if player.party_id.is_some() && player.party_id == watching.party_id {
         Skull::Green
     } else {
         Skull::None

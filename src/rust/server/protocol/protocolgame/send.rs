@@ -29,6 +29,7 @@
 // As funcoes send_* usam hex literals diretamente — o enum e a fonte canonica
 // dos valores e serve para logging/debugging.
 
+use crate::game::chat_constants::TALKTYPE_CHANNEL_R1;
 use crate::database::highscores::{HighscorePage, HighscoreQuery};
 use crate::game::highscores::{ALL_VOCATIONS, CATEGORIES};
 use crate::game::imbuement_system::Imbuement;
@@ -41,155 +42,44 @@ use crate::creatures::player::prey::{PreySlot, PreySlotState};
 use crate::creatures::player::systems::proficiency_shape::ShapedSlot;
 use crate::enums::creature::CreatureType;
 use crate::enums::network::Resource;
+use crate::game::ground_containers::loot_owner;
+use crate::game::sight::Sight;
 use crate::io::xml::{
     get_all_mounts, get_outfits_for_sex, get_vocation, load_outfits, OUTFITS,
 };
 use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
 use crate::network::output::OutputMessage;
-use crate::utils::constants::SERVER_BEAT;
+use crate::utils::constants::{MAP_MAX_CLIENT_VIEW_PORT_X, MAP_MAX_CLIENT_VIEW_PORT_Y, SERVER_BEAT};
 use crate::utils::definitions::{CreatureId, LightInfo, Outfit, Position};
 use crate::world::map::Map;
-use crate::world::tile::Tile;
+use crate::world::tile::{Tile, TileItem};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use crate::utils::definitions::{FIRST_MONSTER_ID, FIRST_NPC_ID};
 
 // ════════════════════════════════════════════════════════════════════════════════
 // 1. LOGIN SEQUENCE
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// Sequencia completa de login — enviada com XTEA apos autenticacao.
-/// Contem: 0x17 + 0x1A + 0xEF + 0x0A + 0x0F + map + inventory + stats + skills + ...
+/// The start of the session: 0x17, 0x1A, 0xEF, 0x0A, 0x0F and the map. The world
+/// sends the rest, see `game::login_state`.
 pub fn send_game_world(
     msg: &mut OutputMessage,
     player_id: CreatureId,
-    player: &Player,
-    creature: &Creature,
+    position: &Position,
     map: &Map,
+    view: &mut MapView,
 ) {
-    // 0x17 — Player data (DEVE ser primeiro)
-    send_add_player(msg, player_id);
-
-    // 0x1A — Allow bug report
+    send_add_player(msg, player_id); // the client wants it first
     send_allow_bug_report(msg);
-
-    // 0xEF — Tibia time
     let clock = crate::game::world_clock::now();
     send_tibia_time(msg, (clock.minutes() / 60) as u8, (clock.minutes() % 60) as u8);
-
-    // 0x0A — Pending state entered
     send_pending_state_entered(msg);
-
-    // 0x0F — Enter world
     send_enter_world(msg);
-
-    // 0x64 — Map description
-    send_map_description(msg, &creature.position, map, creature);
-
-    // 0x78/0x79 — Inventory
-    send_inventory(msg, player);
-
-    // 0xA0 — Stats
-    send_player_stats(msg, player, creature);
-
-    // 0xA1 — Skills
-    send_player_skills(msg, player);
-
-    // 0x9C — Bless
-    send_bless_status(msg, player);
-
-    // 0x9F — Basic data
-    // Resolve magic_shield from vocation flag (C++ getVocation()->getMagicShield())
-    let voc_magic_shield = crate::io::xml::get_vocation(player.vocation as u16)
-        .map(|v| v.magic_shield)
-        .unwrap_or(false);
-    let is_gm = player.is_access();
-    send_basic_data(msg, player, &[], voc_magic_shield, is_gm); // spell list populated by caller if needed
-
-    // 0xCD — Items price: the world sends the real ones right after.
-    send_items_price(msg, &Default::default());
-
-    // 0x9E — Premium trigger
-    send_premium_trigger(msg);
-
-    // 0xCD — Items price (already sent above, skip duplicate)
-
-    // 0xE9 — Prey prices
-    let price = |key| crate::config::get_integer(key).clamp(0, 255) as u8;
-    let (bonus, list) = (price("preyBonusRerollPrice"), price("preySelectListPrice"));
-    send_prey_prices(msg, player.prey_reroll_price(), bonus, list);
-
-    // 0xE8 — Prey slot data (3 slots)
-    // C++ player->sendPreyData(): sends sendPreyData(slot) for each + sendResourcesBalance(money, bank, preyCards)
-    for slot in &player.prey.slots {
-        send_prey_data(msg, slot, player.is_premium());
-    }
-    // C++ sendResourcesBalance is called inside player->sendPreyData() with:
-    //   RESOURCE_BANK(0x00), RESOURCE_INVENTORY_MONEY(0x01), RESOURCE_PREY_CARDS(0x0A),
-    //   RESOURCE_TASK_HUNTING(0x32), RESOURCE_FORGE_DUST(0x46), RESOURCE_FORGE_SLIVER(0x47),
-    //   RESOURCE_FORGE_CORES(0x48)
-    // These are sent by the existing send_resources_balance() call at the end of this function.
-
-    // 0xBF — Forging data
-    send_forging_data(msg, &crate::items::classification::all(), player.forge.dust_limit);
-
-    // 0x82 — World light
-    send_world_light(msg, clock.level(), crate::game::world_clock::LIGHT_COLOR);
-
-    // 0x8D — Creature light. Usa PlayerViewContext para GM light-override.
-    let login_ctx = super::view_context::PlayerViewContext::new(player_id, player.group_id)
-        .with_outfit(creature.outfit.look_type);
-    send_creature_light(msg, &login_ctx, player_id, &creature.shown_light());
-
-    // 0xD2 — VIP groups
-    send_vip_groups(msg, &[]);
-
-    // 0xBE — Inventory IDs
-    send_inventory_ids(msg, &[], &[]);
-
-    // 0xC0 — Loot containers
-    send_loot_containers(msg, player.quickloot_fallback != 0, &player.managed_containers());
-
-    // 0x9F — Basic data (already sent above, skip duplicate)
-
-    // 0xC6 — Houses info: sent by the world, which has the houses
-
-    // 0xC1 — Monk status and active stances, before the player appears.
-    send_harmony_protocol(msg, player.combat.harmony);
-    send_serene_protocol(msg, player.combat.serene);
-    send_stance_protocol(msg, &player.active_stance_spell_ids());
-
-    // 0xA2 — Icons (condition icons from active conditions)
-    let icons = creature.conditions.iter().fold(0, |icons, condition| icons | condition.icons());
-    send_icons(msg, icons, 0);
-
-    // 0xA7 — Fight modes (use player's saved modes)
-    send_fight_modes(
-        msg,
-        player.fight_mode as u8,
-        if player.chase_mode { 1 } else { 0 },
-        if player.secure_mode { 1 } else { 0 },
-    );
-
-    // 0x83 — Login magic effect (teleport effect at player position)
-    send_magic_effect(msg, &creature.position, 11); // CONST_ME_TELEPORT
-
-    // 0xDE — Disable login music
-    send_disable_login_music(msg);
-
-    // 0xEE — Resource balances (bank balance from player)
-    send_resources_balance(msg, player, None);
+    send_map_description(msg, position, map, view);
 }
-
-const CYCLOPEDIA_BLESSING_NAMES: [&str; 8] = [
-    "Twist Of Fate",
-    "The Wisdom Of Solitude",
-    "The Spark Of The Phoenix",
-    "The Fire Of The Suns",
-    "The Spiritual Shielding",
-    "The Embrace Of Tibia",
-    "Hearth Of The Mountain",
-    "Blood Of The Mountain",
-];
 
 fn project_xml_path(file_name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -219,7 +109,7 @@ fn cyclopedia_source_type(source: &str) -> u8 {
     }
 }
 
-fn player_has_infinite_capacity(player: &Player) -> bool {
+pub(super) fn player_has_infinite_capacity(player: &Player) -> bool {
     player.has_flag(crate::creatures::player::combat_state::FLAG_INFINITE_CAPACITY)
 }
 
@@ -375,37 +265,12 @@ pub fn send_game_news(msg: &mut OutputMessage) {
 // ════════════════════════════════════════════════════════════════════════════════
 
 /// 0x64 — Map description (SERVER_MAP_DESCRIPTION).
-pub fn send_map_description(
-    msg: &mut OutputMessage,
-    center: &Position,
-    map: &Map,
-    creature: &Creature,
-) {
+pub fn send_map_description(msg: &mut OutputMessage, center: &Position, map: &Map, view: &mut MapView) {
     msg.write_u8(0x64);
     msg.write_position(center);
-
-    let (start_z, end_z, z_step): (i8, i8, i8) = if center.z > 7 {
-        let start = (center.z as i8 - 2).max(0);
-        let end = (center.z as i8 + 2).min(15);
-        (start, end, 1)
-    } else {
-        (7, 0, -1)
-    };
-
-    let mut skip: i32 = -1;
-    let mut z = start_z;
-    loop {
-        get_floor_description(msg, center, z as u8, &mut skip, map, creature);
-        if z == end_z {
-            break;
-        }
-        z += z_step;
-    }
-
-    if skip >= 0 {
-        msg.write_u8(skip as u8);
-        msg.write_u8(0xFF);
-    }
+    let (x, y) = (i32::from(center.x) - MAP_MAX_CLIENT_VIEW_PORT_X, i32::from(center.y) - MAP_MAX_CLIENT_VIEW_PORT_Y);
+    let (width, height) = ((MAP_MAX_CLIENT_VIEW_PORT_X + 1) * 2, (MAP_MAX_CLIENT_VIEW_PORT_Y + 1) * 2);
+    get_map_description_abs(msg, x, y, center.z, width, height, map, view);
 }
 
 /// 0x69 — Update tile (SERVER_UPDATE_TILE).
@@ -413,83 +278,29 @@ pub fn send_map_description(
 /// to force a client-side re-sync. Used after any operation that changes the
 /// client-visible stack ordering (e.g. item transform crossing the top/down
 /// boundary, like a closed door → opened door).
-pub fn send_update_tile(msg: &mut OutputMessage, pos: &Position, tile: Option<&Tile>) {
+/// Closes a run of empty tiles in a map packet.
+const SKIP_END: u8 = 0xFF;
+
+pub fn send_update_tile(msg: &mut OutputMessage, pos: &Position, tile: Option<&Tile>, map: &Map, view: &mut MapView) {
+    const END: u8 = 0xFF;
     msg.write_u8(0x69);
     msg.write_position(pos);
     if let Some(tile) = tile {
-        // Fetch the creatures currently on this tile from the GameWorld and
-        // pass them to get_tile_description so the client rebuilds its stack
-        // including them. Without this, a re-sync would delete the player
-        // from the tile.
-        let creatures_owned: Vec<Creature> = crate::lua::world_bridge::with_world(|w| {
-            tile.creatures
-                .iter()
-                .filter_map(|cid| w.creatures.get(cid).cloned())
-                .collect()
-        })
-        .unwrap_or_default();
-        let creature_refs: Vec<&Creature> = creatures_owned.iter().collect();
-        get_tile_description(msg, tile, &creature_refs);
-        msg.write_u8(0x00);
-        msg.write_u8(0xFF);
-    } else {
-        msg.write_u8(0x01);
-        msg.write_u8(0xFF);
+        write_tile(msg, tile, map, view);
     }
+    msg.write_u8(tile.is_none().into());
+    msg.write_u8(END);
 }
 
 /// Whether the client knows how to draw `type_id` on a tile. Since 15.30 it
 /// refuses the whole map packet when a tile holds an unknown appearance, so
 /// those items are left out (C++ `Item::items[id].id == 0`). Without a loaded
 /// `appearances.dat` only id 0 is refused.
-fn has_client_appearance(type_id: u16) -> bool {
+pub(crate) fn has_client_appearance(type_id: u16) -> bool {
     type_id != 0
         && crate::io::appearances::APPEARANCE_FLAGS
             .get()
             .is_none_or(|flags| flags.is_empty() || flags.contains_key(&type_id))
-}
-
-/// 0x6A — Tile add thing (SERVER_TILE_ADD_THING).
-pub fn send_add_tile_item(msg: &mut OutputMessage, pos: &Position, stack_pos: u8, item_id: u16) {
-    if !has_client_appearance(item_id) {
-        return;
-    }
-    msg.write_u8(0x6A);
-    msg.write_position(pos);
-    msg.write_u8(stack_pos);
-    add_item(msg, item_id);
-}
-
-/// 0x6A — Tile add thing with real item data.
-pub fn send_add_tile_item_real(
-    msg: &mut OutputMessage,
-    pos: &Position,
-    stack_pos: u8,
-    item: &crate::items::item::Item,
-) {
-    if !has_client_appearance(item.type_id) {
-        return;
-    }
-    msg.write_u8(0x6A);
-    msg.write_position(pos);
-    msg.write_u8(stack_pos);
-    add_item_with_item(msg, item);
-}
-
-/// 0x6B — Update tile thing with real item data.
-pub fn send_update_tile_item_real(
-    msg: &mut OutputMessage,
-    pos: &Position,
-    stack_pos: u8,
-    item: &crate::items::item::Item,
-) {
-    if !has_client_appearance(item.type_id) {
-        return;
-    }
-    msg.write_u8(0x6B);
-    msg.write_position(pos);
-    msg.write_u8(stack_pos);
-    add_item_with_item(msg, item);
 }
 
 /// 0x6A — Tile add creature.
@@ -505,17 +316,6 @@ pub fn send_add_tile_creature(
     msg.write_position(pos);
     msg.write_u8(stack_pos);
     add_creature(msg, creature, known, remove_known_id);
-}
-
-/// 0x6B — Update tile thing (SERVER_TILE_UPDATE_THING).
-pub fn send_update_tile_item(msg: &mut OutputMessage, pos: &Position, stack_pos: u8, item_id: u16) {
-    if !has_client_appearance(item_id) {
-        return;
-    }
-    msg.write_u8(0x6B);
-    msg.write_position(pos);
-    msg.write_u8(stack_pos);
-    add_item(msg, item_id);
 }
 
 /// 0x6B — Update tile creature.
@@ -563,238 +363,14 @@ pub fn send_creature_move(
     msg.write_position(new_pos);
 }
 
-/// 0x65 — Map: nova linha norte (SERVER_MAP_MOVE_NORTH).
-pub fn send_map_north(msg: &mut OutputMessage, center: &Position, map: &Map, creature: &Creature) {
-    msg.write_u8(0x65);
-    get_map_slice(msg, center, map, creature, SliceDirection::North);
-}
-
-/// 0x66 — Map: nova coluna leste (SERVER_MAP_MOVE_EAST).
-pub fn send_map_east(msg: &mut OutputMessage, center: &Position, map: &Map, creature: &Creature) {
-    msg.write_u8(0x66);
-    get_map_slice(msg, center, map, creature, SliceDirection::East);
-}
-
-/// 0x67 — Map: nova linha sul (SERVER_MAP_MOVE_SOUTH).
-pub fn send_map_south(msg: &mut OutputMessage, center: &Position, map: &Map, creature: &Creature) {
-    msg.write_u8(0x67);
-    get_map_slice(msg, center, map, creature, SliceDirection::South);
-}
-
-/// 0x68 — Map: nova coluna oeste (SERVER_MAP_MOVE_WEST).
-pub fn send_map_west(msg: &mut OutputMessage, center: &Position, map: &Map, creature: &Creature) {
-    msg.write_u8(0x68);
-    get_map_slice(msg, center, map, creature, SliceDirection::West);
-}
-
-/// 0xBE — Floor change up (C++ MoveUpCreature).
-/// Envia floor change up + novos floors + west/north re-sync strips.
-/// C++ always sends west (0x68) + north (0x65) strips AFTER the floor data.
-pub fn send_move_up_creature(
+/// The rows and columns that come into view after a step (C++ `sendMoveCreature`).
+pub fn send_map_step(
     msg: &mut OutputMessage,
     old_pos: &Position,
     new_pos: &Position,
     map: &Map,
-    creature: &Creature,
+    view: &mut MapView,
 ) {
-    use crate::utils::constants::{
-        MAP_INIT_SURFACE_LAYER, MAP_MAX_CLIENT_VIEW_PORT_X, MAP_MAX_CLIENT_VIEW_PORT_Y,
-    };
-
-    msg.write_u8(0xBE);
-
-    if new_pos.z == MAP_INIT_SURFACE_LAYER as u8 {
-        // Going to surface — send floors 5,4,3,2,1,0 with offsets 3,4,5,6,7,8
-        let mut skip: i32 = -1;
-        let floors_and_offsets: [(u8, i32); 6] = [(5, 3), (4, 4), (3, 5), (2, 6), (1, 7), (0, 8)];
-        for (floor, offset) in floors_and_offsets {
-            get_floor_description_with_offset(
-                msg,
-                old_pos.x as i32 - MAP_MAX_CLIENT_VIEW_PORT_X,
-                old_pos.y as i32 - MAP_MAX_CLIENT_VIEW_PORT_Y,
-                floor,
-                (MAP_MAX_CLIENT_VIEW_PORT_X + 1) * 2,
-                (MAP_MAX_CLIENT_VIEW_PORT_Y + 1) * 2,
-                offset,
-                &mut skip,
-                map,
-                creature,
-            );
-        }
-        if skip >= 0 {
-            msg.write_u8(skip as u8);
-            msg.write_u8(0xFF);
-        }
-    } else if new_pos.z > MAP_INIT_SURFACE_LAYER as u8 {
-        // Underground, going one floor up — offset 3
-        let mut skip: i32 = -1;
-        get_floor_description_with_offset(
-            msg,
-            old_pos.x as i32 - MAP_MAX_CLIENT_VIEW_PORT_X,
-            old_pos.y as i32 - MAP_MAX_CLIENT_VIEW_PORT_Y,
-            (old_pos.z as i32 - 3).max(0) as u8,
-            (MAP_MAX_CLIENT_VIEW_PORT_X + 1) * 2,
-            (MAP_MAX_CLIENT_VIEW_PORT_Y + 1) * 2,
-            3,
-            &mut skip,
-            map,
-            creature,
-        );
-        if skip >= 0 {
-            msg.write_u8(skip as u8);
-            msg.write_u8(0xFF);
-        }
-    }
-
-    // C++ ALWAYS sends west + north re-sync strips after floor data
-    // West strip: 0x68 + GetMapDescription(oldPos.x - 8, oldPos.y - 5, newPos.z, 1, 14)
-    msg.write_u8(0x68);
-    get_map_description_abs(
-        msg,
-        old_pos.x as i32 - MAP_MAX_CLIENT_VIEW_PORT_X,
-        old_pos.y as i32 - (MAP_MAX_CLIENT_VIEW_PORT_Y - 1),
-        new_pos.z,
-        1,
-        (MAP_MAX_CLIENT_VIEW_PORT_Y + 1) * 2,
-        map,
-        creature,
-    );
-    // North strip: 0x65 + GetMapDescription(oldPos.x - 8, oldPos.y - 6, newPos.z, 18, 1)
-    msg.write_u8(0x65);
-    get_map_description_abs(
-        msg,
-        old_pos.x as i32 - MAP_MAX_CLIENT_VIEW_PORT_X,
-        old_pos.y as i32 - MAP_MAX_CLIENT_VIEW_PORT_Y,
-        new_pos.z,
-        (MAP_MAX_CLIENT_VIEW_PORT_X + 1) * 2,
-        1,
-        map,
-        creature,
-    );
-}
-
-/// 0xBF — Floor change down (C++ MoveDownCreature).
-/// Envia floor change down + novos floors + east/south re-sync strips.
-/// C++ always sends east (0x66) + south (0x67) strips AFTER the floor data.
-pub fn send_move_down_creature(
-    msg: &mut OutputMessage,
-    old_pos: &Position,
-    new_pos: &Position,
-    map: &Map,
-    creature: &Creature,
-) {
-    use crate::utils::constants::{
-        MAP_INIT_SURFACE_LAYER, MAP_LAYER_VIEW_LIMIT, MAP_MAX_CLIENT_VIEW_PORT_X,
-        MAP_MAX_CLIENT_VIEW_PORT_Y, MAP_MAX_LAYERS,
-    };
-
-    msg.write_u8(0xBF);
-
-    if new_pos.z == (MAP_INIT_SURFACE_LAYER + 1) as u8 {
-        // Going from surface to underground — send 3 floors with offsets -1, -2, -3
-        let mut skip: i32 = -1;
-        get_floor_description_with_offset(
-            msg,
-            old_pos.x as i32 - MAP_MAX_CLIENT_VIEW_PORT_X,
-            old_pos.y as i32 - MAP_MAX_CLIENT_VIEW_PORT_Y,
-            new_pos.z,
-            (MAP_MAX_CLIENT_VIEW_PORT_X + 1) * 2,
-            (MAP_MAX_CLIENT_VIEW_PORT_Y + 1) * 2,
-            -1,
-            &mut skip,
-            map,
-            creature,
-        );
-        get_floor_description_with_offset(
-            msg,
-            old_pos.x as i32 - MAP_MAX_CLIENT_VIEW_PORT_X,
-            old_pos.y as i32 - MAP_MAX_CLIENT_VIEW_PORT_Y,
-            new_pos.z + 1,
-            (MAP_MAX_CLIENT_VIEW_PORT_X + 1) * 2,
-            (MAP_MAX_CLIENT_VIEW_PORT_Y + 1) * 2,
-            -2,
-            &mut skip,
-            map,
-            creature,
-        );
-        get_floor_description_with_offset(
-            msg,
-            old_pos.x as i32 - MAP_MAX_CLIENT_VIEW_PORT_X,
-            old_pos.y as i32 - MAP_MAX_CLIENT_VIEW_PORT_Y,
-            new_pos.z + 2,
-            (MAP_MAX_CLIENT_VIEW_PORT_X + 1) * 2,
-            (MAP_MAX_CLIENT_VIEW_PORT_Y + 1) * 2,
-            -3,
-            &mut skip,
-            map,
-            creature,
-        );
-        if skip >= 0 {
-            msg.write_u8(skip as u8);
-            msg.write_u8(0xFF);
-        }
-    } else if new_pos.z > old_pos.z
-        && new_pos.z > (MAP_INIT_SURFACE_LAYER + 1) as u8
-        && (new_pos.z as i8) < MAP_MAX_LAYERS - MAP_LAYER_VIEW_LIMIT
-    {
-        // Going further underground — send 1 floor with offset -3
-        let mut skip: i32 = -1;
-        get_floor_description_with_offset(
-            msg,
-            old_pos.x as i32 - MAP_MAX_CLIENT_VIEW_PORT_X,
-            old_pos.y as i32 - MAP_MAX_CLIENT_VIEW_PORT_Y,
-            (new_pos.z as i8 + MAP_LAYER_VIEW_LIMIT) as u8,
-            (MAP_MAX_CLIENT_VIEW_PORT_X + 1) * 2,
-            (MAP_MAX_CLIENT_VIEW_PORT_Y + 1) * 2,
-            -3,
-            &mut skip,
-            map,
-            creature,
-        );
-        if skip >= 0 {
-            msg.write_u8(skip as u8);
-            msg.write_u8(0xFF);
-        }
-    }
-
-    // C++ ALWAYS sends east + south re-sync strips after floor data
-    // East strip: 0x66 + GetMapDescription(oldPos.x + 9, oldPos.y - 7, newPos.z, 1, 14)
-    msg.write_u8(0x66);
-    get_map_description_abs(
-        msg,
-        old_pos.x as i32 + MAP_MAX_CLIENT_VIEW_PORT_X + 1,
-        old_pos.y as i32 - (MAP_MAX_CLIENT_VIEW_PORT_Y + 1),
-        new_pos.z,
-        1,
-        (MAP_MAX_CLIENT_VIEW_PORT_Y + 1) * 2,
-        map,
-        creature,
-    );
-    // South strip: 0x67 + GetMapDescription(oldPos.x - 8, oldPos.y + 7, newPos.z, 18, 1)
-    msg.write_u8(0x67);
-    get_map_description_abs(
-        msg,
-        old_pos.x as i32 - MAP_MAX_CLIENT_VIEW_PORT_X,
-        old_pos.y as i32 + MAP_MAX_CLIENT_VIEW_PORT_Y + 1,
-        new_pos.z,
-        (MAP_MAX_CLIENT_VIEW_PORT_X + 1) * 2,
-        1,
-        map,
-        creature,
-    );
-}
-
-/// Directional map slices sent AFTER MoveUp/MoveDown based on position change.
-/// Matches C++ protocolgame.cpp lines 7501-7515 in sendMoveCreature.
-pub fn write_floor_change_directional_slices(
-    msg: &mut OutputMessage,
-    old_pos: &Position,
-    new_pos: &Position,
-    map: &Map,
-    creature: &Creature,
-) {
-    use crate::utils::constants::{MAP_MAX_CLIENT_VIEW_PORT_X, MAP_MAX_CLIENT_VIEW_PORT_Y};
-
     // North/South based on y change
     if old_pos.y > new_pos.y {
         // moved north
@@ -807,7 +383,7 @@ pub fn write_floor_change_directional_slices(
             (MAP_MAX_CLIENT_VIEW_PORT_X + 1) * 2,
             1,
             map,
-            creature,
+            view,
         );
     } else if old_pos.y < new_pos.y {
         // moved south
@@ -820,7 +396,7 @@ pub fn write_floor_change_directional_slices(
             (MAP_MAX_CLIENT_VIEW_PORT_X + 1) * 2,
             1,
             map,
-            creature,
+            view,
         );
     }
 
@@ -836,7 +412,7 @@ pub fn write_floor_change_directional_slices(
             1,
             (MAP_MAX_CLIENT_VIEW_PORT_Y + 1) * 2,
             map,
-            creature,
+            view,
         );
     } else if old_pos.x > new_pos.x {
         // moved west
@@ -849,7 +425,7 @@ pub fn write_floor_change_directional_slices(
             1,
             (MAP_MAX_CLIENT_VIEW_PORT_Y + 1) * 2,
             map,
-            creature,
+            view,
         );
     }
 }
@@ -935,7 +511,7 @@ pub fn add_creature(
 ///
 /// Quando `compute_viewer_task_icons` retorna vazio (caso comum: viewer
 /// sem bounty ativo, monstro sem weekly match), o output e byte-identico
-/// ao `add_creature` original — preserva goldens cross-val.
+/// ao `add_creature` original.
 pub fn add_creature_with_viewer(
     msg: &mut OutputMessage,
     creature: &Creature,
@@ -1078,12 +654,7 @@ fn add_creature_inner_with_extra(
     msg.write_u8(creature.speech_bubble);
     msg.write_u8(0xFF); // MARK_UNMARKED
     msg.write_u8(0x00); // inspection type
-                        // C++ walkthrough: canWalkthroughEx ? 0x00 : 0x01
-    msg.write_u8(if creature.creature_type == CreatureType::Player {
-        0x00
-    } else {
-        0x01
-    });
+    msg.write_u8((!creature.walkable).into());
 }
 
 /// 0x6B — Creature turn (SERVER_TILE_UPDATE_THING para turn).
@@ -1094,12 +665,7 @@ pub fn send_creature_turn(msg: &mut OutputMessage, creature: &Creature, stack_po
     msg.write_u16(0x63); // known creature marker
     msg.write_u32(creature.id);
     msg.write_u8(creature.direction as u8);
-    // C++ walkthrough: canWalkthroughEx ? 0x00 : 0x01
-    msg.write_u8(if creature.creature_type == CreatureType::Player {
-        0x00
-    } else {
-        0x01
-    });
+    msg.write_u8((!creature.walkable).into());
 }
 
 /// 0x8B — Creature update info (SERVER_CREATURE_UPDATE_INFO).
@@ -1125,10 +691,7 @@ pub fn send_creature_health(msg: &mut OutputMessage, creature_id: CreatureId, he
 }
 
 /// 0x8D — Creature light (SERVER_CREATURE_LIGHT).
-///
-/// Branch C++ (protocolgame.cpp:8939):
-/// `player->isAccessPlayer() ? 0xFF : lightInfo.level` — GMs/gods recebem luz
-/// plena no proprio `creature_id`. `color` tambem mapeado para 0xFF no override.
+/// The staff sees everybody in full light.
 pub fn send_creature_light(
     msg: &mut OutputMessage,
     ctx: &super::view_context::PlayerViewContext,
@@ -1137,14 +700,9 @@ pub fn send_creature_light(
 ) {
     msg.write_u8(0x8D);
     msg.write_u32(creature_id);
-    if ctx.is_access_player() && creature_id == ctx.viewer_id {
-        // Access player ve sempre com luz plena — replica C++ linha 8939.
-        msg.write_u8(0xFF);
-        msg.write_u8(0xFF);
-    } else {
-        msg.write_u8(light.level);
-        msg.write_u8(light.color);
-    }
+    let light = if ctx.has_full_light() { &crate::game::sight::FULL_LIGHT } else { light };
+    msg.write_u8(light.level);
+    msg.write_u8(light.color);
 }
 
 /// 0x8E — Creature outfit (SERVER_CREATURE_OUTFIT).
@@ -1201,8 +759,8 @@ pub fn send_creature_skull(
     creature_id: CreatureId,
     skull: u8,
 ) {
-    if ctx.world_type == super::view_context::WorldType::Pvp {
-        // Mesmo comportamento do C++: skip silencioso em Open-PvP worlds.
+    // Only a world of open PvP has skulls.
+    if ctx.world_type != super::view_context::WorldType::Pvp {
         return;
     }
     msg.write_u8(0x90);
@@ -1392,24 +950,6 @@ pub fn send_update_creature(msg: &mut OutputMessage, creature: &Creature, stack_
 // 4. CONTAINER / INVENTORY
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// 0x78/0x79 — Inventory slots (SERVER_SET_INVENTORY / SERVER_DELETE_INVENTORY).
-pub fn send_inventory(msg: &mut OutputMessage, player: &Player) {
-    for slot in 1..=11u8 {
-        if let Some(item) = player
-            .inventory
-            .get(slot as usize)
-            .and_then(|opt| opt.as_ref())
-        {
-            msg.write_u8(0x78);
-            msg.write_u8(slot);
-            add_item_with_item(msg, item);
-        } else {
-            msg.write_u8(0x79);
-            msg.write_u8(slot);
-        }
-    }
-}
-
 /// 0x78 — Set inventory item.
 pub fn send_inventory_item(msg: &mut OutputMessage, slot: u8, item: &crate::items::item::Item) {
     msg.write_u8(0x78);
@@ -1465,6 +1005,25 @@ pub fn send_container(
 pub fn send_close_container(msg: &mut OutputMessage, cid: u8) {
     msg.write_u8(0x6F);
     msg.write_u8(cid);
+}
+
+/// 0x6E — A window with nothing in it (C++ `sendEmptyContainer`): the client
+/// has to see each one open and close before the first real one.
+pub fn send_empty_container(msg: &mut OutputMessage, cid: u8) {
+    const BAG: u16 = 2853;
+    msg.write_u8(0x6E);
+    msg.write_u8(cid);
+    add_item(msg, BAG);
+    msg.write_string("Placeholder");
+    msg.write_u8(8); // capacity
+    msg.write_u8(0); // no parent
+    msg.write_u8(0); // no search
+    msg.write_u8(1); // unlocked
+    msg.write_u8(0); // no pages
+    msg.write_u16(0); // size
+    msg.write_u16(0); // first index
+    msg.write_u8(0); // items
+    msg.write_bytes(&[0; 4]); // category, sorting, movable, held
 }
 
 /// 0x70 — Add container item (SERVER_CREATE_CONTAINER).
@@ -1554,10 +1113,15 @@ pub fn send_inventory_ids(
 // 5. CHAT / CHANNEL
 // ════════════════════════════════════════════════════════════════════════════════
 
+/// Each line that is spoken has its number, by which a player can report it.
+fn next_statement() -> u32 {
+    static SPOKEN: AtomicU32 = AtomicU32::new(0);
+    SPOKEN.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 /// 0xAA — Talk / creature say (SERVER_TALK).
 pub fn send_creature_say(
     msg: &mut OutputMessage,
-    statement_id: u32,
     name: &str,
     level: u16,
     speak_type: u8,
@@ -1565,7 +1129,7 @@ pub fn send_creature_say(
     text: &str,
 ) {
     msg.write_u8(0xAA);
-    msg.write_u32(statement_id);
+    msg.write_u32(next_statement());
     msg.write_string(name);
     // C++ sendCreatureSay: always sends traded byte (not conditioned on statementId)
     msg.write_u8(0x00); // isTraded
@@ -1575,24 +1139,12 @@ pub fn send_creature_say(
     msg.write_string(text);
 }
 
-/// 0xAA — Channel message (SERVER_TALK para channel).
-pub fn send_channel_message(
-    msg: &mut OutputMessage,
-    statement_id: u32,
-    name: &str,
-    level: u16,
-    speak_type: u8,
-    channel_id: u16,
-    text: &str,
-) {
+/// 0xAA — what nobody in particular says in a channel (C++ `sendChannelMessage`).
+pub fn send_channel_message(msg: &mut OutputMessage, author: &str, speak_type: u8, channel_id: u16, text: &str) {
     msg.write_u8(0xAA);
-    msg.write_u32(statement_id);
-    msg.write_string(name);
-    // C++ sendChannelMessage: statementId always 0, no traded byte written.
-    // But newest protocol ALWAYS writes traded byte after name (sendCreatureSay does).
-    // To be safe and match generic talk format: always write it.
-    msg.write_u8(0x00); // isTraded
-    msg.write_u16(level);
+    msg.write_u32(0); // no statement to report
+    msg.write_string(author);
+    msg.write_u16(0); // level
     msg.write_u8(speak_type);
     msg.write_u16(channel_id);
     msg.write_string(text);
@@ -1601,14 +1153,13 @@ pub fn send_channel_message(
 /// 0xAA — Private message.
 pub fn send_private_message(
     msg: &mut OutputMessage,
-    statement_id: u32,
     name: &str,
     level: u16,
     speak_type: u8,
     text: &str,
 ) {
     msg.write_u8(0xAA);
-    msg.write_u32(statement_id);
+    msg.write_u32(next_statement());
     msg.write_string(name);
     // C++ newest protocol: always write traded byte after name
     msg.write_u8(0x00); // isTraded
@@ -1617,43 +1168,31 @@ pub fn send_private_message(
     msg.write_string(text);
 }
 
-/// 0xAA — Send to channel (SERVER_TALK para channel, suporta creature anonima).
-/// C++ sendToChannel: se creature==null ou type==CHANNEL_R2, envia como anonimo.
-/// CHANNEL_R2 (14) → converted to CHANNEL_R1 (13) and sent as anonymous.
+/// 0xAA — what somebody says in a channel (C++ `sendToChannel`). Without a
+/// speaker, or in anonymous red, the name is left out.
 pub fn send_to_channel(
     msg: &mut OutputMessage,
-    statement_id: u32,
-    creature_name: Option<&str>,
-    creature_level: u16,
+    speaker: Option<(&str, u16)>,
     speak_type: u8,
     channel_id: u16,
     text: &str,
 ) {
-    const TALKTYPE_CHANNEL_R1: u8 = 13;
-    const TALKTYPE_CHANNEL_R2: u8 = 14;
-
+    const TALKTYPE_CHANNEL_R2: u8 = 0xFF;
     msg.write_u8(0xAA);
-    msg.write_u32(statement_id);
-
-    // C++: if creature==null OR type==CHANNEL_R2 → anonymous (u32(0) instead of name)
-    let is_anonymous = creature_name.is_none() || speak_type == TALKTYPE_CHANNEL_R2;
-
-    if is_anonymous {
-        msg.write_u32(0x00); // anonymous: creature id = 0
-        msg.write_u8(0x00); // isTraded
-    } else {
-        msg.write_string(creature_name.unwrap());
-        msg.write_u8(0x00); // isTraded
-        msg.write_u16(creature_level);
+    msg.write_u32(next_statement());
+    let anonymous = speak_type == TALKTYPE_CHANNEL_R2;
+    match speaker.filter(|_| !anonymous) {
+        Some((name, level)) => {
+            msg.write_string(name);
+            msg.write_u8(0x00); // isTraded
+            msg.write_u16(level);
+        }
+        None => {
+            msg.write_u32(0x00);
+            msg.write_u8(0x00); // isTraded
+        }
     }
-
-    // C++: CHANNEL_R2 → CHANNEL_R1 conversion
-    let final_type = if speak_type == TALKTYPE_CHANNEL_R2 {
-        TALKTYPE_CHANNEL_R1
-    } else {
-        speak_type
-    };
-    msg.write_u8(final_type);
+    msg.write_u8(if anonymous { TALKTYPE_CHANNEL_R1 } else { speak_type });
     msg.write_u16(channel_id);
     msg.write_string(text);
 }
@@ -1750,15 +1289,7 @@ pub fn send_player_stats(msg: &mut OutputMessage, player: &Player, creature: &Cr
     msg.write_u8(player.soul.min(255) as u8);
     msg.write_u16(shown_stamina(player));
     msg.write_u16(creature.base_speed);
-    // Food ticks: from regeneration condition ticks_remaining, converted to seconds
-    let food_ticks = creature
-        .conditions
-        .iter()
-        .find(|c| c.condition_type == crate::game::condition_system::ConditionType::Regeneration)
-        .map(|c| c.ticks_remaining)
-        .unwrap_or(0);
-    // Each tick is tick_interval * 50ms. Food ticks in protocol = seconds remaining.
-    msg.write_u16((food_ticks / 20).min(u16::MAX as u32) as u16); // ticks to seconds (/20 = 50ms*20=1s)
+    msg.write_u16(food_seconds(creature));
     // Offline training time (minutes)
     msg.write_u16((player.offline_training_time / 60_000).min(u32::from(u16::MAX)) as u16);
     msg.write_u16(player.xpboost_stamina); // XP boost time remaining (seconds)
@@ -1767,7 +1298,17 @@ pub fn send_player_stats(msg: &mut OutputMessage, player: &Player, creature: &Cr
     msg.write_u32(creature.max_mana_shield);
 }
 
-fn get_level_percent(player: &Player) -> u16 {
+/// Time left of the food in the stomach.
+pub(super) fn food_seconds(creature: &Creature) -> u16 {
+    const TICKS_PER_SECOND: u32 = 20;
+    let food = creature
+        .conditions
+        .iter()
+        .find(|c| c.condition_type == crate::game::condition_system::ConditionType::Regeneration);
+    food.map_or(0, |food| (food.ticks_remaining / TICKS_PER_SECOND).min(u16::MAX.into()) as u16)
+}
+
+pub(super) fn get_level_percent(player: &Player) -> u16 {
     let current_level = player.level.max(1);
     let current_level_exp = if current_level <= 1 {
         0
@@ -1782,27 +1323,13 @@ fn get_level_percent(player: &Player) -> u16 {
 
     let gained = player.experience.saturating_sub(current_level_exp);
     let needed = next_level_exp - current_level_exp;
-    ((gained.saturating_mul(10_000) / needed).min(10_000)) as u16
-}
-
-fn get_magic_level_percent_scaled(player: &Player) -> u16 {
-    let Some(vocation) = get_vocation(player.vocation as u16) else {
-        return player.magic_level_percent as u16 * 100;
-    };
-
-    let required = vocation.get_req_mana(player.magic_level + 1);
-    if required == 0 {
-        return 0;
-    }
-
-    let progress = (player.magic_level_tries as f64 / required as f64) * 10000.0;
-    progress.round().clamp(0.0, 10000.0) as u16
+    super::skills::hundredths(crate::creatures::player::player::percent_of(gained, needed))
 }
 
 pub use super::skills::send_player_skills;
 
 /// Without `staminaSystem` it is always full.
-fn shown_stamina(player: &Player) -> u16 {
+pub(super) fn shown_stamina(player: &Player) -> u16 {
     const FULL: u16 = 42 * 60;
     if crate::config::get_boolean("staminaSystem") { player.stamina } else { FULL }
 }
@@ -2058,14 +1585,36 @@ pub fn send_update_input_analyzer(
 // 7. COMBAT / EFFECTS
 // ════════════════════════════════════════════════════════════════════════════════
 
+/// Whose an effect is, for who sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SourceEffect {
+    Global,
+    Own,
+    Others,
+    Creatures,
+}
+
+impl SourceEffect {
+    pub fn of(actor: CreatureId, viewer: CreatureId) -> Self {
+        match actor {
+            0 => Self::Global,
+            _ if actor == viewer => Self::Own,
+            FIRST_NPC_ID.. => Self::Global,
+            FIRST_MONSTER_ID.. => Self::Creatures,
+            _ => Self::Others,
+        }
+    }
+}
+
 /// 0x83 — Magic effect (SERVER_MAGIC_EFFECT).
 /// Novo protocolo: pos + loop de efeitos.
-pub fn send_magic_effect(msg: &mut OutputMessage, pos: &Position, effect_id: u16) {
+pub fn send_magic_effect(msg: &mut OutputMessage, pos: &Position, effect_id: u16, source: SourceEffect) {
     msg.write_u8(0x83);
     msg.write_position(pos);
     msg.write_u8(0x03); // MAGIC_EFFECTS_CREATE_EFFECT
     msg.write_u16(effect_id);
-    msg.write_u8(0x00); // source = CREATURES_EVENT (Canary: SourceEffect_t)
+    msg.write_u8(source as u8);
     msg.write_u8(0x00); // MAGIC_EFFECTS_END_LOOP
 }
 
@@ -2075,6 +1624,7 @@ pub fn send_distance_shoot(
     from: &Position,
     to: &Position,
     effect_type: u16,
+    source: SourceEffect,
 ) {
     msg.write_u8(0x83);
     msg.write_position(from);
@@ -2084,7 +1634,7 @@ pub fn send_distance_shoot(
     let dy = (to.y as i32 - from.y as i32).clamp(-128, 127) as u8;
     msg.write_u8(dx);
     msg.write_u8(dy);
-    msg.write_u8(0x00); // source
+    msg.write_u8(source as u8);
     msg.write_u8(0x00); // MAGIC_EFFECTS_END_LOOP
 }
 
@@ -2327,14 +1877,14 @@ pub fn send_close_shop(msg: &mut OutputMessage) {
 pub fn send_trade_item_request(
     msg: &mut OutputMessage,
     name: &str,
-    items: &[crate::items::item::Item],
+    items: &[(crate::items::item::Item, ContainerMark)],
     ack: bool,
 ) {
     msg.write_u8(if ack { 0x7D } else { 0x7E });
     msg.write_string(name);
     msg.write_u8(items.len().min(255) as u8);
-    for item in items.iter().take(255) {
-        add_item_with_item(msg, item);
+    for (item, mark) in items.iter().take(255) {
+        add_marked_item(msg, item, *mark);
     }
 }
 
@@ -2381,7 +1931,7 @@ pub fn send_updated_vip_status(msg: &mut OutputMessage, guid: u32, status: u8) {
 
 /// 0xD4 — VIP groups (SERVER_VIP_GROUPS).
 /// C++ sendVIPGroups: lista de grupos + max remaining slots.
-pub fn send_vip_groups(msg: &mut OutputMessage, groups: &[(u8, &str, bool)]) {
+pub fn send_vip_groups(msg: &mut OutputMessage, groups: &[(u8, &str, bool)], limit: u8) {
     msg.write_u8(0xD4);
     msg.write_u8(groups.len() as u8);
     for (id, name, customizable) in groups {
@@ -2389,9 +1939,8 @@ pub fn send_vip_groups(msg: &mut OutputMessage, groups: &[(u8, &str, bool)]) {
         msg.write_string(name);
         msg.write_u8(if *customizable { 0x01 } else { 0x00 });
     }
-    // C++: player->vip().getMaxGroupEntries() - vipGroups.size()
-    // Default max entries is typically 5, so remaining = 5 - count
-    msg.write_u8(5u8.saturating_sub(groups.len() as u8));
+    // C++ lets it wrap around for who has no premium.
+    msg.write_u8(limit.wrapping_sub(groups.len() as u8));
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -2526,29 +2075,6 @@ pub fn send_party_analyzer(
 // ════════════════════════════════════════════════════════════════════════════════
 // 11. QUEST / MODAL
 // ════════════════════════════════════════════════════════════════════════════════
-
-/// 0xF0 — Quest log (SERVER_QUEST_LIST).
-pub fn send_quest_log(msg: &mut OutputMessage, quests: &[(u16, &str, bool)]) {
-    msg.write_u8(0xF0);
-    msg.write_u16(quests.len() as u16);
-    for &(id, name, completed) in quests {
-        msg.write_u16(id);
-        msg.write_string(name);
-        msg.write_u8(if completed { 0x01 } else { 0x00 });
-    }
-}
-
-/// 0xF1 — Quest line (SERVER_QUEST_LINE).
-pub fn send_quest_line(msg: &mut OutputMessage, quest_id: u16, missions: &[(u16, &str, &str)]) {
-    msg.write_u8(0xF1);
-    msg.write_u16(quest_id);
-    msg.write_u8(missions.len() as u8);
-    for &(id, name, description) in missions {
-        msg.write_u16(id);
-        msg.write_string(name);
-        msg.write_string(description);
-    }
-}
 
 /// 0x1B — Multi offline training dialog (SERVER_MULTI_OFFLINE_TRAINING_DIALOG).
 /// C++ ProtocolGame::sendMultiOfflineTrainingDialog — sends empty 0x1B packet
@@ -3770,6 +3296,14 @@ pub fn send_message_dialog(msg: &mut OutputMessage, message: &str) {
     msg.write_u8(0x14);
     msg.write_string(message);
 }
+/// Worn item of the imbuement tracker.
+pub struct TrackedItem<'a> {
+    pub slot: u8,
+    pub item: &'a crate::items::item::Item,
+    pub mark: ContainerMark,
+    /// Name, icon, seconds left and whether they run, by slot.
+    pub imbuements: Vec<Option<(String, u16, u32, bool)>>,
+}
 
 /// 0x5D — Inventory imbuement durations (SERVER_IMBUEMENT_DURATIONS).
 /// C++ ProtocolGame::sendInventoryImbuements (protocolgame.cpp:9651).
@@ -3795,17 +3329,17 @@ pub fn send_message_dialog(msg: &mut OutputMessage, message: &str) {
 /// (stackable, fluid, podium, **upgradeable/tier**, expire, wearout, wrap kit).
 pub fn send_inventory_imbuements(
     msg: &mut OutputMessage,
-    items: &[(u8, &crate::items::item::Item, Vec<Option<(String, u16, u32, bool)>>)],
+    items: &[TrackedItem<'_>],
 ) {
     msg.write_u8(0x5D);
     msg.write_u8(items.len() as u8);
-    for (equip_slot, item, imbu_slots) in items {
-        msg.write_u8(*equip_slot);
+    for TrackedItem { slot, item, mark, imbuements } in items {
+        msg.write_u8(*slot);
         // C++ AddItem(msg, item) — writes id (u16) + tier (u8) if classification > 0,
         // plus stackable/fluid/podium/expire/wearout/wrapkit fields when applicable.
-        add_item_with_item(msg, item);
-        msg.write_u8(imbu_slots.len() as u8);
-        for imbu in imbu_slots {
+        add_marked_item(msg, item, *mark);
+        msg.write_u8(imbuements.len() as u8);
+        for imbu in imbuements {
             match imbu {
                 Some((name, icon_id, duration, decaying)) => {
                     msg.write_u8(0x01);
@@ -4163,7 +3697,7 @@ pub fn send_item_inspection(
     msg: &mut OutputMessage,
     player_id: u32,
     window: u8,
-    item: &crate::items::item::Item,
+    (item, mark): (&crate::items::item::Item, ContainerMark),
     descriptions: &[(String, String)],
 ) {
     msg.write_u8(0x76);
@@ -4172,7 +3706,7 @@ pub fn send_item_inspection(
     msg.write_u32(player_id);
     msg.write_u8(0x01);
     msg.write_string(item_name(item));
-    add_item_with_item(msg, item);
+    add_marked_item(msg, item, mark);
     msg.write_u8(0x00);
     write_descriptions(msg, descriptions);
 }
@@ -4369,293 +3903,6 @@ pub fn send_open_wheel_window(msg: &mut OutputMessage, data: &[u8]) {
 // 18b. CYCLOPEDIA CHARACTER INFO — funções avançadas
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// 0xDA type 1 — Cyclopedia character general stats.
-///
-/// BUG FIX Onda 2 (sessao 64 audit, MEDIUM): antes escrevia `level` repetido
-/// 3 vezes nos campos `level / baseLevel / loyaltyLevel` e ignorava o loop
-/// `specializedMagicLevel`. C++ escreve respectivamente `getSkillLevel /
-/// getBaseSkill / getLoyaltySkill` + 14 entries `(cipbiaElement, level)`.
-///
-/// `specialized_magic_levels`: 14 entradas (uma por CombatType / COMBAT_COUNT).
-/// Indices nao-zero sao emitidos como `(cipbiaElement, level)`. Caller resolve
-/// do `Player::specialized_magic_level` agregado dos items equipados.
-///
-/// O wrapper antigo `send_cyclopedia_character_general_stats` continua
-/// passando zeros para base/loyalty (callers que ainda nao tem os dados);
-/// `_full` aceita os arrays explicitamente.
-pub fn send_cyclopedia_character_general_stats(
-    msg: &mut OutputMessage,
-    player: &Player,
-    creature: &Creature,
-    specialized_magic_levels: &[i16; 14],
-) {
-    send_cyclopedia_character_general_stats_full(
-        msg, player, creature,
-        0, // base_magic_level — caller-default 0
-        0, // loyalty_magic_level
-        [0; 7], // base_skills
-        [0; 7], // loyalty_skills
-        specialized_magic_levels,
-    )
-}
-
-/// Versão extendida com dados reais de base/loyalty para magic + 7 skills.
-/// Callers que possuem getBaseSkill / getLoyaltySkill devem usar esta API.
-pub fn send_cyclopedia_character_general_stats_full(
-    msg: &mut OutputMessage,
-    player: &Player,
-    creature: &Creature,
-    base_magic_level: u16,
-    loyalty_magic_level: u16,
-    base_skills: [u32; 7],
-    loyalty_skills: [u32; 7],
-    specialized_magic_levels: &[i16; 14],
-) {
-    msg.write_u8(0xDA);
-    msg.write_u8(1); // CYCLOPEDIA_CHARACTERINFO_GENERALSTATS
-    msg.write_u8(0x00); // no error
-    msg.write_u64(player.experience);
-    msg.write_u16(player.level as u16);
-    msg.write_u16(get_level_percent(player)); // level percent * 100
-    msg.write_u16(player.base_xp_gain); // base xp gain
-    msg.write_u16(player.displayed_boost(player.grinding_xp_boost)); // low level bonus
-    msg.write_u16(player.displayed_boost(player.xpboost_value)); // xp boost percent
-    msg.write_u16(player.stamina_xp_boost); // stamina multiplier (100 = 1.0x)
-    msg.write_u16(player.xpboost_stamina); // xp boost remaining time
-    msg.write_u8(if player.xpboost_stamina > 0 { 0x00 } else { 0x01 }); // can buy xp boost
-    // C++: add<uint32_t>(std::min<int32_t>(health, u16::MAX)) — clamp a 65535
-    // mesmo enviando 32 bits (comportamento de cyclopedia antigo).
-    let clamp_hpmana = |v: i32| -> u32 { v.max(0).min(u16::MAX as i32) as u32 };
-    msg.write_u32(clamp_hpmana(creature.health));
-    msg.write_u32(clamp_hpmana(creature.health_max));
-    msg.write_u32(clamp_hpmana(creature.mana));
-    msg.write_u32(clamp_hpmana(creature.mana_max));
-    msg.write_u8(player.soul.min(255) as u8);
-    msg.write_u16(shown_stamina(player));
-    // Food ticks from regeneration condition
-    let food_ticks = creature
-        .conditions
-        .iter()
-        .find(|c| c.condition_type == crate::game::condition_system::ConditionType::Regeneration)
-        .map(|c| c.ticks_remaining / 20) // convert to seconds
-        .unwrap_or(0);
-    msg.write_u16(food_ticks.min(u16::MAX as u32) as u16);
-    msg.write_u16((player.offline_training_time / 60_000) as u16); // offline training minutes
-    msg.write_u16(creature.speed);
-    msg.write_u16(creature.base_speed);
-    let infinite_capacity = player_has_infinite_capacity(player);
-    msg.write_u32(if infinite_capacity {
-        u32::MAX
-    } else {
-        player.capacity
-    });
-    msg.write_u32(if infinite_capacity {
-        u32::MAX
-    } else {
-        player.max_capacity
-    });
-    msg.write_u32(if infinite_capacity {
-        1_000_000
-    } else {
-        player.get_free_capacity().max(0) as u32
-    });
-    // 8 skill entries: magic + 7 combat skills
-    // C++ writes: skillLevel, baseSkill, loyaltySkill, percent*100.
-    msg.write_u8(8);
-    msg.write_u8(1); // magic level ID
-    msg.write_u16(player.magic_level as u16);
-    msg.write_u16(if base_magic_level > 0 { base_magic_level } else { player.magic_level as u16 });
-    msg.write_u16(loyalty_magic_level); // 0 default if caller has no data
-    msg.write_u16(get_magic_level_percent_scaled(player));
-    let hardcoded_ids: [u8; 7] = [11, 9, 8, 10, 7, 6, 13];
-    for i in 0..7usize {
-        msg.write_u8(hardcoded_ids[i]);
-        let lvl = player.skills[i].level;
-        msg.write_u16(lvl);
-        // Base skill: real value when caller passa, fallback para skill atual (sem modificadores).
-        let base = base_skills[i].min(u16::MAX as u32) as u16;
-        msg.write_u16(if base > 0 { base } else { lvl });
-        // Loyalty skill: real value when caller passa; default 0 (sem loyalty bonus).
-        msg.write_u16(loyalty_skills[i].min(u16::MAX as u32) as u16);
-        msg.write_u16(player.skills[i].percent as u16 * 100);
-    }
-    // Special magic levels: itera COMBAT_COUNT, escreve count + per-element
-    // (cipbiaElement, specializedMagicLevel). Cipbia elements alinhados com
-    // C++ getCipbiaElement(): physical=0, fire=1, earth=2, energy=3, ice=4,
-    // holy=5, death=6, drown=7, lifedrain=8 (others mapped por C++).
-    // Mapeamento simples: index do CombatType -> cipbia (combatTypeToIndex).
-    const CIPBIA: [u8; 14] = [
-        0, // physical
-        3, // energy
-        2, // earth
-        1, // fire
-        0, // undefined -> physical
-        8, // lifedrain
-        0, // manadrain -> physical (no cipbia)
-        0, // healing
-        7, // drown
-        4, // ice
-        5, // holy
-        6, // death
-        0, // neutral
-        0, // agony -> physical
-    ];
-    let mut entries: Vec<(u8, i16)> = Vec::new();
-    for (i, &val) in specialized_magic_levels.iter().enumerate() {
-        if val != 0 {
-            entries.push((CIPBIA[i], val));
-        }
-    }
-    msg.write_u8(entries.len() as u8);
-    for (cipbia, level) in entries {
-        msg.write_u8(cipbia);
-        msg.write_u16(level as u16);
-    }
-}
-
-/// 0xDA type 3 — Recent deaths (paginado).
-pub fn send_cyclopedia_character_recent_deaths(
-    msg: &mut OutputMessage,
-    page: u16,
-    pages: u16,
-    entries: &[(u32, &str)], // (timestamp, cause)
-) {
-    msg.write_u8(0xDA);
-    msg.write_u8(3); // CYCLOPEDIA_CHARACTERINFO_RECENTDEATHS
-    msg.write_u8(0x00);
-    msg.write_u16(page);
-    msg.write_u16(pages);
-    msg.write_u16(entries.len() as u16);
-    for &(ts, cause) in entries {
-        msg.write_u32(ts);
-        msg.write_string(cause);
-    }
-}
-
-/// 0xDA type 4 — Recent PvP kills (paginado).
-pub fn send_cyclopedia_character_recent_pvp_kills(
-    msg: &mut OutputMessage,
-    page: u16,
-    pages: u16,
-    entries: &[(u32, &str, u8)], // (timestamp, description, status)
-) {
-    let (page, pages) = if entries.is_empty() {
-        (0, 0)
-    } else {
-        (page, pages)
-    };
-    msg.write_u8(0xDA);
-    msg.write_u8(4); // CYCLOPEDIA_CHARACTERINFO_RECENTPVPKILLS
-    msg.write_u8(0x00);
-    msg.write_u16(page);
-    msg.write_u16(pages);
-    msg.write_u16(entries.len() as u16);
-    for &(ts, desc, status) in entries {
-        msg.write_u32(ts);
-        msg.write_string(desc);
-        msg.write_u8(status);
-    }
-}
-
-/// 0xDA type 5 — Achievements.
-pub fn send_cyclopedia_character_achievements(
-    msg: &mut OutputMessage,
-    achievement_points: u16,
-    secrets_unlocked: u16,
-    achievements: &[(u16, u32, bool, &str, &str, u8)], // (id, timestamp, secret, name, description, grade)
-) {
-    msg.write_u8(0xDA);
-    msg.write_u8(5); // CYCLOPEDIA_CHARACTERINFO_ACHIEVEMENTS
-    msg.write_u8(0x00);
-    msg.write_u16(achievement_points);
-    msg.write_u16(secrets_unlocked);
-    msg.write_u16(achievements.len() as u16);
-    for &(id, ts, secret, name, desc, grade) in achievements {
-        msg.write_u16(id);
-        msg.write_u32(ts);
-        msg.write_u8(if secret { 0x01 } else { 0x00 });
-        if secret {
-            msg.write_string(name);
-            msg.write_string(desc);
-            msg.write_u8(grade);
-        }
-    }
-}
-
-/// 0xDA type 6 — Item summary (listas de itens por localização).
-/// Defaults to 0 counts; real data sent via send_cyclopedia_character_item_summary_real().
-pub fn send_cyclopedia_character_item_summary(msg: &mut OutputMessage) {
-    send_cyclopedia_character_item_summary_real(msg, 0, 0, 0, 0, 0);
-}
-
-/// Item summary with counts only (no item lists).
-/// C++ sends: for each section, u16 count + [itemId(u16) + optional tier(u8) + count(u32)] per item.
-/// We must send 0 for all counts since we don't have the per-item detail data.
-/// The count parameters are accepted for API compatibility but currently ignored since
-/// the protocol requires itemId+tier+count per entry, not just a total count.
-///
-/// For full item summary with per-item data, use `send_cyclopedia_character_item_summary_full`.
-pub fn send_cyclopedia_character_item_summary_real(
-    msg: &mut OutputMessage,
-    _inventory: u16,
-    _store_inbox: u16,
-    _stash: u16,
-    _depot: u16,
-    _inbox: u16,
-) {
-    msg.write_u8(0xDA);
-    msg.write_u8(6);
-    msg.write_u8(0x00);
-    // Each section: u16 count + item entries. Without per-item data, send 0 for all.
-    msg.write_u16(0); // inventory items count
-    msg.write_u16(0); // store inbox items count
-    msg.write_u16(0); // stash items count
-    msg.write_u16(0); // depot items count
-    msg.write_u16(0); // inbox items count
-}
-
-/// Item summary entry for the full version.
-pub struct ItemSummaryEntry {
-    pub item_id: u16,
-    pub has_tier: bool,
-    pub tier: u8,
-    pub count: u32,
-}
-
-/// Item summary with full per-item data for each section.
-/// C++ sendCyclopediaCharacterItemSummary: 5 sections, each with u16(count) +
-/// per item [u16(itemId) + optional u8(tier if upgradeClassification > 0) + u32(count)].
-pub fn send_cyclopedia_character_item_summary_full(
-    msg: &mut OutputMessage,
-    inventory: &[ItemSummaryEntry],
-    store_inbox: &[ItemSummaryEntry],
-    stash: &[ItemSummaryEntry],
-    depot: &[ItemSummaryEntry],
-    inbox: &[ItemSummaryEntry],
-) {
-    msg.write_u8(0xDA);
-    msg.write_u8(6);
-    msg.write_u8(0x00);
-
-    // Helper closure to write one section
-    fn write_section(msg: &mut OutputMessage, items: &[ItemSummaryEntry]) {
-        msg.write_u16(items.len() as u16);
-        for entry in items {
-            msg.write_u16(entry.item_id);
-            if entry.has_tier {
-                msg.write_u8(entry.tier);
-            }
-            msg.write_u32(entry.count);
-        }
-    }
-
-    write_section(msg, inventory);
-    write_section(msg, store_inbox);
-    write_section(msg, stash);
-    write_section(msg, depot);
-    write_section(msg, inbox);
-}
-
 /// 0xDA type 7 — what the player owns: outfits, mounts and familiars
 /// (C++ `sendCyclopediaCharacterOutfitsMounts`).
 pub fn send_cyclopedia_character_outfits_mounts(msg: &mut OutputMessage, player: &Player) {
@@ -4710,90 +3957,11 @@ pub fn send_cyclopedia_character_outfits_mounts(msg: &mut OutputMessage, player:
     }
 }
 
-/// 0xDA type 8 — Store summary.
-/// Defaults to 0; real data sent via send_cyclopedia_character_store_summary_real().
-pub fn send_cyclopedia_character_store_summary(msg: &mut OutputMessage) {
-    send_cyclopedia_character_store_summary_real(msg, 0, 0);
-}
-
-/// Store summary with real blessing/prey counts.
-pub fn send_cyclopedia_character_store_summary_real(
-    msg: &mut OutputMessage,
-    blessings: u8,
-    prey_slots: u8,
-) {
-    msg.write_u8(0xDA);
-    msg.write_u8(8);
-    msg.write_u8(0x00);
-    msg.write_u32(0); // xp boost time
-    msg.write_u32(0); // daily reward xp boost time
-    msg.write_u8(CYCLOPEDIA_BLESSING_NAMES.len() as u8);
-    for (index, name) in CYCLOPEDIA_BLESSING_NAMES.iter().enumerate() {
-        msg.write_string(name);
-        msg.write_u8(if (index as u8) < blessings { 1 } else { 0 });
-    }
-    msg.write_u8(prey_slots); // prey slot expansions
-    msg.write_u8(0); // prey wildcards
-    msg.write_u8(0); // weekly task expansion
-    msg.write_u8(0); // instant rewards
-    msg.write_u8(0); // charm expansion
-    msg.write_u8(0); // hirelings
-    msg.write_u8(0); // hireling skills count
-    msg.write_u8(0); // hireling outfits count
-    // House items: C++ sends u16(count) + per item [u16(itemId) + string(name) + u8(count)]
-    msg.write_u16(0); // house items count
-}
-
-/// Store summary with full details including hireling skills and house items.
-/// C++ sendCyclopediaCharacterStoreSummary — complete format with all sections.
-pub fn send_cyclopedia_character_store_summary_full(
-    msg: &mut OutputMessage,
-    blessings: u8,
-    prey_slots: u8,
-    prey_wildcards: u8,
-    weekly_task_expansion: bool,
-    instant_rewards: u8,
-    charm_expansion: bool,
-    hirelings: u8,
-    hireling_skills: &[u8],       // skill IDs (already subtracted by 1000 in C++)
-    house_items: &[(u16, &str, u8)], // (itemId, name, count)
-) {
-    let _ = prey_slots;
-    msg.write_u8(0xDA);
-    msg.write_u8(8);
-    msg.write_u8(0x00);
-    msg.write_u32(0); // xp boost time
-    msg.write_u32(0); // daily reward xp boost time
-    msg.write_u8(CYCLOPEDIA_BLESSING_NAMES.len() as u8);
-    for (index, name) in CYCLOPEDIA_BLESSING_NAMES.iter().enumerate() {
-        msg.write_string(name);
-        msg.write_u8(if (index as u8) < blessings { 1 } else { 0 });
-    }
-    msg.write_u8(prey_slots); // prey slot expansions
-    msg.write_u8(prey_wildcards); // prey wildcards
-    msg.write_u8(if weekly_task_expansion { 0x01 } else { 0x00 }); // weekly task expansion
-    msg.write_u8(instant_rewards); // instant rewards
-    msg.write_u8(if charm_expansion { 0x01 } else { 0x00 }); // charm expansion
-    msg.write_u8(hirelings); // hirelings count
-    // Hireling skills: C++ writes u8(count) + per skill u8(id - 1000)
-    msg.write_u8(hireling_skills.len().min(255) as u8);
-    for &skill_id in hireling_skills.iter().take(255) {
-        msg.write_u8(skill_id);
-    }
-    msg.write_u8(0); // hireling outfits count (C++ has this commented out)
-    // House items: C++ writes u16(count) + per item [u16(itemId) + string(name) + u8(count)]
-    msg.write_u16(house_items.len().min(u16::MAX as usize) as u16);
-    for &(item_id, name, count) in house_items {
-        msg.write_u16(item_id);
-        msg.write_string(name);
-        msg.write_u8(count);
-    }
-}
-
 /// Item worn by a character under inspection.
 pub struct InspectionItem<'a> {
     pub slot: u8,
     pub item: &'a crate::items::item::Item,
+    pub mark: ContainerMark,
     pub imbuement_icons: Vec<u16>,
     pub descriptions: Vec<(String, String)>,
 }
@@ -4833,7 +4001,7 @@ pub fn send_cyclopedia_character_inspection(
     for worn in equipped {
         msg.write_u8(worn.slot);
         msg.write_string(item_name(worn.item));
-        add_item_with_item(msg, worn.item);
+        add_marked_item(msg, worn.item, worn.mark);
         msg.write_u8(worn.imbuement_icons.len() as u8);
         for &icon in &worn.imbuement_icons {
             msg.write_u16(icon);
@@ -4874,72 +4042,6 @@ pub fn send_cyclopedia_character_inspection(
     msg.write_string(&outfit_name);
 }
 
-/// 0xDA type 10 — Badges (online, premium, title, badge list).
-pub fn send_cyclopedia_character_badges(
-    msg: &mut OutputMessage,
-    is_online: bool,
-    is_premium: bool,
-    loyalty_title: &str,
-    badges: &[(u32, &str)], // (id, name)
-) {
-    msg.write_u8(0xDA);
-    msg.write_u8(10); // CYCLOPEDIA_CHARACTERINFO_BADGES
-    msg.write_u8(0x00);
-    msg.write_u8(0x01); // ShowAccountInformation
-    msg.write_u8(if is_online { 0x01 } else { 0x00 });
-    msg.write_u8(if is_premium { 0x01 } else { 0x00 });
-    msg.write_string(loyalty_title);
-    msg.write_u8(badges.len().min(255) as u8);
-    for &(id, name) in badges.iter().take(255) {
-        msg.write_u32(id);
-        msg.write_string(name);
-    }
-}
-
-/// 0xDA type 11 — Titles.
-pub fn send_cyclopedia_character_titles(msg: &mut OutputMessage, player: &Player) {
-    use crate::creatures::player::systems::titles::TITLES;
-    msg.write_u8(0xDA);
-    msg.write_u8(11); // CYCLOPEDIA_CHARACTERINFO_TITLES
-    msg.write_u8(0x00);
-    msg.write_u8(player.progress.current_title);
-    msg.write_u8(TITLES.len() as u8);
-    for title in TITLES {
-        msg.write_u8(title.id);
-        msg.write_string(title.name_for(player.sex));
-        msg.write_string(title.description);
-        msg.write_u8(title.permanent.into());
-        msg.write_u8(player.has_title(title.id).into());
-    }
-}
-
-/// 0xDA type 13 — Offence stats (basic: shows 0 entries but no error).
-pub fn send_cyclopedia_character_offence_stats(msg: &mut OutputMessage) {
-    // Payload real em C++: addCyclopediaSkills x4 + multiplos doubles + weapon block
-    // (ver protocolgame.cpp:4378). Serializar resposta com "0 entries" NAO funciona aqui
-    // porque o tipo 13 nao tem cabecalho de contagens; o client leria doubles do
-    // trailer. Retorna "no data available" (error=1) ate refactor real.
-    send_cyclopedia_character_no_data(msg, 13, 1);
-}
-
-/// 0xDA type 14 — Defence stats.
-/// C++ sendCyclopediaCharacterDefenceStats: dodge doubles + magic shield + armor
-/// + mitigation + absorb table (15.25: sem o u16 zero apos a defesa da roda e
-/// sem o sexto double, o do fight mode). Sem implementacao real, envia "no data" em vez
-/// de payload malformado (byte-level errado no formato anterior).
-pub fn send_cyclopedia_character_defence_stats(msg: &mut OutputMessage) {
-    send_cyclopedia_character_no_data(msg, 14, 1);
-}
-
-/// 0xDA type 15 — Misc stats.
-/// C++ sendCyclopediaCharacterMiscStats: habilidade concoctions + regeneration +
-/// stamina bonuses. Sem implementacao real, envia "no data" em vez de payload
-/// malformado (byte-level errado no formato anterior).
-pub fn send_cyclopedia_character_misc_stats(msg: &mut OutputMessage) {
-    send_cyclopedia_character_no_data(msg, 15, 1);
-}
-
-// ════════════════════════════════════════════════════════════════════════════════
 // 18c. PREY DATA
 // ════════════════════════════════════════════════════════════════════════════════
 
@@ -5441,44 +4543,6 @@ pub fn send_death_window(
 // 18b. CONTAINERS
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// 0x6E — Abrir container (SERVER_OPEN_CONTAINER).
-/// Formato validado contra Canary C++ protocolgame.cpp:5107 (Tibia 15.23, not oldProtocol).
-pub fn send_open_container(
-    msg: &mut OutputMessage,
-    cid: u8,
-    container_type_id: u16,
-    name: &str,
-    capacity: u8,
-    has_parent: bool,
-    is_movable: bool,
-    is_held_by_player: bool,
-    items: &[crate::items::item::Item],
-) {
-    msg.write_u8(0x6E);
-    msg.write_u8(cid);
-    add_item(msg, container_type_id);
-    msg.write_string(name);
-    msg.write_u8(capacity);
-    msg.write_u8(if has_parent { 1 } else { 0 });
-    msg.write_u8(0x00); // depot search = false
-    msg.write_u8(0x01); // isUnlocked = true (drag and drop habilitado)
-    msg.write_u8(0x00); // hasPagination = false
-    let item_count = items.len() as u16;
-    msg.write_u16(item_count); // total items
-    msg.write_u16(0x00); // firstIndex = 0
-    let visible = item_count.min(capacity as u16) as u8;
-    msg.write_u8(visible);
-    for item in &items[..visible as usize] {
-        add_item_with_item(msg, item);
-    }
-    // Categorias do container (não-store-inbox): two zero bytes
-    msg.write_u8(0x00);
-    msg.write_u8(0x00);
-    // Opções de menu do container
-    msg.write_u8(if is_movable { 1 } else { 0 });
-    msg.write_u8(if is_held_by_player { 1 } else { 0 });
-}
-
 // ════════════════════════════════════════════════════════════════════════════════
 // 19. HELPERS INTERNOS
 // ════════════════════════════════════════════════════════════════════════════════
@@ -5489,7 +4553,8 @@ pub fn add_double(msg: &mut OutputMessage, value: f64, precision: u8) {
     // C++: (value * pow(SCALING_BASE, precision)) + INT32_MAX
     // SCALING_BASE = 10, INT32_MAX = 0x7FFFFFFF = 2147483647
     let scale = 10f64.powi(precision as i32);
-    let encoded = ((value * scale) as i64 + 0x7FFFFFFFi64) as u32;
+    // The sum is done in floating point, which rounds what is almost whole.
+    let encoded = (value * scale + 2_147_483_647.0) as i64 as u32;
     msg.write_u32(encoded);
 }
 
@@ -5673,6 +4738,21 @@ pub(crate) fn add_item(msg: &mut OutputMessage, item_id: u16) {
 /// Usa valores do Item em vez de defaults — contagem real, tier real, fluid real, charges reais.
 /// Mapeia para C++ ProtocolGame::AddItem(msg, item) — overload "by Item".
 pub(crate) fn add_item_with_item(msg: &mut OutputMessage, item: &crate::items::item::Item) {
+    add_marked_item(msg, item, ContainerMark::None);
+}
+
+/// What the client draws on a container (C++ `ContainerSpecial_t`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ContainerMark {
+    None,
+    /// A corpse with something for who looks at it.
+    Loot,
+    /// Bits of the categories of quick loot that go there.
+    Manager { loot: u32, obtain: u32 },
+    Quiver { loot: u32, ammunition: u32, obtain: u32 },
+}
+
+pub(crate) fn add_marked_item(msg: &mut OutputMessage, item: &crate::items::item::Item, mark: ContainerMark) {
     use crate::io::appearances::get_appearance_flags;
 
     let type_id = item.type_id;
@@ -5702,9 +4782,23 @@ pub(crate) fn add_item_with_item(msg: &mut OutputMessage, item: &crate::items::i
         msg.write_u8(fluid);
     }
 
-    // 3) Container: None (0x00)
+    // 3) Container
     if flags.container {
-        msg.write_u8(0x00);
+        match mark {
+            ContainerMark::None => msg.write_u8(0),
+            ContainerMark::Loot => msg.write_u8(4),
+            ContainerMark::Manager { loot, obtain } => {
+                msg.write_u8(9);
+                msg.write_u32(loot);
+                msg.write_u32(obtain);
+            }
+            ContainerMark::Quiver { loot, ammunition, obtain } => {
+                msg.write_u8(11);
+                msg.write_u32(loot);
+                msg.write_u32(ammunition);
+                msg.write_u32(obtain);
+            }
+        }
     }
 
     // 4) Podium: outfit vazio
@@ -5771,61 +4865,6 @@ pub(crate) fn add_item_with_item(msg: &mut OutputMessage, item: &crate::items::i
 
 // ── Map helpers internos ───────────────────────────────────────────────────────
 
-fn get_floor_description(
-    msg: &mut OutputMessage,
-    center: &Position,
-    z: u8,
-    skip: &mut i32,
-    map: &Map,
-    creature: &Creature,
-) {
-    let z_offset = center.z as i32 - z as i32;
-    let start_x = center.x as i32 - 8 + z_offset;
-    let start_y = center.y as i32 - 6 + z_offset;
-
-    for x in start_x..start_x + 18 {
-        for y in start_y..start_y + 14 {
-            let has_tile = if x >= 0 && y >= 0 && x <= u16::MAX as i32 && y <= u16::MAX as i32 {
-                let pos = Position::new(x as u16, y as u16, z);
-                map.get_tile(&pos)
-            } else {
-                None
-            };
-
-            if let Some(tile) = has_tile {
-                if *skip >= 0 {
-                    msg.write_u8(*skip as u8);
-                    msg.write_u8(0xFF);
-                }
-                *skip = 0;
-                let creatures_here: Vec<&Creature> = if creature.position.x == x as u16
-                    && creature.position.y == y as u16
-                    && creature.position.z == z
-                {
-                    vec![creature]
-                } else {
-                    vec![]
-                };
-
-                get_tile_description_for_viewer(
-                    msg,
-                    tile,
-                    &creatures_here,
-                    creature.id,
-                    &creature.position,
-                );
-            } else {
-                *skip += 1;
-                if *skip == 0xFF {
-                    msg.write_u8(0xFF);
-                    msg.write_u8(0xFF);
-                    *skip = -1;
-                }
-            }
-        }
-    }
-}
-
 /// Escreve um TileItem com subtype real (count para stackable, fluid para fluid container).
 fn add_tile_item_desc(msg: &mut OutputMessage, type_id: u16, subtype: u8) {
     use crate::io::appearances::get_appearance_flags;
@@ -5877,142 +4916,68 @@ fn add_tile_item_desc(msg: &mut OutputMessage, type_id: u16, subtype: u8) {
     }
 }
 
-/// C++ GetTileDescription: garantia de que o player é visível no próprio tile.
-/// Se count atinge 9 no tile do player, para de adicionar items para reservar slot pro player.
-/// `viewer_id` e `viewer_pos`: ID e posição do jogador que está vendo o mapa.
-fn get_tile_description(msg: &mut OutputMessage, tile: &Tile, creatures_on_tile: &[&Creature]) {
-    get_tile_description_for_viewer(msg, tile, creatures_on_tile, 0, &Position::default());
+/// Who the map is drawn for and the creatures that stand on it.
+pub struct MapView<'a> {
+    pub viewer: CreatureId,
+    /// Where the viewer stands.
+    pub position: Position,
+    /// Of every tile that is drawn, those that stand there for longer first.
+    pub sight: &'a Sight,
+    /// Whether the client knows a creature already and which one to forget.
+    pub known: &'a mut dyn FnMut(CreatureId) -> (bool, CreatureId),
 }
 
-fn get_tile_description_for_viewer(
-    msg: &mut OutputMessage,
-    tile: &Tile,
-    creatures_on_tile: &[&Creature],
-    viewer_id: CreatureId,
-    viewer_pos: &Position,
-) {
-    use crate::io::appearances::is_item_on_top;
-    let mut count: usize = 0;
-    let is_player_tile = viewer_id != 0 && tile.position == *viewer_pos;
-
-    // 1) Ground item
-    if let Some(ground_id) = tile.ground {
-        if has_client_appearance(ground_id as u16) {
-            add_item(msg, ground_id as u16);
-            count += 1;
-        }
-    }
-
-    // 2) Top items (clip/bottom/top flags) — antes das criaturas
-    for item in &tile.items {
-        if count >= 10 {
-            break;
-        }
-        // C++: se tile do player e count == 9, para para reservar slot pro player
-        if is_player_tile && count >= 9 {
-            break;
-        }
-        if is_item_on_top(item.type_id) && has_client_appearance(item.type_id) {
-            add_tile_item_desc(msg, item.type_id, item.subtype);
-            count += 1;
-        }
-    }
-
-    // 3) Creatures (C++ iterates all creatures in reverse order)
-    // C++: se tile do player e count == 9 e player não foi adicionado, força player primeiro
-    let mut player_added = false;
-    for c in creatures_on_tile {
-        if count >= 10 {
-            break;
-        }
-        if is_player_tile && count == 9 && !player_added && c.id != viewer_id {
-            // Skip non-player creatures at slot 9 to reserve for player
-            continue;
-        }
-        add_creature(msg, c, false, 0);
-        count += 1;
-        if c.id == viewer_id {
-            player_added = true;
-        }
-    }
-
-    // 4) Regular items (sem clip/bottom/top) — depois das criaturas
-    for item in &tile.items {
-        if count >= 10 {
-            break;
-        }
-        if !is_item_on_top(item.type_id) && has_client_appearance(item.type_id) {
-            add_tile_item_desc(msg, item.type_id, item.subtype);
-            count += 1;
-        }
-    }
-}
-
-enum SliceDirection {
-    North,
-    East,
-    South,
-    West,
-}
-
-fn get_map_slice(
-    msg: &mut OutputMessage,
-    center: &Position,
-    map: &Map,
-    creature: &Creature,
-    direction: SliceDirection,
-) {
-    let (start_z, end_z, z_step): (i8, i8, i8) = if center.z > 7 {
-        let start = (center.z as i8 - 2).max(0);
-        let end = (center.z as i8 + 2).min(15);
-        (start, end, 1)
+/// C++ `ProtocolGame::GetTileDescription`.
+fn write_tile_item(msg: &mut OutputMessage, map: &Map, view: &MapView, position: &Position, item: &TileItem) {
+    if item.slot == 0 {
+        add_tile_item_desc(msg, item.type_id, item.subtype);
     } else {
-        (7, 0, -1)
-    };
+        let item = map.full_item(position, item);
+        let loot = loot_owner(&item).is_some_and(|owner| view.sight.may_loot(view.viewer, owner));
+        add_marked_item(msg, &item, if loot { ContainerMark::Loot } else { ContainerMark::None });
+    }
+}
 
-    let mut skip: i32 = -1;
-    let mut z = start_z;
-    loop {
-        let z_offset = center.z as i32 - z as i32;
-        match direction {
-            SliceDirection::North => {
-                let y = center.y as i32 - 6 + z_offset;
-                let start_x = center.x as i32 - 8 + z_offset;
-                for x in start_x..start_x + 18 {
-                    write_tile_at(msg, x, y, z as u8, &mut skip, map, creature);
-                }
-            }
-            SliceDirection::South => {
-                let y = center.y as i32 + 7 + z_offset;
-                let start_x = center.x as i32 - 8 + z_offset;
-                for x in start_x..start_x + 18 {
-                    write_tile_at(msg, x, y, z as u8, &mut skip, map, creature);
-                }
-            }
-            SliceDirection::East => {
-                let x = center.x as i32 + 9 + z_offset;
-                let start_y = center.y as i32 - 6 + z_offset;
-                for y in start_y..start_y + 14 {
-                    write_tile_at(msg, x, y, z as u8, &mut skip, map, creature);
-                }
-            }
-            SliceDirection::West => {
-                let x = center.x as i32 - 8 + z_offset;
-                let start_y = center.y as i32 - 6 + z_offset;
-                for y in start_y..start_y + 14 {
-                    write_tile_at(msg, x, y, z as u8, &mut skip, map, creature);
-                }
-            }
-        }
-        if z == end_z {
+fn write_tile(msg: &mut OutputMessage, tile: &Tile, map: &Map, view: &mut MapView) {
+    use crate::io::appearances::is_item_on_top;
+    let own_tile = tile.position == view.position;
+    let mut count = 0;
+
+    if let Some(ground) = tile.ground.map(|id| id as u16).filter(|id| has_client_appearance(*id)) {
+        add_item(msg, ground);
+        count = 1;
+    }
+    for item in tile.items.iter().filter(|item| is_item_on_top(item.type_id) && has_client_appearance(item.type_id)) {
+        write_tile_item(msg, map, view, &tile.position, item);
+        count += 1;
+        if count == 9 && own_tile {
             break;
+        } else if count == 10 {
+            return;
         }
-        z += z_step;
     }
 
-    if skip >= 0 {
-        msg.write_u8(skip as u8);
-        msg.write_u8(0xFF);
+    // The viewer always fits in its own tile.
+    let creatures = &view.sight.creatures;
+    let mut viewer_added = false;
+    for seen in creatures.iter().filter(|seen| seen.creature.position == tile.position) {
+        let own = creatures.iter().find(|own| own.creature.id == view.viewer);
+        let seen = own.filter(|_| own_tile && count == 9 && !viewer_added).unwrap_or(seen);
+        viewer_added |= seen.creature.id == view.viewer;
+        let (known, forget) = (view.known)(seen.creature.id);
+        add_creature_with_icons(msg, &seen.creature, known, forget, &seen.icons);
+        count += 1;
+        if count == 10 {
+            return;
+        }
+    }
+
+    for item in tile.items.iter().filter(|item| !is_item_on_top(item.type_id) && has_client_appearance(item.type_id)) {
+        write_tile_item(msg, map, view, &tile.position, item);
+        count += 1;
+        if count == 10 {
+            return;
+        }
     }
 }
 
@@ -6023,7 +4988,7 @@ fn write_tile_at(
     z: u8,
     skip: &mut i32,
     map: &Map,
-    creature: &Creature,
+    view: &mut MapView,
 ) {
     let has_tile = if x >= 0 && y >= 0 && x <= u16::MAX as i32 && y <= u16::MAX as i32 {
         map.get_tile(&Position::new(x as u16, y as u16, z))
@@ -6034,30 +4999,15 @@ fn write_tile_at(
     if let Some(tile) = has_tile {
         if *skip >= 0 {
             msg.write_u8(*skip as u8);
-            msg.write_u8(0xFF);
+            msg.write_u8(SKIP_END);
         }
         *skip = 0;
-        let creatures_here: Vec<&Creature> = if creature.position.x == x as u16
-            && creature.position.y == y as u16
-            && creature.position.z == z
-        {
-            vec![creature]
-        } else {
-            vec![]
-        };
-
-        get_tile_description_for_viewer(
-            msg,
-            tile,
-            &creatures_here,
-            creature.id,
-            &creature.position,
-        );
+        write_tile(msg, tile, map, view);
     } else {
         *skip += 1;
         if *skip == 0xFF {
-            msg.write_u8(0xFF);
-            msg.write_u8(0xFF);
+            msg.write_u8(SKIP_END);
+            msg.write_u8(SKIP_END);
             *skip = -1;
         }
     }
@@ -6066,25 +5016,6 @@ fn write_tile_at(
 // ════════════════════════════════════════════════════════════════════════════════
 // 20. FLOOR/MAP HELPERS (absolute coordinates — para floor change)
 // ════════════════════════════════════════════════════════════════════════════════
-
-/// GetFloorDescription com coordenadas absolutas (como C++ GetFloorDescription).
-/// Usado por MoveUpCreature/MoveDownCreature.
-#[allow(dead_code)]
-fn get_floor_description_abs(
-    msg: &mut OutputMessage,
-    start_x: i32,
-    start_y: i32,
-    z: u8,
-    width: i32,
-    height: i32,
-    skip: &mut i32,
-    map: &Map,
-    creature: &Creature,
-) {
-    get_floor_description_with_offset(
-        msg, start_x, start_y, z, width, height, 0, skip, map, creature,
-    );
-}
 
 /// Like get_floor_description_abs but with an offset applied to both x and y tile lookups.
 /// Matches C++ GetFloorDescription which uses: tile = getTile(x + nx + offset, y + ny + offset, z)
@@ -6098,7 +5029,7 @@ fn get_floor_description_with_offset(
     offset: i32,
     skip: &mut i32,
     map: &Map,
-    creature: &Creature,
+    view: &mut MapView,
 ) {
     for nx in 0..width {
         for ny in 0..height {
@@ -6109,7 +5040,7 @@ fn get_floor_description_with_offset(
                 z,
                 skip,
                 map,
-                creature,
+                view,
             );
         }
     }
@@ -6117,7 +5048,6 @@ fn get_floor_description_with_offset(
 
 /// GetMapDescription com coordenadas absolutas (como C++ GetMapDescription).
 /// Itera sobre floors visíveis e escreve tiles.
-#[allow(dead_code)]
 fn get_map_description_abs(
     msg: &mut OutputMessage,
     start_x: i32,
@@ -6126,7 +5056,7 @@ fn get_map_description_abs(
     width: i32,
     height: i32,
     map: &Map,
-    creature: &Creature,
+    view: &mut MapView,
 ) {
     use crate::utils::constants::{MAP_INIT_SURFACE_LAYER, MAP_LAYER_VIEW_LIMIT, MAP_MAX_LAYERS};
 
@@ -6145,7 +5075,7 @@ fn get_map_description_abs(
         // O offset z - nz é aplicado a x e y para deslocar a vista por floor.
         let offset = z as i32 - cz as i32;
         get_floor_description_with_offset(
-            msg, start_x, start_y, cz as u8, width, height, offset, &mut skip, map, creature,
+            msg, start_x, start_y, cz as u8, width, height, offset, &mut skip, map, view,
         );
         if cz == z_end {
             break;
@@ -6155,7 +5085,7 @@ fn get_map_description_abs(
 
     if skip >= 0 {
         msg.write_u8(skip as u8);
-        msg.write_u8(0xFF);
+        msg.write_u8(SKIP_END);
     }
 }
 
@@ -6322,12 +5252,6 @@ mod tests {
             .to_string();
         *cursor += len;
         value
-    }
-
-    fn ensure_vocations_loaded_for_tests() {
-        crate::io::xml::VOCATIONS.get_or_init(|| {
-            crate::io::xml::load_vocations(&project_xml_path("vocations.xml")).unwrap()
-        });
     }
 
     #[test]
@@ -6572,52 +5496,16 @@ mod tests {
     // ── 0x90 send_creature_skull ────────────────────────────────────────
 
     #[test]
-    fn send_creature_skull_pvp_world_skips() {
-        // Open-PvP: o packet NAO deve ser escrito (skip silencioso C++).
-        let ctx = PlayerViewContext {
-            viewer_id: 1,
-            group_id: 1,
-            world_type: WorldType::Pvp,
-            is_ot_client: false,
-            viewer_look_type: 0,
+    fn only_a_world_of_open_pvp_shows_skulls() {
+        let shown = |world_type| {
+            let ctx = PlayerViewContext { world_type, ..PlayerViewContext::new(1, 1) };
+            let mut msg = OutputMessage::new();
+            send_creature_skull(&mut msg, &ctx, 99, 4);
+            msg.as_bytes().to_vec()
         };
-        let mut msg = OutputMessage::new();
-        send_creature_skull(&mut msg, &ctx, 99, 4);
-        assert_eq!(msg.length(), 0, "Pvp world deve skip silencioso");
-    }
-
-    #[test]
-    fn send_creature_skull_no_pvp_writes() {
-        let ctx = PlayerViewContext {
-            viewer_id: 1,
-            group_id: 1,
-            world_type: WorldType::NoPvp,
-            is_ot_client: false,
-            viewer_look_type: 0,
-        };
-        let mut msg = OutputMessage::new();
-        send_creature_skull(&mut msg, &ctx, 99, 4);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes.len(), 6);
-        assert_eq!(bytes[0], 0x90);
-        assert_eq!(u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]), 99);
-        assert_eq!(bytes[5], 4); // skull
-    }
-
-    #[test]
-    fn send_creature_skull_pvp_enforced_writes() {
-        let ctx = PlayerViewContext {
-            viewer_id: 1,
-            group_id: 1,
-            world_type: WorldType::PvpEnforced,
-            is_ot_client: false,
-            viewer_look_type: 0,
-        };
-        let mut msg = OutputMessage::new();
-        send_creature_skull(&mut msg, &ctx, 1234, 5);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0x90);
-        assert_eq!(bytes[5], 5);
+        assert_eq!(shown(WorldType::Pvp), [0x90, 99, 0, 0, 0, 4]);
+        assert!(shown(WorldType::NoPvp).is_empty());
+        assert!(shown(WorldType::PvpEnforced).is_empty());
     }
 
     // ── 0x8D send_creature_light ────────────────────────────────────────
@@ -6637,28 +5525,12 @@ mod tests {
     }
 
     #[test]
-    fn send_creature_light_gm_self_overrides_to_full() {
-        // Access player com creature_id == viewer_id → 0xFF/0xFF
-        let ctx = PlayerViewContext::new(42, 4); // GM
-        let light = LightInfo { level: 0, color: 0 };
-        let mut msg = OutputMessage::new();
-        send_creature_light(&mut msg, &ctx, 42, &light);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0x8D);
-        assert_eq!(bytes[5], 0xFF);
-        assert_eq!(bytes[6], 0xFF);
-    }
-
-    #[test]
-    fn send_creature_light_gm_other_target_uses_actual() {
-        // GM olhando para OUTRO creature → usa light real (nao override)
-        let ctx = PlayerViewContext::new(42, 6); // god
-        let light = LightInfo { level: 5, color: 100 };
-        let mut msg = OutputMessage::new();
-        send_creature_light(&mut msg, &ctx, 99, &light); // 99 != 42 (viewer)
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[5], 5);
-        assert_eq!(bytes[6], 100);
+    fn the_staff_sees_every_creature_in_full_light() {
+        for creature_id in [42, 99] {
+            let mut msg = OutputMessage::new();
+            send_creature_light(&mut msg, &PlayerViewContext::new(42, 6), creature_id, &LightInfo { level: 5, color: 100 });
+            assert_eq!(msg.as_bytes()[5..], [255, 215]);
+        }
     }
 
     #[test]
@@ -6721,12 +5593,11 @@ mod tests {
     fn send_creature_say_writes_position() {
         let mut msg = OutputMessage::new();
         let pos = Position::new(1000, 1000, 7);
-        send_creature_say(&mut msg, 0xAABBCCDD, "Sorcerer", 100, 1, &pos, "hello");
+        send_creature_say(&mut msg, "Sorcerer", 100, 1, &pos, "hello");
         let bytes = msg.as_bytes();
         let mut c = 0;
         assert_eq!(bytes[c], 0xAA); c += 1;
-        // statement_id
-        assert_eq!(u32::from_le_bytes([bytes[c], bytes[c+1], bytes[c+2], bytes[c+3]]), 0xAABBCCDD);
+        assert_ne!(bytes[c..c+4], [0; 4]); // number of the statement
         c += 4;
         // string "Sorcerer"
         assert_eq!(u16::from_le_bytes([bytes[c], bytes[c+1]]), 8); c += 2;
@@ -6750,11 +5621,11 @@ mod tests {
     fn send_private_message_no_position_prefix() {
         // PRIVATE_TO/PRIVATE_FROM nao incluem position (apenas SAY/WHISPER/YELL)
         let mut msg = OutputMessage::new();
-        send_private_message(&mut msg, 0x12345678, "Druid", 50, 4, "hi");
+        send_private_message(&mut msg, "Druid", 50, 4, "hi");
         let bytes = msg.as_bytes();
         let mut c = 0;
         assert_eq!(bytes[c], 0xAA); c += 1;
-        assert_eq!(u32::from_le_bytes([bytes[c], bytes[c+1], bytes[c+2], bytes[c+3]]), 0x12345678);
+        assert_ne!(bytes[c..c+4], [0; 4]); // number of the statement
         c += 4;
         // string "Druid"
         assert_eq!(u16::from_le_bytes([bytes[c], bytes[c+1]]), 5); c += 2;
@@ -6786,6 +5657,14 @@ mod tests {
 
     // ── 0x5D send_inventory_imbuements ──────────────────────────────────
 
+    fn tracked(
+        slot: u8,
+        item: &crate::items::item::Item,
+        imbuements: Vec<Option<(String, u16, u32, bool)>>,
+    ) -> TrackedItem<'_> {
+        TrackedItem { slot, item, mark: ContainerMark::None, imbuements }
+    }
+
     #[test]
     fn send_inventory_imbuements_empty() {
         let mut msg = OutputMessage::new();
@@ -6801,7 +5680,7 @@ mod tests {
         // 1 item equipado em slot 5 (legs), com 1 imbu slot vazio
         let mut msg = OutputMessage::new();
         let item = crate::items::item::Item::from_type(3939, 1);
-        let items = vec![(5u8, &item, vec![None])];
+        let items = vec![tracked(5, &item, vec![None])];
         send_inventory_imbuements(&mut msg, &items);
         let bytes = msg.as_bytes();
         assert_eq!(bytes[0], 0x5D);
@@ -6821,8 +5700,8 @@ mod tests {
         // 1 imbuement ativo: name + iconId + duration_secs + decaying
         let mut msg = OutputMessage::new();
         let item = crate::items::item::Item::from_type(3939, 1);
-        let items = vec![(
-            5u8,
+        let items = vec![tracked(
+            5,
             &item,
             vec![Some(("Strike".to_string(), 91u16, 7200u32, true))],
         )];
@@ -6853,8 +5732,8 @@ mod tests {
         // 1 item com 3 slots: [Some(active), None, Some(decaying)]
         let mut msg = OutputMessage::new();
         let item = crate::items::item::Item::from_type(3939, 1);
-        let items = vec![(
-            6u8, // FEET
+        let items = vec![tracked(
+            6, // FEET
             &item,
             vec![
                 Some(("Powerful Vampirism".to_string(), 14u16, 14400u32, true)),
@@ -6899,8 +5778,8 @@ mod tests {
         let item_a = crate::items::item::Item::from_type(3939, 1);
         let item_b = crate::items::item::Item::from_type(3940, 1);
         let items = vec![
-            (4u8, &item_a, vec![Some(("Powerful Strike".to_string(), 91u16, 5000u32, true))]),
-            (5u8, &item_b, vec![Some(("Basic Void".to_string(), 7u16, 1u32, true))]),
+            tracked(4, &item_a, vec![Some(("Powerful Strike".to_string(), 91u16, 5000u32, true))]),
+            tracked(5, &item_b, vec![Some(("Basic Void".to_string(), 7u16, 1u32, true))]),
         ];
         send_inventory_imbuements(&mut msg, &items);
         let bytes = msg.as_bytes();
@@ -7165,69 +6044,6 @@ mod tests {
     }
 
     #[test]
-    fn test_send_cyclopedia_character_general_stats_matches_golden() {
-        ensure_vocations_loaded_for_tests();
-
-        let mut player = Player::new(1, 1);
-        player.level = 100;
-        player.experience = 15_694_800;
-        player.set_vocation(VocationType::Knight);
-        player.set_group(6);
-        player.soul = 19;
-        player.stamina = 2520;
-        player.capacity = 1000;
-        player.max_capacity = 1000;
-        player.magic_level = 0;
-        player.offline_training_time = 720 * 60_000;
-        for skill in &mut player.skills[..7] {
-            skill.level = 10;
-            skill.percent = 0;
-        }
-
-        let required = get_vocation(VocationType::Knight as u16)
-            .unwrap()
-            .get_req_mana(1);
-        player.magic_level_tries = ((required as f64) * 0.4594).round() as u64;
-
-        let mut creature = Creature::new(1, "th_combat".into(), CreatureType::Player);
-        creature.health = 500;
-        creature.health_max = 500;
-        creature.mana = 99;
-        creature.mana_max = 500;
-        creature.speed = 1500;
-        creature.base_speed = 1500;
-
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_general_stats(&mut msg, &player, &creature, &[0i16; 14]);
-
-        // BUG FIX (sessao audit, BUG #6): C++ writes (level, baseLevel, loyaltyLevel, percent*100).
-        // Pre-fix Rust escrevia level 3x. Após o fix, o caller default (sem
-        // dados de base/loyalty) escreve (level, level-fallback-when-base=0,
-        // 0 loyalty). Para magic_level=0: (0, 0, 0). Para skills lvl=10: (10, 10, 0, 0).
-        let expected = bytes_from_hex(
-            "DA 01 00 D0 7B EF 00 00 00 00 00 64 00 00 00 64
-             00 00 00 00 00 64 00 00 00 01 F4 01 00 00 F4 01
-             00 00 63 00 00 00 F4 01 00 00 13 D8 09 00 00 D0
-             02 DC 05 DC 05 FF FF FF FF FF FF FF FF 40 42 0F
-             00 08 01 00 00 00 00 00 00 F2 11 0B 0A 00 0A 00
-             00 00 00 00 09 0A 00 0A 00 00 00 00 00 08 0A 00
-             0A 00 00 00 00 00 0A 0A 00 0A 00 00 00 00 00 07
-             0A 00 0A 00 00 00 00 00 06 0A 00 0A 00 00 00 00
-             00 0D 0A 00 0A 00 00 00 00 00 00",
-        );
-        assert_eq!(msg.as_bytes(), expected.as_slice());
-    }
-
-    #[test]
-    fn test_send_cyclopedia_character_recent_pvp_kills_empty_matches_golden() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_recent_pvp_kills(&mut msg, 1, 1, &[]);
-
-        let expected = bytes_from_hex("DA 04 00 00 00 00 00 00 00");
-        assert_eq!(msg.as_bytes(), expected.as_slice());
-    }
-
-    #[test]
     fn the_character_page_shows_what_the_player_owns() {
         crate::io::xml::load_looks_for_tests();
         let mut player = Player::new(0x1000_0001, 1);
@@ -7257,30 +6073,6 @@ mod tests {
         assert_eq!(read_u16(bytes, &mut cursor), 0);
         assert_eq!(read_u16(bytes, &mut cursor), 0);
         assert_eq!(cursor, bytes.len());
-    }
-
-    #[test]
-    fn test_send_cyclopedia_character_store_summary_matches_golden() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_store_summary_real(&mut msg, 0, 1);
-
-        let expected = bytes_from_hex(
-            "DA 08 00 00 00 00 00 00 00 00 00 08 0D 00 54 77
-             69 73 74 20 4F 66 20 46 61 74 65 00 16 00 54 68
-             65 20 57 69 73 64 6F 6D 20 4F 66 20 53 6F 6C 69
-             74 75 64 65 00 18 00 54 68 65 20 53 70 61 72 6B
-             20 4F 66 20 54 68 65 20 50 68 6F 65 6E 69 78 00
-             14 00 54 68 65 20 46 69 72 65 20 4F 66 20 54 68
-             65 20 53 75 6E 73 00 17 00 54 68 65 20 53 70 69
-             72 69 74 75 61 6C 20 53 68 69 65 6C 64 69 6E 67
-             00 14 00 54 68 65 20 45 6D 62 72 61 63 65 20 4F
-             66 20 54 69 62 69 61 00 16 00 48 65 61 72 74 68
-             20 4F 66 20 54 68 65 20 4D 6F 75 6E 74 61 69 6E
-             00 15 00 42 6C 6F 6F 64 20 4F 66 20 54 68 65 20
-             4D 6F 75 6E 74 61 69 6E 00 01 00 00 00 00 00 00
-             00 00 00",
-        );
-        assert_eq!(msg.as_bytes(), expected.as_slice());
     }
 
     #[test]
@@ -7315,40 +6107,6 @@ mod tests {
              00 00 00 00 00 00 00 00 00 00",
         );
         assert_eq!(msg.as_bytes(), expected.as_slice());
-    }
-
-    #[test]
-    fn test_send_game_world_uses_player_prey_slot_states() {
-        let player = Player::new(1, 1);
-        let creature = Creature::new(1, "Test".into(), CreatureType::Player);
-        let map = Map::new();
-        let mut msg = OutputMessage::new();
-        send_game_world(&mut msg, 1, &player, &creature, &map);
-
-        let bytes = msg.as_bytes();
-        // Prey prices (0xE9): 200 per level, a bonus for 1 card and the list for 5.
-        let prey_prices_pos = bytes
-            .windows(7)
-            .position(|window| window == [0xE9, 200, 0, 0, 0, 1, 5])
-            .expect("prey prices");
-        // After prey prices come 3 prey slot packets (0xE8 each)
-        let prey_bytes = &bytes[prey_prices_pos + 7..prey_prices_pos + 34];
-        let expected = bytes_from_hex(
-            "E8 00 00 00 00 00 00 00 00
-             E8 01 00 00 00 00 00 00 00
-             E8 02 00 00 00 00 00 00 00",
-        );
-        assert_eq!(prey_bytes, expected.as_slice());
-    }
-
-    #[test]
-    fn test_full_login_produces_data() {
-        let player = Player::new(1, 1);
-        let creature = Creature::new(1, "Test".into(), CreatureType::Player);
-        let map = Map::new();
-        let mut msg = OutputMessage::new();
-        send_game_world(&mut msg, 1, &player, &creature, &map);
-        assert!(msg.length() > 100);
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -7485,90 +6243,6 @@ mod tests {
     // ════════════════════════════════════════════════════════════════════
     // 0xDA type 1 send_cyclopedia_character_general_stats — clamp u16::MAX
     // ════════════════════════════════════════════════════════════════════
-
-    #[test]
-    fn send_cyclopedia_general_stats_clamps_health_to_u16_max() {
-        // Sessao 32 batch 4d: HP > 65535 deve clamp para 65535 (u16::MAX)
-        // mas escrito como u32 (cyclopedia legacy)
-        ensure_vocations_loaded_for_tests();
-        let player = build_test_player(1, 1, VocationType::None);
-        let mut creature = build_test_creature(1, "Big", CreatureType::Player);
-        creature.health = 70_000; // > 65535
-        creature.health_max = 70_000;
-        creature.mana = 50_000;
-        creature.mana_max = 50_000;
-
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_general_stats(&mut msg, &player, &creature, &[0i16; 14]);
-        let bytes = msg.as_bytes();
-        // health offset: 0xDA(1) + type(1) + err(1) + exp(8) + level(2) + level_pct(2)
-        //   + base_xp(2) + low_bonus(2) + xp_boost_pct(2) + stamina_boost(2)
-        //   + xp_boost_time(2) + can_buy(1) = 26
-        let h = u32::from_le_bytes([bytes[26], bytes[27], bytes[28], bytes[29]]);
-        let max_h = u32::from_le_bytes([bytes[30], bytes[31], bytes[32], bytes[33]]);
-        assert_eq!(h, u16::MAX as u32);
-        assert_eq!(max_h, u16::MAX as u32);
-    }
-
-    #[test]
-    fn send_cyclopedia_general_stats_no_clamp_for_normal_values() {
-        ensure_vocations_loaded_for_tests();
-        let player = build_test_player(1, 1, VocationType::None);
-        let mut creature = build_test_creature(1, "OK", CreatureType::Player);
-        creature.health = 50_000;
-        creature.health_max = 50_000;
-        creature.mana = 30_000;
-        creature.mana_max = 30_000;
-
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_general_stats(&mut msg, &player, &creature, &[0i16; 14]);
-        let bytes = msg.as_bytes();
-        let h = u32::from_le_bytes([bytes[26], bytes[27], bytes[28], bytes[29]]);
-        let mp = u32::from_le_bytes([bytes[34], bytes[35], bytes[36], bytes[37]]);
-        let max_mp = u32::from_le_bytes([bytes[38], bytes[39], bytes[40], bytes[41]]);
-        assert_eq!(h, 50_000);
-        assert_eq!(mp, 30_000);
-        assert_eq!(max_mp, 30_000);
-    }
-
-    #[test]
-    fn send_cyclopedia_general_stats_negative_health_clamped_to_zero() {
-        // health=-1 (creature morrendo) → clamp 0
-        ensure_vocations_loaded_for_tests();
-        let player = build_test_player(1, 1, VocationType::None);
-        let mut creature = build_test_creature(1, "Dead", CreatureType::Player);
-        creature.health = -1;
-        creature.health_max = 100;
-
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_general_stats(&mut msg, &player, &creature, &[0i16; 14]);
-        let bytes = msg.as_bytes();
-        let h = u32::from_le_bytes([bytes[26], bytes[27], bytes[28], bytes[29]]);
-        assert_eq!(h, 0);
-    }
-
-    #[test]
-    fn send_cyclopedia_general_stats_infinite_capacity_for_gms() {
-        // group_id >= 2 → cap = u32::MAX
-        ensure_vocations_loaded_for_tests();
-        let mut player = build_test_player(1, 1, VocationType::None);
-        player.set_group(6); // god
-        player.capacity = 100;
-        player.max_capacity = 200;
-        let creature = build_test_creature(1, "GM", CreatureType::Player);
-
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_general_stats(&mut msg, &player, &creature, &[0i16; 14]);
-        let bytes = msg.as_bytes();
-        // capacity offset: opcode(1) + type(1) + err(1) + exp(8) + level(2) + pct(2)
-        //   + base_xp(2) + low(2) + boost_pct(2) + stamina_boost(2) + boost_time(2)
-        //   + can_buy(1) + h(4) + maxh(4) + mp(4) + maxmp(4) + soul(1) + stamina(2)
-        //   + food(2) + offline(2) + speed(2) + base_speed(2) = 53
-        let cap = u32::from_le_bytes([bytes[53], bytes[54], bytes[55], bytes[56]]);
-        let max_cap = u32::from_le_bytes([bytes[57], bytes[58], bytes[59], bytes[60]]);
-        assert_eq!(cap, u32::MAX);
-        assert_eq!(max_cap, u32::MAX);
-    }
 
     // ════════════════════════════════════════════════════════════════════
     // add_creature (subroutine) — branches: known/unknown, hidden, summon, icons cap 3
@@ -8080,7 +6754,7 @@ mod tests {
         let mut msg = OutputMessage::new();
         let from = Position::new(100, 100, 7);
         let to = Position::new(105, 100, 7);
-        send_distance_shoot(&mut msg, &from, &to, 11);
+        send_distance_shoot(&mut msg, &from, &to, 11, SourceEffect::Global);
         let bytes = msg.as_bytes();
         assert_eq!(bytes[0], 0x83);
         // position from
@@ -8106,7 +6780,7 @@ mod tests {
         let mut msg = OutputMessage::new();
         let from = Position::new(1000, 1000, 7);
         let to = Position::new(1300, 800, 7); // dx=+300, dy=-200
-        send_distance_shoot(&mut msg, &from, &to, 1);
+        send_distance_shoot(&mut msg, &from, &to, 1, SourceEffect::Own);
         let bytes = msg.as_bytes();
         assert_eq!(bytes[9] as i8, 127); // clamp positivo
         assert_eq!(bytes[10] as i8, -128); // clamp negativo
@@ -8118,7 +6792,7 @@ mod tests {
         let mut msg = OutputMessage::new();
         let from = Position::new(50, 50, 7);
         let to = Position::new(51, 51, 7);
-        send_distance_shoot(&mut msg, &from, &to, 3);
+        send_distance_shoot(&mut msg, &from, &to, 3, SourceEffect::Own);
         let bytes = msg.as_bytes();
         assert_eq!(bytes[9] as i8, 1);
         assert_eq!(bytes[10] as i8, 1);
@@ -8216,12 +6890,12 @@ mod tests {
     fn send_magic_effect_writes_create_effect_marker() {
         let mut msg = OutputMessage::new();
         let pos = Position::new(50, 60, 5);
-        send_magic_effect(&mut msg, &pos, 0xABCD);
+        send_magic_effect(&mut msg, &pos, 0xABCD, SourceEffect::Creatures);
         let bytes = msg.as_bytes();
         assert_eq!(bytes[0], 0x83);
         assert_eq!(bytes[6], 0x03); // CREATE_EFFECT marker
         assert_eq!(u16::from_le_bytes([bytes[7], bytes[8]]), 0xABCD);
-        assert_eq!(bytes[9], 0x00); // source
+        assert_eq!(bytes[9], 0x03); // source
         assert_eq!(bytes[10], 0x00); // end loop
     }
 
@@ -8698,72 +7372,10 @@ mod tests {
     #[test]
     fn send_vip_groups_remaining_slots() {
         let mut msg = OutputMessage::new();
-        send_vip_groups(&mut msg, &[(1, "Friends", true), (2, "Foes", false)]);
+        send_vip_groups(&mut msg, &[(1, "Friends", true), (2, "Foes", false)], 8);
         let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xD4);
-        assert_eq!(bytes[1], 2); // count
-        // remaining = 5 - 2 = 3
-        let last = *bytes.last().unwrap();
-        assert_eq!(last, 3);
-    }
-
-    #[test]
-    fn send_vip_groups_saturating_when_full() {
-        let mut msg = OutputMessage::new();
-        let groups = vec![
-            (1u8, "g1", true),
-            (2, "g2", true),
-            (3, "g3", true),
-            (4, "g4", true),
-            (5, "g5", true),
-            (6, "g6", true), // > 5 → saturating to 0
-        ];
-        send_vip_groups(&mut msg, &groups);
-        let bytes = msg.as_bytes();
-        assert_eq!(*bytes.last().unwrap(), 0); // saturating sub
-    }
-
-    // ── 0xF0 send_quest_log ──────────────────────────────────────────────
-
-    #[test]
-    fn send_quest_log_layout() {
-        let mut msg = OutputMessage::new();
-        send_quest_log(
-            &mut msg,
-            &[(1, "Quest A", false), (2, "Quest B", true)],
-        );
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xF0);
-        assert_eq!(u16::from_le_bytes([bytes[1], bytes[2]]), 2);
-        // primeiro quest
-        assert_eq!(u16::from_le_bytes([bytes[3], bytes[4]]), 1);
-        assert_eq!(u16::from_le_bytes([bytes[5], bytes[6]]), 7); // "Quest A"
-        assert_eq!(&bytes[7..14], b"Quest A");
-        assert_eq!(bytes[14], 0x00); // not completed
-        // segundo quest
-        assert_eq!(u16::from_le_bytes([bytes[15], bytes[16]]), 2);
-        assert_eq!(u16::from_le_bytes([bytes[17], bytes[18]]), 7);
-        assert_eq!(&bytes[19..26], b"Quest B");
-        assert_eq!(bytes[26], 0x01); // completed
-    }
-
-    // ── 0xF1 send_quest_line ─────────────────────────────────────────────
-
-    #[test]
-    fn send_quest_line_layout() {
-        let mut msg = OutputMessage::new();
-        send_quest_line(&mut msg, 42, &[(1, "M1", "Desc1")]);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xF1);
-        assert_eq!(u16::from_le_bytes([bytes[1], bytes[2]]), 42);
-        assert_eq!(bytes[3], 1); // 1 mission
-        assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), 1); // mission id
-        // M1 (2)
-        assert_eq!(u16::from_le_bytes([bytes[6], bytes[7]]), 2);
-        assert_eq!(&bytes[8..10], b"M1");
-        // Desc1 (5)
-        assert_eq!(u16::from_le_bytes([bytes[10], bytes[11]]), 5);
-        assert_eq!(&bytes[12..17], b"Desc1");
+        assert_eq!(bytes[..2], [0xD4, 2]);
+        assert_eq!(bytes.last(), Some(&6), "of the eight there are");
     }
 
     // ── 0xFA send_modal_window ───────────────────────────────────────────
@@ -8967,281 +7579,6 @@ mod tests {
         send_cyclopedia_character_no_data(&mut msg, 9, 1);
         let bytes = msg.as_bytes();
         assert_eq!(bytes, &[0xDA, 9, 1]);
-    }
-
-    #[test]
-    fn cyclopedia_recent_deaths_empty() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_recent_deaths(&mut msg, 1, 1, &[]);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xDA);
-        assert_eq!(bytes[1], 3); // type 3 = recent deaths
-        assert_eq!(bytes[2], 0x00); // success
-        let mut cursor = 3;
-        assert_eq!(read_u16(bytes, &mut cursor), 1); // page
-        assert_eq!(read_u16(bytes, &mut cursor), 1); // pages
-        assert_eq!(read_u16(bytes, &mut cursor), 0); // entries
-        assert_eq!(bytes.len(), 9);
-    }
-
-    #[test]
-    fn cyclopedia_recent_deaths_with_entries() {
-        let mut msg = OutputMessage::new();
-        let entries = [(1234567890u32, "killed by demon"), (9999u32, "drowned")];
-        send_cyclopedia_character_recent_deaths(&mut msg, 2, 5, &entries);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xDA);
-        assert_eq!(bytes[1], 3);
-        let mut cursor = 3;
-        assert_eq!(read_u16(bytes, &mut cursor), 2);
-        assert_eq!(read_u16(bytes, &mut cursor), 5);
-        assert_eq!(read_u16(bytes, &mut cursor), 2);
-        assert_eq!(read_u32(bytes, &mut cursor), 1234567890);
-        assert_eq!(read_string(bytes, &mut cursor), "killed by demon");
-        assert_eq!(read_u32(bytes, &mut cursor), 9999);
-        assert_eq!(read_string(bytes, &mut cursor), "drowned");
-    }
-
-    #[test]
-    fn cyclopedia_recent_pvp_kills_empty_zeros_pages() {
-        // C++ behavior: empty entries forces page=0 + pages=0 mesmo se chamados com valores != 0
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_recent_pvp_kills(&mut msg, 5, 10, &[]);
-        let bytes = msg.as_bytes();
-        let mut cursor = 3;
-        assert_eq!(read_u16(bytes, &mut cursor), 0);
-        assert_eq!(read_u16(bytes, &mut cursor), 0);
-        assert_eq!(read_u16(bytes, &mut cursor), 0);
-    }
-
-    #[test]
-    fn cyclopedia_recent_pvp_kills_with_entries_keeps_pages() {
-        let mut msg = OutputMessage::new();
-        let entries = [(1u32, "killed Foo", 0u8), (2u32, "Bar killed you", 1u8)];
-        send_cyclopedia_character_recent_pvp_kills(&mut msg, 3, 7, &entries);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[1], 4); // type 4
-        let mut cursor = 3;
-        assert_eq!(read_u16(bytes, &mut cursor), 3);
-        assert_eq!(read_u16(bytes, &mut cursor), 7);
-        assert_eq!(read_u16(bytes, &mut cursor), 2);
-        cursor += 4; // ts
-        assert_eq!(read_string(bytes, &mut cursor), "killed Foo");
-        assert_eq!(read_u8(bytes, &mut cursor), 0);
-        cursor += 4;
-        assert_eq!(read_string(bytes, &mut cursor), "Bar killed you");
-        assert_eq!(read_u8(bytes, &mut cursor), 1);
-    }
-
-    #[test]
-    fn cyclopedia_achievements_secret_includes_extra_fields() {
-        let mut msg = OutputMessage::new();
-        let achievements = [(10u16, 1234u32, true, "Secret One", "Hidden", 3u8)];
-        send_cyclopedia_character_achievements(&mut msg, 100, 5, &achievements);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xDA);
-        assert_eq!(bytes[1], 5);
-        let mut cursor = 3;
-        assert_eq!(read_u16(bytes, &mut cursor), 100); // points
-        assert_eq!(read_u16(bytes, &mut cursor), 5); // secrets
-        assert_eq!(read_u16(bytes, &mut cursor), 1); // count
-        assert_eq!(read_u16(bytes, &mut cursor), 10); // id
-        assert_eq!(read_u32(bytes, &mut cursor), 1234);
-        assert_eq!(read_u8(bytes, &mut cursor), 1); // secret flag
-        assert_eq!(read_string(bytes, &mut cursor), "Secret One");
-        assert_eq!(read_string(bytes, &mut cursor), "Hidden");
-        assert_eq!(read_u8(bytes, &mut cursor), 3);
-    }
-
-    #[test]
-    fn cyclopedia_achievements_non_secret_skips_strings() {
-        let mut msg = OutputMessage::new();
-        let achievements = [(11u16, 0u32, false, "Public", "Visible", 2u8)];
-        send_cyclopedia_character_achievements(&mut msg, 0, 0, &achievements);
-        let bytes = msg.as_bytes();
-        // After header (3) + points(2) + secrets(2) + count(2) + id(2) + ts(4) + secret(1=0)
-        // Não deve haver strings: total = 3 + 2 + 2 + 2 + 2 + 4 + 1 = 16
-        assert_eq!(bytes.len(), 16);
-        assert_eq!(bytes[15], 0); // secret flag = false
-    }
-
-    #[test]
-    fn cyclopedia_item_summary_default_zeros() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_item_summary(&mut msg);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xDA);
-        assert_eq!(bytes[1], 6);
-        assert_eq!(bytes[2], 0);
-        // 5 sections * u16 zero = 10 bytes after header
-        assert_eq!(bytes.len(), 3 + 10);
-        for chunk in bytes[3..].chunks(2) {
-            assert_eq!(chunk, &[0, 0]);
-        }
-    }
-
-    #[test]
-    fn cyclopedia_item_summary_full_writes_per_section() {
-        let mut msg = OutputMessage::new();
-        let inv = [ItemSummaryEntry { item_id: 100, has_tier: false, tier: 0, count: 5 }];
-        let store = [];
-        let stash = [ItemSummaryEntry { item_id: 200, has_tier: true, tier: 3, count: 9 }];
-        let depot = [];
-        let inbox = [];
-        send_cyclopedia_character_item_summary_full(&mut msg, &inv, &store, &stash, &depot, &inbox);
-        let bytes = msg.as_bytes();
-        let mut cursor = 3;
-        // inventory
-        assert_eq!(read_u16(bytes, &mut cursor), 1);
-        assert_eq!(read_u16(bytes, &mut cursor), 100);
-        assert_eq!(read_u32(bytes, &mut cursor), 5);
-        // store empty
-        assert_eq!(read_u16(bytes, &mut cursor), 0);
-        // stash with tier
-        assert_eq!(read_u16(bytes, &mut cursor), 1);
-        assert_eq!(read_u16(bytes, &mut cursor), 200);
-        assert_eq!(read_u8(bytes, &mut cursor), 3); // tier
-        assert_eq!(read_u32(bytes, &mut cursor), 9);
-        // depot + inbox empty
-        assert_eq!(read_u16(bytes, &mut cursor), 0);
-        assert_eq!(read_u16(bytes, &mut cursor), 0);
-    }
-
-    #[test]
-    fn cyclopedia_store_summary_default_zeros() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_store_summary(&mut msg);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xDA);
-        assert_eq!(bytes[1], 8);
-        assert_eq!(bytes[2], 0);
-        let mut cursor = 3;
-        assert_eq!(read_u32(bytes, &mut cursor), 0); // xp boost time
-        assert_eq!(read_u32(bytes, &mut cursor), 0); // daily reward xp boost
-        // 8 blessings each: string("...") + u8(0)
-        assert_eq!(read_u8(bytes, &mut cursor), 8);
-        for _ in 0..8 {
-            let _name = read_string(bytes, &mut cursor);
-            assert_eq!(read_u8(bytes, &mut cursor), 0);
-        }
-        // 7 single bytes: prey_slots, prey_wildcards, weekly, instant, charm, hirelings, skills, outfits
-        for _ in 0..8 {
-            assert_eq!(read_u8(bytes, &mut cursor), 0);
-        }
-        // u16 house items count
-        assert_eq!(read_u16(bytes, &mut cursor), 0);
-    }
-
-    #[test]
-    fn cyclopedia_store_summary_real_marks_blessings_below_count() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_store_summary_real(&mut msg, 3, 5);
-        let bytes = msg.as_bytes();
-        // skip header(3) + xp boost(8)
-        let mut cursor = 3 + 8;
-        assert_eq!(read_u8(bytes, &mut cursor), 8); // blessings count (constant)
-        for index in 0..8u8 {
-            let _name = read_string(bytes, &mut cursor);
-            let owned = read_u8(bytes, &mut cursor);
-            assert_eq!(owned, if index < 3 { 1 } else { 0 });
-        }
-        assert_eq!(read_u8(bytes, &mut cursor), 5); // prey_slots
-    }
-
-    #[test]
-    fn cyclopedia_store_summary_full_writes_hireling_skills() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_store_summary_full(
-            &mut msg, 0, 1, 2, true, 3, false, 4, &[7u8, 8u8], &[(123u16, "Box", 2u8)],
-        );
-        let bytes = msg.as_bytes();
-        // skip header(3) + xp boost(8) + blessings (1 + 8*(2 + name + 1))
-        let mut cursor = 3 + 8;
-        assert_eq!(read_u8(bytes, &mut cursor), 8);
-        for _ in 0..8 {
-            let _ = read_string(bytes, &mut cursor);
-            let _ = read_u8(bytes, &mut cursor);
-        }
-        assert_eq!(read_u8(bytes, &mut cursor), 1); // prey_slots
-        assert_eq!(read_u8(bytes, &mut cursor), 2); // prey_wildcards
-        assert_eq!(read_u8(bytes, &mut cursor), 1); // weekly_task=true
-        assert_eq!(read_u8(bytes, &mut cursor), 3); // instant_rewards
-        assert_eq!(read_u8(bytes, &mut cursor), 0); // charm_expansion=false
-        assert_eq!(read_u8(bytes, &mut cursor), 4); // hirelings
-        assert_eq!(read_u8(bytes, &mut cursor), 2); // hireling_skills count
-        assert_eq!(read_u8(bytes, &mut cursor), 7);
-        assert_eq!(read_u8(bytes, &mut cursor), 8);
-        assert_eq!(read_u8(bytes, &mut cursor), 0); // outfits count (sempre 0)
-        assert_eq!(read_u16(bytes, &mut cursor), 1); // house items count
-        assert_eq!(read_u16(bytes, &mut cursor), 123);
-        assert_eq!(read_string(bytes, &mut cursor), "Box");
-        assert_eq!(read_u8(bytes, &mut cursor), 2);
-    }
-
-    #[test]
-    fn cyclopedia_badges_layout() {
-        let mut msg = OutputMessage::new();
-        let badges = [(7u32, "Veteran"), (42u32, "Forge Master")];
-        send_cyclopedia_character_badges(&mut msg, true, false, "Legend", &badges);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[0], 0xDA);
-        assert_eq!(bytes[1], 10);
-        let mut cursor = 3;
-        assert_eq!(read_u8(bytes, &mut cursor), 0x01); // ShowAccountInformation
-        assert_eq!(read_u8(bytes, &mut cursor), 1); // online
-        assert_eq!(read_u8(bytes, &mut cursor), 0); // premium
-        assert_eq!(read_string(bytes, &mut cursor), "Legend");
-        assert_eq!(read_u8(bytes, &mut cursor), 2);
-        assert_eq!(read_u32(bytes, &mut cursor), 7);
-        assert_eq!(read_string(bytes, &mut cursor), "Veteran");
-        assert_eq!(read_u32(bytes, &mut cursor), 42);
-        assert_eq!(read_string(bytes, &mut cursor), "Forge Master");
-    }
-
-    #[test]
-    fn cyclopedia_titles_layout() {
-        let mut player = Player::new(1, 1);
-        player.progress.titles = vec![2];
-        player.progress.current_title = 2;
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_titles(&mut msg, &player);
-        let mut expected = vec![0xDA, 11, 0, 2, 95];
-        for (id, name, text, unlocked) in [
-            (1, "Gold Hoarder", "Earned at least 1,000,000 gold.", 0),
-            (2, "Platinum Hoarder", "Earned at least 10,000,000 gold.", 1),
-        ] {
-            expected.push(id);
-            for text in [name, text] {
-                expected.extend_from_slice(&(text.len() as u16).to_le_bytes());
-                expected.extend_from_slice(text.as_bytes());
-            }
-            expected.extend_from_slice(&[0, unlocked]);
-        }
-        assert!(msg.as_bytes().starts_with(&expected));
-    }
-
-    #[test]
-    fn cyclopedia_offence_stats_no_data() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_offence_stats(&mut msg);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes, &[0xDA, 13, 1]);
-    }
-
-    #[test]
-    fn cyclopedia_defence_stats_no_data() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_defence_stats(&mut msg);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes, &[0xDA, 14, 1]);
-    }
-
-    #[test]
-    fn cyclopedia_misc_stats_no_data() {
-        let mut msg = OutputMessage::new();
-        send_cyclopedia_character_misc_stats(&mut msg);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes, &[0xDA, 15, 1]);
     }
 
     // ── Cyclopedia 0xC7 house list + 0xC6 houses_info ──────────────────────

@@ -190,6 +190,8 @@ pub struct MonsterType {
     // ── P0 fields (C++ MonsterInfo) ──
     /// Race ID for bestiary classification (C++ raceid).
     pub race_id: u16,
+    /// Whether the bestiary has it (C++ `Game::addBestiaryList`).
+    pub in_bestiary: bool,
     /// Summon definitions: (monster_name, interval_ms, chance, max).
     pub summon_list: Vec<SummonBlock>,
     /// Chance to attack at all when target in range. Default 95. C++ staticAttackChance.
@@ -309,19 +311,6 @@ impl BossRarity {
     }
 }
 
-/// `BestiaryType_t` of a class name.
-fn bestiary_race_by_class(class: &str) -> u8 {
-    const CLASSES: [&str; 21] = [
-        "amphibic", "aquatic", "bird", "construct", "demon", "dragon", "elemental",
-        "extra dimensional", "fey", "giant", "human", "humanoid", "lycanthrope", "magical",
-        "mammal", "plant", "reptile", "slime", "undead", "vermin", "inkborn",
-    ];
-    CLASSES
-        .iter()
-        .position(|name| name.eq_ignore_ascii_case(class))
-        .map_or(0, |index| index as u8 + 1)
-}
-
 /// Summon definition for a monster type (C++ summonBlock_t).
 #[derive(Debug, Clone)]
 pub struct SummonBlock {
@@ -359,6 +348,8 @@ impl MonsterType {
 #[derive(Debug, Clone)]
 pub struct LootEntry {
     pub item_id: u16,
+    /// Only when the script names it; the bestiary shows this.
+    pub name: String,
     pub count_min: u16,
     pub count_max: u16,
     pub chance: u32,
@@ -376,6 +367,7 @@ impl Default for LootEntry {
     fn default() -> Self {
         Self {
             item_id: 0,
+            name: String::new(),
             count_min: 1,
             count_max: 1,
             chance: 0,
@@ -1175,6 +1167,7 @@ mod tests {
             enemy_factions: Vec::new(),
             max_summons: 0,
             race_id: 0,
+            in_bestiary: false,
             summon_list: Vec::new(),
             static_attack_chance: 95,
             reflect_map: HashMap::new(),
@@ -1735,6 +1728,7 @@ fn parse_monster_type(name: &str, table: &mlua::Table) -> MonsterType {
             .as_ref()
             .and_then(|inner| inner.get::<u8>("maxSummons").ok())
             .unwrap_or(0),
+        in_bestiary: table.get::<u16>("raceId").is_ok(),
         race_id: table
             .get::<u16>("raceid")
             .or_else(|_| table.get::<u16>("raceId"))
@@ -1806,10 +1800,7 @@ fn parse_monster_type(name: &str, table: &mlua::Table) -> MonsterType {
         target_prefer_master: flag("targetPreferMaster", false),
         bestiary_race: bestiary.as_ref()
             .and_then(|b| b.get::<u8>("race").ok())
-            .unwrap_or_else(|| {
-                let class = bestiary.as_ref().and_then(|b| b.get::<String>("class").ok());
-                bestiary_race_by_class(&class.unwrap_or_default())
-            }),
+            .unwrap_or(0),
         unlocks: {
             let kills = |key: &str| {
                 bestiary.as_ref().and_then(|b| b.get::<u16>(key).ok()).unwrap_or(0)
@@ -1881,6 +1872,7 @@ fn parse_loot(table: Option<mlua::Table>) -> Vec<LootEntry> {
         let charges = get_item_type(item_id).map_or(0, |item| i32::from(item.charges));
         entries.push(LootEntry {
             item_id,
+            name: entry.get::<String>("name").unwrap_or_default(),
             count_min: entry.get::<u16>("minCount").unwrap_or(1),
             count_max: entry.get::<u16>("maxCount").unwrap_or(1).max(1),
             chance: entry.get::<u32>("chance").unwrap_or(0),

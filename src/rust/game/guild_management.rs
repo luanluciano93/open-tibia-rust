@@ -57,14 +57,11 @@ fn clear_guild(world: &mut GameWorld, player_id: CreatureId, guild_id: u32) {
     player.guild_nick.clear();
     if let Some(creature) = world.creatures.get_mut(&player_id) {
         creature.guild_id = None;
-        creature.guild_emblem = 0;
     }
     if let Some(guild) = world.guild_system.get_mut(guild_id) {
         guild.set_member_offline(player_id);
     }
-    if let Some(channel) = world.channels.get_mut(&crate::game::chat_constants::CHANNEL_GUILD) {
-        channel.remove(&player_id);
-    }
+    crate::game::chat::expel(world, player_id, crate::game::chat::Place::Guild(guild_id));
 }
 
 fn online_player(world: &GameWorld, name: &str) -> Option<CreatureId> {

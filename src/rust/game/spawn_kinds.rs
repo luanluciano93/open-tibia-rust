@@ -91,9 +91,10 @@ impl SpawnKinds {
 mod tests {
     use super::*;
     use crate::creatures::monster::monster::add_monster_type;
+    use crate::utils::definitions::Direction;
 
     fn entry(name: &str, x: u16, weight: u32) -> SpawnEntry {
-        SpawnEntry { name: name.into(), position: Position::new(x, 1, 7), spawntime: 60, weight }
+        SpawnEntry { name: name.into(), position: Position::new(x, 1, 7), spawntime: 60, weight, direction: Direction::North }
     }
 
     fn area(entries: Vec<SpawnEntry>) -> Vec<SpawnArea> {

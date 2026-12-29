@@ -8,16 +8,17 @@
 use crate::creatures::player::Player;
 use crate::enums::item::{ItemAttribute, ObjectCategory};
 use crate::game::analyzers;
-use crate::game::game::GameWorld;
+use crate::game::game::{GameWorld, WorldToPlayerMessage};
 use crate::game::ground_containers::{can_open_corpse, corpse_owner, refresh_windows};
+use crate::game::item_move::play_move;
 use crate::game::stance_system::send_packet;
 use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
-use crate::server::protocol::protocolgame::send;
+use crate::server::protocol::protocolgame::send::{self, ContainerMark};
 use crate::utils::definitions::{CreatureId, Position};
 
 const ITEM_GOLD_POUCH: u16 = 23_721;
-const BACKPACK_SLOT: u16 = 3;
+pub(crate) const BACKPACK_SLOT: u16 = 3;
 const MESSAGE_EVENT_ADVANCE: u8 = 19;
 const MESSAGE_GAME_HIGHLIGHT: u8 = 20;
 const MESSAGE_FAILURE: u8 = 21;
@@ -91,6 +92,30 @@ fn fill(container: &mut Item, item: &mut Item) -> bool {
     true
 }
 
+impl GameWorld {
+    /// The worn backpack takes what has no container of its own, unless there is
+    /// one for that already (C++ `Player::setMainBackpackUnassigned`).
+    pub(crate) fn keep_loot_in_main_backpack(&mut self, id: CreatureId) {
+        let Some(player) = self.players.get_mut(&id) else { return };
+        let slot = usize::from(BACKPACK_SLOT);
+        if player.inventory[slot].as_ref().is_none_or(|item| item.container.is_none()) {
+            return;
+        }
+        let default = ObjectCategory::Default as u8;
+        let missing = [true, false].map(|is_loot| (is_loot, player.marked_container(default, is_loot).is_none()));
+        if !missing.iter().any(|(_, missing)| *missing) {
+            return;
+        }
+        for (is_loot, _) in missing.into_iter().filter(|(_, missing)| *missing) {
+            player.set_managed_container(default, Some(&[BACKPACK_SLOT]), is_loot);
+        }
+        let item = player.inventory[slot].clone();
+        let (fallback, containers) = (player.quickloot_fallback != 0, player.managed_containers());
+        self.send_to_player(id, WorldToPlayerMessage::InventoryUpdate { slot: slot as u8, item });
+        send_packet(self, id, |msg| send::send_loot_containers(msg, fallback, &containers));
+    }
+}
+
 impl Player {
     fn managed_attribute(is_loot: bool) -> ItemAttribute {
         if is_loot { ItemAttribute::QuickLootContainer } else { ItemAttribute::ObtainContainer }
@@ -109,6 +134,21 @@ impl Player {
             }
         }
         found
+    }
+
+    /// C++ `Container::getSpecialCategory` of a container that the player holds.
+    pub fn container_mark(&self, item: &Item) -> ContainerMark {
+        let Some(content) = &item.container else { return ContainerMark::None };
+        let bits = |is_loot| item.get_attribute_int(Self::managed_attribute(is_loot)).unwrap_or(0) as u32;
+        let (loot, obtain) = (bits(true), bits(false));
+        if item.is_quiver() {
+            let usable = |item: &&Item| {
+                get_item_type(item.type_id).is_some_and(|kind| self.level >= u32::from(kind.min_req_level))
+            };
+            let ammunition = content.items.iter().filter(usable).map(|item| u32::from(item.count.max(1))).sum();
+            return ContainerMark::Quiver { loot, ammunition, obtain };
+        }
+        if loot | obtain == 0 { ContainerMark::None } else { ContainerMark::Manager { loot, obtain } }
     }
 
     fn marked_container(&self, category: u8, is_loot: bool) -> Option<(Vec<u16>, u16)> {
@@ -373,7 +413,14 @@ fn container_on_tile(world: &GameWorld, position: Position, item_id: u16) -> Opt
     let is_wanted = |id: u16| {
         (item_id == 0 || id == item_id) && get_item_type(id).is_some_and(|kind| kind.is_container())
     };
-    tile.items.iter().rposition(|entry| is_wanted(entry.type_id))
+    tile.items.iter().position(|entry| is_wanted(entry.type_id))
+}
+
+fn holds_wanted(player: &Player, items: &[Item]) -> bool {
+    items.iter().any(|item| {
+        let inside = item.container.as_ref().is_some_and(|content| holds_wanted(player, &content.items));
+        inside || player.quick_loot.wants(item.type_id)
+    })
 }
 
 /// Loot one container of a tile (C++ `playerQuickLootCorpse`).
@@ -391,9 +438,16 @@ fn loot_corpse(world: &mut GameWorld, player_id: CreatureId, position: Position,
     player.store_open_windows();
     take_loot(player, &mut container.items, &mut haul);
     player.reload_open_windows();
+    // It stops to shine once nothing in it is for this player.
+    let left = corpse.container.as_mut();
+    if let Some(left) = left.filter(|left| !holds_wanted(player, &left.items)) {
+        left.loot_seen = true;
+    }
+    let before = world.tile_look(position);
     if let Some(item) = world.map.write().ground_items.get_mut(&position, slot) {
         *item = corpse;
     }
+    world.show_tile_changes(position, &before);
 
     if !haul.looted.is_empty() {
         world.refresh_held_windows(player_id);
@@ -401,6 +455,10 @@ fn loot_corpse(world: &mut GameWorld, player_id: CreatureId, position: Position,
         refresh_windows(world, position);
         for item in &haul.looted {
             analyzers::looted(world, player_id, item);
+            if let Some(it) = get_item_type(item.type_id) {
+                let backpack = Position::new(0xFFFF, BACKPACK_SLOT, 0);
+                play_move(world, Some(player_id), player_id, it, backpack);
+            }
         }
     }
     world.send_text_message(player_id, MESSAGE_STATUS, &haul_message(&haul));
@@ -505,9 +563,11 @@ fn loot_from_window(world: &mut GameWorld, player_id: CreatureId, cid: u8, index
     if result == Collected::All {
         items.remove(index);
     }
+    let before = world.tile_look(position);
     if let Some(ground) = world.map.write().ground_items.get_mut(&position, slot) {
         *ground = root;
     }
+    world.show_tile_changes(position, &before);
     world.refresh_held_windows(player_id);
     crate::game::game::send_stats_update(world, player_id);
     refresh_windows(world, position);

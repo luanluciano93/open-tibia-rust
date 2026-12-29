@@ -4,8 +4,10 @@
 //! The items are in `Map::ground_items`. An open window is a copy, so whoever
 //! changes a tile calls [`refresh_windows`] for the other viewers.
 
+use crate::game::browse_field::{browsed_items, ITEM_BROWSE_FIELD};
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
 use crate::game::item_system::{send_container_diff, send_open_container};
+use crate::game::rewards::REWARD_CORPSE_OWNER;
 use crate::items::container::{Container, ContainerId};
 use crate::items::item::{Item, ItemAttribute};
 use crate::utils::definitions::{CreatureId, Position};
@@ -25,6 +27,26 @@ pub fn can_open_corpse(world: &GameWorld, player_id: CreatureId, owner: Creature
         .and_then(|player| player.party_id)
         .and_then(|id| world.parties.get(&id));
     party.is_some_and(|party| party.leader == owner || party.members.contains(&owner))
+}
+
+/// The owner of a corpse that nobody looked into yet; the client makes it shine
+/// for who may open it (C++ `ContainerSpecial_t::LootHighlight`).
+pub(crate) fn loot_owner(corpse: &Item) -> Option<CreatureId> {
+    let owner = corpse_owner(corpse);
+    let content = corpse.container.as_ref()?;
+    let shines = !content.items.is_empty() && !content.loot_seen && owner != REWARD_CORPSE_OWNER;
+    (shines && corpse.is_corpse()).then_some(owner)
+}
+
+/// C++ `Container::clearLootHighlight`.
+pub(crate) fn stop_shining(world: &mut GameWorld, position: Position, slot: u8) {
+    let before = world.tile_look(position);
+    let mut map = world.map.write();
+    let corpse = map.ground_items.get_mut(&position, slot).filter(|item| item.is_corpse());
+    let Some(content) = corpse.and_then(|corpse| corpse.container.as_mut()) else { return };
+    content.loot_seen = true;
+    drop(map);
+    world.show_tile_changes(position, &before);
 }
 
 /// The container a window shows, `None` once it is gone.
@@ -53,6 +75,21 @@ pub fn refresh_windows(world: &mut GameWorld, position: Position) {
     }
 }
 
+/// Close what is on the ground out of the reach of who has walked away.
+pub(crate) fn close_far_windows(world: &mut GameWorld, id: CreatureId, from: Position) {
+    let Some(player) = world.players.get_mut(&id) else { return };
+    let far = |there: Position| there.z != from.z || there.x.abs_diff(from.x).max(there.y.abs_diff(from.y)) > 1;
+    let out_of_reach = player.open_containers.iter().filter(|(_, window)| window.position.is_some_and(far));
+    let mut closed: Vec<u8> = out_of_reach.map(|(&cid, _)| cid).collect();
+    closed.sort_unstable();
+    for cid in &closed {
+        player.open_containers.remove(cid);
+    }
+    for cid in closed {
+        world.send_to_player(id, WorldToPlayerMessage::CloseContainer { cid });
+    }
+}
+
 fn refresh_viewer(world: &mut GameWorld, player_id: CreatureId, position: Position) {
     let Some(player) = world.players.get(&player_id) else {
         return;
@@ -72,8 +109,10 @@ fn refresh_viewer(world: &mut GameWorld, player_id: CreatureId, position: Positi
     {
         let map = world.map.read();
         for (cid, window) in windows {
-            // Browse field has no item behind it.
-            if window.ground_slot == 0 && window.parent_cid.is_none() {
+            if window.item_id == u32::from(ITEM_BROWSE_FIELD) {
+                let after = Container { items: browsed_items(&map, &position), ..window.clone() };
+                changed.push((cid, window, after.clone()));
+                updated.push((cid, after));
                 continue;
             }
             let root = map.ground_items.get(&position, window.ground_slot);
@@ -140,5 +179,20 @@ mod tests {
         }
         assert!(can_open_corpse(&world, 2, 1));
         assert!(!can_open_corpse(&world, 3, 1));
+    }
+
+    #[test]
+    fn who_walks_away_leaves_the_windows_of_the_ground() {
+        let mut world = GameWorld::default();
+        let mut player = Player::new(1, 1);
+        let here = Position::new(100, 100, 7);
+        for (cid, position) in [(0, None), (1, Some(here)), (2, Some(Position::new(102, 100, 7)))] {
+            player.open_containers.insert(cid, Container { position, ..Container::new(2853, 8) });
+        }
+        world.players.insert(1, player);
+        close_far_windows(&mut world, 1, here);
+        let mut open: Vec<u8> = world.players[&1].open_containers.keys().copied().collect();
+        open.sort_unstable();
+        assert_eq!(open, [0, 1]);
     }
 }

@@ -8,10 +8,12 @@ use crate::enums::item::ItemAttribute;
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
 use crate::items::container::{Container, ContainerId};
 use crate::items::item::{AttributeValue, Item};
+use crate::game::browse_field::ITEM_BROWSE_FIELD;
+use crate::game::shown::Window;
 use crate::items::item_type::get_item_type;
 use crate::items::store_category;
 use crate::network::output::OutputMessage;
-use crate::server::protocol::protocolgame::send;
+use crate::server::protocol::protocolgame::send::{self, ContainerMark};
 use crate::utils::constants::MAX_CONTAINER_SIZE;
 use crate::utils::definitions::{CreatureId, Position};
 
@@ -21,6 +23,8 @@ pub(crate) const ITEM_REWARD_CHEST: u16 = 19250;
 pub(crate) const ITEM_REWARD_CONTAINER: u16 = 19202;
 pub(crate) const ITEM_INBOX: u16 = Player::DEPOT_INBOX_ITEM_ID;
 
+/// What the client draws for a browse field.
+const ITEM_BAG: u16 = 2853;
 const ITEM_STASH: u16 = 28750;
 const ITEM_MARKET: u16 = 12903;
 
@@ -85,6 +89,7 @@ impl Container {
                 | ITEM_INBOX
                 | ITEM_REWARD_CHEST
                 | ITEM_REWARD_CONTAINER
+                | ITEM_BROWSE_FIELD
         ) || is_depot_box(self.item_id as u16)
     }
 
@@ -127,36 +132,55 @@ impl Container {
     }
 }
 
-/// 0x6E of a container with pages.
-fn write_page(msg: &mut OutputMessage, cid: u8, container: &Container) {
-    let it = get_item_type(container.item_id as u16);
-    let filtered = container.filtered();
-    let total = filtered.as_ref().map_or(container.items.len(), Vec::len);
-    let page = usize::from(container.page_size());
-    let shown: Vec<&Item> = (usize::from(container.first_index)..total)
+/// C++ `ProtocolGame::sendContainer`: `item` is the container itself.
+fn draw_window(window: &Container, item: Option<&Item>, player: &Player) -> Window {
+    let item_id = window.item_id as u16;
+    let it = get_item_type(item_id);
+    let filtered = window.filtered();
+    let total = filtered.as_ref().map_or(window.items.len(), Vec::len);
+    let page = usize::from(window.page_size());
+    let shown: Vec<&Item> = (usize::from(window.first_index)..total)
         .take(page)
-        .filter_map(|index| container.items.get(filtered.as_ref().map_or(index, |found| found[index])))
+        .filter_map(|index| window.items.get(filtered.as_ref().map_or(index, |found| found[index])))
         .collect();
+    let add = |msg: &mut OutputMessage, item: &Item| {
+        let mark = if window.held_by_player { player.container_mark(item) } else { ContainerMark::None };
+        send::add_marked_item(msg, item, mark);
+    };
 
-    msg.write_u8(0x6E);
-    msg.write_u8(cid);
-    send::add_item(msg, container.item_id as u16);
-    msg.write_string(it.map_or("", |it| it.name.as_str()));
-    msg.write_u8(page as u8);
-    msg.write_u8(u8::from(container.parent_cid.is_some()));
-    msg.write_u8(0); // depot search
-    let locked = matches!(container.item_id as u16, ITEM_INBOX | ITEM_REWARD_CHEST | ITEM_REWARD_CONTAINER);
-    msg.write_u8(u8::from(!locked)); // drag and drop
-    msg.write_u8(1); // pagination
-    msg.write_u16(total.min(usize::from(u16::MAX)) as u16);
-    msg.write_u16(container.first_index);
-    msg.write_u8(shown.len() as u8);
-    for item in shown {
-        send::add_item_with_item(msg, item);
+    let mut head = OutputMessage::new();
+    let msg = &mut head;
+    if item_id == ITEM_BROWSE_FIELD {
+        send::add_item(msg, ITEM_BAG);
+        msg.write_string("Browse Field");
+    } else {
+        match item {
+            Some(item) => add(msg, item),
+            None => send::add_item(msg, item_id),
+        }
+        msg.write_string(it.map_or("", |it| it.name.as_str()));
     }
-    if container.is_store_inbox() {
-        let categories = container.categories();
-        msg.write_u8(container.category.unwrap_or(store_category::ALL));
+    msg.write_u8(page as u8);
+    // The tile counts as a parent, the player does not.
+    let on_tile = window.position.is_some() && item_id != ITEM_BROWSE_FIELD;
+    msg.write_u8(u8::from(window.parent_cid.is_some() || on_tile));
+    msg.write_u8(0); // depot search
+    let locked = matches!(item_id, ITEM_INBOX | ITEM_REWARD_CHEST | ITEM_REWARD_CONTAINER | ITEM_BROWSE_FIELD)
+        || it.is_some_and(|it| it.flags.corpse);
+    msg.write_u8(u8::from(!locked)); // drag and drop
+    msg.write_u8(u8::from(window.has_pages()));
+
+    let items = shown.into_iter().map(|item| {
+        let mut msg = OutputMessage::new();
+        add(&mut msg, item);
+        msg.as_bytes().to_vec()
+    });
+    let items = items.collect();
+    let mut tail = OutputMessage::new();
+    let msg = &mut tail;
+    if window.is_store_inbox() {
+        let categories = window.categories();
+        msg.write_u8(window.category.unwrap_or(store_category::ALL));
         msg.write_u8(categories.len() as u8);
         for category in categories {
             // C++ counts this one and leaves it out.
@@ -170,7 +194,14 @@ fn write_page(msg: &mut OutputMessage, cid: u8, container: &Container) {
         msg.write_u8(0);
     }
     msg.write_u8(u8::from(it.is_some_and(|it| it.flags.moveable)));
-    msg.write_u8(u8::from(container.held_by_player));
+    msg.write_u8(u8::from(window.held_by_player));
+    Window {
+        head: head.as_bytes().to_vec(),
+        total: total.min(usize::from(u16::MAX)) as u16,
+        first: window.first_index,
+        items,
+        tail: tail.as_bytes().to_vec(),
+    }
 }
 
 impl Player {
@@ -365,10 +396,45 @@ impl GameWorld {
         self.send_container_page(player_id, cid, &window);
     }
 
+    /// The container that a window shows.
+    fn window_item(&self, player: &Player, window: &Container) -> Option<Item> {
+        let same = |item: &&Item| u32::from(item.type_id) == window.item_id;
+        if let Some((parent, index)) = window.parent_cid.zip(window.parent_index) {
+            return player.open_containers.get(&parent)?.items.get(index).filter(same).cloned();
+        }
+        if let Some(position) = window.position {
+            let map = self.map.read();
+            return map.ground_items.get(&position, window.ground_slot).filter(same).cloned();
+        }
+        player.inventory.get(usize::from(window.inventory_slot?))?.as_ref().filter(same).cloned()
+    }
+
     pub(crate) fn send_container_page(&self, player_id: CreatureId, cid: u8, container: &Container) {
-        let mut msg = OutputMessage::new();
-        write_page(&mut msg, cid, container);
-        self.send_raw(player_id, &msg);
+        if let Some(window) = self.drawn_window(player_id, container) {
+            self.show_window(player_id, cid, window);
+        }
+    }
+
+    /// Show what is new in a window that is open.
+    pub(crate) fn update_window(&self, player_id: CreatureId, cid: u8, container: &Container) {
+        if let Some(window) = self.drawn_window(player_id, container) {
+            self.refresh_window(player_id, cid, window);
+        }
+    }
+
+    fn drawn_window(&self, player_id: CreatureId, container: &Container) -> Option<Window> {
+        let player = self.players.get(&player_id)?;
+        let item = self.window_item(player, container);
+        Some(draw_window(container, item.as_ref(), player))
+    }
+
+    /// Show what changed in an open window.
+    pub(crate) fn refresh_container(&mut self, player_id: CreatureId, cid: u8) {
+        self.refresh_depot_windows(player_id);
+        let container = self.players.get(&player_id).and_then(|player| player.open_containers.get(&cid));
+        if let Some(window) = container.and_then(|container| self.drawn_window(player_id, container)) {
+            self.refresh_window(player_id, cid, window);
+        }
     }
 
     /// Whether a client position is the stash in the window of the locker.
@@ -393,19 +459,7 @@ impl GameWorld {
         let Some(cid) = free else { return };
         let locker = player.locker();
         player.open_containers.insert(cid, locker.clone());
-        self.send_to_player(
-            player_id,
-            WorldToPlayerMessage::OpenContainer {
-                cid,
-                container_type_id: ITEM_LOCKER,
-                name: get_item_type(ITEM_LOCKER).map_or_else(String::new, |it| it.name.clone()),
-                capacity: locker.page_size(),
-                items: locker.items,
-                has_parent: false,
-                is_movable: false,
-                is_held_by_player: false,
-            },
-        );
+        self.send_container_page(player_id, cid, &locker);
     }
 
     /// Before the player touches a container.
@@ -424,7 +478,7 @@ impl GameWorld {
         let changes = |window: &Container| window.parent_cid.is_some() || window.item_id == u32::from(ITEM_REWARD_CHEST) || window.reward.is_some();
         let windows: Vec<u8> = outside.filter(|(_, window)| changes(window)).map(|(&cid, _)| cid).collect();
         for cid in windows {
-            crate::game::item_system::handle_refresh_container(self, player_id, cid);
+            self.refresh_container(player_id, cid);
         }
     }
 
@@ -536,10 +590,7 @@ mod tests {
         item_types();
         let mut inbox = store_inbox();
         inbox.category = store_category::from_name("Helmets");
-        let mut msg = OutputMessage::new();
-        write_page(&mut msg, 2, &inbox);
-        let bytes = msg.as_bytes();
-        assert_eq!(bytes[..2], [0x6E, 2]);
+        let bytes = draw_window(&inbox, None, &Player::new(PLAYER, PLAYER)).tail;
         let tail = b"\x04\x00Food";
         let (food, helmets) = (store_category::from_name("Food").unwrap(), inbox.category.unwrap());
         let mut expected = vec![helmets, 2, food];

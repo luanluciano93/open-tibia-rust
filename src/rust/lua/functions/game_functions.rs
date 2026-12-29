@@ -8,11 +8,9 @@ use crate::game::{forge_monsters, game_state, map_load, monster_creation};
 use crate::game::offline_players::{self, Wanted};
 use crate::game::return_message::return_message;
 use crate::game::world_clock::{self, ForcedLight};
-use crate::creatures::creature::Creature;
 use crate::creatures::monster::monster::{get_monster_type, monster_types, BossRarity, MonsterType};
-use crate::creatures::npc::npc::Npc;
+use crate::creatures::npc::NpcType;
 use crate::creatures::player::player::Player;
-use crate::enums::creature::CreatureType;
 use crate::game::game::{GameWorld};
 use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
@@ -28,7 +26,7 @@ use crate::lua::functions::item_ref;
 use crate::lua::refs::{creature_id_of, LuaMonsterRef, LuaMonsterTypeRef, LuaNpcRef, LuaPlayerRef, LuaTileRef};
 use crate::lua::world_bridge::{with_world, with_world_mut};
 use crate::utils::constants::CLIENT_VERSION;
-use crate::utils::definitions::{CreatureId, Outfit, Position};
+use crate::utils::definitions::{CreatureId, Direction, Outfit, Position};
 use mlua::prelude::*;
 
 const ACHIEVEMENTS_BY_ID_REGISTRY: &str = "__achievement_registry_by_id";
@@ -180,14 +178,6 @@ pub fn parse_outfit(table: &LuaTable) -> Outfit {
     }
 }
 
-#[derive(Clone)]
-struct NpcSpec {
-    display_name: String,
-    health: i32,
-    speed: u16,
-    outfit: Outfit,
-}
-
 /// The subtype of each item that `Game.createItem(id, count)` makes: whole
 /// stacks, one fluid or charged item, or `count` plain ones.
 fn created_sub_types(kind: &ItemType, count: i32) -> Vec<u16> {
@@ -297,57 +287,8 @@ fn generate_npc(lua: &Lua, name: &str) -> LuaResult<Option<CreatureId>> {
     if find_named_table(lua, "__npcTypes", name)?.is_none() {
         return Ok(None);
     }
-    let spec = resolve_npc_spec(lua, name)?;
-    let kind = crate::creatures::npc::NpcType::find(lua, name);
-    Ok(with_world_mut(|world| {
-        let id = world.next_creature_id();
-        let mut creature = Creature::new(id, spec.display_name, CreatureType::Npc);
-        let rate = crate::config::get_float("rateNpcHealth");
-        let health = ((f64::from(spec.health) * rate) as i32).max(1);
-        creature.outfit = spec.outfit;
-        creature.default_outfit = spec.outfit;
-        creature.health = health;
-        creature.health_max = health;
-        creature.speed = spec.speed;
-        creature.base_speed = spec.speed;
-        creature.speech_bubble = kind.speech_bubble;
-        world.creatures.insert(id, creature);
-        world.insert_npc(Npc::new(id, kind));
-        id
-    }))
-}
-
-fn resolve_npc_spec(lua: &Lua, name: &str) -> LuaResult<NpcSpec> {
-    let mut spec = NpcSpec {
-        display_name: name.to_string(),
-        health: 100,
-        speed: 220,
-        outfit: Outfit::default(),
-    };
-
-    if let Some(ntype) = find_named_table(lua, "__npcTypes", name)? {
-        spec.display_name = ntype
-            .get::<String>("name")
-            .or_else(|_| ntype.get::<String>("_name"))
-            .unwrap_or_else(|_| name.to_string());
-        spec.health = ntype
-            .get::<i32>("_maxHealth")
-            .or_else(|_| ntype.get::<i32>("_health"))
-            .unwrap_or(spec.health);
-        spec.speed = ntype.get::<u16>("_baseSpeed").unwrap_or(spec.speed);
-        if let Ok(outfit) = ntype.get::<LuaTable>("outfit") {
-            spec.outfit = parse_outfit(&outfit);
-        }
-    }
-
-    if spec.health <= 0 {
-        spec.health = 100;
-    }
-    if spec.speed == 0 {
-        spec.speed = 220;
-    }
-
-    Ok(spec)
+    let kind = NpcType::find(lua, name);
+    Ok(with_world_mut(|world| world.new_npc(kind)))
 }
 
 /// `Game.*Guild*`: the functions behind `talkactions/player/guild.lua`.
@@ -590,7 +531,7 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
             let Some(id) = generate_npc(lua, &name)? else {
                 return Ok(LuaNil);
             };
-            with_world_mut(|world| world.place_npc(id, position, true));
+            with_world_mut(|world| world.place_npc(id, position, Direction::South, true));
             push_npc_ref(lua, id)
         })?,
     )?;

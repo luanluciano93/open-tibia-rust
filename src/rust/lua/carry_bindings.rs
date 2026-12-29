@@ -70,7 +70,7 @@ fn give(player_id: CreatureId, item: Item, slot: usize, drop: bool) -> Option<Re
     })?;
     Some(given.map(|given| match given {
         Given::Carried(_) => {
-            Given::Carried(read(player_id, |player| item_ref::path_of_id(player, id)).flatten())
+            Given::Carried(read(player_id, |player| player.held_path_of(id)).flatten())
         }
         Given::Dropped => Given::Dropped,
     }))

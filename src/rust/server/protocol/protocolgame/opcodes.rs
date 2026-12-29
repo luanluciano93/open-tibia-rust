@@ -1646,7 +1646,6 @@ mod tests {
 
     #[test]
     fn server_opcode_text_message_value_b4() {
-        // Valor classico do TextMessage (filtro de noise no test_harness).
         assert_eq!(ServerOpcodes::ServerTextMessage as u8, 0xB4);
     }
 

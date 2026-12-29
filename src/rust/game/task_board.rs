@@ -507,6 +507,7 @@ impl GameWorld {
     fn unlock_bounty_list(&mut self, player_id: CreatureId) -> Answer {
         let Some(player) = self.players.get_mut(&player_id) else { return Ok(()) };
         let tasks = &mut player.bounty_tasks;
+        tasks.prepare_lists();
         let next = tasks.lists.iter().position(|slot| !slot.unlocked);
         let Some((slot, cost)) = next.and_then(|slot| Some((slot, LIST_COSTS.get(slot)?))) else {
             return Ok(());
@@ -525,6 +526,7 @@ impl GameWorld {
         }
         let Some(player) = self.players.get_mut(&player_id) else { return Ok(()) };
         let tasks = &mut player.bounty_tasks;
+        tasks.prepare_lists();
         let Some(list) = tasks.lists.get_mut(usize::from(slot)).filter(|list| list.unlocked) else {
             return Ok(());
         };

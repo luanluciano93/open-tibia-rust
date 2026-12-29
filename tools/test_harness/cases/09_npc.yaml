@@ -1,0 +1,18 @@
+- name: shop
+  players: [{ pos: [33069, 32408, 7] }]
+  steps:
+    - { do: look, send: "8d id:Harness_Trader" }
+    - { do: greet, say: hi }
+    - { do: open, wait: 1000, send: '96 0c "trade"' }
+    - { do: look at a potion, send: "79 u16:266 00" }
+    - { do: buy, wait: 1000, quiet: 1200, send: "7a u16:266 00 u16:2 00 00" }
+    - { do: buy in a backpack, wait: 1000, quiet: 1200, send: "7a u16:3003 00 u16:1 00 01" }
+    - { do: buy too much, wait: 1000, send: "7a u16:3003 00 u16:500 00 00" }
+    - { do: sell, wait: 1000, quiet: 1200, send: "7b u16:3003 00 u16:1 00" }
+    - { do: close, send: "7c" }
+    - { do: close the channel, send: "9e" }
+- name: out of reach
+  players: [{ pos: [33064, 32408, 7] }]
+  steps:
+    - { do: greet, say: hi }
+    - { do: trade, wait: 1000, send: '96 0c "trade"' }

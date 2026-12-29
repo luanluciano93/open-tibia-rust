@@ -273,6 +273,7 @@ mod tests {
         earn(&mut world, FIGHT + 1, 1);
         assert!(use_item(&mut world, ID, &chest));
         // The older one, in a window of its own.
+        world.tick_count += 20;
         world.handle_message(PlayerToWorldMessage::UseItem {
             player_id: ID,
             pos: Position::new(0xFFFF, 0x40, 1),
@@ -281,6 +282,7 @@ mod tests {
             index: 1,
         });
         assert_eq!(world.players[&ID].open_containers.len(), 2);
+        world.tick_count += 20;
         world.handle_message(PlayerToWorldMessage::MoveObject {
             player_id: ID,
             from_pos: Position::new(0xFFFF, 0x41, 0),

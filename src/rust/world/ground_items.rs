@@ -11,7 +11,7 @@ use crate::items::item::{Item, ItemAttribute, ItemBehavior};
 use crate::items::item_type::get_item_type;
 use crate::utils::definitions::Position;
 use crate::world::map::Map;
-use crate::world::tile::{NestedItem, TileItem};
+use crate::world::tile::{NestedItem, TileItem, TileItemExtras};
 
 #[derive(Debug, Clone, Default)]
 pub struct GroundItems {
@@ -196,11 +196,25 @@ impl Map {
     /// destination of the map file.
     pub fn teleport_destination(&self, position: &Position, index: usize) -> Option<Position> {
         let entry = self.get_tile(position)?.items.get(index)?;
-        let kept = self.ground_items.get(position, entry.slot).map(|item| &item.behavior);
-        if let Some(ItemBehavior::Teleport { dest_x, dest_y, dest_z }) = kept {
-            return Some(Position::new(*dest_x, *dest_y, *dest_z));
+        match self.ground_items.get(position, entry.slot)?.behavior {
+            ItemBehavior::Teleport { dest_x, dest_y, dest_z } => Some(Position::new(dest_x, dest_y, dest_z)),
+            _ => None,
         }
-        self.get_tile_item_extras(position, index as u16)?.teleport_dest
+    }
+
+    /// Give an item what the map file says of it besides its `TileItem`.
+    pub fn set_loaded_extras(&mut self, position: &Position, index: usize, extras: &TileItemExtras) {
+        if extras.teleport_dest.is_none() && extras.charges == 0 {
+            return;
+        }
+        let slot = self.ensure_slot(position, index);
+        let Some(item) = self.ground_items.get_mut(position, slot) else { return };
+        if let Some(to) = extras.teleport_dest {
+            item.behavior = ItemBehavior::Teleport { dest_x: to.x, dest_y: to.y, dest_z: to.z };
+        }
+        if extras.charges != 0 {
+            item.charges = extras.charges;
+        }
     }
 
     /// Replace the items of a tile.
