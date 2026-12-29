@@ -31,12 +31,14 @@ pub enum ActionDelay {
     Ui = 0,
     Market = 1,
     Imbuement = 2,
+    /// Names looked up in the database. The C++ has no delay here.
+    NameLookup = 3,
 }
 
 impl ActionDelay {
     pub fn config_key(self) -> &'static str {
         match self {
-            Self::Ui => "uiActionsDelay",
+            Self::Ui | Self::NameLookup => "uiActionsDelay",
             Self::Market => "marketActionsDelay",
             Self::Imbuement => "imbueActionsDelay",
         }
@@ -403,7 +405,7 @@ pub struct Player {
 
     /// Earliest time (ms since UNIX epoch) for the next action of each
     /// [`ActionDelay`]. C++ nextExAction / nextMarketAction / nextImbuementAction.
-    pub next_delayed_action_ms: [u64; 3],
+    pub next_delayed_action_ms: [u64; 4],
     /// The open imbuing window.
     pub imbuing: Option<crate::game::imbuing::Imbuing>,
     pub imbuement_tracker_open: bool,
@@ -655,7 +657,7 @@ impl Player {
             logout_announced: false,
             shown_training_minutes: 0,
             connection_lost_at: None,
-            next_delayed_action_ms: [0; 3],
+            next_delayed_action_ms: [0; 4],
             imbuing: None,
             imbuement_tracker_open: false,
             counted_imbuements: [[0; 3]; 11],

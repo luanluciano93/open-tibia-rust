@@ -570,7 +570,7 @@ mod tests {
     }
 
     fn ready(world: &mut GameWorld) {
-        world.players.get_mut(&PLAYER).unwrap().next_delayed_action_ms = [0; 3];
+        world.players.get_mut(&PLAYER).unwrap().next_delayed_action_ms = [0; 4];
     }
 
     const HAND_POSITION: Position = Position { x: 0xFFFF, y: HAND as u16, z: 0 };

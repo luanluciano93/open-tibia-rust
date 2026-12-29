@@ -61,6 +61,16 @@ pub struct Offer {
     source: Source,
 }
 
+impl Offer {
+    /// Id of the item among what its owner carries, 0 when it is not there.
+    fn held_id(&self) -> u32 {
+        match self.source {
+            Source::Held(id) => id,
+            _ => 0,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TradeState {
     pub partner_id: CreatureId,
@@ -245,12 +255,13 @@ impl GameWorld {
         Some(Offer { source: Source::Held(item.id), item })
     }
 
-    /// The last item of a tile that is not always on top, with its index.
+    /// The first item of a tile that is not always on top, with its index (C++
+    /// `Tile::getTopDownItem`).
     fn top_ground_item(&self, position: Position, item_id: u16) -> Option<(usize, Item)> {
         let map = self.map.read();
         let tile = map.get_tile(&position)?;
         let ground = tile.ground;
-        let mut items = tile.items.iter().enumerate().rev();
+        let mut items = tile.items.iter().enumerate();
         let (index, entry) = items.find(|(_, item)| {
             Some(u32::from(item.type_id)) != ground && !is_item_on_top(item.type_id)
         })?;
@@ -346,13 +357,13 @@ impl GameWorld {
             return self.close_trade(player_id);
         }
         // Tried on copies, with the own offer still in place as in C++.
-        let refused = (self.try_receive(partner_id, &mine), self.try_receive(player_id, &theirs));
+        let refused = (self.try_receive(partner_id, &mine, &theirs), self.try_receive(player_id, &theirs, &mine));
         if let (Ok(()), Ok(())) = refused {
             // One after the other: what the partner gives still takes its place when the first arrives.
             let given = self.take_offer(player_id, &mine);
-            self.deliver(partner_id, player_id, &mine, given);
+            self.deliver(partner_id, player_id, &mine, given, &theirs);
             let received = self.take_offer(partner_id, &theirs);
-            self.deliver(player_id, partner_id, &theirs, received);
+            self.deliver(player_id, partner_id, &theirs, received, &mine);
         } else {
             let text = refusal_text(refused.0.err(), &mine.item);
             self.send_text_message(partner_id, MESSAGE_TRANSACTION, &text);
@@ -427,9 +438,9 @@ impl GameWorld {
         }
     }
 
-    fn try_receive(&self, player_id: CreatureId, offer: &Offer) -> Result<(), Refusal> {
+    fn try_receive(&self, player_id: CreatureId, offer: &Offer, own: &Offer) -> Result<(), Refusal> {
         let Some(player) = self.players.get(&player_id) else { return Err(Refusal::NoRoom) };
-        player.clone().add_carried_item(offer.item.clone()).map_err(|refused| refused.reason)
+        player.clone().add_traded_item(offer.item.clone(), own.held_id()).map_err(|refused| refused.reason)
     }
 
     fn take_offer(&mut self, player_id: CreatureId, offer: &Offer) -> Option<Item> {
@@ -463,8 +474,9 @@ impl GameWorld {
         }
     }
 
+    /// `own` is what the receiver gives: nothing goes into it.
     /// `C++ Item::onTradeEvent(ON_TRADE_TRANSFER)` for the houses.
-    fn deliver(&mut self, to: CreatureId, from: CreatureId, offer: &Offer, item: Option<Item>) {
+    fn deliver(&mut self, to: CreatureId, from: CreatureId, offer: &Offer, item: Option<Item>, own: &Offer) {
         if let Source::House(house_id) = offer.source {
             return self.sell_house(house_id, from, to);
         }
@@ -477,7 +489,7 @@ impl GameWorld {
             slots.into_iter().flatten().filter(|(_, item)| item.is_none()).map(|(slot, _)| slot).collect()
         };
         let (kind, before) = (get_item_type(item.type_id), empty_slots(self));
-        let refused = self.change_carried(to, |player| player.add_carried_item(item));
+        let refused = self.change_carried(to, |player| player.add_traded_item(item, own.held_id()));
         if let Some(Err(refused)) = refused {
             return self.put_on_floor_of(to, vec![refused.item]);
         }
@@ -617,6 +629,61 @@ mod tests {
         world.accept_trade(BIA);
         assert_eq!((inside(&world, ANA), inside(&world, BIA)), (vec![SHIELD], vec![SWORD]));
         assert!(world.active_trades.is_empty());
+    }
+
+    #[test]
+    fn the_payment_does_not_go_into_the_offered_backpack() {
+        const HAND: usize = 6;
+        // Without another place for the sword nothing changes hands.
+        for (other_place, bia_has) in [(None, vec![SHIELD]), (Some(bag(vec![])), vec![SWORD])] {
+            let mut world = world();
+            let traded = other_place.is_some();
+            world.players.get_mut(&BIA).expect("partner").inventory[HAND] = other_place;
+            let sword = open_backpack(&mut world, ANA);
+            world.request_trade(ANA, BIA, sword, SWORD, 0);
+            world.request_trade(BIA, ANA, BACKPACK_SLOT, BAG, 0);
+            world.accept_trade(BIA);
+            world.accept_trade(ANA);
+            assert!(world.active_trades.is_empty());
+            let bags = world.players[&BIA].inventory.iter().flatten();
+            assert_eq!(bags.flat_map(contents).map(|item| item.type_id).collect::<Vec<_>>(), bia_has);
+            assert_eq!(inside(&world, ANA), [if traded { BAG } else { SWORD }]);
+            let received = world.players[&ANA].inventory[3].iter().flat_map(contents).flat_map(contents);
+            assert_eq!(received.map(|item| item.type_id).collect::<Vec<_>>(), vec![SHIELD; usize::from(traded)]);
+        }
+    }
+
+    #[test]
+    fn the_payment_does_not_join_the_offered_stack() {
+        const COIN: u16 = 3031;
+        let mut world = world();
+        let mut coin = ItemType { id: COIN, stack_size: 100, ..ItemType::default() };
+        coin.flags.pickupable = true;
+        coin.flags.stackable = true;
+        let mut bag_type = ItemType { id: BAG, stack_size: 1, max_items: 8, ..ItemType::default() };
+        bag_type.flags.pickupable = true;
+        bag_type.flags.container = true;
+        use_item_types([coin, bag_type]);
+        for (id, count) in [(ANA, 10), (BIA, 20)] {
+            let player = world.players.get_mut(&id).expect("player");
+            player.inventory[3] = Some(bag(vec![Item::from_type(COIN, count)]));
+            let coins = open_backpack(&mut world, id);
+            world.request_trade(id, if id == ANA { BIA } else { ANA }, coins, COIN, 0);
+        }
+        world.accept_trade(BIA);
+        world.accept_trade(ANA);
+        let counts = |id| world.players[&id].inventory[3].iter().flat_map(contents).map(|item| item.count).collect::<Vec<_>>();
+        assert_eq!((counts(ANA), counts(BIA)), (vec![20], vec![10]));
+    }
+
+    #[test]
+    fn the_item_on_top_of_the_floor_is_offered() {
+        let mut world = world();
+        let here = world.creatures[&ANA].position;
+        world.put_on_floor(here, vec![Item::from_type(SWORD, 1)]);
+        world.put_on_floor(here, vec![Item::from_type(SHIELD, 1)]);
+        assert!(world.top_ground_item(here, SWORD).is_none());
+        assert!(world.top_ground_item(here, SHIELD).is_some());
     }
 
     #[test]

@@ -3339,7 +3339,7 @@ impl GameWorld {
                 count,
                 ..
             } => {
-                let drag = item_move::Drag { from: from_pos, item_id: from_sprite, stack: from_stack, to: to_pos, count };
+                let drag = item_move::Drag { from: from_pos, item_id: from_sprite, stack: from_stack, to: to_pos, count, on_tile: None };
                 item_move::drag(self, player_id, drag);
             }
             PlayerToWorldMessage::UseItem {

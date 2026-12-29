@@ -372,7 +372,10 @@ pub(crate) fn exclude(world: &mut GameWorld, id: CreatureId, name: &str) {
 }
 
 /// The window to talk with somebody (C++ `Game::playerOpenPrivateChannel`).
-pub(crate) fn open_window(world: &GameWorld, id: CreatureId, name: &str) {
+pub(crate) fn open_window(world: &mut GameWorld, id: CreatureId, name: &str) {
+    if !vip::may_look_up(world, id, name) {
+        return;
+    }
     let Some((_, name, _)) = vip::find(world, name) else {
         return world.send_text_message(id, MESSAGE_FAILURE, "A player with this name does not exist.");
     };
@@ -418,7 +421,10 @@ pub(crate) fn process(world: &mut GameWorld) {
 
 /// C++ `Game::playerSay`.
 pub(crate) fn say(world: &mut GameWorld, id: CreatureId, kind: u8, receiver: &str, number: u16, text: &str) {
-    if text.is_empty() || is_command_or_spell(world, id, kind, number, text) {
+    const MAX_TEXT: usize = 255;
+    // C++ `ProtocolGame::parseSay`.
+    let text = text.trim_matches(' ');
+    if text.is_empty() || text.chars().count() > MAX_TEXT || is_command_or_spell(world, id, kind, number, text) {
         return;
     }
     let Some(player) = world.players.get(&id) else { return };
@@ -636,6 +642,31 @@ mod tests {
 
     fn packet(kind: u8) -> (u8, String) {
         (kind, String::new())
+    }
+
+    #[test]
+    fn the_text_is_trimmed_and_has_a_limit() {
+        let (mut world, [mut ana, _bia]) = world();
+        for text in ["   ", &"a".repeat(256)] {
+            say(&mut world, ANA, TALKTYPE_SAY, "", 0, text);
+            assert_eq!(seen(&mut ana), []);
+        }
+        say(&mut world, ANA, TALKTYPE_SAY, "", 0, " hello ");
+        assert_eq!(seen(&mut ana), [(TALKTYPE_SAY, "hello".to_string())]);
+    }
+
+    #[test]
+    fn unknown_names_are_not_looked_up_one_after_the_other() {
+        let (mut world, [mut ana, _bia]) = world();
+        for text in ["A player with this name does not exist.", "You are exhausted."] {
+            open_window(&mut world, ANA, "Nobody");
+            assert_eq!(seen(&mut ana), [(MESSAGE_FAILURE, text.to_string())]);
+        }
+        vip::add(&mut world, ANA, "Nobody");
+        assert_eq!(seen(&mut ana), [(MESSAGE_FAILURE, "You are exhausted.".to_string())]);
+        // Who is in the game needs no lookup.
+        open_window(&mut world, ANA, "Bia");
+        assert_eq!(seen(&mut ana).len(), 1);
     }
 
     #[test]

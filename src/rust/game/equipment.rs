@@ -476,6 +476,29 @@ mod tests {
     }
 
     #[test]
+    fn the_item_of_the_browsed_slot_is_the_one_that_moves() {
+        let bag_with = |item: u16| {
+            let mut content = Container::new(BAG.into(), 8);
+            content.items.push(Item::from_type(item, 1));
+            Item { container: Some(Box::new(content)), ..Item::from_type(BAG, 1) }
+        };
+        let inside = |item: &Item| item.container.as_ref().map(|content| content.items[0].type_id);
+        for asked in [0, 1] {
+            let mut world = world(&[]);
+            let here = Position::new(100, 100, 7);
+            world.put_on_floor(here, vec![bag_with(RING), bag_with(PLAIN_RING)]);
+            world.browse_field(ID, here);
+            let windows = &world.players[&ID].open_containers;
+            let (&cid, shown) = windows.iter().find(|(_, window)| window.position == Some(here)).unwrap();
+            let wanted = inside(&shown.items[usize::from(asked)]);
+            drag(&mut world, BAG, Position::new(0xFFFF, 0x40 | u16::from(cid), asked), window(0));
+            let backpack = world.players[&ID].inventory[SLOT_BAG].as_ref().unwrap();
+            let got: Vec<_> = backpack.container.iter().flat_map(|content| &content.items).map(inside).collect();
+            assert_eq!(got, [wanted], "slot {asked}");
+        }
+    }
+
+    #[test]
     fn what_was_picked_up_leaves_the_window_of_the_tile() {
         let mut world = world(&[]);
         let here = Position::new(100, 100, 7);
