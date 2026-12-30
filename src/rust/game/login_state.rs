@@ -93,7 +93,7 @@ pub(crate) fn send_after_world(world: &mut GameWorld, id: CreatureId) {
     send_basic_data(world, id);
     world.send_houses_info(id);
     world.send_gift_of_life_cooldown(id);
-    let otclient = player.is_ot_client;
+    let otclient = player.client.is_otclient();
     send_packet(world, id, |msg| {
         send::send_client_check(msg);
         send::send_game_news(msg);

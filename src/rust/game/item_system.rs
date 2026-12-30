@@ -3,7 +3,7 @@
 use crate::creatures::player::equip_rules::{slot_check, CANNOT_DRESS, NOT_ENOUGH_ROOM};
 use crate::game::equipment::{take_off, worn_in};
 use crate::enums::item::ObjectCategory;
-use crate::game::container_windows::{ITEM_REWARD_CHEST, ITEM_REWARD_CONTAINER};
+use crate::game::container_windows::{hide_window, is_on_screen, ITEM_REWARD_CHEST, ITEM_REWARD_CONTAINER};
 use crate::game::ground_containers::{can_open_corpse, corpse_owner};
 use crate::game::rewards::REWARD_CORPSE_OWNER;
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
@@ -129,7 +129,6 @@ pub struct PlayerItemState {
     pub free_capacity: u32,
     pub inventory: [Option<Item>; 12],
     pub open_containers: HashMap<ContainerId, Container>,
-    pub next_container_id: u8,
     pub health: i32,
     pub health_max: i32,
     pub mana: i32,
@@ -146,6 +145,8 @@ pub struct ItemSystem {
     /// Used to reject item placement on impassable tiles.
     pub blocked_ground: HashSet<Position>,
     pub current_tick: u64,
+    /// The windows left out, that show the same as the one they go with.
+    twins: HashMap<ContainerId, ContainerId>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -179,6 +180,18 @@ impl ItemSystem {
             ground: HashMap::new(),
             blocked_ground: HashSet::new(),
             current_tick,
+            twins: HashMap::new(),
+        }
+    }
+
+    /// Of the windows of a container, the one that changes.
+    fn in_first_window(&self, location: ItemLocation) -> ItemLocation {
+        match location {
+            ItemLocation::Container { container_id, slot } => {
+                let container_id = self.twins.get(&container_id).copied().unwrap_or(container_id);
+                ItemLocation::Container { container_id, slot }
+            }
+            other => other,
         }
     }
 
@@ -448,7 +461,7 @@ impl ItemSystem {
         item_id: u16,
     ) -> Result<Vec<PendingItemAction>, ItemError> {
         let location = self.decode_generic_location(position)?;
-        self.try_process_use_item_at(player_id, location, item_id)
+        self.try_process_use_item_at(player_id, location, item_id, ContainerId(0))
     }
 
     pub fn try_process_use_item_at(
@@ -456,6 +469,7 @@ impl ItemSystem {
         player_id: CreatureId,
         location: ItemLocation,
         item_id: u16,
+        window: ContainerId,
     ) -> Result<Vec<PendingItemAction>, ItemError> {
         // C++ order: item lookup + type check BEFORE distance validation.
         // internalGetThing returns null → NOTPOSSIBLE; wrong sprite →
@@ -467,7 +481,7 @@ impl ItemSystem {
         self.validate_ground_distance(location)?;
 
         if item.is_container() {
-            return self.toggle_container(player_id, location, item);
+            return self.toggle_container(player_id, location, item, window);
         }
 
         if let Some(transform_to) = get_item_type(item.type_id).and_then(|it| {
@@ -1136,16 +1150,28 @@ impl ItemSystem {
         player_id: CreatureId,
         location: ItemLocation,
         item: Item,
+        container_id: ContainerId,
     ) -> Result<Vec<PendingItemAction>, ItemError> {
-        if let Some(existing) = self.find_open_container_by_source(location, item.type_id) {
-            self.player.open_containers.remove(&existing);
-            return Ok(vec![PendingItemAction::CloseContainer {
-                player_id,
-                container_id: existing,
-            }]);
+        let open = self.find_open_container_by_source(location, item.type_id);
+        if let Some(existing) = open.filter(|open| is_on_screen(open.value())) {
+            let mut closed: Vec<ContainerId> = self.twins.iter().filter(|(_, first)| **first == existing).map(|(twin, _)| *twin).collect();
+            closed.push(existing);
+            closed.sort_unstable_by_key(|cid| cid.value());
+            for cid in &closed {
+                self.hide_window(*cid);
+            }
+            let close = |container_id| PendingItemAction::CloseContainer { player_id, container_id };
+            return Ok(closed.into_iter().map(close).collect());
         }
 
-        let container_id = self.allocate_container_id()?;
+        // It may take the place of the window it is in.
+        let mut location = location;
+        let hidden = self.hide_window(container_id);
+        if let ItemLocation::Container { container_id: parent, .. } = &mut location {
+            if let Some(hidden) = hidden.filter(|_| *parent == container_id) {
+                *parent = hidden;
+            }
+        }
         let container = self.window_of(location, &item)?;
         self.player
             .open_containers
@@ -1217,18 +1243,13 @@ impl ItemSystem {
         Ok(container)
     }
 
-    fn allocate_container_id(&mut self) -> Result<ContainerId, ItemError> {
-        let start = self.player.next_container_id;
-        for offset in 0..ContainerId::MAX_OPEN_CONTAINERS {
-            let raw = (start + offset) % ContainerId::MAX_OPEN_CONTAINERS;
-            let container_id = ContainerId(raw);
-            if !self.player.open_containers.contains_key(&container_id) {
-                self.player.next_container_id =
-                    raw.wrapping_add(1) % ContainerId::MAX_OPEN_CONTAINERS;
-                return Ok(container_id);
-            }
+    fn hide_window(&mut self, cid: ContainerId) -> Option<ContainerId> {
+        if self.twins.remove(&cid).is_some() {
+            return None;
         }
-        Err(ItemError::NoFreeContainerId)
+        let hidden = hide_window(&mut self.player.open_containers, cid, ContainerId, ContainerId::value)?;
+        self.twins.values_mut().filter(|first| **first == cid).for_each(|first| *first = hidden);
+        Some(hidden)
     }
 
     fn find_open_container_by_source(
@@ -1380,10 +1401,8 @@ impl ItemSystem {
     fn decode_generic_location(&self, position: Position) -> Result<ItemLocation, ItemError> {
         if position.x == INVENTORY_POS_X && position.y & 0x40 != 0 {
             let container_id = extract_container_id(position)?;
-            return Ok(ItemLocation::Container {
-                container_id,
-                slot: u16::from(position.z),
-            });
+            let slot = u16::from(position.z);
+            return Ok(self.in_first_window(ItemLocation::Container { container_id, slot }));
         }
 
         if position.x == INVENTORY_POS_X {
@@ -1446,6 +1465,7 @@ pub fn handle_throw_item(
 
     let from = decode_move_source(world, player_id, from_pos, sprite_id, from_stack, on_tile);
     let to = decode_move_destination(to_pos);
+    let [from, to] = [from, to].map(|place| place.map(|place| system.in_first_window(place)));
     let (Some(from), Some(to)) = (from, to) else {
         // Crystal sends RETURNVALUE_NOTPOSSIBLE for move failures
         send_move_error(world, player_id, ItemError::NotPossible);
@@ -1530,13 +1550,13 @@ pub fn handle_use_item(
     pos: Position,
     sprite_id: u16,
     stack_pos: u8,
-    _index: u8,
+    index: u8,
 ) {
     // ── Container cid sentinel: matches Crystal Player::addContainer guard ──
     // Crystal (player.cpp:1233): `if (cid > 0xF) return;` — silent no-op.
     // When client sends UseItem on a container with `index > 0x0F`,
     // the C++ drops the open request and sends nothing.
-    if _index > 0x0F {
+    if index > 0x0F {
         if let Some(it) = get_item_type(sprite_id) {
             if it.is_container() {
                 return;
@@ -1581,7 +1601,7 @@ pub fn handle_use_item(
                     return;
                 }
                 if player_pos.distance_to(&pos) > 1 {
-                    let again = crate::game::game::PlayerToWorldMessage::UseItem { player_id, pos, sprite_id, stack_pos, index: _index };
+                    let again = crate::game::game::PlayerToWorldMessage::UseItem { player_id, pos, sprite_id, stack_pos, index };
                     crate::game::use_target::walk_and_then(world, player_id, pos, again);
                     return;
                 }
@@ -1593,7 +1613,7 @@ pub fn handle_use_item(
         world.send_text_message(player_id, 21, crate::game::use_target::CANNOT_USE);
         return;
     }
-    let again = crate::game::game::PlayerToWorldMessage::UseItem { player_id, pos, sprite_id, stack_pos, index: _index };
+    let again = crate::game::game::PlayerToWorldMessage::UseItem { player_id, pos, sprite_id, stack_pos, index };
     if !crate::game::use_target::may_use(world, player_id, sprite_id, again) {
         return;
     }
@@ -1653,16 +1673,14 @@ pub fn handle_use_item(
     }
 
     // What the windows of the chest show is opened like any container.
-    let in_reward_window = pos.x == INVENTORY_POS_X
-        && pos.y & 0x40 != 0
-        && world.players.get(&player_id).is_some_and(|player| {
-            player.root_window(ContainerId((pos.y & 0x0F) as u8)).is_some_and(|root| {
-                [ITEM_REWARD_CHEST, ITEM_REWARD_CONTAINER].contains(&(root.item_id as u16))
-            })
-        });
+    let in_reward_window = pos.window().zip(world.players.get(&player_id)).is_some_and(|(cid, player)| {
+        player.root_window(ContainerId(cid)).is_some_and(|root| {
+            [ITEM_REWARD_CHEST, ITEM_REWARD_CONTAINER].contains(&(root.item_id as u16))
+        })
+    });
     if !in_reward_window {
         let item = used_item(world, player_id, pos, sprite_id);
-        if item.is_some_and(|item| crate::game::rewards::use_item(world, player_id, &item)) {
+        if item.is_some_and(|item| crate::game::rewards::use_item(world, player_id, &item, index, pos)) {
             return;
         }
     }
@@ -1706,7 +1724,7 @@ pub fn handle_use_item(
                     sprite_id,
                     item_type.name
                 );
-                world.open_depot_locker(player_id);
+                world.open_depot_locker(player_id, index, pos);
                 return;
             } else {
                 tracing::info!(
@@ -1827,7 +1845,7 @@ pub fn handle_use_item(
         return;
     }
 
-    match system.try_process_use_item_at(player_id, location, sprite_id) {
+    match system.try_process_use_item_at(player_id, location, sprite_id, ContainerId(index)) {
         Ok(actions) => {
             apply_item_system_changes(world, player_id, before, system, &actions);
             let opened = actions.iter().find_map(|action| match action {
@@ -1946,6 +1964,8 @@ impl ItemSystem {
     ) -> Option<Self> {
         let player = world.players.get(&player_id)?;
         let creature = world.creatures.get(&player_id)?;
+        let twins: HashMap<ContainerId, ContainerId> =
+            player.twin_windows().into_iter().map(|(twin, first)| (ContainerId(twin), ContainerId(first))).collect();
 
         let mut system = ItemSystem::new(
             player_id,
@@ -1956,13 +1976,9 @@ impl ItemSystem {
                 open_containers: player
                     .open_containers
                     .iter()
-                    .filter_map(|(&container_id, container)| {
-                        ContainerId::try_from(container_id)
-                            .ok()
-                            .map(|container_id| (container_id, container.clone()))
-                    })
+                    .filter(|(cid, _)| !twins.contains_key(&ContainerId(**cid)))
+                    .map(|(&cid, container)| (ContainerId(cid), container.clone()))
                     .collect(),
-                next_container_id: player.next_container_cid,
                 health: player.health,
                 health_max: player.get_max_health(),
                 mana: player.mana,
@@ -1971,6 +1987,8 @@ impl ItemSystem {
             },
             world.tick_count,
         );
+
+        system.twins = twins;
 
         // Windows of containers on the ground write back to their tile.
         let windows = player.open_containers.values().filter_map(|window| window.position);
@@ -2016,15 +2034,22 @@ fn apply_item_system_changes(
     let containers_before = before.player.open_containers.clone();
     let player_position = after.player.position;
 
+    let mut twins: Vec<(u8, u8)> = after.twins.iter().map(|(twin, first)| (twin.value(), first.value())).collect();
+    twins.sort_unstable();
+    let mut twins_gone = Vec::new();
     if let Some(player) = world.players.get_mut(&player_id) {
         player.inventory = after.player.inventory.clone();
+        let pages = std::mem::take(&mut player.open_containers).into_iter().filter(|(cid, _)| after.twins.contains_key(&ContainerId(*cid)));
+        let pages: HashMap<u8, Container> = pages.collect();
         player.open_containers = after
             .player
             .open_containers
             .iter()
             .map(|(&container_id, container)| (container_id.value(), container.clone()))
+            .chain(pages)
             .collect();
-        player.next_container_cid = after.player.next_container_id;
+        twins_gone = player.update_twins(&twins);
+        player.settle_windows();
         player.keep_depot_windows();
         player.health = after.player.health;
         player.mana = after.player.mana;
@@ -2075,36 +2100,31 @@ fn apply_item_system_changes(
         }
     }
 
+    let closed = |cid| actions.iter().any(|action| matches!(action, PendingItemAction::CloseContainer { container_id, .. } if *container_id == cid));
+    let opened = |cid| actions.iter().any(|action| matches!(action, PendingItemAction::OpenContainer { container_id, .. } if *container_id == cid));
     for container_id in handled_container_updates {
-        match (
-            containers_before.get(&container_id),
-            after.player.open_containers.get(&container_id),
-        ) {
-            (None, Some(container)) => {
-                send_open_container(world, player_id, container_id, container)
-            }
-            (Some(_), None) => world.send_to_player(
-                player_id,
-                WorldToPlayerMessage::CloseContainer {
-                    cid: container_id.value(),
-                },
-            ),
-            (Some(before_container), Some(after_container)) => {
-                send_container_diff(
-                    world,
-                    player_id,
-                    container_id,
-                    before_container,
-                    after_container,
-                );
-            }
-            (None, None) => {}
+        let cid = container_id.value();
+        if closed(container_id) {
+            world.send_to_player(player_id, WorldToPlayerMessage::CloseContainer { cid });
+            continue;
         }
+        let window = world.players.get(&player_id).and_then(|player| player.open_containers.get(&cid));
+        match (containers_before.get(&container_id), window) {
+            (Some(before), Some(window)) if !opened(container_id) => {
+                send_container_diff(world, player_id, container_id, before, window);
+            }
+            (_, Some(window)) => send_open_container(world, player_id, container_id, window),
+            (_, None) => {}
+        }
+    }
+    for cid in twins_gone {
+        world.send_to_player(player_id, WorldToPlayerMessage::CloseContainer { cid });
     }
 
     // A container that went somewhere else takes its window along.
     let mut moved: Vec<ContainerId> = after.player.open_containers.keys().copied().collect();
     moved.retain(|cid| containers_before.contains_key(cid) && !seen_containers.contains(cid));
+    moved.extend(after.twins.keys());
     moved.sort_unstable_by_key(|cid| cid.value());
     for cid in moved {
         let window = world.players.get(&player_id).and_then(|player| player.open_containers.get(&cid.value()));
@@ -2520,10 +2540,7 @@ fn sync_open_container_chain(
                 item.container = Some(Box::new(normalized));
             }
         } else if let Some(parent_cid) = snapshot.parent_cid {
-            let Some(parent_id) = ContainerId::try_from(parent_cid).ok() else {
-                break;
-            };
-            if let Some(parent) = player.open_containers.get_mut(&parent_id) {
+            if let Some(parent) = player.open_containers.get_mut(&ContainerId(parent_cid)) {
                 if let Some(parent_item) = snapshot
                     .parent_index
                     .and_then(|index| parent.get_item_by_index_mut(index))
@@ -2544,29 +2561,8 @@ fn sync_open_container_chain(
             }
         }
 
-        current = snapshot
-            .parent_cid
-            .and_then(|parent_cid| ContainerId::try_from(parent_cid).ok());
+        current = snapshot.parent_cid.map(ContainerId);
     }
-}
-
-fn collect_descendant_container_ids(
-    open_containers: &HashMap<u8, Container>,
-    root_cid: u8,
-) -> Vec<u8> {
-    let mut result = Vec::new();
-    let mut stack = vec![root_cid];
-
-    while let Some(current) = stack.pop() {
-        result.push(current);
-        for (&child_cid, container) in open_containers {
-            if container.parent_cid == Some(current) {
-                stack.push(child_cid);
-            }
-        }
-    }
-
-    result
 }
 
 pub fn handle_refresh_container(world: &mut GameWorld, player_id: CreatureId, cid: u8) {
@@ -2584,48 +2580,6 @@ pub fn handle_refresh_container(world: &mut GameWorld, player_id: CreatureId, ci
     };
 
     send_open_container(world, player_id, container_id, &container);
-}
-
-pub fn handle_move_up_container(world: &mut GameWorld, player_id: CreatureId, cid: u8) {
-    let (parent_snapshot, descendant_ids) = {
-        let Some(player) = world.players.get_mut(&player_id) else {
-            return;
-        };
-        let Some(current) = player.open_containers.get(&cid).cloned() else {
-            return;
-        };
-        let Some(parent_cid) = current.parent_cid else {
-            return world.browse_around(player_id, cid);
-        };
-
-        let descendants = collect_descendant_container_ids(&player.open_containers, cid);
-        if descendants.len() == 1 {
-            let Some(parent_snapshot) = player.open_containers.get(&parent_cid).cloned() else {
-                return;
-            };
-            player.open_containers.insert(cid, parent_snapshot.clone());
-            (Some(parent_snapshot), Vec::new())
-        } else {
-            for close_cid in &descendants {
-                player.open_containers.remove(close_cid);
-            }
-            (None, descendants)
-        }
-    };
-
-    if let Some(parent_snapshot) = parent_snapshot {
-        if let Some(container_id) = ContainerId::try_from(cid).ok() {
-            send_open_container(world, player_id, container_id, &parent_snapshot);
-        }
-        return;
-    }
-
-    for close_cid in descendant_ids {
-        world.send_to_player(
-            player_id,
-            WorldToPlayerMessage::CloseContainer { cid: close_cid },
-        );
-    }
 }
 
 fn write_ground_snapshot(world: &mut GameWorld, system: &ItemSystem, position: Position) {
@@ -2703,28 +2657,11 @@ fn decode_use_location(
 ) -> Option<ItemLocation> {
     if pos.x == CONTAINER_POS_X || (pos.x == INVENTORY_POS_X && pos.y & 0x40 != 0) {
         let container_id = extract_container_id(pos).ok()?;
-        let preferred = if system
-            .player
-            .open_containers
-            .get(&container_id)
-            .and_then(|container| container.get_item(pos.z))
-            .is_some()
-        {
-            pos.z
-        } else {
-            stack_pos
-        };
-        return Some(ItemLocation::Container {
-            container_id,
-            slot: resolve_container_slot(
-                world,
-                player_id,
-                container_id,
-                sprite_id,
-                preferred,
-                stack_pos,
-            )?,
-        });
+        let window = world.players.get(&player_id)?.open_containers.get(&container_id.value())?;
+        let is_there = window.items.get(window.index_of_slot(pos.z)).is_some();
+        let preferred = if is_there { pos.z } else { stack_pos };
+        let slot = resolve_container_slot(world, player_id, container_id, sprite_id, preferred, stack_pos)?;
+        return Some(system.in_first_window(ItemLocation::Container { container_id, slot }));
     }
 
     if pos.x == INVENTORY_POS_X {
@@ -2786,6 +2723,9 @@ fn resolve_container_slot(
 }
 
 fn extract_container_id(position: Position) -> Result<ContainerId, ItemError> {
+    if let Some(window) = position.window() {
+        return Ok(ContainerId(window));
+    }
     let raw = if position.x == CONTAINER_POS_X && position.z < ContainerId::MAX_OPEN_CONTAINERS {
         position.z
     } else {
@@ -3068,7 +3008,6 @@ mod tests {
             free_capacity,
             inventory: Default::default(),
             open_containers: HashMap::new(),
-            next_container_id: 0,
             health: 100,
             health_max: 150,
             mana: 10,
@@ -3155,7 +3094,7 @@ mod tests {
         let mut system = ItemSystem::new(1, player, 0);
 
         let actions = system
-            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266)
+            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266, ContainerId(0))
             .expect("potion use should succeed");
 
         assert!(system.player.health > 100);
@@ -3224,7 +3163,7 @@ mod tests {
 
         // First use succeeds (consumes potion in HEAD slot)
         let actions = system
-            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266)
+            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266, ContainerId(0))
             .expect("first potion succeeds");
         assert!(!actions.is_empty());
 
@@ -3234,6 +3173,7 @@ mod tests {
             1,
             ItemLocation::Inventory { slot: SLOT_NECKLACE },
             266,
+            ContainerId(0),
         );
         assert!(matches!(result, Err(ItemError::CannotUse)));
     }
@@ -3248,14 +3188,14 @@ mod tests {
         let mut system = ItemSystem::new(1, player, 0);
 
         let _ = system
-            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266)
+            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266, ContainerId(0))
             .unwrap();
 
         // Advance current_tick beyond cooldown (DEFAULT_ITEM_COOLDOWN_TICKS = 20)
         system.current_tick = 100;
 
         let actions = system
-            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_NECKLACE }, 266)
+            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_NECKLACE }, 266, ContainerId(0))
             .expect("after cooldown should succeed");
         assert!(!actions.is_empty());
     }
@@ -3270,7 +3210,7 @@ mod tests {
         let mut system = ItemSystem::new(1, player, 0);
 
         let _ = system
-            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266)
+            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266, ContainerId(0))
             .unwrap();
         assert_eq!(system.player.health, 150);
     }
@@ -3288,6 +3228,7 @@ mod tests {
             1,
             ItemLocation::Inventory { slot: SLOT_HEAD },
             100,
+            ContainerId(0),
         );
         assert!(matches!(result, Err(ItemError::ItemNotFound)));
     }
@@ -3305,6 +3246,7 @@ mod tests {
             1,
             ItemLocation::Ground { position: Position::new(100, 100, 5), stack_pos: 0 },
             266,
+            ContainerId(0),
         );
         assert!(matches!(result, Err(ItemError::TooFarAway)));
     }
@@ -3364,7 +3306,7 @@ mod tests {
         player.inventory[SLOT_HEAD as usize] = Some(Item::from_type(266, 1));
         let mut system = ItemSystem::new(1, player, 0);
         let _ = system
-            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266)
+            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266, ContainerId(0))
             .unwrap();
         assert_eq!(system.player.health, 150);
     }
@@ -3556,7 +3498,6 @@ mod tests {
             assert!(slot.is_none());
         }
         assert_eq!(p.open_containers.len(), 0);
-        assert_eq!(p.next_container_id, 0);
     }
 
     #[test]
@@ -3645,7 +3586,7 @@ mod tests {
         player.inventory[SLOT_HEAD as usize] = Some(Item::from_type(266, 1));
         let mut system = ItemSystem::new(1, player, 0);
         let result =
-            system.try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266);
+            system.try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266, ContainerId(0));
         // Aceitamos qualquer resultado nao-panic (Ok ou Err); validamos que nao panica
         let _ = result;
         // Health nao pode ter ido acima do max
@@ -3659,7 +3600,7 @@ mod tests {
         let mut system = ItemSystem::new(1, player, 0);
 
         let result =
-            system.try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266);
+            system.try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266, ContainerId(0));
         assert!(matches!(result, Err(ItemError::ItemNotFound)));
     }
 
@@ -3678,6 +3619,7 @@ mod tests {
             1,
             ItemLocation::Ground { position: item_pos, stack_pos: 0 },
             266,
+            ContainerId(0),
         );
         assert!(result.is_ok(), "use a 1 tile deve funcionar");
     }
@@ -3730,7 +3672,7 @@ mod tests {
         let mut system = ItemSystem::new(1, player, 0);
 
         let _ = system
-            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266)
+            .try_process_use_item_at(1, ItemLocation::Inventory { slot: SLOT_HEAD }, 266, ContainerId(0))
             .unwrap();
 
         // Cooldown deve estar presente em player.cooldowns

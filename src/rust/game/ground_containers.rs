@@ -79,8 +79,9 @@ pub fn refresh_windows(world: &mut GameWorld, position: Position) {
 pub(crate) fn close_far_windows(world: &mut GameWorld, id: CreatureId, from: Position) {
     let Some(player) = world.players.get_mut(&id) else { return };
     let far = |there: Position| there.z != from.z || there.x.abs_diff(from.x).max(there.y.abs_diff(from.y)) > 1;
-    let out_of_reach = player.open_containers.iter().filter(|(_, window)| window.position.is_some_and(far));
-    let mut closed: Vec<u8> = out_of_reach.map(|(&cid, _)| cid).collect();
+    // The locker and the reward chest are at a tile, though what is in them is not there.
+    let place = |cid: u8| player.root_window(ContainerId(cid)).and_then(|root| root.position.or(root.lies_at));
+    let mut closed: Vec<u8> = player.open_containers.keys().copied().filter(|&cid| place(cid).is_some_and(far)).collect();
     closed.sort_unstable();
     for cid in &closed {
         player.open_containers.remove(cid);

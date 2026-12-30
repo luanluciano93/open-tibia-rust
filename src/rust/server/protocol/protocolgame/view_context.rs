@@ -96,7 +96,7 @@ impl WorldType {
 /// - `viewer_id`: creature id do player que recebe o packet (self).
 /// - `group_id`: `player.group_id` cacheado. `>=3` = access player (GM/god).
 /// - `world_type`: resultado de `WorldType::from_config()` no startup do tick.
-/// - `is_ot_client`: `player.is_ot_client`. Nao usado hoje nos helpers aqui
+/// - `is_ot_client`: `player.client.is_otclient()`. Nao usado hoje nos helpers aqui
 ///   refatorados mas reservado para o bloco OTCR do `add_creature` (sessao
 ///   futura).
 ///

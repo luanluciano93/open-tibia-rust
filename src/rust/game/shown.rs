@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use parking_lot::Mutex;
 
+use crate::game::container_windows::is_on_screen;
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
 use crate::items::item::Item;
 use crate::network::output::OutputMessage;
@@ -255,6 +256,9 @@ impl GameWorld {
     }
 
     pub(crate) fn show_window(&self, id: CreatureId, cid: u8, window: Window) {
+        if !is_on_screen(cid) {
+            return;
+        }
         let mut msg = OutputMessage::new();
         window.write(cid, &mut msg);
         self.shown.keep(id, cid, window);
@@ -264,6 +268,9 @@ impl GameWorld {
 
     /// Bring a window that the client may have up to date.
     pub(crate) fn refresh_window(&self, id: CreatureId, cid: u8, window: Window) {
+        if !is_on_screen(cid) {
+            return;
+        }
         let before = self.shown.window(id, cid);
         match before.and_then(|before| before.changes_to(cid, &window)) {
             Some(changes) => {

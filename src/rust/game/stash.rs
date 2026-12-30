@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use crate::creatures::player::Player;
+use crate::game::depot_search::is_searched;
 use crate::game::game::GameWorld;
 use crate::game::quick_loot::Collected;
 use crate::game::stance_system::send_packet;
@@ -78,13 +79,8 @@ impl Player {
         if position.x != 0xFFFF {
             return false;
         }
-        if position.y & 0x40 == 0 {
-            return true;
-        }
-        let cid = (position.y & 0x0F) as u8;
-        self.open_containers
-            .get(&cid)
-            .is_some_and(|window| window.held_by_player)
+        let Some(cid) = position.window() else { return true };
+        self.open_containers.get(&cid).is_some_and(|window| window.held_by_player)
     }
 
     /// How many units are at `position`.
@@ -92,12 +88,12 @@ impl Player {
         if position.x != 0xFFFF {
             return 0;
         }
-        let item = if position.y & 0x40 == 0 {
-            self.inventory.get(usize::from(position.y)).and_then(Option::as_ref)
-        } else {
-            self.open_containers
-                .get(&((position.y & 0x0F) as u8))
-                .and_then(|window| window.items.get(window.index_of_slot(position.z)))
+        let item = match position.window() {
+            None => self.inventory.get(usize::from(position.y)).and_then(Option::as_ref),
+            Some(cid) => {
+                let window = self.open_containers.get(&cid);
+                window.and_then(|window| window.items.get(window.index_of_slot(position.z)))
+            }
         };
         item.filter(|item| item.type_id == item_id)
             .map_or(0, |item| u32::from(item.count.max(1)))
@@ -182,9 +178,13 @@ impl GameWorld {
             STOW_ITEM | STOW_CONTAINER | STOW_STACK if data.len() >= 8 => {
                 let position = Position::new(
                     u16::from_le_bytes([data[0], data[1]]),
-                    u16::from_le_bytes([data[2], data[3]]),
+                    u16::from_le_bytes([data[2], data[3]]) & if data[..2] == [0xFF, 0xFF] { 0xFF } else { u16::MAX },
                     data[4],
                 );
+                let position = if is_searched(&position) { self.place_searched(player_id, position) } else { Some(position) };
+                let Some(position) = position else {
+                    return self.send_text_message(player_id, MESSAGE_FAILURE, "Sorry, not possible.");
+                };
                 let item_id = u16::from_le_bytes([data[5], data[6]]);
                 let count = data.get(8).copied().unwrap_or(1);
                 self.stow_item(player_id, action, position, item_id, u32::from(count));
@@ -346,22 +346,24 @@ impl GameWorld {
         }
         // What does not fit stays in the stash.
         let taken = self.change_carried(player_id, |player| {
-            let wanted = count.min(bearable);
-            let mut left = wanted;
-            while left > 0 {
-                let units = left.min(stack);
-                let mut item = Item::from_type(item_id, units as u16);
-                let missed = match player.collect(&mut item, false) {
-                    Collected::All => 0,
-                    _ => u32::from(item.count),
-                };
-                left -= units - missed.min(units);
-                if missed > 0 {
-                    break;
+            player.change_held(|player| {
+                let wanted = count.min(bearable);
+                let mut left = wanted;
+                while left > 0 {
+                    let units = left.min(stack);
+                    let mut item = Item::from_type(item_id, units as u16);
+                    let missed = match player.collect(&mut item, false) {
+                        Collected::All => 0,
+                        _ => u32::from(item.count),
+                    };
+                    left -= units - missed.min(units);
+                    if missed > 0 {
+                        break;
+                    }
                 }
-            }
-            let taken = wanted - left;
-            (taken > 0 && player.withdraw_item(item_id, taken)).then_some(taken)
+                let taken = wanted - left;
+                (taken > 0 && player.withdraw_item(item_id, taken)).then_some(taken)
+            })
         });
         let Some(count) = taken.flatten() else {
             self.stash_dialog(player_id, "Not enough space. You could not retrieve any items.");
@@ -425,5 +427,15 @@ mod tests {
         assert_eq!(player(&world), (130, 0));
         world.withdraw_from_stash(PLAYER, BONE, 120);
         assert_eq!(player(&world), (10, 120));
+
+        // Again with the backpack open.
+        let held = world.players[&PLAYER].inventory[3].as_ref().unwrap();
+        let mut window = held.container.as_deref().unwrap().clone();
+        (window.item_id, window.inventory_slot) = (BAG.into(), Some(3));
+        window.parent_cid = None;
+        world.players.get_mut(&PLAYER).unwrap().open_containers.insert(0, window);
+        world.withdraw_from_stash(PLAYER, BONE, 5);
+        world.players.get_mut(&PLAYER).unwrap().change_held(|_| {});
+        assert_eq!(player(&world), (5, 125));
     }
 }

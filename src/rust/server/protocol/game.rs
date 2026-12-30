@@ -48,10 +48,33 @@ pub struct GameLoginResult {
     pub player_id: u32,
     pub xtea_key: XteaKey,
     pub session_key: String,
-    /// CLIENTOS_* enum enviado pelo client no primeiro pacote (0=linux, 2=windows,
-    /// 10=new_windows, 11=new_mac, 20+=otclient). Propagado ao `Player::operating_system`
-    /// e usado pelo binding Lua `Player:isUsingOtClient()`.
-    pub operating_system: u16,
+    pub client: ClientKind,
+}
+
+/// What the client says about itself in its first packet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClientKind {
+    /// C++ `OperatingSystem_t` (`CLIENTOS_*`).
+    pub system: u8,
+    /// It is OTCv8, that does not know the packets of OTClient Redemption.
+    pub is_otcv8: bool,
+}
+
+impl ClientKind {
+    /// Any OTClient (C++ `operatingSystem >= CLIENTOS_OTCLIENT_LINUX`).
+    pub fn is_otclient(self) -> bool {
+        self.system >= 10
+    }
+
+    /// Whether it knows the packets of OTClient Redemption (C++ `isOTCR`).
+    pub fn is_otcr(self) -> bool {
+        self.is_otclient() && !self.is_otcv8
+    }
+
+    /// C++ `Player::getLostPercent`: `CLIENTOS_NEW_WINDOWS` and `CLIENTOS_NEW_MAC`.
+    pub fn has_all_blessings(self) -> bool {
+        matches!(self.system, 5 | 6)
+    }
 }
 
 struct PendingGameLogin {
@@ -60,7 +83,7 @@ struct PendingGameLogin {
     password: String,
     xtea_key: XteaKey,
     session_key: String,
-    operating_system: u16,
+    client: ClientKind,
 }
 
 /// A refusal that the client shows to the player.
@@ -268,6 +291,7 @@ fn parse_login_payload(
     if answer != (challenge.timestamp, challenge.random) {
         bail!("wrong answer to the login challenge");
     }
+    let is_otcv8 = rsa_msg.read_string().is_ok_and(|name| name == "OTCv8");
 
     info!("Game login: character={}", character_name);
 
@@ -280,7 +304,7 @@ fn parse_login_payload(
         password,
         xtea_key,
         session_key,
-        operating_system: os,
+        client: ClientKind { system: u8::try_from(os).unwrap_or(0), is_otcv8 },
     })
 }
 
@@ -371,7 +395,7 @@ async fn finalize_login(login: PendingGameLogin, ip: u32) -> Result<GameLoginRes
         player_id,
         xtea_key: login.xtea_key,
         session_key: login.session_key,
-        operating_system: login.operating_system,
+        client: login.client,
     })
 }
 

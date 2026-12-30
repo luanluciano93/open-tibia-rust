@@ -130,7 +130,7 @@ pub fn write_item(lua: &Lua, id: CreatureId, window_id: u32, text: &str) -> LuaR
     let within_reach = match item_ref::place(&item) {
         // Shown by a script, which gives it to the player for the occasion.
         Some(Place::Loose(_)) => true,
-        Some(Place::Held { player, .. }) => player == id,
+        Some(Place::Held { player, .. } | Place::Depot { player, .. }) => player == id,
         Some(Place::Ground { position, .. } | Place::Floor(position) | Place::InGround { position, .. }) => {
             beside(at, position)
         }

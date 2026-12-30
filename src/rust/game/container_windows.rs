@@ -2,6 +2,9 @@
 //! inbox) and the depot locker. C++ side: `Game::playerSeekInContainer`,
 //! `ProtocolGame::sendContainer` and `DepotLocker`.
 
+use std::collections::HashMap;
+use std::hash::Hash;
+
 use crate::creatures::player::carried::GOLD_POUCH;
 use crate::creatures::player::Player;
 use crate::enums::item::ItemAttribute;
@@ -29,9 +32,9 @@ const ITEM_STASH: u16 = 28750;
 const ITEM_MARKET: u16 = 12903;
 
 /// Order of the things in the locker.
-const LOCKER_CHEST: usize = 0;
+pub(crate) const LOCKER_CHEST: usize = 0;
 const LOCKER_STASH: u8 = 1;
-const LOCKER_INBOX: usize = 2;
+pub(crate) const LOCKER_INBOX: usize = 2;
 
 const LAST_DEPOT_BOX: u16 = 20;
 
@@ -162,9 +165,9 @@ fn draw_window(window: &Container, item: Option<&Item>, player: &Player) -> Wind
     }
     msg.write_u8(page as u8);
     // The tile counts as a parent, the player does not.
-    let on_tile = window.position.is_some() && item_id != ITEM_BROWSE_FIELD;
+    let on_tile = window.position.or(window.lies_at).is_some() && item_id != ITEM_BROWSE_FIELD;
     msg.write_u8(u8::from(window.parent_cid.is_some() || on_tile));
-    msg.write_u8(0); // depot search
+    msg.write_u8(u8::from(player.depot_search.available && player.is_in_depot(window)));
     let locked = matches!(item_id, ITEM_INBOX | ITEM_REWARD_CHEST | ITEM_REWARD_CONTAINER | ITEM_BROWSE_FIELD)
         || it.is_some_and(|it| it.flags.corpse);
     msg.write_u8(u8::from(!locked)); // drag and drop
@@ -204,7 +207,149 @@ fn draw_window(window: &Container, item: Option<&Item>, player: &Player) -> Wind
     }
 }
 
+/// Take a window off the screen. The server goes on with it, under an id that no
+/// client uses: what is open inside is found through it (C++ has pointers).
+pub(crate) fn hide_window<K: Copy + Eq + Hash>(
+    windows: &mut HashMap<K, Container>,
+    cid: K,
+    key: impl Fn(u8) -> K,
+    value: impl Fn(K) -> u8,
+) -> Option<K> {
+    let window = windows.remove(&cid)?;
+    let hidden = (ContainerId::MAX_OPEN_CONTAINERS..u8::MAX).find(|&free| !windows.contains_key(&key(free)))?;
+    for inside in windows.values_mut().filter(|inside| inside.parent_cid == Some(value(cid))) {
+        inside.parent_cid = Some(hidden);
+    }
+    windows.insert(key(hidden), window);
+    Some(key(hidden))
+}
+
+pub(crate) fn is_on_screen(cid: u8) -> bool {
+    cid < ContainerId::MAX_OPEN_CONTAINERS
+}
+
+/// Whether two windows show the same container.
+fn are_twins(one: &Container, other: &Container) -> bool {
+    let place = |window: &Container| {
+        (window.inventory_slot, window.parent_cid, window.parent_index, window.position, window.ground_slot)
+    };
+    place(one) == place(other) && (one.item_id, one.reward) == (other.item_id, other.reward)
+}
+
 impl Player {
+    /// The windows that show the container of another one, with that other: of
+    /// all that show the same it is the first, and the one that changes.
+    pub(crate) fn twin_windows(&self) -> Vec<(u8, u8)> {
+        let mut windows: Vec<(&u8, &Container)> = self.open_containers.iter().collect();
+        windows.sort_unstable_by_key(|(cid, _)| **cid);
+        let first = |index: usize| windows[..index].iter().find(|(_, other)| are_twins(other, windows[index].1));
+        (0..windows.len()).filter_map(|index| Some((*windows[index].0, *first(index)?.0))).collect()
+    }
+
+    /// After the first of each pair changed. Returns the windows that were left
+    /// without a container.
+    pub(crate) fn update_twins(&mut self, twins: &[(u8, u8)]) -> Vec<u8> {
+        let mut gone = Vec::new();
+        for &(twin, first) in twins {
+            match self.open_containers.get(&first).cloned() {
+                Some(mut window) => {
+                    // Each one is on a page of its own.
+                    if let Some(before) = self.open_containers.get(&twin) {
+                        (window.first_index, window.category) = (before.first_index, before.category);
+                    }
+                    self.open_containers.insert(twin, window);
+                }
+                None if self.open_containers.remove(&twin).is_some() => gone.push(twin),
+                None => {}
+            }
+        }
+        gone
+    }
+
+    /// Put the windows in order: what is inside a container belongs to its first
+    /// window, and a hidden one stays only for what is open inside of it.
+    pub(crate) fn settle_windows(&mut self) {
+        loop {
+            let twins: HashMap<u8, u8> = self.twin_windows().into_iter().collect();
+            let mut changed = false;
+            for window in self.open_containers.values_mut() {
+                if let Some(&first) = window.parent_cid.and_then(|parent| twins.get(&parent)) {
+                    window.parent_cid = Some(first);
+                    changed = true;
+                }
+            }
+            let parents: Vec<u8> = self.open_containers.values().filter_map(|window| window.parent_cid).collect();
+            let before = self.open_containers.len();
+            let searched = self.depot_search.window();
+            self.open_containers.retain(|cid, _| is_on_screen(*cid) || parents.contains(cid) || searched == Some(*cid));
+            if !changed && self.open_containers.len() == before {
+                return;
+            }
+        }
+    }
+
+    /// The player closed a window. What is open inside of it stays.
+    pub(crate) fn close_window(&mut self, cid: u8) -> bool {
+        let closed = hide_window(&mut self.open_containers, cid, |cid| cid, |cid| cid).is_some();
+        self.settle_windows();
+        closed
+    }
+
+    /// Open a window, in the place of the one that has this id.
+    pub(crate) fn place_window(&mut self, cid: u8, mut window: Container) {
+        let hidden = hide_window(&mut self.open_containers, cid, |cid| cid, |cid| cid);
+        if hidden.is_some() && window.parent_cid == Some(cid) {
+            window.parent_cid = hidden;
+        }
+        self.open_containers.insert(cid, window);
+        self.settle_windows();
+    }
+
+    /// Whether a window shows the locker, or something in it.
+    pub(crate) fn is_in_depot(&self, window: &Container) -> bool {
+        let root = window.parent_cid.and_then(|parent| self.root_window(ContainerId(parent)));
+        root.unwrap_or(window).item_id == u32::from(ITEM_LOCKER)
+    }
+
+    /// A window that only the server knows. It goes away with
+    /// [`Self::settle_windows`] when nothing is open inside of it.
+    pub(crate) fn add_hidden_window(&mut self, window: Container) -> Option<u8> {
+        let mut free = ContainerId::MAX_OPEN_CONTAINERS..u8::MAX;
+        let cid = free.find(|cid| !self.open_containers.contains_key(cid))?;
+        self.open_containers.insert(cid, window);
+        Some(cid)
+    }
+
+    /// The first window of the container at an index of another one.
+    pub(crate) fn window_inside(&self, parent: u8, index: usize) -> Option<u8> {
+        let is_it = |window: &Container| window.parent_cid == Some(parent) && window.parent_index == Some(index);
+        self.open_containers.iter().filter(|(_, window)| is_it(window)).map(|(cid, _)| *cid).min()
+    }
+
+    /// The window of a container of the depot, by the way from the locker to it.
+    /// Those that are missing are made, hidden. `at` is where the player stands.
+    pub(crate) fn window_along(&mut self, path: &[usize], at: Option<Position>) -> Option<u8> {
+        let mut cid = match self.locker_windows().into_iter().min() {
+            Some(cid) => cid,
+            None => self.add_hidden_window(Container { lies_at: at, ..self.locker() })?,
+        };
+        for &index in path {
+            cid = match self.window_inside(cid, index) {
+                Some(inside) => inside,
+                None => {
+                    let parent = &self.open_containers[&cid];
+                    let depth = parent.depth.saturating_add(1);
+                    let item = parent.items.get(index)?;
+                    let mut window = item.container.as_deref()?.clone();
+                    (window.item_id, window.depth, window.first_index) = (item.type_id.into(), depth, 0);
+                    (window.parent_cid, window.parent_index) = (Some(cid), Some(index));
+                    self.add_hidden_window(window)?
+                }
+            };
+        }
+        Some(cid)
+    }
+
     fn keep_store_inbox_category(&mut self, category: Option<u8>) {
         let Some(inbox) = self.get_inventory_item_mut(Self::STORE_INBOX_SLOT) else { return };
         match category {
@@ -229,7 +374,7 @@ impl Player {
         self.open_containers.iter().filter(|(_, window)| is_own(window)).map(|(&cid, _)| cid).collect()
     }
 
-    fn locker_windows(&self) -> Vec<u8> {
+    pub(crate) fn locker_windows(&self) -> Vec<u8> {
         self.own_windows(ITEM_LOCKER)
     }
 
@@ -379,20 +524,18 @@ impl Player {
 
 impl GameWorld {
     /// The reward chest, or one reward. Using it again closes it.
-    pub(crate) fn open_reward_window(&mut self, player_id: CreatureId, reward: Option<i64>) {
+    pub(crate) fn open_reward_window(&mut self, player_id: CreatureId, reward: Option<i64>, cid: u8, at: Position) {
         let Some(player) = self.players.get_mut(&player_id) else { return };
-        let open = player.reward_windows().into_iter().find(|cid| player.open_containers[cid].reward == reward);
-        if let Some(cid) = open {
-            player.open_containers.remove(&cid);
-            self.send_to_player(player_id, WorldToPlayerMessage::CloseContainer { cid });
-            return;
+        let mut open = player.reward_windows();
+        open.retain(|cid| is_on_screen(*cid) && player.open_containers[cid].reward == reward);
+        if !open.is_empty() {
+            return self.close_windows(player_id, open);
         }
-        let free = (0..ContainerId::MAX_OPEN_CONTAINERS).find(|cid| !player.open_containers.contains_key(cid));
-        let Some((cid, items)) = free.zip(player.rewards_of(reward)) else { return };
+        let Some(items) = player.rewards_of(reward) else { return };
         let item_id = if reward.is_some() { ITEM_REWARD_CONTAINER } else { ITEM_REWARD_CHEST };
         let mut window = Container::new(item_id.into(), MAX_CONTAINER_SIZE as u16);
-        (window.items, window.reward) = (items, reward);
-        player.open_containers.insert(cid, window.clone());
+        (window.items, window.reward, window.lies_at) = (items, reward, Some(at));
+        player.place_window(cid, window.clone());
         self.send_container_page(player_id, cid, &window);
     }
 
@@ -439,27 +582,64 @@ impl GameWorld {
 
     /// Whether a client position is the stash in the window of the locker.
     pub(crate) fn is_stash_in_locker(&self, player_id: CreatureId, position: Position) -> bool {
-        position.x == 0xFFFF
-            && position.y & 0x40 != 0
-            && position.z == LOCKER_STASH
-            && self.players.get(&player_id).is_some_and(|player| {
-                player.locker_windows().contains(&((position.y & 0x0F) as u8))
-            })
+        let Some(cid) = position.window().filter(|_| position.z == LOCKER_STASH) else { return false };
+        self.players.get(&player_id).is_some_and(|player| player.locker_windows().contains(&cid))
     }
 
-    pub(crate) fn open_depot_locker(&mut self, player_id: CreatureId) {
+    /// The locker that is at a tile, in the window that the client chose.
+    pub(crate) fn open_depot_locker(&mut self, player_id: CreatureId, cid: u8, at: Position) {
         let Some(player) = self.players.get_mut(&player_id) else { return };
         // Using it again closes it.
-        if let Some(&cid) = player.locker_windows().first() {
-            player.open_containers.remove(&cid);
-            self.send_to_player(player_id, WorldToPlayerMessage::CloseContainer { cid });
-            return;
+        let mut open = player.locker_windows();
+        open.retain(|cid| is_on_screen(*cid));
+        if !open.is_empty() {
+            return self.close_windows(player_id, open);
         }
-        let free = (0..ContainerId::MAX_OPEN_CONTAINERS).find(|cid| !player.open_containers.contains_key(cid));
-        let Some(cid) = free else { return };
-        let locker = player.locker();
-        player.open_containers.insert(cid, locker.clone());
+        let mut locker = player.locker();
+        locker.lies_at = Some(at);
+        player.place_window(cid, locker.clone());
         self.send_container_page(player_id, cid, &locker);
+    }
+
+    /// Close every window of the container that this one shows.
+    pub(crate) fn close_twins(&mut self, player_id: CreatureId, cid: u8) {
+        let Some(player) = self.players.get(&player_id) else { return };
+        let twins = player.twin_windows();
+        let mut windows: Vec<u8> = twins.into_iter().filter(|(_, first)| *first == cid).map(|(twin, _)| twin).collect();
+        windows.push(cid);
+        windows.retain(|cid| is_on_screen(*cid));
+        self.close_windows(player_id, windows);
+    }
+
+    fn close_windows(&mut self, player_id: CreatureId, mut windows: Vec<u8>) {
+        windows.sort_unstable();
+        for cid in windows {
+            self.close_window(player_id, cid);
+        }
+    }
+
+    pub(crate) fn close_window(&mut self, player_id: CreatureId, cid: u8) {
+        if let Some(player) = self.players.get_mut(&player_id).filter(|_| is_on_screen(cid)) {
+            player.close_window(cid);
+        }
+        self.send_to_player(player_id, WorldToPlayerMessage::CloseContainer { cid });
+    }
+
+    /// Show the container that the one of this window is in.
+    pub(crate) fn move_up_container(&mut self, player_id: CreatureId, cid: u8) {
+        let Some(player) = self.players.get_mut(&player_id).filter(|_| is_on_screen(cid)) else { return };
+        let Some(window) = player.open_containers.get(&cid) else { return };
+        let Some(parent) = window.parent_cid else {
+            return self.browse_around(player_id, cid);
+        };
+        let index = window.parent_index.unwrap_or(0);
+        let Some(mut parent) = player.open_containers.get(&parent).cloned() else { return };
+        // The page that the container is on.
+        let page = usize::from(parent.page_size()).max(1);
+        let paged = parent.has_pages() && parent.parent_cid.is_some();
+        parent.first_index = if paged { (index / page * page) as u16 } else { 0 };
+        player.place_window(cid, parent.clone());
+        self.send_container_page(player_id, cid, &parent);
     }
 
     /// Before the player touches a container.
@@ -484,9 +664,8 @@ impl GameWorld {
 
     pub(crate) fn seek_in_container(&mut self, player_id: CreatureId, cid: u8, index: u16, category: u8) {
         let Some(player) = self.players.get_mut(&player_id) else { return };
-        let Some(window) = player.open_containers.get_mut(&cid).filter(|window| window.has_pages()) else {
-            return;
-        };
+        let window = player.open_containers.get_mut(&cid).filter(|window| is_on_screen(cid) && window.has_pages());
+        let Some(window) = window else { return };
         let is_store_inbox = window.is_store_inbox();
         if is_store_inbox {
             window.category = Some(store_category::requested(category));
@@ -518,7 +697,11 @@ mod tests {
     const BAG: u16 = 102;
 
     fn item_types() {
-        let item_type = |id: u16, store_category| ItemType { id, store_category, ..ItemType::default() };
+        let item_type = |id: u16, store_category| {
+            let mut it = ItemType { id, store_category, ..ItemType::default() };
+            (it.flags.moveable, it.flags.pickupable) = (true, true);
+            it
+        };
         let container = |id| {
             let mut it = ItemType { id, max_items: 20, ..ItemType::default() };
             it.flags.container = true;
@@ -635,5 +818,146 @@ mod tests {
         player.refresh_depot_windows();
         assert_eq!(sizes(&player), [Some(0), None, Some(1)]);
         assert_eq!(player.lost_windows, [2]);
+    }
+
+    /// A world where the player stands and has a helmet in the first box of the depot
+    /// and another in a bag inside the backpack.
+    fn world_with_a_depot() -> GameWorld {
+        use crate::creatures::creature::Creature;
+        use crate::enums::creature::CreatureType;
+        item_types();
+        let at = Position::new(100, 100, 7);
+        let mut world = GameWorld::new(tokio::sync::mpsc::unbounded_channel().1);
+        let mut tile = crate::world::tile::Tile::new(at);
+        tile.ground = Some(1);
+        world.map.write().set_tile(tile);
+        let mut creature = Creature::new(PLAYER, "P".into(), CreatureType::Player);
+        creature.position = at;
+        world.creatures.insert(PLAYER, creature);
+        let mut player = Player::new(PLAYER, PLAYER);
+        player.capacity = 100_000;
+        let holding = |inside: Vec<Item>| {
+            let mut bag = Item::from_type(BAG, 1);
+            bag.container = Some(Box::new(Container { items: inside, ..Container::new(BAG.into(), 20) }));
+            bag
+        };
+        player.inventory[3] = Some(holding(vec![holding(items(HELMET, 1))]));
+        player.fill_depot_box(1, items(HELMET, 1));
+        world.players.insert(PLAYER, player);
+        world
+    }
+
+    const BACKPACK: Position = Position::new(0xFFFF, 3, 0);
+    const FLOOR: Position = Position::new(100, 100, 7);
+
+    fn slot(cid: u8, slot: u8) -> Position {
+        Position::in_window(cid, slot)
+    }
+
+    fn open(world: &mut GameWorld, from: Position, item_id: u16, cid: u8) {
+        world.tick_count += 100;
+        crate::game::item_system::handle_use_item(world, PLAYER, from, item_id, from.z, cid);
+    }
+
+    fn drop_helmet(world: &mut GameWorld, from: Position) {
+        crate::game::item_system::handle_throw_item(world, PLAYER, from, HELMET, from.z, None, FLOOR, 1);
+    }
+
+    /// Helmets in the depot, with the player and on the floor.
+    fn helmets(world: &GameWorld) -> [usize; 3] {
+        let player = &world.players[&PLAYER];
+        let on_floor = world.map.read().get_tile(&FLOOR).map_or(0, |tile| tile.items.len());
+        [player.depot_box(1).len(), player.carried_item_count(HELMET) as usize, on_floor]
+    }
+
+    /// Windows of the client, and how many the server keeps for itself.
+    fn windows(world: &GameWorld) -> (Vec<u8>, usize) {
+        let player = &world.players[&PLAYER];
+        let (mut shown, hidden): (Vec<u8>, Vec<u8>) = player.open_containers.keys().partition(|cid| is_on_screen(**cid));
+        shown.sort_unstable();
+        (shown, hidden.len())
+    }
+
+    fn open_depot_box(world: &mut GameWorld, cids: [u8; 3]) {
+        world.open_depot_locker(PLAYER, cids[0], FLOOR);
+        open(world, slot(cids[0], LOCKER_CHEST as u8), ITEM_DEPOT_CHEST, cids[1]);
+        open(world, slot(cids[1], 0), depot_box_id(1), cids[2]);
+    }
+
+    #[test]
+    fn what_is_inside_a_closed_window_is_not_a_copy() {
+        for closed in [&[][..], &[0], &[1], &[0, 1], &[1, 0]] {
+            let mut world = world_with_a_depot();
+            open_depot_box(&mut world, [0, 1, 2]);
+            closed.iter().for_each(|&cid| world.close_window(PLAYER, cid));
+            assert_eq!(windows(&world).0.len(), 3 - closed.len());
+            drop_helmet(&mut world, slot(2, 0));
+            assert_eq!(helmets(&world), [0, 1, 1], "closed {closed:?}");
+        }
+        let mut world = world_with_a_depot();
+        open(&mut world, BACKPACK, BAG, 0);
+        open(&mut world, slot(0, 0), BAG, 1);
+        world.close_window(PLAYER, 0);
+        assert_eq!(windows(&world), (vec![1], 1));
+        drop_helmet(&mut world, slot(1, 0));
+        assert_eq!(helmets(&world), [1, 0, 1]);
+        world.close_window(PLAYER, 1);
+        assert_eq!(windows(&world), (vec![], 0));
+    }
+
+    #[test]
+    fn a_container_opens_in_the_window_the_client_chose() {
+        let mut world = world_with_a_depot();
+        open_depot_box(&mut world, [0, 0, 0]);
+        assert_eq!(windows(&world), (vec![0], 2));
+        drop_helmet(&mut world, slot(0, 0));
+        assert_eq!(helmets(&world), [0, 1, 1]);
+        // And back, up to the locker.
+        for item_id in [ITEM_DEPOT_CHEST, ITEM_LOCKER] {
+            world.move_up_container(PLAYER, 0);
+            assert_eq!(world.players[&PLAYER].open_containers[&0].item_id, u32::from(item_id));
+        }
+        assert_eq!(windows(&world), (vec![0], 0));
+    }
+
+    #[test]
+    fn two_windows_of_a_container_show_the_same() {
+        for from in [0, 1] {
+            let mut world = world_with_a_depot();
+            let backpack = world.players.get_mut(&PLAYER).unwrap().inventory[3].as_mut().unwrap();
+            backpack.container.as_mut().unwrap().items.insert(0, Item::from_type(HELMET, 1));
+            open(&mut world, BACKPACK, BAG, 0);
+            open(&mut world, slot(0, 1), BAG, 1);
+            open(&mut world, slot(1, 0), BAG, 2);
+            world.move_up_container(PLAYER, 1);
+            open(&mut world, slot(from, 1), BAG, 3);
+            assert_eq!(windows(&world), (vec![0, 1, 3], 0));
+
+            // The bag of window 3 is not where it was.
+            drop_helmet(&mut world, slot(from, 0));
+            assert_eq!(helmets(&world), [1, 1, 1], "from {from}");
+            let sizes = |world: &GameWorld| [0, 1, 3].map(|cid| world.players[&PLAYER].open_containers[&cid].items.len());
+            assert_eq!(sizes(&world), [1, 1, 1]);
+            drop_helmet(&mut world, slot(3, 0));
+            assert_eq!(helmets(&world), [1, 0, 2]);
+            assert!(!world.players.get_mut(&PLAYER).unwrap().remove_carried_items(HELMET, 1));
+            assert_eq!(sizes(&world), [1, 1, 0]);
+            // Using the container again closes both.
+            open(&mut world, BACKPACK, BAG, 5);
+            assert_eq!(windows(&world), (vec![3], 1));
+        }
+    }
+
+    #[test]
+    fn the_locker_closes_when_the_player_leaves() {
+        let mut world = world_with_a_depot();
+        open(&mut world, BACKPACK, BAG, 4);
+        open_depot_box(&mut world, [0, 1, 2]);
+        world.close_window(PLAYER, 0);
+        let step = |x| Position::new(x, 100, 7);
+        crate::game::ground_containers::close_far_windows(&mut world, PLAYER, step(101));
+        assert_eq!(windows(&world).0, [1, 2, 4]);
+        crate::game::ground_containers::close_far_windows(&mut world, PLAYER, step(102));
+        assert_eq!(windows(&world), (vec![4], 0));
     }
 }

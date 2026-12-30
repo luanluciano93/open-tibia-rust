@@ -120,6 +120,8 @@ pub struct Container {
     pub loot_seen: bool,
     /// The reward this window shows, see `game/rewards.rs`.
     pub reward: Option<i64>,
+    /// Tile of the locker or of the reward chest that this window was opened at.
+    pub lies_at: Option<crate::utils::definitions::Position>,
 }
 
 impl Container {
@@ -148,6 +150,7 @@ impl Container {
             category: None,
             loot_seen: false,
             reward: None,
+            lies_at: None,
         }
     }
 

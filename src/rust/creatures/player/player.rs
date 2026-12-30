@@ -7,11 +7,13 @@ use crate::creatures::player::forge::PlayerForge;
 use crate::creatures::player::prey::PlayerPrey;
 use crate::creatures::player::wheel::PlayerWheel;
 use crate::enums::combat::FightMode;
+use crate::game::depot_search::DepotSearch;
 use crate::enums::creature::{CreatureType, PlayerPronoun, PlayerSex, Skill, VocationType};
 use crate::items::abilities::Abilities;
 use crate::items::container::Container;
 use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
+use crate::server::protocol::game::ClientKind;
 use crate::server::protocol::protocolgame::view_context::WorldType;
 use crate::utils::definitions::{AccountId, CreatureId, Direction, ItemId, Outfit, Position};
 use std::collections::{HashMap, HashSet};
@@ -133,7 +135,6 @@ pub struct Player {
 
     // Containers abertos (cid 0-15 → Container)
     pub open_containers: std::collections::HashMap<u8, Container>,
-    pub next_container_cid: u8,
     /// Windows whose container is gone, waiting for the close packet.
     pub lost_windows: Vec<u8>,
     /// NPC of the open shop window.
@@ -310,9 +311,7 @@ pub struct Player {
     // Market state — true while player has market window open
     pub in_market: bool,
 
-    // Depot search state — true while depot search window is open
-    // C++ Player::isDepotSearchOpen()
-    pub depot_search_open: bool,
+    pub depot_search: DepotSearch,
 
     // Last depot ID used (for market enter refresh)
     pub last_depot_id: u16,
@@ -374,8 +373,7 @@ pub struct Player {
     // Logout/session tracking (C++ Player::lastLogout / lastIP / operatingSystem)
     pub last_logout: u64,   // Unix timestamp of last logout (populated on login from DB)
     pub last_ip: u32,       // IPv4 of last connection (populated on login from connection.addr())
-    pub is_ot_client: bool, // client identified itself as OTClient (operatingSystem >= CLIENTOS_OTCLIENT_LINUX)
-    pub operating_system: u8, // CLIENTOS_* enum (0=linux, 2=windows, 10=new_windows, 11=new_mac, 20+=otclient)
+    pub client: ClientKind,
 
     // ── DB-backed misc fields (load/save round-trip — sessao 62) ──────────
     /// `players.save` flag (0 = sample/template character; only `lastlogin`
@@ -531,7 +529,6 @@ impl Player {
             skills: [SkillData::default(); 13],
             inventory: Default::default(),
             open_containers: std::collections::HashMap::new(),
-            next_container_cid: 0,
             lost_windows: Vec::new(),
             floor_drops: Vec::new(),
             shop_owner: None,
@@ -618,7 +615,7 @@ impl Player {
             ghost_mode: false,
             stash_items: HashMap::new(),
             in_market: false,
-            depot_search_open: false,
+            depot_search: DepotSearch::default(),
             last_depot_id: 0,
             quick_loot: Default::default(),
             weekly_tasks: Default::default(),
@@ -644,8 +641,7 @@ impl Player {
             hireling_skills: HashSet::new(),
             last_logout: 0,
             last_ip: 0,
-            is_ot_client: false,
-            operating_system: 0,
+            client: ClientKind::default(),
             save: 1,
             xpboost_value: 0,
             xpboost_stamina: 0,
@@ -1399,18 +1395,13 @@ impl Player {
     /// Calculate death loss percentage based on blessings and level.
     /// C++ Player::getLostPercent() — Tibia formula (player.cpp:7024).
     ///
-    /// Modern clients (OTClient or `operating_system` >= CLIENTOS_NEW_WINDOWS=20)
-    /// support all 8 blessings, the others only 2..=6. A retro world uses the
-    /// 6.31 factor instead of 8.0.
+    /// The new clients of Windows and Mac have all 8 blessings, the others only
+    /// 2..=6. A retro world uses the 6.31 factor instead of 8.0.
     pub fn get_lost_percent(&self) -> f64 {
         let voc = crate::io::xml::get_vocation(self.vocation as u16);
         let is_promoted = voc.map(|v| v.is_promoted()).unwrap_or(false);
 
-        // C++ checks `operatingSystem == CLIENTOS_NEW_WINDOWS || == CLIENTOS_NEW_MAC`.
-        // We extend this to all OTClient variants (>= 20) and the existing
-        // `is_ot_client` flag for parity with the rest of this codebase.
-        let is_modern_client = self.is_ot_client || self.operating_system >= 20;
-        let max_blessing: u8 = if is_modern_client { 8 } else { 6 };
+        let max_blessing: u8 = if self.client.has_all_blessings() { 8 } else { 6 };
 
         let mut blessing_count: i32 = 0;
         for i in 2..=max_blessing {
@@ -2461,6 +2452,20 @@ mod tests {
         // Below level 24, no blessings → 10% raw, no reduction
         let pct = p.get_lost_percent();
         assert!((pct - 0.10).abs() < 1e-6 || pct > 0.0);
+    }
+
+    #[test]
+    fn the_new_clients_have_all_the_blessings() {
+        let lost = |system| {
+            let mut p = new_player();
+            (p.level, p.experience) = (30, Player::exp_for_level(30));
+            p.client = ClientKind { system, is_otcv8: false };
+            (1..=8).for_each(|blessing| p.add_blessing(blessing, 1));
+            p.get_lost_percent()
+        };
+        // Of the client of Windows and of an OTClient.
+        assert!(lost(5) < lost(11));
+        assert_eq!(lost(6), lost(5));
     }
 
     #[test]

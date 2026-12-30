@@ -22,6 +22,7 @@ use crate::items::item::Item;
 use crate::items::item_type::{get_item_id_by_name, get_item_type};
 use crate::lua::creature_events::creature_value;
 use crate::lua::functions::condition_lua_functions::runtime_type;
+use crate::game::container_windows::is_on_screen;
 use crate::lua::functions::house_functions::push_house_ref;
 use crate::lua::functions::item_functions::push_item_ref;
 use crate::lua::functions::item_ref;
@@ -660,8 +661,8 @@ fn window_of(id: CreatureId, container: &LuaTable) -> Option<u8> {
                     }
                 }
         };
-        let mut windows = player.open_containers.iter();
-        windows.find(|(cid, window)| is_it(**cid, window)).map(|(cid, _)| *cid)
+        let windows = player.open_containers.iter().filter(|(cid, _)| is_on_screen(**cid));
+        windows.filter(|(cid, window)| is_it(**cid, window)).map(|(cid, _)| *cid).min()
     })
     .flatten()
 }
@@ -684,7 +685,9 @@ fn add_container_methods<M: LuaUserDataMethods<LuaPlayerRef>>(methods: &mut M) {
     });
     // Window id -> container.
     methods.add_method("getOpenContainers", |lua, this, ()| {
-        let open = read(this.0, |player| player.open_containers.keys().copied().collect::<Vec<_>>());
+        let open = read(this.0, |player| {
+            player.open_containers.keys().copied().filter(|cid| is_on_screen(*cid)).collect::<Vec<_>>()
+        });
         let Some(open) = open else {
             return Ok(None);
         };
@@ -716,8 +719,9 @@ fn add_container_methods<M: LuaUserDataMethods<LuaPlayerRef>>(methods: &mut M) {
     // player:setSpecialContainersAvailable(stash, market, depotSearch)
     methods.add_method(
         "setSpecialContainersAvailable",
-        |_, this, (stash, market, _search): (Option<bool>, Option<bool>, Option<bool>)| {
+        |_, this, (stash, market, search): (Option<bool>, Option<bool>, Option<bool>)| {
             let market = market.unwrap_or(false) && crate::config::get_boolean("enableMarket");
+            with_world_mut(|world| world.set_depot_search_available(this.0, search.unwrap_or(false)));
             Ok(send(this.0, |msg| {
                 send::send_special_containers_available(msg, stash.unwrap_or(false), market);
             }))
@@ -1009,7 +1013,7 @@ fn add_account_methods<M: LuaUserDataMethods<LuaPlayerRef>>(methods: &mut M) {
         Ok(read(this.0, |player| !player.online).unwrap_or(true))
     });
     methods.add_method("getClient", |lua, this, ()| {
-        let Some(system) = read(this.0, |player| player.operating_system) else {
+        let Some(system) = read(this.0, |player| player.client.system) else {
             return Ok(None);
         };
         let client = lua.create_table()?;

@@ -121,12 +121,13 @@ impl GameWorld {
 
     fn held_thing(&mut self, player_id: CreatureId, position: Position, from: Position) -> Option<Seen> {
         let player = self.players.get(&player_id)?;
-        let (item, place) = if position.y & 0x40 == 0 {
-            (player.inventory.get(usize::from(position.y))?.as_ref()?, from)
-        } else {
-            let window = player.open_containers.get(&((position.y & 0x0F) as u8))?;
-            let item = window.items.get(window.index_of_slot(position.z))?;
-            (item, window.position.unwrap_or(from))
+        let (item, place) = match position.window() {
+            None => (player.inventory.get(usize::from(position.y))?.as_ref()?, from),
+            Some(cid) => {
+                let window = player.open_containers.get(&cid)?;
+                let item = window.items.get(window.index_of_slot(position.z))?;
+                (item, window.position.unwrap_or(from))
+            }
         };
         Some(Seen::Item { item: item.clone(), index: None, position: place })
     }

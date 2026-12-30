@@ -64,7 +64,7 @@ impl Player {
 /// Use what is about rewards: the chest, the corpse of a boss and the reward
 /// inside of it. Returns false when the item is something else, or only a
 /// container to open.
-pub fn use_item(world: &mut GameWorld, id: CreatureId, item: &Item) -> bool {
+pub fn use_item(world: &mut GameWorld, id: CreatureId, item: &Item, window: u8, at: Position) -> bool {
     let Some(player) = world.players.get_mut(&id) else { return false };
     let reward_id = id_of(item);
     let refusal = if item.type_id == ITEM_REWARD_CHEST {
@@ -72,7 +72,7 @@ pub fn use_item(world: &mut GameWorld, id: CreatureId, item: &Item) -> bool {
             player.rewards.retain(|reward| !is_empty(reward));
         }
         if !player.rewards.is_empty() {
-            world.open_reward_window(id, None);
+            world.open_reward_window(id, None, window, at);
             return true;
         }
         CHEST_IS_EMPTY
@@ -81,7 +81,7 @@ pub fn use_item(world: &mut GameWorld, id: CreatureId, item: &Item) -> bool {
             None => "This is impossible.",
             Some(reward) if is_empty(reward) => ALREADY_CLAIMED,
             Some(_) => {
-                world.open_reward_window(id, Some(reward_id));
+                world.open_reward_window(id, Some(reward_id), window, at);
                 return true;
             }
         }
@@ -122,7 +122,8 @@ pub fn collect(world: &mut GameWorld, id: CreatureId, position: Position, item_i
     }
     let most = crate::config::get_integer("rewardChestMaxCollectItems");
     let most = usize::try_from(most).ok().filter(|most| *most != 0).unwrap_or(usize::MAX);
-    let Some(taken) = world.change_carried(id, |player| take_rewards(player, most)) else { return };
+    let taken = world.change_carried(id, |player| player.change_held(|player| take_rewards(player, most)));
+    let Some(taken) = taken else { return };
     let Taken { moved, total, too_heavy, stopped } = taken;
     if too_heavy {
         world.send_text_message(id, MESSAGE_FAILURE, TOO_HEAVY);
@@ -246,18 +247,18 @@ mod tests {
         let mut corpse = Item::from_type(BACKPACK, 1);
         corpse.set_attribute_int(ItemAttribute::Date, FIGHT);
         corpse.set_attribute_int(ItemAttribute::CorpseOwner, REWARD_CORPSE_OWNER.into());
-        assert!(use_item(&mut world, ID, &corpse));
+        assert!(use_item(&mut world, ID, &corpse, 0, Position::default()));
         assert_eq!(texts(&mut receiver), ["You are not the owner."]);
         earn(&mut world, FIGHT, 0);
-        assert!(use_item(&mut world, ID, &corpse));
+        assert!(use_item(&mut world, ID, &corpse, 0, Position::default()));
         assert_eq!(texts(&mut receiver), [ALREADY_CLAIMED]);
         earn(&mut world, FIGHT, 1);
-        assert!(!use_item(&mut world, ID, &corpse), "it opens like any container");
+        assert!(!use_item(&mut world, ID, &corpse, 0, Position::default()), "it opens like any container");
 
         // The reward lying in it shows what this player earned.
         let mut proxy = Item::from_type(ITEM_REWARD_CONTAINER, 1);
         proxy.set_attribute_int(ItemAttribute::Date, FIGHT);
-        assert!(use_item(&mut world, ID, &proxy));
+        assert!(use_item(&mut world, ID, &proxy, 0, Position::default()));
         let player = &world.players[&ID];
         let window = player.open_containers.values().next().unwrap();
         assert_eq!((window.item_id, window.items.len()), (ITEM_REWARD_CONTAINER.into(), 1));
@@ -267,11 +268,11 @@ mod tests {
     fn what_leaves_the_windows_leaves_the_chest() {
         let (mut world, mut receiver) = world();
         let chest = Item::from_type(ITEM_REWARD_CHEST, 1);
-        assert!(use_item(&mut world, ID, &chest));
+        assert!(use_item(&mut world, ID, &chest, 0, Position::default()));
         assert_eq!(texts(&mut receiver), [CHEST_IS_EMPTY]);
         earn(&mut world, FIGHT, 2);
         earn(&mut world, FIGHT + 1, 1);
-        assert!(use_item(&mut world, ID, &chest));
+        assert!(use_item(&mut world, ID, &chest, 0, Position::default()));
         // The older one, in a window of its own.
         world.tick_count += 20;
         world.handle_message(PlayerToWorldMessage::UseItem {

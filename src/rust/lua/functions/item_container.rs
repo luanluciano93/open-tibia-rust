@@ -217,6 +217,9 @@ fn has_item(_: &Lua, (table, item): (LuaTable, LuaTable)) -> LuaResult<bool> {
         (Some(Place::Held { player, path, .. }), Some(Place::Held { player: other, path: inner, .. })) => {
             player == other && inner.len() > path.len() && inner.starts_with(&path)
         }
+        (Some(Place::Depot { player, path, .. }), Some(Place::Depot { player: other, path: inner, .. })) => {
+            player == other && inner.len() > path.len() && inner.starts_with(&path)
+        }
         (Some(Place::Ground { .. }), Some(Place::InGround { .. })) => {
             item.raw_get::<LuaTable>("_root").is_ok_and(|root| item_ref::same(&root, &table))
         }

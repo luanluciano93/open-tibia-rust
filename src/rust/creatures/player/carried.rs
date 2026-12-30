@@ -211,6 +211,7 @@ impl Player {
     /// The other way round, after the inventory changed. The windows of the
     /// containers that are gone go to `lost_windows`.
     pub(crate) fn reload_open_windows(&mut self) {
+        let twins = self.twin_windows();
         let mut found = Vec::new();
         for (slot, item) in self.inventory.iter_mut().enumerate() {
             if let Some(container) = item.as_mut().and_then(|item| item.container.as_mut()) {
@@ -232,6 +233,9 @@ impl Player {
             self.open_containers.remove(&cid);
             self.lost_windows.push(cid);
         }
+        let lost = self.update_twins(&twins);
+        self.lost_windows.extend(lost);
+        self.settle_windows();
     }
 
     /// Run `change` on the inventory with the open windows in step.

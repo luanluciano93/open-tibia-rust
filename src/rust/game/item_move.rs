@@ -26,7 +26,6 @@ use crate::world::tile::{Tile, TileItem};
 
 /// Position of what the player carries, and of the open windows.
 const HELD: u16 = 0xFFFF;
-const WINDOW: u16 = 0x40;
 const SLOTS: std::ops::RangeInclusive<u16> = 1..=10;
 
 const NOT_POSSIBLE: u16 = 4;
@@ -61,17 +60,12 @@ impl Drag {
     }
 }
 
-fn is_window(position: Position) -> bool {
-    position.x == HELD && position.y & WINDOW != 0
-}
-
 /// Where a position of the client is on the map.
 fn on_map(world: &GameWorld, id: CreatureId, position: Position) -> Option<Position> {
     if position.x != HELD {
         return Some(position);
     }
-    let window = (position.y & WINDOW != 0).then_some((position.y & 0x0F) as u8);
-    let window = window.and_then(|cid| world.players.get(&id)?.open_containers.get(&cid));
+    let window = position.window().and_then(|cid| world.players.get(&id)?.open_containers.get(&cid));
     let ground = window.and_then(|window| window.position);
     ground.or_else(|| world.creatures.get(&id).map(|creature| creature.position))
 }
@@ -203,10 +197,7 @@ fn follow(world: &GameWorld, id: CreatureId, drag: &mut Drag, item: &Item) {
         }
         return;
     }
-    if !is_window(drag.from) {
-        return;
-    }
-    let window = world.players.get(&id).and_then(|player| player.open_containers.get(&((drag.from.y & 0x0F) as u8)));
+    let window = drag.from.window().and_then(|cid| world.players.get(&id)?.open_containers.get(&cid));
     let Some(window) = window else { return };
     let is_it = |slot: &u8| window.items.get(window.index_of_slot(*slot)).is_some_and(|other| other.id == item.id);
     if item.id != 0 && !is_it(&drag.from.z) {
@@ -276,7 +267,7 @@ pub(crate) fn play_move(world: &GameWorld, actor: Option<CreatureId>, owner: Cre
     const OWN: u8 = 1;
     let Some(player) = world.players.get(&owner) else { return };
     let Some(place) = on_map(world, owner, to) else { return };
-    let window = is_window(to).then(|| player.open_containers.get(&((to.y & 0x0F) as u8))).flatten();
+    let window = to.window().and_then(|cid| player.open_containers.get(&cid));
     let slot = (to.x == HELD && window.is_none()).then(|| player.inventory.get(usize::from(to.y))).flatten();
     let in_worn_container = slot.and_then(Option::as_ref).is_some_and(|worn| worn.is_container() && !it.is_container());
     let held = in_worn_container || window.is_some_and(|window| window.held_by_player);
@@ -295,13 +286,13 @@ pub(crate) fn play_move(world: &GameWorld, actor: Option<CreatureId>, owner: Cre
 
 /// C++ `LuaScriptInterface::pushCylinder`.
 fn holder(lua: &Lua, world_player: CreatureId, place: Position, on_map: Position) -> LuaResult<LuaValue> {
-    match place {
-        place if place.x != HELD => {
+    match place.window() {
+        Some(cid) => item_ref::push_window(lua, world_player, cid),
+        None if place.x != HELD => {
             let Position { x, y, z } = on_map;
             lua.create_userdata(LuaTileRef { x, y, z })?.into_lua(lua)
         }
-        place if is_window(place) => item_ref::push_window(lua, world_player, (place.y & 0x0F) as u8),
-        _ => Ok(creature_value(lua, Some(world_player))),
+        None => Ok(creature_value(lua, Some(world_player))),
     }
 }
 

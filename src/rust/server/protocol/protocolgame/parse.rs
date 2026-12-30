@@ -164,6 +164,8 @@ pub enum GamePacket {
     CyclopediaMapRequest {
         donation: Option<MapDonation>,
     }, // 0x92
+    /// 0x92 without a body, see `GameWorld::may_open_depot_search`.
+    OpenDepotSearch,
     CloseDepotSearch, // 0x93
     DepotSearchItemRequest {
         item_id: u16,
@@ -1290,6 +1292,7 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
         }
 
         // ── Depot Search ───────────────────────────────────────────
+        0x92 if msg.remaining() == 0 => GamePacket::OpenDepotSearch,
         0x92 => {
             let body = msg.read_bytes(msg.remaining())?;
             GamePacket::CyclopediaMapRequest { donation: parse_map_request(&body) }
@@ -2850,7 +2853,7 @@ mod tests {
         let noops = [
             (0x8E, "JoinAggression"),
             (0xC9, "UpdateTile"),
-            (0x92, "CyclopediaMapRequest"),
+            (0x92, "OpenDepotSearch"),
             (0x9B, "GetGuildMessage"),
             (0x93, "CloseDepotSearch"),
             (0xAE, "SendBosstiary"),
