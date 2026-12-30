@@ -107,7 +107,7 @@ pub fn tune_lua_gc_incremental(lua: &mlua::Lua) {
 }
 
 /// Full GC cycle with duration recorded to global metrics. Two-pass like
-/// C++ Canary. Used by the periodic 10-minute cleanup in tick.rs.
+/// Crystal. Used by the periodic 10-minute cleanup in tick.rs.
 pub fn collect_garbage_instrumented(lua: &mlua::Lua) {
     let before_kb = lua.used_memory() / 1024;
     let start = std::time::Instant::now();
@@ -577,7 +577,7 @@ fn register_auxiliary_globals(lua: &Lua) -> Result<()> {
     // setup_lua_globals (linhas ~935-967). Os blocos Lua aqui geravam
     // divergencia (SPEECHBUBBLE_HIRELING=6 vs C++=7; Concoction
     // Stamina/Strike trocados). Ver utils_definitions.hpp +
-    // creatures_definitions.hpp do Canary winter-update-2025.
+    // creatures_definitions.hpp do Crystal.
 
     // ── Missing global tables ─────────────────────────────────
     lua.load(r#"
@@ -717,7 +717,7 @@ fn register_auxiliary_globals(lua: &Lua) -> Result<()> {
     Ok(())
 }
 
-/// EventCallback — usado em scripts de callback do Canary
+/// EventCallback — usado em scripts de callback do Crystal
 fn register_event_callback(lua: &Lua) -> Result<()> {
     // Criar registry table para event callbacks (legacy flat list — compat)
     let event_callbacks: LuaTable = lua
@@ -1352,7 +1352,7 @@ mod tests {
             .unwrap();
     }
 
-    /// Valores de COMBAT_* enums batem com C++ Canary src/utils/enums.hpp.
+    /// Valores de COMBAT_* enums batem com creatures/creatures_definitions.hpp do Crystal.
     #[test]
     fn test_combat_enums_integer() {
         let lua = create_lua_state().unwrap();
@@ -1551,7 +1551,7 @@ mod tests {
         let lua = create_lua_state().unwrap();
         let v: Option<i32> = lua.globals().get("CONST_ME_DRAWBLOOD").ok();
         // Just verify it's been registered (no specific value asserted).
-        // CONST_ME_DRAWBLOOD = 1 in Canary.
+        // CONST_ME_DRAWBLOOD = 1 in Crystal.
         if let Some(v) = v {
             assert!(v >= 0);
         }

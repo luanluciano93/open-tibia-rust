@@ -12,8 +12,7 @@
 -- 0x64 MAP_DESCRIPTION packet, but parsing that deeply is fragile.
 -- A dedicated talkaction keeps the capture self-contained and stable.
 --
--- Cross-server API: identical implementation on Canary C++ and
--- canary-rust (both support player:getId() and sendCancelMessage()).
+-- Uses player:getId() and sendCancelMessage(), the same as in Crystal.
 
 local testWhoami = TalkAction("/test_whoami")
 

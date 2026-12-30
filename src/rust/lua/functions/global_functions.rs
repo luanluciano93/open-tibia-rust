@@ -18,7 +18,7 @@ use mlua::prelude::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 // Sessao 62 — bug audit BUG #3: AtomicU32 overflows after ~4.29B addEvent
-// calls and reuses IDs (collision with stale stopEvent calls). C++ Canary
+// calls and reuses IDs (collision with stale stopEvent calls). Crystal
 // uses uint64_t (`Dispatcher::scheduledTasksRef`); we mirror that here.
 // Note: this counter governs the Lua-side `__scheduled_events` table.
 // The native `Scheduler` (game/scheduler.rs) has its own u64 counter for
@@ -891,7 +891,7 @@ pub fn register_global_functions(lua: &Lua) -> LuaResult<()> {
     Ok(())
 }
 
-/// KeywordHandler — sistema de dialogo de NPC do Canary.
+/// KeywordHandler — sistema de dialogo de NPC dos scripts.
 /// NPCs usam KeywordHandler:new() para criar arvores de dialogo.
 fn register_keyword_handler(lua: &Lua) -> LuaResult<()> {
     let kh_mt = lua.create_table()?;

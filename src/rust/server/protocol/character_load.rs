@@ -159,7 +159,7 @@ pub async fn load(
             player.skull_time = skull_ends - session_started_at + 2;
         }
         player.session_started_at = session_started_at;
-        // DB stores seconds, C++ Canary uses milliseconds in-memory. Convert on load.
+        // DB stores seconds, Crystal uses milliseconds in-memory. Convert on load.
         player.offline_training_time = (row.offlinetraining_time as u32).saturating_mul(1000);
         player.offline_training_skill = row.offlinetraining_skill as i8;
         player.last_login = row.lastlogin;

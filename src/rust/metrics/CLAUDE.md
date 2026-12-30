@@ -32,7 +32,7 @@ HTTP `/metrics` em formato Prometheus 0.0.4 sem deps adicionais (mini-listener T
 Habilitado via env:
 
 ```bash
-CANARY_PROMETHEUS_BIND=127.0.0.1:9090 cargo run --release
+OTR_PROMETHEUS_BIND=127.0.0.1:9090 cargo run --release
 curl http://127.0.0.1:9090/metrics
 ```
 

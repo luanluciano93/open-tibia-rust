@@ -1,7 +1,7 @@
 //! Protocol Game — game protocol implementation.
 //!
 //! Conversao completa de C++ `protocolgame.cpp`.
-//! Estructura segue convencao do Canary C++ / TibiaTrace:
+//! Estructura segue convencao do Crystal / TibiaTrace:
 //! - opcodes.rs → Enums de opcodes C2S (ClientOpcodes) e S2C (ServerOpcodes)
 //! - parse.rs   → C→S packet parsing (ProtocolGame::parsePacket)
 //! - send.rs    → S→C packet sending (ProtocolGame::send*)

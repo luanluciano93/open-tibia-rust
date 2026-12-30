@@ -264,7 +264,7 @@ impl NetworkMessage {
         let z = self.read_u8()?;
         // Tibia maps are limited to 16 floors (z ∈ [0, 15]). A value > 15
         // is malformed and would otherwise be silently accepted. Mirrors
-        // C++ Canary `MAP_MAX_LAYERS = 16` constraint at the protocol layer.
+        // Crystal `MAP_MAX_LAYERS = 16` constraint at the protocol layer.
         if z > 15 {
             bail!("NetworkMessage: read_position invalid z={} (max 15)", z);
         }

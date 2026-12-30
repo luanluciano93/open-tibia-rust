@@ -25,7 +25,7 @@ impl Ord for ScheduledEvent {
         // Min-heap by execute_at, with FIFO tie-break by event_id.
         // Without the secondary key the BinaryHeap pop order for events
         // sharing the same fire time is unspecified, breaking the
-        // C++ Canary contract that scheduled callbacks fire in
+        // Crystal contract that scheduled callbacks fire in
         // insertion order when their delays collapse to the same
         // millisecond (very common for delay=0 chains).
         other
@@ -55,7 +55,7 @@ impl PartialOrd for ScheduledEvent {
 ///
 /// HashSet lazy-deletion gives us O(1) `stop_event`, preserves FIFO+chrono
 /// ordering of the heap, and the cancelled set self-cleans when tick() pops
-/// the event (or when `pending_count`/`tick` skips it). C++ Canary's
+/// the event (or when `pending_count`/`tick` skips it). Crystal's
 /// `Dispatcher::stopEvent` does the eager `erase`; ours is functionally
 /// equivalent because cancelled IDs never fire and self-purge.
 pub struct Scheduler {
@@ -612,7 +612,7 @@ mod tests {
 
     // ── Regression: FIFO tie-break for events with identical execute_at.
     // Without secondary-sort by event_id the BinaryHeap pop order is
-    // unspecified for ties, which breaks the C++ Canary contract that
+    // unspecified for ties, which breaks the Crystal contract that
     // scheduled callbacks fire in insertion order when delays collapse to
     // the same instant (very common for delay=0 chains).
     #[test]

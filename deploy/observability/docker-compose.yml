@@ -1,10 +1,10 @@
 # ============================================================================
 # Observability stack — Prometheus + Grafana
 # ============================================================================
-# Coleta as metricas do open-tibia-rust via /metrics (CANARY_PROMETHEUS_BIND).
+# Coleta as metricas do open-tibia-rust via /metrics (OTR_PROMETHEUS_BIND).
 #
 # Uso:
-#   1. Servidor canary com CANARY_PROMETHEUS_BIND=0.0.0.0:9090 (ou IP visivel
+#   1. Servidor com OTR_PROMETHEUS_BIND=0.0.0.0:9090 (ou IP visivel
 #      ao Docker — em WSL: gateway 172.29.176.1; nativo Linux: host network)
 #   2. cd deploy/observability && docker compose up -d
 #   3. Acesse Grafana em http://127.0.0.1:3000 (admin/admin)
@@ -13,12 +13,12 @@
 # Para parar: docker compose down  (ou -v para apagar dados persistidos).
 # ============================================================================
 
-name: canary-observability
+name: otr-observability
 
 services:
   prometheus:
     image: prom/prometheus:v3.0.1
-    container_name: canary-prometheus
+    container_name: otr-prometheus
     restart: unless-stopped
     ports:
       - "127.0.0.1:9091:9090"  # 9091 host -> 9090 container (evita colidir com exporter)
@@ -36,7 +36,7 @@ services:
 
   grafana:
     image: grafana/grafana:11.4.0
-    container_name: canary-grafana
+    container_name: otr-grafana
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"

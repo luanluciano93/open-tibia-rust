@@ -1,5 +1,7 @@
 # Spell Coverage Audit
 
+> Numeros medidos antes do datapack atual (etapa 8 do porte). Rode o script para os de hoje; o JSON ja e o novo.
+
 Auditoria cruzada entre o registry Lua de spells (scripts do datapack) e o
 registry Rust (`src/rust/game/spell_registry.rs`).
 
@@ -49,14 +51,14 @@ mesmas palavras — provavelmente renomeadas ou deprecated upstream:
 | `exevo mas flam` | Area spell (fire) |
 | `exori gran mort` | Single target (death) |
 
-**Ação sugerida:** confirmar no Canary C++ (`winter-update-2025/data/`)
+**Ação sugerida:** confirmar no Crystal (`winter-update-2025/data/`)
 se ainda existem. Se não, remover do `HARDCODED_SPELL_REGISTRY` e dos
 profiles em `apply_spell_profile()` em `spell_registry.rs`.
 
 ### 2. Duplicate IDs — 🔴 ALTA
 
 Quatro pares de spells compartilham o mesmo `id()`. `id()` precisa ser
-único — o Canary indexa cooldowns por spell_id no storage do player.
+único — o C++ indexa cooldowns por spell_id no storage do player.
 
 | ID | Spell A | Spell B |
 |----|---------|---------|
@@ -129,11 +131,11 @@ Spells em `data/scripts/spells/monster/` legitimamente não têm
 3. **Mover os 3 `heal_*` de `healing/` para `monster/`** (MÉDIA) —
    higiene de árvore de scripts.
 4. **Remover as 3 órfãs hardcoded do Rust** se confirmado que não
-   existem no Canary (BAIXA).
+   existem no Crystal (BAIXA).
 
 ## Arquivos relevantes
 
-- **Lua:** `data/scripts/spells/**/*.lua` (+ `data-otservbr-global/scripts/spells/**/*.lua` — 0 arquivos encontrados além de `monster/`)
+- **Lua:** `data/scripts/spells/**/*.lua` (+ `data-global/scripts/spells/**/*.lua` — 0 arquivos encontrados além de `monster/`)
 - **Rust:** `src/rust/game/spell_registry.rs`
 - **Bootstrap Rust:** `src/rust/lua/functions/spell_functions.rs`
   (classe `Spell(...)`), chama `register_lua_spell(...)` ao final.

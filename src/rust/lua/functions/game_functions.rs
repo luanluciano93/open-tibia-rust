@@ -646,7 +646,7 @@ pub fn register_game(lua: &Lua) -> LuaResult<()> {
     //
     // Sessao 63 — bug audit BUG #4: previous impl read `range_x` from arg
     // index 3 and `range_y` from arg index 4 (a 5-arg shorthand that doesn't
-    // exist in Canary), which caused `getSpectators(pos, m, op, minX, maxX,
+    // exist in Crystal), which caused `getSpectators(pos, m, op, minX, maxX,
     // minY, maxY)` calls to be parsed as `range_x=minX, range_y=maxX` — a
     // silent axis swap that returned the wrong rectangle. The `multifloor`
     // arg was also ignored. When ranges are 0 (or negative), the C++ code

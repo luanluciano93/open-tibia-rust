@@ -13,19 +13,6 @@
 --
 -- Fallback: if the primary position (north) is blocked, tries east, west,
 -- south, northeast, northwest, southeast, southwest at the same distance.
---
--- Cross-server API surface:
---
---   * Canary C++
---     - Game.createMonster("Rat", position) -> spawns the monster and
---       returns the creature userdata. Works reliably; the Rat spawns
---       immediately on the target tile (no pathfinding walk-in).
---
---   * canary-rust
---     - Game.createMonster("Rat", position) -> same Lua binding
---       (refs.rs), creates Monster struct and inserts into GameWorld.
---       Creature ID will differ from Canary's — that's fine, the diff
---       engine already normalizes creature-ID fields.
 
 local testSpawnRatNear = TalkAction("/test_spawn_rat_near")
 

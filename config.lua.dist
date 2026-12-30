@@ -66,8 +66,8 @@ loginProtocolPort = 7171
 gameProtocolPort = 7173
 statusProtocolPort = 7171
 maxPlayers = 0
-serverName = "OTServBR-Global"
-serverMotd = "Welcome to the OTServBR-Global!"
+serverName = "Crystal"
+serverMotd = "Welcome to the Crystal Server!"
 statusTimeout = 5 * 1000
 replaceKickOnLogin = true
 maxPacketsPerSecond = 25
@@ -93,7 +93,7 @@ maxItem = 5000
 maxContainer = 500
 maxContainerDepth = 200
 
--- Animus Mastery - SoulPit (Get more info in: https://github.com/opentibiabr/canary/pull/3230)
+-- Animus Mastery - SoulPit
 -- NOTE: animusMasteryMaxMonsterXpMultiplier is the maximum experience the multiplier can be.
 -- NOTE: animusMasteryMonsterXpMultiplier is the monster experience multiplier that has the animus mastery unlocked.
 -- NOTE: animusMasteryMonstersXpMultiplier is the multiplier for each 'animusMasteryMonstersToIncreaseXpMultiplier' monsters that
@@ -104,7 +104,7 @@ animusMasteryMonsterXpMultiplier = 2.0
 animusMasteryMonstersXpMultiplier = 0.1
 animusMasteryMonstersToIncreaseXpMultiplier = 10
 
--- Augments System (Get more info in: https://github.com/opentibiabr/canary/pull/2602)
+-- Augments System
 -- NOTE: the following values are for all weapons and equipments that have type of "increase damage", "powerful impact" and "strong impact".
 -- To customize the percentage of a particular item with these augment types, please add to the item "augments" section on items.xml as the example above.
 -- NOTE: The values represent percentage.
@@ -438,7 +438,7 @@ pushWhenAttacking = false
 -- Note: The server does not download the map, README.md has the command to do it.
 -- Note: toggleCompressedMap must be true to load a gzip .otbm (RME "Optimized map save")
 mapName = "world"
-mapAuthor = "OpenTibiaBR"
+mapAuthor = ""
 toggleCompressedMap = true
 
 -- Party List limitations
@@ -483,7 +483,7 @@ charBazaarMaxDays = 28
 mysqlHost = "127.0.0.1"
 mysqlUser = "root"
 mysqlPass = ""
-mysqlDatabase = "canary"
+mysqlDatabase = "crystalserver"
 -- NOTE: mysqlDatabaseBackup = true writes database_backup/<day>/*.sql.gz when the server closes and keeps a week of them.
 -- It needs mysqldump (or mariadb-dump) installed.
 mysqlDatabaseBackup = false
@@ -643,9 +643,9 @@ defaultPriority = "high"
 startupDatabaseOptimization = true
 
 -- Status server information
-ownerName = "OpenTibiaBR"
-ownerEmail = "opentibiabr@outlook.com"
-url = "http://docs.opentibiabr.com/"
+ownerName = "Open Tibia Rust"
+ownerEmail = ""
+url = "https://github.com/luanluciano93/open-tibia-rust"
 
 -- Sends Discord webhook notifications on startup, raids and shutdown.
 -- The URL layout is https://discord.com/api/webhooks/:id/:token
@@ -654,7 +654,7 @@ discordWebhookURL = ""
 discordSendFooter = true
 discordWebhookDelayMs = 1000
 
--- Vip System (Get more info in: https://github.com/opentibiabr/canary/pull/1063)
+-- Vip System
 -- NOTE: set vipSystemEnabled to true to enable the vip system functionalities (this overrides premium checks)
 -- NOTE: vipBonusExp = 0 is deactivated, active changing value between 1 and 100 (percent xp bonus to gain. ex: 3 = 3%, 30 = 30%)
 -- NOTE: vipBonusLoot = 0 is deactivated, active changing value between 1 and 100 (percent loot bonus to gain. ex: 3 = 3%, 30 = 30%)

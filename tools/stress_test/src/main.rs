@@ -6,7 +6,7 @@
 //!   stress_test --bots 100 --duration 120 --ramp-up 30
 //!
 //! Seed the DB once before running (see scripts/seed_stress_bots.sql):
-//!   mysql -u root -p canary < tools/stress_test/scripts/seed_stress_bots.sql
+//!   mysql -u root -p crystalserver < tools/stress_test/scripts/seed_stress_bots.sql
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -94,7 +94,7 @@ struct Args {
     sample_ms: u64,
 
     /// Server name prefix sent before handshake (must match config.lua serverName).
-    #[arg(long, default_value = "OTServBR-Global")]
+    #[arg(long, default_value = "Crystal")]
     server_name: String,
 
     /// Single-bot probe mode: forces bots=1, ramp_up=0, ramp_down=0.

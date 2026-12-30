@@ -49,6 +49,7 @@ setting statusProtocolPort $((game_port + 1))
 setting toggleSaveInterval false
 setting startupDatabaseOptimization false
 setting mysqlPoolSize 10
+setting serverName '"OTServBR-Global"' # the name in the recordings
 
 {
 	echo "DROP DATABASE IF EXISTS $database; CREATE DATABASE $database; USE $database;"

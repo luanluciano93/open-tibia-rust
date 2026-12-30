@@ -11,9 +11,9 @@
 # Variaveis de ambiente esperadas (com defaults):
 #   MYSQL_HOST=mariadb
 #   MYSQL_PORT=3306
-#   MYSQL_USER=canary
+#   MYSQL_USER=crystalserver
 #   MYSQL_PASSWORD=changeme_app
-#   MYSQL_DATABASE=canary
+#   MYSQL_DATABASE=crystalserver
 #   RUST_LOG=info
 #   WAIT_FOR_DB_SECONDS=60   (timeout total esperando MySQL responder)
 
@@ -48,9 +48,9 @@ replace_number() {
 
 # Substituicoes obrigatorias para rodar em container
 replace_string mysqlHost     "${MYSQL_HOST:-mariadb}"
-replace_string mysqlUser     "${MYSQL_USER:-canary}"
+replace_string mysqlUser     "${MYSQL_USER:-crystalserver}"
 replace_string mysqlPass     "${MYSQL_PASSWORD:-changeme_app}"
-replace_string mysqlDatabase "${MYSQL_DATABASE:-canary}"
+replace_string mysqlDatabase "${MYSQL_DATABASE:-crystalserver}"
 replace_number mysqlPort     "${MYSQL_PORT:-3306}"
 
 # Server bind address: 0.0.0.0 para aceitar conexoes externas ao container

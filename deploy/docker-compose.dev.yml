@@ -17,7 +17,7 @@
 #   ./deploy/up.sh dev --dev --build
 #
 # Para hot-reload Lua sem restart:
-#   docker compose -p canary-dev exec open-tibia-rust /app/open-tibia-rust --reload
+#   docker compose -p otr-dev exec open-tibia-rust /app/open-tibia-rust --reload
 #   (ou via talkaction /reload no client se voce tiver permissao GM)
 
 services:

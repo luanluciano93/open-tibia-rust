@@ -35,9 +35,9 @@ Tibia e um MMORPG criado em 1997 pela CipSoft. A comunidade **Open Tibia** desen
 
 Rust nao impede tudo: erros de logica, panics e crescimento de memoria ainda sao possiveis, e alguns ja foram encontrados e corrigidos nos testes de carga (ver [plan.md](plan.md)). Ainda nao ha benchmark comparativo publicado contra servidores em C++.
 
-> **Base de referencia**: o projeto passou a seguir o Crystal Server em 12/2026. O codigo partiu do Canary 15.24 e ja usa o protocolo 15.30; o que falta portar esta em [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
+> **Base de referencia**: o projeto passou a seguir o Crystal Server em 12/2026. O codigo usa o protocolo 15.30; o que falta portar esta em [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
 >
-> **Origem**: port do Canary C++ do OpenTibiaBR, a partir do fork `canary_newhaven` (`perf: refactor imbuement decay`, 5 Fev 2026). Creditos completos em [AUTHORS.md](AUTHORS.md).
+> **Origem e creditos**: ver [AUTHORS.md](AUTHORS.md).
 
 ---
 
@@ -132,14 +132,14 @@ Quando o jogador clica para andar, acontece o seguinte:
 | Tecnologia | O que faz | Por que foi escolhida |
 |------------|-----------|----------------------|
 | [**mlua**](https://github.com/mlua-rs/mlua) | Bindings Rust para Lua | Integra LuaJIT (Linux) ou Lua 5.4 (Windows) de forma segura |
-| **LuaJIT** / **Lua 5.4** | Engine de scripts | A mesma linguagem dos scripts do Crystal e do Canary |
+| **LuaJIT** / **Lua 5.4** | Engine de scripts | A mesma linguagem dos scripts do Crystal |
 
 ### Banco de Dados
 
 | Tecnologia | O que faz | Por que foi escolhida |
 |------------|-----------|----------------------|
 | [**sqlx**](https://github.com/launchbadge/sqlx) | Driver MySQL async | Queries assincronas sem bloquear o game loop |
-| **MySQL** | Banco relacional | Schema do Crystal; bancos do Canary sao migrados ao iniciar |
+| **MySQL** | Banco relacional | Schema do Crystal; bancos de versoes anteriores sao migrados ao iniciar |
 
 ### Criptografia e Protocolo
 
@@ -294,7 +294,7 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 
 | Metrica | Valor |
 |---------|-------|
-| Linhas de Rust | 186.833 (311 arquivos) |
+| Linhas de Rust | 186.830 (311 arquivos) |
 | Scripts Lua | 5.634 |
 | Pacotes C2S (client → server) | 106/106 (100%) |
 | Variantes S2C (server → client) | 70/70 (100%) |
@@ -358,8 +358,8 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 
 ```bash
 # Criar o banco e importar o schema
-mysql -u root -p -e "CREATE DATABASE canary;"
-mysql -u root -p canary < schema.sql
+mysql -u root -p -e "CREATE DATABASE crystalserver;"
+mysql -u root -p crystalserver < schema.sql
 ```
 
 ### Compilar e Rodar
@@ -390,28 +390,10 @@ cargo test
 
 Edite o `config.lua` para ajustar portas, rates, e features do servidor. O formato e as chaves sao os do Crystal Server; as que nao mudam nada aqui estao no fim do arquivo. Com `mysqlDatabaseBackup = true` o servidor grava uma copia do banco ao fechar, e precisa do `mysqldump` instalado.
 
-### Servicos auxiliares (Docker)
+### Login HTTP
 
-Dois wrappers sobem componentes externos ao engine (os repositorios NexusAAC e
-nexus-login-server ainda sao privados; qualquer login HTTP compativel com o Canary serve), multi-instancia
-(rodam dev + staging em paralelo no mesmo host):
-
-| Wrapper | Funcao | Upstream | Porta default |
-|---------|--------|----------|--------------:|
-| [`deploy/nexus/`](deploy/nexus/README.md) | Site + AAC + admin | [NexusAAC](https://github.com/luanluciano93/NexusAAC) | 8090 / 8453 |
-| [`deploy/login/`](deploy/login/README.md) | Login HTTP/JSON em Go | [nexus-login-server](https://github.com/luanluciano93/nexus-login-server) | 7779 |
-
-```bash
-# Subir AAC
-./deploy/nexus/up.sh
-
-# Subir login HTTP (integrado a network do AAC pra DNS interno do MariaDB)
-./deploy/login/up.sh
-```
-
-Cada wrapper consome um checkout upstream compartilhado (configurado no `.env`).
-Ambos usam `INSTANCE` + porta parametrizada para multi-instancia, e o login
-opcionalmente se junta a network do NexusAAC via `NEXUS_NETWORK`.
+O client entra por um login HTTP, que nao faz parte deste repositorio. Use qualquer site ou servidor de login
+compativel com o Crystal, ligado ao mesmo banco de dados.
 
 ---
 
@@ -482,11 +464,11 @@ Client → TCP (porta 7173) → [Header 2B tamanho][Checksum 4B][XTEA decrypt]
 
 ## FAQ
 
-**P: Posso usar meus scripts Lua do Canary C++?**
-R: Na maior parte sim. A API seguida e a do Crystal, que descende da do Canary: 1.389 dos 1.390 metodos existem, e os 5.634 scripts do datapack carregam. Os metodos que ainda nao fazem nada estao em [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
+**P: Posso usar meus scripts Lua do Crystal?**
+R: Na maior parte sim. A API seguida e a do Crystal: 1.389 dos 1.390 metodos existem, e os 5.634 scripts do datapack carregam. Os metodos que ainda nao fazem nada estao em [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
 
 **P: Preciso migrar meu banco de dados?**
-R: O servidor migra ao iniciar, a partir de bancos do Canary (ate a versao 57) ou do Crystal. Faca backup e teste antes em uma copia: a migracao nao tem volta. Detalhes em `data/migrations/README.md`.
+R: O servidor migra ao iniciar, a partir de bancos do Crystal ou de alguns servidores parecidos. Faca backup e teste antes em uma copia: a migracao nao tem volta. Quais bancos sao aceitos: [data/migrations/README.md](data/migrations/README.md).
 
 **P: Qual client e compativel?**
 R: O client oficial da CipSoft, versao 15.30, a mesma do Crystal Server.
@@ -502,7 +484,7 @@ R: Ainda nao sabemos. Foi testado com ate 400 bots simultaneos; falta teste de l
 ## Licenca
 
 Este projeto e licenciado sob a [GPL-3.0](LICENSE), a licenca do Crystal Server, que ele segue
-desde 12/2026. O codigo deriva do Canary C++, publicado sob GPL-2.0. Autores e projetos de origem em [AUTHORS.md](AUTHORS.md).
+desde 12/2026. O codigo deriva de outros projetos Open Tibia: autores, origem e licencas em [AUTHORS.md](AUTHORS.md).
 
 Tibia e marca registrada da CipSoft GmbH. Este projeto nao e afiliado a CipSoft nem
 endossado por ela.

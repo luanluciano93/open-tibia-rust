@@ -32,8 +32,6 @@ bld/
 [Ll]og/
 build/
 vcproj/
-!vcproj/canary.sln
-!vcproj/canary.vcxproj
 !vcproj/settings.props
 
 # Visual Studio 2015/2017 cache/options directory
@@ -372,7 +370,6 @@ tasks.json
 ## CUSTOM
 # Files
 config.lua
-config_canary.lua
 client_assertions.txt
 .env
 data-global/world/world.otbm
@@ -389,8 +386,6 @@ monster_count.txt
 sftp-config.json
 
 # Binaries
-canary
-canary.old
 
 # VCPKG
 vcpkg_installed

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seed stress_bot_* accounts + chars into the Canary MySQL database.
+"""Seed stress_bot_* accounts + chars into the server MySQL database.
 
 Reads MySQL credentials from config.lua, wipes any existing
 `stress_bot_*` rows (idempotent), then bulk-inserts N bots using

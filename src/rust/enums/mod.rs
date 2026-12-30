@@ -1,6 +1,6 @@
 //! Game enumerations.
 //!
-//! All values match C++ Canary exactly for protocol and Lua compatibility.
+//! All values match Crystal exactly for protocol and Lua compatibility.
 
 pub mod account;
 pub mod combat;

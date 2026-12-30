@@ -77,9 +77,9 @@ Open Tibia Rust — instancia: ${INSTANCE} | modo: ${MODE_LABEL}
   Status:    localhost:${PORT_STATUS}    (interno: 7171)
   MySQL:     localhost:${PORT_MYSQL}     (interno: 3306)
 
-  Project:   canary-${INSTANCE}
-  Network:   canary-${INSTANCE}_default
-  Volume:    canary-${INSTANCE}_mysql_data
+  Project:   otr-${INSTANCE}
+  Network:   otr-${INSTANCE}_default
+  Volume:    otr-${INSTANCE}_mysql_data
 ==========================================================================
 
 EOF
@@ -88,17 +88,17 @@ cd "$SCRIPT_DIR"
 
 # project-name vem do --project-name (override do "name:" no compose)
 docker compose \
-    --project-name "canary-${INSTANCE}" \
+    --project-name "otr-${INSTANCE}" \
     --env-file .env \
     "${COMPOSE_FILES[@]}" \
     up -d "${EXTRA_ARGS[@]}"
 
 echo ""
 echo "[up.sh] OK. Para acompanhar logs:"
-echo "  docker compose -p canary-${INSTANCE} logs -f open-tibia-rust"
+echo "  docker compose -p otr-${INSTANCE} logs -f open-tibia-rust"
 echo ""
 echo "[up.sh] Para parar:"
-echo "  docker compose -p canary-${INSTANCE} down"
+echo "  docker compose -p otr-${INSTANCE} down"
 echo ""
 echo "[up.sh] Para resetar DB (APAGA volume):"
-echo "  docker compose -p canary-${INSTANCE} down -v"
+echo "  docker compose -p otr-${INSTANCE} down -v"

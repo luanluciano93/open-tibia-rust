@@ -219,7 +219,7 @@ pub(super) fn read_appearances(data: &[u8]) -> Result<Appearances> {
             None => continue,
         };
 
-        // C++ Canary `items.cpp::loadFromProtobuf` applies a strict precedence chain
+        // Crystal `items.cpp::loadFromProtobuf` applies a strict precedence chain
         // to determine the item "group" (lines 168-177):
         //   if container → GROUP_CONTAINER
         //   else if has_bank → GROUP_GROUND
@@ -716,7 +716,7 @@ mod tests {
 
     #[test]
     fn test_flags_extra_byte_groups_are_mutually_exclusive_in_construction() {
-        // C++ Canary applies precedence chain: container > bank > fluid_container > splash.
+        // Crystal applies precedence chain: container > bank > fluid_container > splash.
         // We can verify the flags struct is capable of holding only one true at a time
         // via raw construction simulating that invariant.
         let mut f = AppearanceItemFlags::default();

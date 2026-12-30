@@ -1,5 +1,7 @@
 # Event Callback Coverage Audit
 
+> Numeros medidos antes do datapack atual (etapa 8 do porte). Rode o script para os de hoje; o JSON ja e o novo.
+
 Auditoria cruzada entre `dispatch_event_callback(lua, "name", ...)` em
 Rust e callbacks registrados em scripts Lua via `EventCallback("...")`.
 
@@ -54,9 +56,9 @@ silently no-ops.
 | Callback | Script(s) | Efeito da ausência |
 |----------|-----------|--------------------|
 | `creatureOnAreaCombat` | `data/scripts/eventcallbacks/creature/on_area_combat.lua` | Bloqueio de protection-zone / no-logout não roda em AoE |
-| `creatureOnCombat` | `data-otservbr-global/scripts/quests/soul_war/eventcallback_on_combat_taint.lua` | Soul War taint damage não aplica |
+| `creatureOnCombat` | `data-global/scripts/quests/soul_war/eventcallback_on_combat_taint.lua` | Soul War taint damage não aplica |
 | `playerOnBrowseField` | `data/scripts/eventcallbacks/player/on_browse_field.lua` | Browse field não customizado |
-| `playerOnMoveItem` | `data-otservbr-global/scripts/quests/bloody_tusks/breaking_in.lua` | Quest progression não detecta item moves |
+| `playerOnMoveItem` | `data-global/scripts/quests/bloody_tusks/breaking_in.lua` | Quest progression não detecta item moves |
 | `playerOnRemoveCount` | `data/scripts/eventcallbacks/player/on_remove_count.lua` | Remove item count customization |
 | `playerOnTradeAccept` | `data/scripts/eventcallbacks/player/on_trade_accept.lua` | Trade accept custom validation |
 | `playerOnStorageUpdate` | `data/scripts/eventcallbacks/player/on_storage_update.lua` | Storage update triggers não rodam |
@@ -136,4 +138,4 @@ de terceiros. Manter.
   - `game.rs:8782` → `playerOnLook`
   - `game.rs:8927` → `playerOnLookInBattleList`
 - **Scripts Lua:** `data/scripts/eventcallbacks/**/*.lua` +
-  `data-otservbr-global/scripts/**/*.lua` (casos pontuais)
+  `data-global/scripts/**/*.lua` (casos pontuais)

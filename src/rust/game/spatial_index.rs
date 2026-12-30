@@ -2,16 +2,16 @@
 //!
 //! Divide o mapa em chunks e indexa creatures por chunk.
 //! Busca por raio: so olha chunks vizinhos em vez de iterar todas creatures.
-//! Igual ao SpectatorCache do Canary C++ mas mais simples.
+//! Igual ao SpectatorCache do Crystal mas mais simples.
 
 use crate::utils::definitions::{CreatureId, Position};
 use fxhash::{FxHashMap, FxHashSet};
 
 /// Tamanho de cada chunk em tiles (16x16 = 256 tiles por chunk).
-/// Igual ao SECTOR_SIZE do Canary C++ (map_const.hpp).
+/// Igual ao SECTOR_SIZE do Crystal (map_const.hpp).
 const CHUNK_SIZE: u16 = 16;
 
-/// Maximum view-port half-extent in X (tiles) used by C++ Canary
+/// Maximum view-port half-extent in X (tiles) used by Crystal
 /// `MAP_MAX_VIEW_PORT_X` (`map/map_const.hpp:14`):
 /// `MAP_MAX_CLIENT_VIEW_PORT_X (=8) + 3 = 11`.
 ///
@@ -22,7 +22,7 @@ const CHUNK_SIZE: u16 = 16;
 /// `±MAP_MAX_VIEW_PORT_X` per `spectators.cpp:163-164`).
 pub const MAX_VIEW_PORT_X: i32 = 11;
 
-/// Maximum view-port half-extent in Y (tiles) used by C++ Canary
+/// Maximum view-port half-extent in Y (tiles) used by Crystal
 /// `MAP_MAX_VIEW_PORT_Y` (`map/map_const.hpp:15`):
 /// `MAP_MAX_CLIENT_VIEW_PORT_Y (=6) + 5 = 11`.
 ///

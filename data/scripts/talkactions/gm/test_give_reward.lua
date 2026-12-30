@@ -5,24 +5,6 @@
 -- have something to collect.
 --
 -- Default: item_id=2160 (crystal coin), count=5.
---
--- Cross-server API surface:
---
---   * Canary C++
---     - player:getRewardChest() -> returns the reward chest Container.
---       Container:addItem(item) inserts the item. The next time the
---       client opens the reward chest UI, the item appears.
---
---   * canary-rust
---     - player:getRewardChest() -> depends on implementation in
---       refs.rs. If implemented, same behavior. If stubbed (returns
---       nil), the addItem call fails silently and the reward collection
---       case will DIVERGE (empty chest on Rust vs. populated on Canary).
---       This is a real divergence that exposes missing reward-chest
---       internals.
---
--- STATUS: Works on Canary; Rust may diverge if reward chest is not
--- fully implemented.
 
 local testGiveReward = TalkAction("/test_give_reward")
 

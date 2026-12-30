@@ -2,7 +2,7 @@
 -- test_lua_inheritance.lua — INHERITANCE tests
 --
 -- Testa que Player/Monster/Npc herdam corretamente de Creature.
--- Muitos scripts Canary fazem `creature:isPlayer()` sem saber se o
+-- Muitos scripts fazem `creature:isPlayer()` sem saber se o
 -- target e Player, Monster ou Npc. Se o __index/inheritance estiver
 -- quebrado, ZERO callbacks funcionam corretamente.
 --

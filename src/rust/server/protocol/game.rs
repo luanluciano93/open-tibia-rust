@@ -3,7 +3,7 @@
 //! Port 7172, identifier 0x00, checksum Sequence.
 //! Maps to C++ `src/server/network/protocol/protocolgame.cpp`.
 //!
-//! Structure follows Canary C++ / TibiaTrace convention:
+//! Structure follows Crystal / TibiaTrace convention:
 //! - protocolgame/parse.rs   → C→S packet parsing (ProtocolGame::parsePacket)
 //! - protocolgame/send.rs    → S→C packet sending (ProtocolGame::send*)
 //! - protocolgame/opcodes.rs → C2S/S2C opcode enums
@@ -77,7 +77,7 @@ fn refused(message: impl Into<String>) -> anyhow::Error {
 
 /// Handle game login — auto-detects protocol format.
 ///
-/// New protocol (Canary 14.x+):
+/// New protocol (14.x+):
 ///   1. Client sends "ServerName\n"
 ///   2. Server sends challenge (0x1F)
 ///   3. Client sends [blockCount][seq][data with RSA]
@@ -111,7 +111,7 @@ async fn handle_game_login_inner(
     conn: &mut Connection,
     rsa: &RsaManager,
 ) -> Result<GameLoginResult> {
-    // Mirror C++ Canary's `Connection::accept` + `parseProxyIdentification`:
+    // Mirror Crystal's `Connection::accept` + `parseProxyIdentification`:
     //
     //   1. Send the login challenge first (C++ schedules `sendLoginChallenge`
     //      via dispatcher on accept; we do it synchronously here — the write
@@ -205,7 +205,7 @@ fn parse_login_payload(
     // threshold (because the trailing string lengths summed to >2) would
     // be misparsed and the RSA would land at the wrong offset.
     //
-    // C++ Canary `protocolgame.cpp::parseLoginInfo` reads version_str +
+    // Crystal `protocolgame.cpp::parseLoginInfo` reads version_str +
     // asset_hash + preview_state unconditionally for the modern clients
     // it supports — we do the same gated on the protocol version.
     let (_version_str, _asset_hash, _preview_state) =
@@ -309,7 +309,7 @@ async fn send_challenge(conn: &mut Connection) -> Result<Challenge> {
 }
 
 /// Legacy challenge: same payload but sent before any client data arrives
-/// (Canary C++ compatible mode for bots/old clients).
+/// (same as Crystal; used by bots and old clients).
 async fn send_challenge_legacy(conn: &mut Connection) -> Result<Challenge> {
     send_challenge(conn).await
 }

@@ -6,7 +6,7 @@
 ---
 
 > **O porte para o Crystal Server (protocolo 15.30) esta feito.** Etapas, diferencas e o que falta em
-> [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md). As fases abaixo foram escritas para a base Canary 15.24.
+> [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md). As fases abaixo foram escritas para a base anterior, 15.24.
 
 ## Snapshot atual
 
@@ -100,8 +100,7 @@ Pool de 200 bots concorrente por 24h. Metricas a observar:
 - v12 (13/05 22:49 BRT): **400 bots distribuidos** em 400 spawn coords unicas
   de monstros 1-2 estrelas (Trivial/Easy bestiary): Rotworm, Larva, Orc Warrior,
   Rat, Ghoul, etc. Seed: `gen_seed_400.py` parseia
-  `data-otservbr-global/world/otservbr-monster.xml` (9.7MB) e filtra por
-  `Stars = 1 ou 2` em arquivos `data-otservbr-global/monster/*.lua`. Resultado:
+  o XML de monstros do mapa (9.7MB) e filtra por `Stars = 1 ou 2` nos arquivos de monstros. Resultado:
   223 monstros qualificados, 18868 spawn areas, 15991 em z=4..11. tick_last=4ms,
   lua_mem=62.5MB em 30min. 0 crashes apesar do dobro de carga vs v10.
 
@@ -174,7 +173,7 @@ confirmar que RSS estabiliza e que nenhum SIGABRT remanescente aparece.
 **Comando (v6 — bot externo via WSL systemd):**
 ```bash
 sudo systemd-run --unit=soak-v6 \
-    ../otimized-bot-stress/target/release/canary-stress-bot 200 \
+    ../otimized-bot-stress/target/release/stress-bot 200 \
     --host 127.0.0.1 --game-port 7273 \
     --login-url http://127.0.0.1:7779/login \
     --appearances-dat ../otimized-bot-stress/data/appearances.dat \
@@ -187,14 +186,14 @@ sudo systemd-run --unit=soak-v6 \
 **Infraestrutura v6 (Docker stack, test setup):**
 - Server: Docker container via `deploy/docker-compose.yml`, port 7273:7173
 - Login server: Docker container `login-tibia-rust`, port 7779, DB `rust2026`
-- DB: `canary-dev-mariadb-1` (NexusAAC stack), DB `rust2026`, 314 contas (200 bots + 114 existentes)
+- DB: container MariaDB (NexusAAC stack), DB `rust2026`, 314 contas (200 bots + 114 existentes)
 - Bot accounts: `0001@stressbot.com` a `0200@stressbot.com`, password SHA1("test")
 - MySQL: `max_connections=300` (raised durante teste; default 151 satura
   com 200+ players)
 
 **Infraestrutura v5 (historico, NAO mais ativa):**
 - Login server: `nexus-login-server` nativo na porta 7778 (systemd unit `login-rust`),
-  DB `canary`, retorna `externalport=7173`
+  DB `crystalserver`, retorna `externalport=7173`
 - Port forward: `socat TCP-LISTEN:7173,fork TCP:172.29.176.1:7173` (WSL→Windows
   gateway). Necessario porque o servidor roda no Windows e o bot no WSL
 - Server bind: `ip = "0.0.0.0"` em config.lua (override de teste)
@@ -204,7 +203,7 @@ sudo systemd-run --unit=soak-v6 \
 2. Documentar `max_connections` em deploy/server/ docs (300 = upper bound do
   alvo de carga; ajustar se subir de 300 para 500+)
 3. Migrar para binario Linux nativo (eliminar socat, ip 0.0.0.0, firewall):
-  build em `/tmp/canary-linux-build/release/open-tibia-rust` (no WSL).
+  build em `/tmp/linux-build/release/open-tibia-rust` (no WSL).
   Vantagem: server e bot no mesmo namespace de rede, conexao via 127.0.0.1
   direto, sem overhead.
 
@@ -219,7 +218,7 @@ foi raised para 50 conexoes.
 ```bash
 # Seed bots via scripts SQL em otimized-bot-stress/scripts/
 # No WSL:
-canary-stress-bot 300 \
+stress-bot 300 \
     --host 127.0.0.1 --game-port 7173 \
     --login-url http://127.0.0.1:7778/login \
     --no-tui --duration 600 \
@@ -233,21 +232,21 @@ canary-stress-bot 300 \
 - 0 timeouts em login burst
 - 0 actionsend errors
 
-### A3. DB migration de Canary C++ existente — M — Ops/Testing
+### A3. DB migration de um servidor existente — M — Ops/Testing
 
 Garantir compatibilidade com instalacoes existentes. Schema MySQL e identico, mas BLOBs
 de items.attributes precisam round-trippar.
 
 **Procedimento:**
 ```bash
-mysqldump --single-transaction canary > backup_pre_rust.sql
-mysql canary_staging < backup_pre_rust.sql
+mysqldump --single-transaction crystalserver > backup_pre_rust.sql
+mysql crystalserver_staging < backup_pre_rust.sql
 RUST_LOG=info cargo run --release -- --config config_staging.lua
 ```
 
 **Validar:**
 - Players logam (login flow)
-- Items.attributes BLOBs round-trippam (`item_serialize_attr_canary`)
+- Items.attributes BLOBs round-trippam
 - Houses persistem owner + paid_until
 - Wheel grades preservados
 - Bestiary kill counts preservados
@@ -269,8 +268,8 @@ timeouts + migration test passando round-trip completo.
 
 Componentes externos ao engine ja tem deploy Docker multi-instancia funcional:
 
-- **[deploy/nexus/](deploy/nexus/README.md)** — wrapper do [NexusAAC](https://github.com/luanluciano93/NexusAAC) (site/AAC/admin). End-to-end testado, todos bugs upstream fixados.
-- **[deploy/login/](deploy/login/README.md)** — wrapper do [nexus-login-server](https://github.com/luanluciano93/nexus-login-server) (login HTTP/JSON). Suporta integracao opcional com a network do NexusAAC para DNS interno (`DB_HOST=mariadb`).
+- **[deploy/nexus/](deploy/nexus/README.md)** — wrapper do NexusAAC (site/AAC/admin). End-to-end testado, todos bugs upstream fixados.
+- **[deploy/login/](deploy/login/README.md)** — wrapper do nexus-login-server (login HTTP/JSON). Suporta integracao opcional com a network do NexusAAC para DNS interno (`DB_HOST=mariadb`).
 
 Ambos seguem padrao project-name-agnostic: `INSTANCE` + `*_HTTP_PORT` no `.env` permitem rodar dev/staging em paralelo no mesmo host.
 
@@ -313,7 +312,7 @@ Modulo `src/rust/metrics/prometheus.rs` expoe HTTP `/metrics` em formato
 Prometheus 0.0.4. Mini-listener TCP sem deps adicionais. Habilitado via env:
 
 ```bash
-CANARY_PROMETHEUS_BIND=127.0.0.1:9090 cargo run --release
+OTR_PROMETHEUS_BIND=127.0.0.1:9090 cargo run --release
 curl http://127.0.0.1:9090/metrics
 ```
 
@@ -353,7 +352,7 @@ stack via `deploy/observability/docker-compose.yml`.
 - Autosave (config de intervalo)
 - Backup MySQL (manual, cron, tabelas criticas)
 - Restore + recovery (completo, parcial, pos-crash)
-- Migration checklist (Canary C++ → Rust) com pre/pos validacao e rollback
+- Migration checklist (C++ → Rust) com pre/pos validacao e rollback
 - Troubleshooting (8+ cenarios: startup, login, lag, crash, pool, TIME_WAIT, SIGABRT, lua_mem leak)
 - Debug flags (RUST_LOG por subsistema)
 - Prometheus metrics (setup, metricas disponiveis em `deploy/observability/`)
@@ -431,7 +430,7 @@ boundary check pendente. Pos-fix: 0 panics em stress 300. Mas era band-aid.
    case_insensitive(bytes[0..2]) == config.serverName[0..2]` -> proxy ID;
    senao -> standard login packet com block_count header.
 4. Removida a branch "old protocol" (byte-length raw) que era exclusiva do
-   Rust e nao existe no C++ Canary.
+   Rust e nao existe no C++.
 
 **Arquitetura.** `connection.rs::read_first_message` agora delega para
 `read_first_message_body(prefix, header_tail)` que e tambem usado por
@@ -455,7 +454,7 @@ Para sign-off de "production ready operacional":
 
 - [ ] **A1** soak 24h: RSS estavel, p95 < 500ms, decay queue bounded (pos-hardening 15-17/05)
 - [ ] **A2** stress 300 bots: 0 timeouts, p95 < 1s, pool MySQL < 150 conns
-- [ ] **A3** DB migration: round-trip completo de instalacao Canary C++ existente
+- [ ] **A3** DB migration: round-trip completo de uma instalacao existente
 - [x] **B1+B2+B5** deploy automation Docker (Dockerfile multi-stage, compose, .dockerignore) — concluido
 - [ ] **B3** systemd unit file para bare-metal — pendente
 - [x] **B4** GitHub Actions CI/CD (3 workflows ativos) — concluido

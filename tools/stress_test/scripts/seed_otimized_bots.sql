@@ -5,7 +5,7 @@
 -- Characters: "StressBot 1", "StressBot 2", ..., level 1000 EK
 -- Spawn: Thais area (32369, 32241, 7) — near rotworms/trolls
 --
--- Usage: mysql -u root -p canary < tools/stress_test/scripts/seed_otimized_bots.sql
+-- Usage: mysql -u root -p crystalserver < tools/stress_test/scripts/seed_otimized_bots.sql
 -- ============================================================================
 
 -- SHA1("test1234") = 16d7a4fca7442dda3ad93c9a726597e4

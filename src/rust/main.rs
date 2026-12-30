@@ -190,7 +190,7 @@ async fn main() -> Result<()> {
     }
 
     // ── Phase 3: Initialize RSA ───────────────────────────────────
-    let rsa = Arc::new(open_tibia_rust::crypto::RsaManager::default_canary()?);
+    let rsa = Arc::new(open_tibia_rust::crypto::RsaManager::with_default_key()?);
     info!("RSA key loaded (1024-bit)");
 
     // ── Phase 4: Initialize Lua environment + load datapack ─────
@@ -214,7 +214,7 @@ async fn main() -> Result<()> {
     let data_dir = std::path::Path::new(&config.data_pack_directory);
 
     // Load config.lua into Lua state so all config variables are available as globals.
-    // Canary C++ carrega config.lua no estado Lua para que configManager.getString(configKeys.XXX)
+    // Crystal carrega config.lua no estado Lua para que configManager.getString(configKeys.XXX)
     // funcione lendo direto os globais (ex: globalServerSaveTime, serverName, etc.)
     {
         let config_path = std::path::Path::new(&args.config);
@@ -530,9 +530,9 @@ async fn main() -> Result<()> {
     info!("Game world initialized (metrics dumper every 5s)");
 
     // Optional: Prometheus exporter (HTTP /metrics). `metricsEnablePrometheus`
-    // turns it on; CANARY_PROMETHEUS_BIND=host:port does too, and wins.
+    // turns it on; OTR_PROMETHEUS_BIND=host:port does too, and wins.
     let configured = config.metrics_enable_prometheus.then(|| config.metrics_prometheus_address.clone());
-    if let Some(bind) = std::env::var("CANARY_PROMETHEUS_BIND").ok().or(configured) {
+    if let Some(bind) = std::env::var("OTR_PROMETHEUS_BIND").ok().or(configured) {
         tokio::spawn(async move {
             if let Err(e) = open_tibia_rust::metrics::prometheus::serve(bind).await {
                 tracing::warn!("[prometheus] exporter exited: {}", e);

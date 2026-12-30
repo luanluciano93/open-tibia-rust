@@ -1,12 +1,12 @@
 # Lua Binding Audit Tools
 
-Ferramentas para auditar, testar e comparar os bindings Lua do Open Tibia Rust contra o datapack e o Canary C++.
+Ferramentas para auditar, testar e comparar os bindings Lua do Open Tibia Rust contra o datapack e o Crystal.
 
 ## Ferramentas
 
 ### 1. `scan_bindings.py` - Scanner de uso
 
-Varre todos os `.lua` em `data/scripts/`, `data-otservbr-global/` e `data/libs/` procurando chamadas de metodos Lua e gera relatorios de frequencia.
+Varre todos os `.lua` em `data/scripts/`, `data-global/` e `data/libs/` procurando chamadas de metodos Lua e gera relatorios de frequencia.
 
 ```bash
 # Uso basico (auto-detecta raiz do projeto)

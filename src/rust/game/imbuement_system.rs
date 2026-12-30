@@ -58,7 +58,7 @@ pub enum ImbuementCategory {
 
 impl ImbuementCategory {
     /// Default `aggressive` flag for this category, mirroring the canonical
-    /// `data/XML/imbuements.xml` (Canary winter-update-2025): only Speed,
+    /// `data/XML/imbuements.xml` (Crystal): only Speed,
     /// Capacity, and ParalyzeDeflection are non-aggressive; everything else
     /// (damage, leech, crit, skill, magiclevel, elemental protection) is
     /// combat-only and decays only while the holder has the InFight condition.

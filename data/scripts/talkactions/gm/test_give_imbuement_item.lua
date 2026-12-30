@@ -42,16 +42,6 @@
 --   1 = Basic      price=7500
 --   2 = Intricate  price=60000
 --   3 = Powerful   price=250000
---
--- Cross-server API surface:
---
---   * Canary C++ & canary-rust
---     - player:addItem(itemId, count)
---     - player:addMoney(amount) — credits bank balance; the apply
---       handler debits from bank first if the caller has enough.
---
--- Fallback: if the id is unknown, drops a generic gold pile + 50
--- high-volume reagents so apply still advances past the money check.
 
 local RECIPES = {
 	[1]  = { items = { {11444, 20} },                                  gold =   7500 },

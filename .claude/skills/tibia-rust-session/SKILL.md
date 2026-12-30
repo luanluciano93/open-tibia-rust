@@ -11,7 +11,7 @@ description: >
 
 # Tibia Rust Session Startup
 
-You are continuing development on **Open Tibia Rust** — an Open Tibia server in Rust. The C++ reference is Crystal Server; the current code was ported from Canary and is being moved to Crystal (see `docs/CRYSTAL_PORT.md`).
+You are continuing development on **Open Tibia Rust** — an Open Tibia server in Rust. The C++ reference is Crystal Server (see `docs/CRYSTAL_PORT.md`).
 The project is at the repository root.
 
 ## Step 1: Load Context

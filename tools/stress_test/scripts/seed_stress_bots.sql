@@ -6,7 +6,7 @@
 -- Idempotent: drops + recreates only the stress_bot_* rows.
 --
 -- Usage:
---   mysql -u root -p canary < tools/stress_test/scripts/seed_stress_bots.sql
+--   mysql -u root -p crystalserver < tools/stress_test/scripts/seed_stress_bots.sql
 --
 -- Generates 300 bots by default. To change the count, edit the WHILE loop
 -- bound below.

@@ -8,11 +8,11 @@
 #   ./deploy/up.sh agentA 200        # offset 200
 #
 # Comandos diretos (sem helper):
-#   docker compose -p canary-dev --env-file deploy/.env up -d
-#   docker compose -p canary-dev logs -f open-tibia-rust
-#   docker compose -p canary-dev down
+#   docker compose -p otr-dev --env-file deploy/.env up -d
+#   docker compose -p otr-dev logs -f open-tibia-rust
+#   docker compose -p otr-dev down
 
-name: canary-${INSTANCE:-dev}
+name: otr-${INSTANCE:-dev}
 
 services:
   mariadb:
@@ -20,8 +20,8 @@ services:
     restart: unless-stopped
     environment:
       MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-changeme_root}
-      MARIADB_DATABASE: ${MYSQL_DATABASE:-canary}
-      MARIADB_USER: ${MYSQL_USER:-canary}
+      MARIADB_DATABASE: ${MYSQL_DATABASE:-crystalserver}
+      MARIADB_USER: ${MYSQL_USER:-crystalserver}
       MARIADB_PASSWORD: ${MYSQL_PASSWORD:-changeme_app}
     ports:
       # Exposto no host para AAC externo / HeidiSQL / MySQL Workbench.
@@ -56,9 +56,9 @@ services:
       # Conexao com MariaDB (resolvido via DNS do compose: hostname = service name)
       MYSQL_HOST: mariadb
       MYSQL_PORT: 3306
-      MYSQL_USER: ${MYSQL_USER:-canary}
+      MYSQL_USER: ${MYSQL_USER:-crystalserver}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-changeme_app}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-canary}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-crystalserver}
       # Logging
       RUST_LOG: ${RUST_LOG:-info}
       # Backtrace completo em qualquer panic (incluindo Lua callbacks, scheduler
@@ -80,10 +80,10 @@ services:
 
 networks:
   default:
-    # Network name compose-padrao: canary-${INSTANCE}_default
+    # Network name compose-padrao: otr-${INSTANCE}_default
     # Outros stacks (ex: AAC) podem se conectar declarando esta network como external.
-    name: canary-${INSTANCE:-dev}_default
+    name: otr-${INSTANCE:-dev}_default
 
 volumes:
   mysql_data:
-    name: canary-${INSTANCE:-dev}_mysql_data
+    name: otr-${INSTANCE:-dev}_mysql_data

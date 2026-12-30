@@ -1,7 +1,7 @@
 //! Outfits, montarias e montaria em uso: tabelas `player_outfits` e `player_mounts` e a coluna
 //! `players.currentmount`, como no Crystal.
 //!
-//! Em memoria o jogador continua guardando tudo nas storages reservadas do Canary
+//! Em memoria o jogador continua guardando tudo nas storages reservadas
 //! (`PSTRG_OUTFITS_*` e `PSTRG_MOUNTS_*`). A conversao acontece so ao carregar e ao salvar.
 
 use crate::utils::constants::{

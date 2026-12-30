@@ -1588,7 +1588,7 @@ pub fn load_mounts(path: &Path) -> Result<Vec<MountData>> {
 /// by some forks for explicit exit override). When absent, the caller
 /// falls back to the town temple via `House::getExitPosition()` semantics.
 ///
-/// The standard Canary `houses.xml` schema (see
+/// The standard Crystal `houses.xml` schema (see
 /// `data-global/world/world-house.xml`) carries `entryx`/
 /// `entryy`/`entryz` as the entry override; `exit_x`/`exit_y`/`exit_z`
 /// are the symmetric optional exit override that this loader supports.
@@ -1742,7 +1742,7 @@ pub fn parse_houses_xml(content: &str) -> Result<Vec<HouseXmlEntry>> {
             let key = std::str::from_utf8(attr.key.as_ref()).unwrap_or("");
             let val = std::str::from_utf8(&attr.value).unwrap_or("");
             match key {
-                // Accept both `houseid` (Canary convention) and `id` (some forks)
+                // Accept both `houseid` (Crystal) and `id` (some forks)
                 "houseid" | "id" => entry.id = val.parse().unwrap_or(0),
                 "name" => entry.name = val.to_string(),
                 "entryx" => entry_x = val.parse().ok(),
@@ -2351,7 +2351,7 @@ mod tests {
     // ════════════════════════════════════════════════════════════════════════
 
     #[test]
-    fn test_skill_base_constants_match_canary_spec() {
+    fn test_skill_base_constants_match_crystal_spec() {
         // C++ skillBase[7] = { 50, 50, 50, 50, 30, 100, 20 }
         assert_eq!(SKILL_BASE, [50, 50, 50, 50, 30, 100, 20]);
         assert_eq!(MIN_SKILL_LEVEL, 10);
@@ -2650,7 +2650,7 @@ mod tests {
     }
 
     /// Sem exit attrs, `exit_position` permanece `None` — caller cai no
-    /// town temple fallback. Tambem testa o schema `houseid` (Canary).
+    /// town temple fallback. Tambem testa o schema `houseid` (Crystal).
     #[test]
     fn test_session70_load_houses_xml_without_exit_falls_back_to_none() {
         let xml = r#"<?xml version="1.0"?>
@@ -2718,9 +2718,9 @@ mod tests {
 // Parses `data/XML/imbuements.xml` and populates the
 // `crate::game::imbuement_system::IMBUEMENTS` `OnceLock` registry. The C++
 // reference is `src/creatures/players/imbuements/imbuements.cpp::Imbuements::
-// loadFromXml` (winter-update-2025).
+// loadFromXml`.
 //
-// Schema (canonical Canary):
+// Schema (Crystal):
 // ```xml
 // <imbuements>
 //   <base id="1" name="Basic" price="..." removecost="..." duration="72000" />

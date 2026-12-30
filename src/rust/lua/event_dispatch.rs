@@ -346,7 +346,7 @@ pub fn dispatch_global_event_with(lua: &Lua, event_type: &str, args: impl IntoLu
 /// Dispara EventCallbacks registrados com o nome especificado.
 /// Retorna true se algum callback foi executado.
 ///
-/// Canary scripts register callbacks like:
+/// Crystal scripts register callbacks like:
 /// ```lua
 /// local callback = EventCallback("monster_on_drop_loot")
 /// function callback.monsterOnDropLoot(monster, corpse) ... end

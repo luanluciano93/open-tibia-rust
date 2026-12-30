@@ -28,7 +28,7 @@ a = lines.append
 
 a("# DATAPACK_AUDIT -- Auditoria automatizada dos scripts Lua")
 a("")
-a("Auditoria estatica dos 5.325+ scripts Lua do datapack Canary (`data/` +")
+a("Auditoria estatica dos 5.634 scripts Lua do datapack (`data/` +")
 a("`data-global/`) para detectar bugs latentes antes que gerem")
 a("runtime errors em producao.")
 a("")
@@ -87,7 +87,7 @@ a("")
 
 a("## 2. DEPRECATED")
 a("")
-a("APIs globais do TFS 1.x removidas/OO-ficadas no Canary. Chamar causa")
+a("APIs globais do TFS 1.x removidas/OO-ficadas no Crystal. Chamar causa")
 a("`attempt to call a nil value` em runtime.")
 a("")
 a("### Breakdown por API")

@@ -1170,7 +1170,7 @@ impl LuaUserData for LuaPlayerRef {
         });
 
         // ── Offline Training ────────────────────────────────────
-        // C++ Canary stores offlineTrainingTime in MILLISECONDS (capped at 12*3600*1000).
+        // Crystal stores offlineTrainingTime in MILLISECONDS (capped at 12*3600*1000).
         // Rust DB stores in seconds (u16), converted on load/save in game_loop.rs.
         // These methods operate on the in-memory field as milliseconds (1:1 with C++).
         methods.add_method("getOfflineTrainingTime", |_, this, ()| {
@@ -2899,7 +2899,7 @@ mod tests {
         assert!(val);
     }
 
-    /// getStorageValue sem world: -1 (sentinel C++ Canary).
+    /// getStorageValue sem world: -1 (sentinel Crystal).
     #[test]
     fn test_player_ref_get_storage_default_minus_one() {
         let lua = lua_with_player_ref(1);

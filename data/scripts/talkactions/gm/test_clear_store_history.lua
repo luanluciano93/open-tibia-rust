@@ -2,7 +2,7 @@
 --
 -- Wipes the caller account's `store_history` rows so every record/replay
 -- of `tools/test_harness/cases/store_hireling/06_store_history.yaml` starts
--- from a deterministic empty page. The Canary gamestore module paginates
+-- from a deterministic empty page. The gamestore module paginates
 -- the 0xFE history response straight off `SELECT * FROM store_history`,
 -- so without this reset the golden would drift every time a case earlier
 -- in the run does a purchase.
@@ -16,7 +16,7 @@
 -- events" widget in the store UI. Safe to run repeatedly.
 --
 -- Uses only `db.query(...)` and `player:getAccountId()` / `player:getGuid()`
--- — all standard bindings in both the Canary C++ and canary-rust Lua VMs.
+-- — all standard bindings.
 
 local testClearStoreHistory = TalkAction("/test_clear_store_history")
 

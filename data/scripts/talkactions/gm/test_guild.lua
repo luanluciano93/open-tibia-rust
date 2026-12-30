@@ -1,7 +1,7 @@
 -- test_guild.lua
 --
 -- Helper talkactions for `tools/test_harness/cases/multi_conn/11-13` guild
--- flow tests. Canary modern protocol does not expose dedicated C2S opcodes
+-- flow tests. The protocol does not expose dedicated C2S opcodes
 -- for guild invite/accept/promote/declare-war (they go through Cyclopedia
 -- 0xE5 subtypes whose layout drifts between client builds), so the test
 -- harness drives the flow through these talkactions instead.

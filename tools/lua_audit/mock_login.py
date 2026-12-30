@@ -28,7 +28,7 @@ class MockLogin(BaseHTTPRequestHandler):
                 "worlds": [
                     {
                         "id": 0,
-                        "name": "OTServBR-Global",
+                        "name": "Crystal",
                         "externaladdress": "127.0.0.1",
                         "externalport": 7173,
                         "previewstate": 0,

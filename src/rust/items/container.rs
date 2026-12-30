@@ -128,7 +128,7 @@ impl Container {
     pub const MAX_NESTING_DEPTH: u8 = MAX_CONTAINER_DEPTH as u8;
 
     pub fn new(item_id: ItemId, max_size: u16) -> Self {
-        // Clamp into [1, MAX_CONTAINER_SIZE]. Mirrors the C++ Canary protocol
+        // Clamp into [1, MAX_CONTAINER_SIZE]. Mirrors the Crystal protocol
         // ceiling — a single container window can never report more than 32
         // visible slots regardless of what items.xml claims. Lower-than-1
         // is a malformed XML attribute and we treat it as 1.

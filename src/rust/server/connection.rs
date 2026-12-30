@@ -95,13 +95,13 @@ pub enum ThrottleDecision {
 
 /// Maximum size of a single decrypted packet payload (bytes).
 ///
-/// C++ Canary: `INPUTMESSAGE_MAXSIZE = 24590` (`networkmessage.h`). C++
+/// Crystal has the same guard with `INPUTMESSAGE_MAXSIZE = 4096` (`utils/const.hpp`); this server accepts more. C++
 /// rejeita o frame se o tamanho declarado pelo header excede esse limite,
 /// fechando a conexao antes de allocar. Sem essa check, um peer malicioso
 /// pode mandar `block_count = 0xFFFF` (== `0xFFFF * 8 = 524280` bytes) e
 /// forcar o servidor a allocar quase 512 KB por frame — heap DoS.
 ///
-/// Adotamos 24590 (mesmo do C++).
+/// Adotamos 24590, acima dos 4096 do Crystal.
 const INPUTMESSAGE_MAXSIZE: usize = 24590;
 
 /// Read timeout in seconds for game packets.
@@ -200,7 +200,7 @@ impl Connection {
 
     /// Switch the connection into "Adler32 checksum required" mode after
     /// the login handshake confirms a client version >= the threshold
-    /// where Canary's C++ `setChecksumMethod(CHECKSUM_ADLER)` is called.
+    /// where Crystal calls `setChecksumMethod(CHECKSUM_METHOD_ADLER32)`.
     /// Once enabled, packets without a matching checksum are hard-rejected.
     pub fn enable_checksum(&mut self) {
         self.checksum_required = true;
@@ -396,7 +396,7 @@ impl Connection {
     /// detection peek. Reads the remaining 4 header bytes from the stream
     /// and continues with the same framing + checksum + padding logic.
     ///
-    /// Mirrors C++ Canary's `Connection::parseHeader(error)` being called
+    /// Mirrors Crystal's `Connection::parseHeader(error)` being called
     /// from `parseProxyIdentification` with the bytes already in `m_msg`.
     pub async fn read_first_message_with_prefix(
         &mut self,
@@ -457,7 +457,7 @@ impl Connection {
 
         // Bug #2: validate Adler32 checksum.
         // The header_word (bytes 2..6) is interpreted as the checksum.
-        // C++ Canary computes adler32 over the data blocks; if equal we
+        // Crystal computes adler32 over the data blocks; if equal we
         // accept, otherwise we either fall through to "no checksum"
         // (legacy clients) or hard-reject when `checksum_required`.
         let computed = adler32_checksum(&buf);
@@ -900,8 +900,8 @@ mod tests {
     // ── Bug #1: INPUTMESSAGE_MAXSIZE invariant ──────────────────────────
 
     #[test]
-    fn input_message_max_size_matches_canary_cpp() {
-        // C++ networkmessage.h: INPUTMESSAGE_MAXSIZE = 24590
+    fn input_message_max_size_is_bounded() {
+        // Crystal uses 4096 (utils/const.hpp); ours is larger on purpose.
         assert_eq!(INPUTMESSAGE_MAXSIZE, 24590);
     }
 

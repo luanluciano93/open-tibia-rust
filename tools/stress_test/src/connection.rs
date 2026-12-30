@@ -37,7 +37,7 @@ impl ServerPacket {
 /// Configuration for connecting to a single Tibia server.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
-    pub label: String, // "canary" or "rust" — for logging
+    pub label: String, // "crystal" or "rust" — for logging
     pub login_url: String, // e.g. http://127.0.0.1/login.php
     pub game_host: String, // override if not in HTTP response
     pub game_port: u16,
@@ -47,7 +47,7 @@ pub struct ServerConfig {
     pub protocol_version: u16,
     pub client_version: u32,
     pub client_version_string: String,
-    /// Proxy identification prefix sent before the challenge. Canary reads this
+    /// Proxy identification prefix sent before the challenge. Crystal reads this
     /// optionally via `parseProxyIdentification`, Rust requires it (it's how it
     /// distinguishes the "new protocol" path that sends the challenge).
     /// Must match `serverName` in config.lua + trailing `\n`.
@@ -70,7 +70,7 @@ impl Default for ServerConfig {
             protocol_version: 1530,
             client_version: 1530,
             client_version_string: "15.30".to_string(),
-            server_name: "OTServBR-Global\n".to_string(),
+            server_name: "Crystal\n".to_string(),
         }
     }
 }
@@ -158,7 +158,7 @@ impl Connection {
         };
         stream.set_nodelay(true)?;
 
-        // Send proxy identification prefix (server name + \n). Canary reads this
+        // Send proxy identification prefix (server name + \n). Crystal reads this
         // optionally via parseProxyIdentification — if first byte matches the
         // server name, it consumes the whole prefix before reading the login
         // packet. Rust's handle_game_login REQUIRES this prefix: it reads 2 bytes

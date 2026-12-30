@@ -4,7 +4,7 @@
 -- Idempotente: roda DELETE apenas para o range 201..300 antes de inserir.
 -- NAO toca em StressBot 1..200 (soak em andamento).
 --
--- Usage: mysql -u canary -pcanary canary < tools/stress_test/scripts/seed_otimized_bots_extra100.sql
+-- Usage: mysql -u root -p crystalserver < tools/stress_test/scripts/seed_otimized_bots_extra100.sql
 -- ============================================================================
 
 SET @PWD_HASH = SHA1('test1234');

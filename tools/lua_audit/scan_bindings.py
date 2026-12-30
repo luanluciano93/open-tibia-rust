@@ -130,7 +130,7 @@ VARIABLE_CLASS_MAP = {
     "imbuement": "Imbuement",
     # Zone
     "zone": "Zone",
-    # NPC handler system (Canary Lua NPC framework)
+    # NPC handler system (NPC framework in Lua)
     "npcHandler": "NpcHandler", "NpcHandler": "NpcHandler",
     "keywordHandler": "KeywordHandler", "KeywordHandler": "KeywordHandler",
     "FocusModule": "FocusModule",
@@ -161,7 +161,7 @@ VARIABLE_CLASS_MAP = {
     "teleportBoss": "Action",
     "ForgeMonster": "CreatureEvent",
     "Concoction": "table",
-    # Single-letter vars commonly used in Canary scripts
+    # Single-letter vars commonly used in the scripts
     "p": "_dynamic",    # usually Player(cid) - assignment tracking will resolve
     "c": "_dynamic",    # usually Creature(cid) - assignment tracking will resolve
     "h": "_dynamic",    # usually House
@@ -309,7 +309,7 @@ RE_FOR_LOOP_VAR = re.compile(
 # Function parameter inference
 # ---------------------------------------------------------------------------
 
-# Standard Canary callback signatures
+# Standard callback signatures
 CALLBACK_PARAM_TYPES = {
     "onUse": {
         0: "Player",    # player
@@ -558,7 +558,7 @@ def infer_self_type_from_path(filepath: str) -> str:
 LUA_STRING_METHODS = {
     "lower", "upper", "sub", "gsub", "find", "match", "gmatch",
     "rep", "reverse", "byte", "char", "format", "len", "dump",
-    "split", "trim", "titleCase",  # custom extensions in Canary
+    "split", "trim", "titleCase",  # extensions of the datapack
 }
 
 LUA_TABLE_METHODS = {

@@ -234,7 +234,7 @@ pub struct Player {
     pub last_attack_tick: u64, // tick of last melee/distance attack
 
     // Offline training
-    pub offline_training_time: u32, // in MILLISECONDS (matches C++ Canary; max 12h = 43_200_000 ms). DB stores seconds, converted on load/save.
+    pub offline_training_time: u32, // in MILLISECONDS (matches Crystal; max 12h = 43_200_000 ms). DB stores seconds, converted on load/save.
     pub offline_training_skill: i8, // skill being trained (-1 = none)
 
     // State

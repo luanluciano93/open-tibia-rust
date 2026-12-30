@@ -12,7 +12,7 @@
 //! exponential backoff if the error is deadlock-shaped. Non-deadlock errors
 //! are returned immediately (fast failure on real bugs).
 //!
-//! Reference: Canary C++ uses `Database::retryQuery` in `src/database/database.cpp`
+//! Reference: Crystal uses `Database::retryQuery` in `src/database/database.cpp`
 //! with a similar loop; we port the concept to async sqlx.
 //!
 //! Backoff schedule (3 retries): 100ms, 200ms, 400ms. Total worst-case added

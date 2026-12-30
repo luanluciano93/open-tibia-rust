@@ -2,10 +2,10 @@
 
 > **Data:** 2026-05-20 (atualizado pos-hardening 14-17/05; originalmente Sessao 72, 2026-05-02).
 > Estado do código: **5661 PASS / 0 FAIL / 0 warnings**, Lua bindings 100%,
-> cross-val byte-a-byte 100% (404/404 MATCH vs C++ Canary).
+> cross-val byte-a-byte 100% (404/404 MATCH vs a base C++ anterior).
 > **192.198 LOC Rust em 157 arquivos** / **5.489 scripts Lua**.
 
-> **Desatualizado:** retrato da base Canary 15.24. A comparacao atual e contra o Crystal, ver
+> **Desatualizado:** retrato da base anterior, 15.24. A comparacao atual e contra o Crystal, ver
 > [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
 
 Este doc lista os itens que ficaram fora do trabalho de auditoria/correctness
@@ -157,19 +157,19 @@ cargo run --release -- --bots 300 --duration 600 \
 - 0 timeouts em login burst
 ```
 
-### 3.3 DB migration de Canary C++ existente
+### 3.3 DB migration de um servidor existente
 
 ```bash
 # Backup primeiro!
-mysqldump --single-transaction canary > backup_pre_rust.sql
+mysqldump --single-transaction crystalserver > backup_pre_rust.sql
 
 # Test migration em ambiente de staging
-mysql canary_staging < backup_pre_rust.sql
+mysql crystalserver_staging < backup_pre_rust.sql
 RUST_LOG=info cargo run --release -- --config config_staging.lua
 
 # Validar
 - Players logam? (login flow)
-- Items.attributes BLOBs round-trippam? (item_serialize_attr_canary)
+- Items.attributes BLOBs round-trippam?
 - Houses persistem owner + paid_until?
 - Wheel grades?
 - Bestiary kill counts?
@@ -181,8 +181,8 @@ RUST_LOG=info cargo run --release -- --config config_staging.lua
 ## 4. Multi-conn Fase 2 do test_harness
 
 Investigação separada em curso (Sessao 73). Categoria: QA infrastructure work,
-requer C++ Canary rodando localmente para gravar novos goldens. Sem MySQL
-+ Canary C++ build local, parte do trabalho não pode ser executada.
+requer o Crystal rodando localmente para gravar novos goldens. Sem MySQL
++ Crystal compilado localmente, parte do trabalho não pode ser executada.
 
 Items conhecidos pendentes (per `MULTI_CONN_IMPL.md` se existir):
 - Guild talkactions ports (datapack C++ side)
@@ -209,11 +209,11 @@ Os items remanescentes são:
 - 6 estabilidade fixes aplicados pos-soak v13 — soak v14 deve validar todos juntos.
 - 3 validation tasks que **requerem infraestrutura ops ligada** (MySQL,
   datapack DB seeded, network setup) — não código a ser escrito.
-- 1 QA infra task que requer C++ Canary local rodando.
+- 1 QA infra task que requer o Crystal local rodando.
 
 Se a meta é "audit 100% + Lua bindings 100% + ports completos" com **build
-limpo, tests passando e cross-val byte-a-byte vs C++ Canary**, está atingida.
-Se a meta é "validado 24h sob carga real e migrado de Canary C++", isso
+limpo, tests passando e cross-val byte-a-byte vs a base C++ anterior**, está atingida.
+Se a meta é "validado 24h sob carga real e migrado de um servidor existente", isso
 requer ops execution que está fora do escopo de trabalho de código.
 
 ---
@@ -223,8 +223,8 @@ requer ops execution que está fora do escopo de trabalho de código.
 Componentes externos ao engine estao com deploy Docker pronto (multi-instancia,
 testado end-to-end):
 
-- **[deploy/nexus/](deploy/nexus/README.md)** — wrapper do [NexusAAC](https://github.com/luanluciano93/NexusAAC) (site/AAC/admin: nginx + node + react + mariadb + redis). Todos bugs upstream encontrados foram fixados (ver tabela "Status upstream" no README).
-- **[deploy/login/](deploy/login/README.md)** — wrapper do [nexus-login-server](https://github.com/luanluciano93/nexus-login-server) (login HTTP/JSON em Go). Suporta integracao opcional com a network do NexusAAC via `NEXUS_NETWORK` para resolver `mariadb` por DNS interno.
+- **[deploy/nexus/](deploy/nexus/README.md)** — wrapper do NexusAAC (site/AAC/admin: nginx + node + react + mariadb + redis). Todos bugs upstream encontrados foram fixados (ver tabela "Status upstream" no README).
+- **[deploy/login/](deploy/login/README.md)** — wrapper do nexus-login-server (login HTTP/JSON em Go). Suporta integracao opcional com a network do NexusAAC via `NEXUS_NETWORK` para resolver `mariadb` por DNS interno.
 
 Engine Rust ja tem Dockerfile multi-stage (`deploy/server/Dockerfile`),
 docker-compose multi-instancia (`deploy/docker-compose.yml`) e CI/CD via

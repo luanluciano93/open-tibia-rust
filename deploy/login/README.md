@@ -1,6 +1,8 @@
 # deploy/login/ — nexus-login-server integration (tibia-rust)
 
-Wrapper que sobe o **[nexus-login-server](https://github.com/luanluciano93/nexus-login-server)**
+> **Depende de repositorio privado do mantenedor.** Sem acesso a ele, use outro login HTTP compativel com o Crystal.
+
+Wrapper que sobe o **nexus-login-server**
 (login HTTP/JSON em Go) consumindo um checkout **compartilhado** entre projetos,
 com isolamento total por instancia (container, network, port, healthcheck).
 

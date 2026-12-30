@@ -1,11 +1,11 @@
 -- /test_seed_forge_rng <seed>
 --
--- STATUS: BLOCKED on both Canary C++ and canary-rust.
+-- STATUS: BLOCKED.
 --
--- Neither engine exposes the forge RNG state to Lua. Canary uses a
--- global `normal_random(min, max)` backed by a thread-local
+-- The forge RNG state is not exposed to Lua. Crystal uses a
+-- global `normal_random(min, max)` backed by a static
 -- `std::mt19937` that is seeded once at boot and never re-seeded.
--- canary-rust follows the same pattern in `crate::utils::rng` with a
+-- This server follows the same pattern in `crate::utils::rng` with a
 -- `thread_rng` that is process-scoped.
 --
 -- Options considered:

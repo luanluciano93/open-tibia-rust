@@ -1,17 +1,17 @@
 # Plano de Validacao Operacional — Open Tibia Rust
 
 **Data:** 2026-05-20 (atualizado pos-hardening 14-17/05)
-**Objetivo:** Autenticar que o Open Tibia Rust funciona 100% identico ao Canary C++
+**Objetivo:** Autenticar que o Open Tibia Rust funciona 100% identico ao Crystal Server
 sob condicoes reais de producao.
 
 > A base de referencia mudou para o Crystal Server ([CRYSTAL_PORT.md](CRYSTAL_PORT.md)). Este plano e os
-> resultados abaixo valem para a base Canary 15.24. A comparacao de pacotes ja foi refeita contra o Crystal (etapa 9 do
+> resultados abaixo valem para a base anterior, 15.24. A comparacao de pacotes ja foi refeita contra o Crystal (etapa 9 do
 > porte); soak, stress e migracao de banco real ainda nao.
 
 **Pre-requisito:** o codigo esta estruturalmente completo:
 - 192.198 LOC Rust, 157 arquivos / 5.489 scripts Lua
 - 5661 unit tests PASS / 0 FAIL / 0 warnings
-- 404/404 cross-val byte-a-byte vs C++ Canary (100%)
+- 404/404 cross-val byte-a-byte vs a base C++ anterior (100%)
 - 2659/2659 Lua bindings (100%)
 - 106/106 C2S packets, 70/70 S2C variants
 - Docker multi-stage + CI/CD GitHub Actions operacionais
@@ -66,7 +66,7 @@ restaura o comportamento antigo se necessario).
    compatibility fix habilitado. Comando:
    ```bash
    # via systemd-run no WSL (unit: soak-v3)
-   canary-stress-bot 200 --host 127.0.0.1 --game-port 7173 \
+   stress-bot 200 --host 127.0.0.1 --game-port 7173 \
        --login-url http://127.0.0.1:7778/login --no-tui \
        --duration 86400 --enable-walk --enable-attack --enable-spell
    ```
@@ -121,9 +121,9 @@ simultaneos). Pool MySQL foi raised para 50 conexoes na Sessao 67.
 
 ---
 
-## Fase 3 — DB migration de Canary C++ existente (BLOQUEANTE)
+## Fase 3 — DB migration de um servidor existente (BLOQUEANTE)
 
-**Contexto:** provar que um banco de dados de um servidor C++ Canary ativo
+**Contexto:** provar que um banco de dados de um servidor C++ ativo
 funciona no Open Tibia Rust. O servidor leva o banco para o schema 70 do Crystal ao
 iniciar; os testes de `src/rust/database/schema_tests.rs` cobrem isso com dados criados
 para o teste. Falta provar com um banco real, inclusive os BLOBs de items.attributes.
@@ -132,12 +132,12 @@ para o teste. Falta provar com um banco real, inclusive os BLOBs de items.attrib
 
 1. **Dump do banco C++:**
    ```bash
-   mysqldump --single-transaction canary > backup_pre_rust.sql
+   mysqldump --single-transaction crystalserver > backup_pre_rust.sql
    ```
 
 2. **Restaurar em staging:**
    ```bash
-   mysql canary_staging < backup_pre_rust.sql
+   mysql crystalserver_staging < backup_pre_rust.sql
    ```
 
 3. **Iniciar server Rust apontando para staging:**
@@ -150,7 +150,7 @@ para o teste. Falta provar com um banco real, inclusive os BLOBs de items.attrib
 ### Criterio de sucesso
 
 - [ ] Players logam normalmente (login flow completo)
-- [ ] Items.attributes BLOBs round-trippam (`item_serialize_attr_canary`)
+- [ ] Items.attributes BLOBs round-trippam
 - [ ] Houses persistem owner + paid_until
 - [ ] Wheel of Destiny grades preservados
 - [ ] Bestiary kill counts preservados

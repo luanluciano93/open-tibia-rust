@@ -1367,7 +1367,7 @@ pub fn send_bless_status(msg: &mut OutputMessage, player: &Player) {
 ///
 /// `magic_shield` deve ser resolvido pelo caller via `vocation.getMagicShield()`
 /// (C++ Vocation::getMagicShield) — flag estatica da vocacao, nao storage.
-/// `is_gm` deve ser `player.group_id >= GROUP_TYPE_GAMEMASTER` (>= 2 no Canary):
+/// `is_gm` deve ser `player.group_id >= GROUP_TYPE_GAMEMASTER` (>= 4 no Crystal):
 /// GMs sempre veem `hasReachedMain == true` mesmo com vocation == None.
 pub fn send_basic_data(
     msg: &mut OutputMessage,
@@ -4222,7 +4222,7 @@ pub fn send_player_typing(msg: &mut OutputMessage, creature_id: CreatureId, typi
 /// Outfit window custom OTCR — extensão OTCR do 0xC8 com wings/auras/effects/shaders.
 /// Envia contagens 0 (sem itens OTCR desbloqueados) — appended após send_outfit_window normal.
 /// OTCR custom extension — wings/auras/effects for OTClient.
-/// Not used in standard Canary protocol. Attached effects use send_attached_effect() instead.
+/// Not used by the official client. Attached effects use send_attached_effect() instead.
 pub fn send_outfit_window_custom_otcr(msg: &mut OutputMessage) {
     msg.write_u8(0); // wings count (OTCR only)
     msg.write_u8(0); // auras count
@@ -4547,7 +4547,7 @@ pub fn send_death_window(
 // 19. HELPERS INTERNOS
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// Escreve um double no formato addDouble do Canary (precision u8 + encoded u32).
+/// Escreve um double no formato addDouble do Crystal (precision u8 + encoded u32).
 pub fn add_double(msg: &mut OutputMessage, value: f64, precision: u8) {
     msg.write_u8(precision);
     // C++: (value * pow(SCALING_BASE, precision)) + INT32_MAX
@@ -5339,7 +5339,7 @@ mod tests {
     //
     // Cobertura Fase 1+2 do escopo `send.rs`. Cada helper testado em casos
     // normais, edge cases e branches condicionais. Goldens calculados a
-    // mao a partir do C++ Canary `protocolgame.cpp`.
+    // mao a partir do Crystal `protocolgame.cpp`.
     // ════════════════════════════════════════════════════════════════════
 
     use super::super::view_context::{PlayerViewContext, WorldType};

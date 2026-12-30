@@ -1,6 +1,8 @@
 # deploy/nexus/ — NexusAAC integration (tibia-rust)
 
-Wrapper que sobe o **[NexusAAC](https://github.com/luanluciano93/NexusAAC)**
+> **Depende de repositorio privado do mantenedor.** Sem acesso a ele, use outro login HTTP compativel com o Crystal.
+
+Wrapper que sobe o **NexusAAC**
 (site/AAC) consumindo um checkout **compartilhado** entre projetos, com
 isolamento total por instancia (containers, volumes, networks, portas).
 
@@ -149,13 +151,13 @@ o backend do AAC passa a usar o mesmo mariadb do engine (mesma tabela
 
 Pre-requisitos:
 
-1. Stack do engine rodando (ex: `canary-dev` com `canary-dev-mariadb-1`).
+1. Stack do engine rodando (ex: `otr-dev` com `otr-dev-mariadb-1`).
 2. Aplicar as migrations do AAC contra o DB do engine (uma vez):
    ```bash
    docker run --rm \
-     --network canary-dev_default \
-     -e DB_HOST=canary-dev-mariadb-1 -e DB_PORT=3306 \
-     -e DB_NAME=rust2026 -e DB_USER=canary -e DB_PASSWORD=changeme_app \
+     --network otr-dev_default \
+     -e DB_HOST=otr-dev-mariadb-1 -e DB_PORT=3306 \
+     -e DB_NAME=rust2026 -e DB_USER=crystalserver -e DB_PASSWORD=changeme_app \
      -e JWT_SECRET=$(grep ^JWT_SECRET .env | cut -d= -f2-) \
      -e SITE_URL=http://localhost:8090 -e VITE_API_URL=http://localhost:8090/api \
      -e APP_ENV=development \
@@ -165,12 +167,12 @@ Pre-requisitos:
    ```
 3. Adicionar no `.env` deste stack:
    ```
-   ENGINE_DB_HOST=canary-dev-mariadb-1
+   ENGINE_DB_HOST=otr-dev-mariadb-1
    ENGINE_DB_PORT=3306
    ENGINE_DB_NAME=rust2026
-   ENGINE_DB_USER=canary
+   ENGINE_DB_USER=crystalserver
    ENGINE_DB_PASSWORD=changeme_app
-   ENGINE_DB_NETWORK=canary-dev_default
+   ENGINE_DB_NETWORK=otr-dev_default
    ```
 4. Subir/reiniciar:
    ```bash

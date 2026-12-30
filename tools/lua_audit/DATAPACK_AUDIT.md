@@ -1,7 +1,7 @@
 # DATAPACK_AUDIT -- Auditoria automatizada dos scripts Lua
 
-Auditoria estatica dos 5.325+ scripts Lua do datapack Canary (`data/` +
-`data-otservbr-global/`) para detectar bugs latentes antes que gerem
+Auditoria estatica dos 5.634 scripts Lua do datapack (`data/` +
+`data-global/`) para detectar bugs latentes antes que gerem
 runtime errors em producao.
 
 ## Scanners
@@ -14,11 +14,11 @@ runtime errors em producao.
 
 ## Resumo executivo
 
-- **3,469** scripts Lua varridos
-- **709** findings NIL_DEREF
-- **133** findings DEPRECATED
-- **27** closures `addEvent` suspeitas (userdata capture)
-- **140** metodos chamados sem impl (catalogo)
+- **3,756** scripts Lua varridos
+- **754** findings NIL_DEREF
+- **84** findings DEPRECATED
+- **41** closures `addEvent` suspeitas (userdata capture)
+- **885** metodos chamados sem impl (catalogo)
 
 > Os numeros incluem falsos positivos conhecidos; priorize por frequencia.
 
@@ -38,52 +38,52 @@ Constructors: `Player(x)`, `Monster(x)`, `Npc(x)`, `Creature(x)`, `Tile(x)`,
 
 | Var | Ocorr. | Contexto tipico |
 |-----|--------|-----------------|
-| `player` | 605 | local player = Player(creature) sem validar que creature vira Player |
-| `tile` | 17 | Tile(pos):getItemById(x) — getItemById retorna nil se item nao existir |
-| `monster` | 7 | Game.createMonster — nil para nome invalido/bloqueado |
+| `player` | 654 | local player = Player(creature) sem validar que creature vira Player |
+| `tile` | 15 | Tile(pos):getItemById(x) — getItemById retorna nil se item nao existir |
+| `item` | 5 | getSlotItem/getItemById — nil se slot vazio |
+| `monster` | 5 | Game.createMonster — nil para nome invalido/bloqueado |
 | `reward` | 5 | reward chest lookup — nil se vazio |
-| `item` | 4 | getSlotItem/getItemById — nil se slot vazio |
 | `items` | 4 | - |
-| `target` | 3 | creature:getTarget() — sempre pode ser nil |
 | `teleport` | 3 | - |
 | `guild` | 3 | - |
-| `boss` | 2 | - |
+| `target` | 2 | creature:getTarget() — sempre pode ser nil |
+| `container` | 2 | - |
 
 ## 2. DEPRECATED
 
-APIs globais do TFS 1.x removidas/OO-ficadas no Canary. Chamar causa
+APIs globais do TFS 1.x removidas/OO-ficadas no Crystal. Chamar causa
 `attempt to call a nil value` em runtime.
 
 ### Breakdown por API
 
 | API | Ocorr. | Substituir por |
 |-----|--------|----------------|
-| `setPlayerStorageValue` | 36 | `player:setStorageValue(key, value)` |
-| `getPlayerStorageValue` | 35 | `player:getStorageValue(key)` |
-| `doTeleportThing` | 14 | `creature:teleportTo(position)` |
-| `doPlayerAddItem` | 10 | `player:addItem(itemId, count)` |
+| `getPlayerStorageValue` | 16 | `player:getStorageValue(key)` |
+| `setPlayerStorageValue` | 15 | `player:setStorageValue(key, value)` |
+| `doTeleportThing` | 13 | `creature:teleportTo(position)` |
 | `doPlayerSendCancel` | 9 | `player:sendCancelMessage(msg)` |
-| `getPlayerItemCount` | 9 | `player:getItemCount(itemId)` |
-| `getGlobalStorageValue` | 6 | `Game.getStorageValue(key)` |
+| `getPlayerItemCount` | 8 | `player:getItemCount(itemId)` |
 | `setGlobalStorageValue` | 6 | `Game.setStorageValue(key, value)` |
-| `doCreatureSay` | 4 | `creature:say(text, TALKTYPE_*)` |
+| `getGlobalStorageValue` | 6 | `Game.getStorageValue(key)` |
+| `doPlayerAddItem` | 5 | `player:addItem(itemId, count)` |
 | `getPlayerLevel` | 3 | `player:getLevel()` |
+| `doCreatureSay` | 2 | `creature:say(text, TALKTYPE_*)` |
 | `getPlayerGUID` | 1 | `player:getGuid()` |
 
 ### Arquivos mais problematicos (DEPRECATED)
 
 | Arquivo | DEPRECATED count |
 |---------|------------------|
-| `data-otservbr-global/npc/rottin_wood.lua` | 39 |
-| `data-otservbr-global/scripts/actions/worldchanges/the_mummys_curse/horestis_jars.lua` | 25 |
-| `data-otservbr-global/npc/broken_servant_sentry.lua` | 16 |
-| `data-otservbr-global/scripts/quests/rottin_wood_and_married_men/actions_trap.lua` | 9 |
-| `data-otservbr-global/npc/atrad.lua` | 8 |
-| `data-otservbr-global/npc/karith.lua` | 8 |
-| `data-otservbr-global/npc/lynda.lua` | 4 |
-| `data-otservbr-global/npc/frosty.lua` | 3 |
-| `data-otservbr-global/npc/gnommander.lua` | 3 |
-| `data-otservbr-global/scripts/quests/raging_mage_tower/creaturescripts_energized_raging_mage_kill.lua` | 2 |
+| `data-global/scripts/actions/worldchanges/the_mummys_curse/horestis_jars.lua` | 25 |
+| `data-global/npc/broken_servant_sentry.lua` | 16 |
+| `data-global/npc/karith.lua` | 8 |
+| `data-global/npc/atrad.lua` | 8 |
+| `data-global/npc/lynda.lua` | 4 |
+| `data-global/npc/frosty.lua` | 3 |
+| `data-global/npc/gnommander.lua` | 3 |
+| `data-global/scripts/quests/raging_mage_tower/creaturescripts_energized_raging_mage_kill.lua` | 2 |
+| `data-global/scripts/quests/raging_mage_tower/creaturescripts_yielothax_kill.lua` | 2 |
+| `data-global/npc/jorge.lua` | 2 |
 
 ## 3. addEvent + userdata capture
 
@@ -112,30 +112,47 @@ end, 1000, x, y, z)
 
 | Arquivo:linha | Var (classe) : metodos |
 |---------------|----------------------|
-| `data-otservbr-global/scripts/actions/other/special_firework_rocket.lua:142` | `item` (Item): `remove` |
-| `data-otservbr-global/scripts/actions/other/special_firework_rocket.lua:142` | `position` (Position): `sendMagicEffect` |
-| `data-otservbr-global/scripts/quests/cults_of_tibia/creaturescripts_splash.lua:6` | `creature` (Creature): `getMaxHealth/say/addHealth...` |
-| `data-otservbr-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:25` | `item` (Item): `transform` |
-| `data-otservbr-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:43` | `item` (Item): `transform` |
-| `data-otservbr-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:61` | `item` (Item): `transform` |
-| `data-otservbr-global/scripts/quests/dangerous_depth/actions_lever_barrel.lua:98` | `item` (Item): `remove` |
-| `data-otservbr-global/scripts/quests/dangerous_depth/actions_using_crystals.lua:442` | `teleport` (Item): `remove` |
-| `data-otservbr-global/scripts/quests/dangerous_depth/actions_using_crystals.lua:477` | `teleport` (Item): `remove` |
-| `data-otservbr-global/scripts/quests/dangerous_depth/actions_using_crystals.lua:512` | `teleport` (Item): `remove` |
-| `data-otservbr-global/scripts/quests/dangerous_depth/creaturescripts_the_baron_from_below.lua:18` | `monster` (Monster): `say` |
-| `data-otservbr-global/scripts/quests/dangerous_depth/creaturescripts_the_baron_from_below.lua:23` | `monster` (Monster): `setType/addHealth/getHealth` |
-| `data-otservbr-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua:102` | `spec` (Creature): `removePlayers/check/setOnlyPlayer...` |
-| `data-otservbr-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:119` | `spec` (Creature): `removePlayers/check/setOnlyPlayer...` |
-| `data-otservbr-global/scripts/quests/grimvale/actions_portal_minis_grimvale.lua:127` | `spec` (Creature): `removePlayers/check/setOnlyPlayer...` |
-| `data-otservbr-global/scripts/quests/kilmaresh_quest/actions_portal_minis_kilmaresh.lua:101` | `spec` (Creature): `removePlayers/check/setOnlyPlayer...` |
-| `data-otservbr-global/scripts/quests/lions_rock/actions_lions_rock.lua:89` | `item` (Item): `transform` |
-| `data-otservbr-global/scripts/quests/the_cursed_crystal/actions_MedusaOil.lua:24` | `stone` (Item): `transform` |
-| `data-otservbr-global/scripts/quests/the_cursed_crystal/actions_Ointment.lua:18` | `stone` (Item): `transform` |
-| `data-otservbr-global/scripts/quests/the_paradox_tower/action_third_floor_lever.lua:17` | `item` (Item): `transform` |
-| `data-otservbr-global/scripts/spells/monster/doctor_marrow_explosion.lua:56` | `spectator` (Creature): `isPlayer` |
-| `data-otservbr-global/scripts/spells/monster/glooth_fairy_healing.lua:12` | `creature` (Creature): `addHealth/getPosition` |
-| `data-otservbr-global/scripts/spells/monster/lisa_heal.lua:13` | `creature` (Creature): `say/addHealth/getPosition` |
-| `data-otservbr-global/scripts/spells/monster/plagueroot_teleport.lua:72` | `creature` (Creature): `getPosition` |
+| `data-global/scripts/actions/other/special_firework_rocket.lua:142` | `item` (Item): `remove` |
+| `data-global/scripts/actions/other/special_firework_rocket.lua:142` | `position` (Position): `sendMagicEffect` |
+| `data-global/scripts/quests/a_pirates_tail_quest/creaturescripts_catkillerHealth.lua:23` | `creature` (Creature): `teleportTo/setMoveLocked/getPosition` |
+| `data-global/scripts/quests/candia_bosses/sugar_daddy_teleports.lua:63` | `spec` (Creature): `check/removePlayers/clearCreaturesCache...` |
+| `data-global/scripts/quests/cults_of_tibia/creaturescripts_splash.lua:6` | `creature` (Creature): `getMaxHealth/say/addHealth...` |
+| `data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:25` | `item` (Item): `transform` |
+| `data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:43` | `item` (Item): `transform` |
+| `data-global/scripts/quests/dangerous_depth/actions_crude_lava_pump.lua:61` | `item` (Item): `transform` |
+| `data-global/scripts/quests/dangerous_depth/actions_lever_barrel.lua:98` | `item` (Item): `remove` |
+| `data-global/scripts/quests/dangerous_depth/actions_using_crystals.lua:442` | `teleport` (Item): `remove` |
+| `data-global/scripts/quests/dangerous_depth/actions_using_crystals.lua:477` | `teleport` (Item): `remove` |
+| `data-global/scripts/quests/dangerous_depth/actions_using_crystals.lua:512` | `teleport` (Item): `remove` |
+| `data-global/scripts/quests/dangerous_depth/creaturescripts_the_baron_from_below.lua:18` | `monster` (Monster): `say` |
+| `data-global/scripts/quests/dangerous_depth/creaturescripts_the_baron_from_below.lua:23` | `monster` (Monster): `setType/addHealth/getHealth` |
+| `data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua:102` | `spec` (Creature): `check/removePlayers/clearCreaturesCache...` |
+| `data-global/scripts/quests/grave_danger/actions_sir_baeloc_sir_nictros_lever.lua:27` | `nictros` (Creature): `say` |
+| `data-global/scripts/quests/grave_danger/actions_sir_baeloc_sir_nictros_lever.lua:33` | `baeloc` (Creature): `say` |
+| `data-global/scripts/quests/grave_danger/actions_sir_baeloc_sir_nictros_lever.lua:33` | `nictros` (Creature): `teleportTo` |
+| `data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:119` | `spec` (Creature): `check/removePlayers/clearCreaturesCache...` |
+| `data-global/scripts/quests/grimvale/actions_portal_minis_grimvale.lua:127` | `spec` (Creature): `check/removePlayers/clearCreaturesCache...` |
+| `data-global/scripts/quests/kilmaresh/actions_portal_minis_kilmaresh.lua:101` | `spec` (Creature): `check/removePlayers/clearCreaturesCache...` |
+| `data-global/scripts/quests/lions_rock/actions_lions_rock.lua:89` | `item` (Item): `transform` |
+| `data-global/scripts/quests/no_rest_for_the_wicked/arbaziloth_fight.lua:353` | `monster` (Monster): `getName/remove/registerEvent...` |
+| `data-global/scripts/quests/no_rest_for_the_wicked/miniboss.lua:44` | `boss` (Monster): `remove/getPosition` |
+| `data-global/scripts/quests/others/actions_fire_bug.lua:148` | `item` (Item): `isItem/remove` |
+| `data-global/scripts/quests/rotten_blood_quest/rotten_blood_boss_mechanics.lua:206` | `creature` (Creature): `isPlayer/getName/isMonster` |
+| `data-global/scripts/quests/rotten_blood_quest/rotten_blood_boss_mechanics.lua:206` | `centerPos` (Position): `sendMagicEffect/sendMonsterSay` |
+| `data-global/scripts/quests/rotten_blood_quest/rotten_blood_boss_mechanics.lua:224` | `creature` (Creature): `isPlayer/getName/isMonster` |
+| `data-global/scripts/quests/rotten_blood_quest/rotten_blood_boss_mechanics.lua:224` | `centerPos` (Position): `sendMagicEffect` |
+| `data-global/scripts/quests/rotten_blood_quest/rotten_blood_boss_mechanics.lua:269` | `creature` (Creature): `getName/isMonster` |
+| `data-global/scripts/quests/rotten_blood_quest/teleport_step_event.lua:96` | `specCreature` (Creature): `getName/isMonster` |
+| `data-global/scripts/quests/rotten_blood_quest/teleport_step_event.lua:126` | `specCreature` (Creature): `getName/isMonster` |
+| `data-global/scripts/quests/rotten_blood_quest/teleport_step_event.lua:126` | `spectator` (Creature): `isPlayer/kv/getCondition` |
+| `data-global/scripts/quests/soul_war/soul_war_mechanics.lua:1040` | `position` (Position): `increaseNecromaticMegalomaniaStrength` |
+| `data-global/scripts/quests/the_cursed_crystal/actions_MedusaOil.lua:24` | `stone` (Item): `transform` |
+| `data-global/scripts/quests/the_cursed_crystal/actions_Ointment.lua:18` | `stone` (Item): `transform` |
+| `data-global/scripts/quests/the_paradox_tower/action_third_floor_lever.lua:17` | `item` (Item): `transform` |
+| `data-global/scripts/spells/monster/doctor_marrow_explosion.lua:56` | `spectator` (Creature): `isPlayer` |
+| `data-global/scripts/spells/monster/glooth_fairy_healing.lua:12` | `creature` (Creature): `addHealth/getPosition` |
+| `data-global/scripts/spells/monster/lisa_heal.lua:13` | `creature` (Creature): `say/addHealth/getPosition` |
+| `data-global/scripts/spells/monster/plagueroot_teleport.lua:72` | `creature` (Creature): `getPosition` |
 
 ## 4. Metodos ausentes
 
@@ -151,21 +168,21 @@ Rust (`src/rust/lua/`) nem nas libs Lua (`data/libs/**`).
 
 | Classe.metodo | Usos | Status provavel |
 |---------------|------|-----------------|
-| `NpcType.register` | 1072 | FALSE POS (impl npc_functions.rs) |
-| `NpcType.speechBubble` | 101 | FALSE POS (impl npc_functions.rs) |
-| `Tile.transform` | 80 | revisar tile_functions.rs |
-| `NetworkMessage.addByte` | 58 | revisar network_functions.rs |
-| `Item.register` | 51 | global Item.register p/ Actions? |
-| `Creature.decay` | 38 | provavel gap real |
-| `EventCallback.register` | 30 | revisar |
-| `Npc.openShopWindowTable` | 29 | revisar |
-| `Npc.getRemainingShopCategories` | 28 | revisar |
-| `NpcType.addDialogOptions` | 26 | pode faltar |
-| `Npc.parseBank` | 26 | revisar |
-| `Npc.parseGuildBank` | 26 | revisar |
-| `Npc.parseBankMessages` | 26 | revisar |
-| `Tile.setActionId` | 21 | revisar |
-| `Item.aid` | 17 | campo nao-metodo (false pos) |
+| `MonsterType.register` | 1880 | revisar |
+| `Combat.setParameter` | 1733 | revisar |
+| `NpcType.register` | 1154 | FALSE POS (impl npc_functions.rs) |
+| `Spell.name` | 905 | revisar |
+| `Player.teleportTo` | 869 | revisar |
+| `Player.addItem` | 792 | revisar |
+| `Position.sendMagicEffect` | 764 | revisar |
+| `Condition.setParameter` | 745 | revisar |
+| `Combat.execute` | 732 | revisar |
+| `Player.removeItem` | 717 | revisar |
+| `Spell.needLearn` | 683 | revisar |
+| `Creature.getPosition` | 609 | revisar |
+| `Spell.isAggressive` | 579 | revisar |
+| `Item.transform` | 571 | revisar |
+| `Combat.setArea` | 517 | revisar |
 
 ## 5. Recomendacoes de triagem
 

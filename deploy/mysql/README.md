@@ -35,24 +35,24 @@ volumes:
 O volume guarda o banco antigo, e o servidor o migra ao iniciar. Faca backup antes:
 
 ```bash
-docker compose -p canary-dev exec mysql mariadb-dump -uroot -p --single-transaction canary > backup.sql
+docker compose -p otr-dev exec mysql mariadb-dump -uroot -p --single-transaction crystalserver > backup.sql
 ```
 
 Ver `data/migrations/README.md`.
 
 ## Volume de dados
 
-Dados persistentes ficam em volume Docker named (`canary-${INSTANCE}_mysql_data`),
+Dados persistentes ficam em volume Docker named (`otr-${INSTANCE}_mysql_data`),
 nao em bind mount. Isso evita problemas de permissao em Windows/WSL e desempenho
 ruim de bind mount em volumes grandes.
 
 Para inspecionar diretamente:
 ```bash
-docker volume inspect canary-dev_mysql_data
-docker compose -p canary-dev exec mysql mariadb -uroot -p canary
+docker volume inspect otr-dev_mysql_data
+docker compose -p otr-dev exec mysql mariadb -uroot -p crystalserver
 ```
 
 Para resetar:
 ```bash
-docker compose -p canary-dev down -v   # APAGA tudo
+docker compose -p otr-dev down -v   # APAGA tudo
 ```

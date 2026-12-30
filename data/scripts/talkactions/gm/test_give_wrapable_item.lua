@@ -12,21 +12,6 @@
 -- Default item_id is 3912 (trophy stand — a common wrapable decoration).
 -- The item is placed on the tile via Game.createItem so it appears in the
 -- tile's item stack and can be targeted by WrapableItem (0x8B).
---
--- Cross-server API surface:
---
---   * Canary C++
---     - Game.createItem(itemId, count, position) -> creates the item
---       on the target tile. The wrapable flag is determined by
---       ItemType::wrapKitId / isWrapContainer in items.xml.
---
---   * canary-rust
---     - Game.createItem(itemId, count, position) -> same Lua binding.
---       The wrap/unwrap logic depends on item_system.rs checking the
---       ItemType attributes.
---
--- STATUS: Works on both servers. The tile update packets (0x69/0x6A)
--- are already filtered by diff.rs as background noise.
 
 local testGiveWrapableItem = TalkAction("/test_give_wrapable_item")
 

@@ -2,7 +2,7 @@
 --
 -- Deterministic teleport for the `tools/test_harness` integration test suite.
 -- Moves the caller to an absolute position so golden recordings start from a
--- known state and are replayable against either Canary C++ or canary-rust.
+-- known state and are replayable against Crystal or this server.
 --
 -- Usage from test_harness YAML:
 --     - type: say
@@ -44,7 +44,7 @@ function testTeleport.onSay(player, words, param)
 	local origin = player:getPosition()
 
 	-- Idempotent: if we're already at the destination, treat it as a
-	-- success. Canary's Game::internalTeleport returns
+	-- success. Crystal's Game::internalTeleport returns
 	-- RETURNVALUE_CONTACTADMINISTRATOR when newPos == currentPos, which
 	-- makes teleportTo() return false. The harness uses /test_teleport as
 	-- a bootstrap "pin the player to this tile" command, so landing on

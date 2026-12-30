@@ -40,7 +40,7 @@ Falcon C++), login HTTP (nexus-login-server) e AAC (NexusAAC):
   conviv encia ate migracao manual.
 
 `argon.rs` exporta dois caminhos:
-- `ArgonHasher::verify` — formato curto C++ Canary (`$salt$hash`, 2 partes)
+- `ArgonHasher::verify` — formato curto do Crystal (`$salt$hash`, 2 partes)
 - `verify_phc` — formato PHC completo (5 partes), usado pra interop com
   os servicos Go.
 
