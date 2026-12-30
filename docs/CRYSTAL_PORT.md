@@ -460,7 +460,12 @@ passou a ser GPL-3.0.
 - No primeiro commit do Canary (26/04/2021), 174 de 179 arquivos de `src/` diziam "GPL 2 ou qualquer
   versao posterior", o que permite usa-los sob GPL-3.0.
 - Em 30/12/2022 (`6d7c11d8f`) o aviso saiu dos cabecalhos, e o README do Canary hoje diz so "GPL-2.0".
+- Em 29/08/2025 um mantenedor do Canary respondeu que arquivo sem o aviso "ou posterior" deve ser tratado como
+  so GPL-2.0 ([canary#3668](https://github.com/opentibiabr/canary/issues/3668)).
+- Em 22/12/2026 o Crystal confirmou a GPL-3.0 e trocou o arquivo `LICENSE`, que ainda era o da versao 2
+  ([crystalserver#1195](https://github.com/zimbadev/crystalserver/issues/1195)).
 
-**Em aberto:** se o codigo escrito no Canary depois disso pode ir para GPL-3.0. Vale perguntar aos
-mantenedores do Canary e do Crystal **antes de tornar o repositorio publico**. Isto e um levantamento
-do historico, nao um parecer juridico.
+**Em aberto:** o uso, sob GPL-3.0, do que foi escrito no Canary depois de 30/12/2022. Este repositorio e publico
+desde 30/12/2026 com essa questao em aberto. Quem tiver direitos sobre algum trecho e discordar do uso pode abrir
+uma [issue](https://github.com/luanluciano93/open-tibia-rust/issues). Isto e um levantamento do historico, nao um
+parecer juridico.
