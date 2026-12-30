@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-VM Lua (mlua), proxies UserData, eventos e bindings das classes do datapack. **41.760 LOC, 77 arquivos**. Tem os 1.390 metodos
+VM Lua (mlua), proxies UserData, eventos e bindings das classes do datapack. **41.978 LOC, 77 arquivos**. Tem os 1.390 metodos
 do Crystal, menos `Condition:__gc`, que o Rust nao precisa; os que ainda nao fazem nada estao em `docs/CRYSTAL_PORT.md`.
 
 ## Estrutura
@@ -10,7 +10,7 @@ do Crystal, menos `Condition:__gc`, que o Rust nao precisa; os que ainda nao faz
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
 | `refs.rs` | 3.990 | Refs de Player, Creature, Monster, Npc e Tile: a maior parte dos metodos `:foo()` |
-| `player_bindings.rs` | 1.329 | Metodos de Player registrados depois dos de `refs.rs` (valem sobre eles) |
+| `player_bindings.rs` | 1.333 | Metodos de Player registrados depois dos de `refs.rs` (valem sobre eles) |
 | `carry_bindings.rs`, `bank_bindings.rs`, `task_board_bindings.rs` | 805 | Itens, dinheiro e peso; `Bank`; quadro de tarefas |
 | `creature_bindings.rs` | 629 | Metodos de Creature, comuns a Player, Monster e Npc (`add_creature_base_methods`) |
 | `monster_bindings.rs`, `monster_type_bindings.rs`, `npc_bindings.rs` | 1.155 | Metodos de Monster, MonsterType e Npc |
@@ -33,8 +33,8 @@ Uma classe do datapack por arquivo.
 
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
-| `functions/item_ref.rs` | 1.080 | O que um `Item` do Lua representa (chao, container, mochila, slot, solto): ler, mudar, mover, remover |
-| `functions/item_methods.rs`, `functions/item_functions.rs`, `functions/item_container.rs` | 1.837 | Classes Item, Teleport e Container |
+| `functions/item_ref.rs` | 1.291 | O que um `Item` do Lua representa (chao, container, mochila, slot, depot, janela, solto): ler, mudar, mover, remover |
+| `functions/item_methods.rs`, `functions/item_functions.rs`, `functions/item_container.rs` | 1.840 | Classes Item, Teleport e Container |
 | `functions/itemtype_functions.rs` | 243 | ItemType |
 | `functions/global_functions.rs` | 2.530 | Funcoes globais |
 | `functions/game_functions.rs` | 1.401 | Game |

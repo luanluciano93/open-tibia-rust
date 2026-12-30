@@ -2,20 +2,20 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Camada TCP, parse C2S (106 opcodes), build S2C (70 variants), dispatch para `GameWorld`. **23.810 LOC, 17 arquivos**.
+Camada TCP, parse C2S (106 opcodes), build S2C (70 variants), dispatch para `GameWorld`. **23.738 LOC, 17 arquivos**.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `connection.rs` | 1.580 | Conexao TCP: buffers, XTEA, contador de sequencia, limite de pacotes | `server/network/connection/connection.cpp` |
+| `connection.rs` | 1.540 | Conexao TCP: buffers, XTEA, contador de sequencia, limite de pacotes | `server/network/connection/connection.cpp` |
 | `tcp_listener.rs` | 210 | Accept loop, `TCP_NODELAY`, espera apos erro | `server/server.cpp` |
-| `protocol/game.rs` | 413 | Login no jogo: desafio, senha ou sessao do site, banimentos | `protocolgame.cpp` (`onRecvFirstMessage`, `login`) |
+| `protocol/game.rs` | 437 | Login no jogo: desafio, senha ou sessao do site, banimentos | `protocolgame.cpp` (`onRecvFirstMessage`, `login`) |
 | `protocol/character_load.rs` | 372 | O personagem como o banco o tem, para o login e para scripts | `io/functions/iologindata_load_player.cpp` |
-| `protocol/game_loop.rs` | 2.893 | Loop de um jogador: entrada, pacotes para o `GameWorld`, saida | `protocolgame.cpp` (`parsePacket`) |
+| `protocol/game_loop.rs` | 2.834 | Loop de um jogador: entrada, pacotes para o `GameWorld`, saida | `protocolgame.cpp` (`parsePacket`) |
 | `protocol/login.rs` | 429 | Login e lista de personagens | `protocollogin.cpp` |
 | `protocol/status.rs` | 428 | Consulta de status (7171) | `protocolstatus.cpp` |
-| `protocol/protocolgame/parse.rs` | 5.660 | Pacotes do client | `protocolgame.cpp` (`parse*`) |
+| `protocol/protocolgame/parse.rs` | 5.663 | Pacotes do client | `protocolgame.cpp` (`parse*`) |
 | `protocol/protocolgame/send.rs` | 8.592 | Pacotes para o client | `protocolgame.cpp` (`send*`) |
 | `protocol/protocolgame/character_pages.rs` | 497 | Paginas do personagem na Cyclopedia (0xDA) | `protocolgame.cpp` (`sendCyclopediaCharacter*`) |
 | `protocol/protocolgame/task_board.rs`, `protocol/protocolgame/skills.rs` | 342 | Janelas do quadro de tarefas (0x5B) e de skills (0xA1) | `protocolgame.cpp` |

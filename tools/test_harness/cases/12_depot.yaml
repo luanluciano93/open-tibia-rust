@@ -1,0 +1,47 @@
+# On the tile of a depot in Thais, with two boxes, a bag in a bag, the inbox and the stash.
+- name: depot search
+  players:
+    - &owner
+      pos: [32352, 32226, 6]
+      sql:
+        - &boxes INSERT INTO player_depotitems VALUES ({id}, 201, 1, 3264, 1, ''), ({id}, 202, 1, 2853, 1, ''), ({id}, 203, 1, 266, 5, ''), ({id}, 204, 2, 266, 7, ''), ({id}, 205, 202, 2854, 1, ''), ({id}, 206, 202, 3264, 1, x'2802'), ({id}, 207, 205, 266, 9, ''), ({id}, 208, 205, 3577, 2, '')
+        - &inbox INSERT INTO player_inboxitems VALUES ({id}, 301, 0, 266, 40, ''), ({id}, 302, 0, 3264, 1, '')
+        - &stash INSERT INTO player_stash VALUES ({id}, 266, 300), ({id}, 3577, 700)
+  steps:
+    - &locker { do: open the locker, send: "82 pos:32352,32225,6 u16:3499 02 00" }
+    - &search { do: open the search, wait: 1100, send: "92" }
+    - { do: potions, wait: 1100, send: "94 u16:266" }
+    - { do: swords, wait: 1100, send: "94 u16:3264 00" }
+    - { do: swords of the second tier, wait: 1100, send: "94 u16:3264 02" }
+    - { do: something that is not there, wait: 1100, send: "94 u16:3031" }
+    - { do: close the search, send: "93" }
+    - { do: potions with the search closed, wait: 1100, send: "94 u16:266" }
+    - { do: up from the locker, send: "88 00" }
+- name: things of the depot search
+  players: [*owner]
+  steps:
+    - *locker
+    - *search
+    - &potions { do: potions, wait: 1100, send: "94 u16:266" }
+    - { do: look at the first, wait: 300, send: "8c u16:65535 u16:32 00 u16:266 00" }
+    - { do: take some of the last one, wait: 1100, send: "78 u16:65535 u16:32 02 u16:266 02 slot:3 04" }
+    - { do: take some of the inbox, wait: 1100, send: "78 u16:65535 u16:33 00 u16:266 00 slot:3 0a" }
+    - { do: take what is not there, wait: 1100, send: "78 u16:65535 u16:32 03 u16:266 03 slot:3 01" }
+    - { do: drink one, wait: 1100, quiet: 400, send: "83 u16:65535 u16:32 00 u16:266 00 pos:32352,32226,6 u16:99 01" }
+    - { do: open the container of the last, wait: 1100, send: "95 u16:65535 u16:32 02" }
+    - { do: take from that window, wait: 1100, send: "78 box:0,0 u16:266 00 slot:3 01" }
+    - { do: close the container of the last, wait: 1100, send: "95 u16:65535 u16:32 02" }
+- name: take everything of the depot search
+  players: [*owner]
+  steps:
+    - *locker
+    - { do: open the box, wait: 1100, send: "82 box:0,0 u16:3502 00 01" }
+    - { do: open the first part of it, wait: 1100, send: "82 box:1,0 u16:22797 00 02" }
+    - { do: drink from there, wait: 1100, quiet: 1300, send: "83 box:2,2 u16:266 02 pos:32352,32226,6 u16:99 01" }
+    - *search
+    - *potions
+    - { do: from the depot, wait: 1100, quiet: 1300, send: "29 u16:266 01" }
+    - { do: from the inbox, wait: 1100, quiet: 1300, send: "29 u16:266 00" }
+    - { do: swords, wait: 1100, send: "94 u16:3264 02" }
+    - { do: take the swords, wait: 1100, quiet: 1300, send: "29 u16:3264 02 01" }
+    - { do: walk away, wait: 300, send: "67" }

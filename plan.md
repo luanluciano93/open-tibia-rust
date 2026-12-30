@@ -12,10 +12,10 @@
 
 | Camada | Status | Detalhe |
 |--------|--------|---------|
-| **Codigo** | Verde | 186.8k LOC (311 arquivos), 0 warnings, 4.194 testes PASS, 0 `unimplemented!()` |
-| **Protocolo** | Verde | 106/106 C2S, 70/70 S2C. Comparado com o Crystal: 90 de 92 casos iguais, 2 com diferenca conhecida. Falta o client oficial 15.30 |
+| **Codigo** | Verde | 187.8k LOC (312 arquivos), 0 warnings, 4.204 testes PASS, 0 `unimplemented!()` |
+| **Protocolo** | Verde | 106/106 C2S, 70/70 S2C. Comparado com o Crystal: 93 de 95 casos iguais, 2 com diferenca conhecida. Falta o client oficial 15.30 |
 | **Lua bindings** | Verde | 1.389 dos 1.390 metodos do Crystal; os sem efeito estao em `docs/CRYSTAL_PORT.md` |
-| **Testes ao vivo** | Verde | `tools/test_harness/` com 92 casos gravados no Crystal |
+| **Testes ao vivo** | Verde | `tools/test_harness/` com 95 casos gravados no Crystal |
 | **Estabilidade** | Verde | Panic hook + mutex poison recovery + 4 SIGABRT fixes (15-17/05); lua_mem leak fix; orphan monster idle-despawn |
 | **Validacao operacional** | Amarelo | Soak v6-v13 executado (200-400 bots, ate ~12h); soak v14+ pos-hardening pendente; stress 300 e DB migration pendentes |
 | **Deploy automation** | Verde | Engine: Dockerfile multi-stage + docker-compose + CI (3 workflows). Aux: deploy/nexus + deploy/login prontos |
@@ -380,7 +380,7 @@ backup/recovery, monitoramento, e tabela Go/No-Go.
 
 ### D1. Mais casos no test_harness — M — QA
 
-Os 92 casos cobrem os sistemas principais. Faltam os que dependem de muito tempo ou de preparo: chefes, raids, guerras de
+Os 95 casos cobrem os sistemas principais. Faltam os que dependem de muito tempo ou de preparo: chefes, raids, guerras de
 guilda, leilao de casas e reflexos raros de combate.
 
 ### D2. Combat correctness audits — L — Codigo

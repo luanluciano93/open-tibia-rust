@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Structs e logica por criatura. **20.795 LOC, 39 arquivos**.
+Structs e logica por criatura. **20.821 LOC, 39 arquivos**.
 
 ## Estrutura
 
@@ -11,10 +11,10 @@ Structs e logica por criatura. **20.795 LOC, 39 arquivos**.
 | `creature.rs` | 1.871 | Base: id, nome, posicao, vida, roupa, condicoes, velocidade | `creatures/creature.cpp` |
 | `monster/monster.rs`, `monster/spell.rs` | 2.490 | Monstro e `MonsterType`; magias dos monstros | `monster.cpp` + `monsters.cpp` |
 | `npc/npc.rs` | 295 | NPC e `NpcType` | `npc.cpp` + `npcs.cpp` |
-| `player/player.rs` | 2.624 | Struct `Player` | `player.cpp` |
+| `player/player.rs` | 2.629 | Struct `Player` | `player.cpp` |
 | `player/stats.rs`, `player/combat_state.rs` | 1.139 | O que equipamento, Roda e perks somam; estado de luta que nao e gravado | `player.cpp` |
-| `player/carried.rs`, `player/held_item.rs`, `player/carry_add.rs` | 1.139 | Contagens e dinheiro; um item pelo caminho; guardar um item onde couber | `player.cpp` (`queryAdd`, `queryDestination`) |
-| `player/equip_rules.rs`, `player/hotkey_equip.rs` | 551 | Quem veste o que e onde; equipar pela barra de acoes | `player.cpp` + `movement.cpp` + `game.cpp` |
+| `player/carried.rs`, `player/held_item.rs`, `player/carry_add.rs` | 1.158 | Contagens e dinheiro; um item pelo caminho; guardar um item onde couber | `player.cpp` (`queryAdd`, `queryDestination`) |
+| `player/equip_rules.rs`, `player/hotkey_equip.rs` | 553 | Quem veste o que e onde; equipar pela barra de acoes | `player.cpp` + `movement.cpp` + `game.cpp` |
 | `player/regeneration.rs` | 81 | Regeneracao por vocacao e comida | `vocation.cpp` + `player.cpp` |
 | `player/groups.rs` | 222 | Grupos de `groups.xml` e suas flags | `grouping/groups.cpp` |
 | `player/stance.rs` | 320 | Posturas e virtudes | `player.cpp` |
