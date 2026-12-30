@@ -44,7 +44,7 @@ impl std::str::FromStr for Mode {
     }
 }
 
-/// Canary C2S opcodes that the server actually dispatches.
+/// C2S opcodes that the server actually dispatches.
 ///
 /// Pulled from `src/rust/server/parse.rs`. This is intentionally a flat array
 /// rather than a generated enum — we want to include *every* byte the parser

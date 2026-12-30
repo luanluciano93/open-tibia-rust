@@ -11,8 +11,7 @@
 --       text: "/test_give_transferable_coins 1000"
 --
 -- Backed by `Player:addTransferableCoins(n)` / `Player:getTransferableCoins()`
--- — both declared in Canary C++ under PlayerFunctions and available in
--- canary-rust via the same binding names.
+-- — the same names as in Crystal.
 
 local testGiveTransferableCoins = TalkAction("/test_give_transferable_coins")
 

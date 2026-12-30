@@ -44,7 +44,7 @@ LUA_KEYWORDS: Set[str] = {
     "repeat", "return", "then", "true", "until", "while",
 }
 
-# Globals "legítimos" exportados/conhecidos (Canary + Lua stdlib).
+# Globals "legítimos" exportados/conhecidos (Crystal + Lua stdlib).
 # Write nestes nomes NAO conta como global_write.
 KNOWN_GLOBALS: Set[str] = {
     # Lua stdlib
@@ -54,7 +54,7 @@ KNOWN_GLOBALS: Set[str] = {
     "setmetatable", "getmetatable", "unpack", "collectgarbage", "_G", "_ENV",
     "_VERSION", "math", "string", "table", "io", "os", "debug", "coroutine",
     "bit32", "bit",
-    # Canary exports mais comuns
+    # Crystal exports mais comuns
     "Game", "Player", "Creature", "Monster", "Npc", "Item", "Container",
     "Tile", "Position", "Combat", "Condition", "CombatArea", "Spell",
     "Action", "TalkAction", "MoveEvent", "CreatureEvent", "GlobalEvent",

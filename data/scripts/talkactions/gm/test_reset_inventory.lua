@@ -1,8 +1,8 @@
 -- /test_reset_inventory
 --
 -- Force a deterministic, known-safe inventory layout so that `move_item`
--- cases in `tools/test_harness` behave identically on Canary C++ and
--- canary-rust. Cross-validation found that the two servers ship test
+-- cases in `tools/test_harness` behave the same on Crystal and on
+-- this server. Cross-validation found that the two servers ship test
 -- characters with divergent default inventories, which made case 50
 -- (`inventory_move_slot_AB_BA`) emit 0xB4 FF (failure) on one side and
 -- succeed on the other.
@@ -51,18 +51,12 @@ function testResetInventory.onSay(player, words, param)
 	-- slots; calling :remove() on nil would throw.
 	--
 	-- Idempotency optimization: skip removing items that will be re-added
-	-- in the same state by steps 2-4 below. Canary's network layer
-	-- evidently coalesces/suppresses the 0x79+0x78 pair in this scenario,
-	-- producing 0 packets in cross-val goldens. Rust emits both sync,
-	-- causing a length-mismatch DIVERGE. By skipping the no-op remove,
-	-- we match Canary's observable packet stream.
+	-- in the same state by steps 2-4 below, so that nothing is sent for
+	-- a slot that does not change.
 	-- Expected post-reset layout per slot:
 	--   itemId  → slot should hold that exact item (skip remove if matches)
 	--   "empty" → slot should be empty (skip remove even if lixo present;
-	--             golden was recorded against a Canary char that entered
-	--             empty — removing here would emit a 0x79 that Canary
-	--             coalesces but Rust emits sync, causing length-mismatch
-	--             DIVERGE in the imbuement/* and other cases).
+	--             removing it here would send a 0x79 to the client).
 	local EXPECTED_LAYOUT = {
 		[CONST_SLOT_HEAD] = "empty",
 		[CONST_SLOT_NECKLACE] = "empty",
@@ -80,7 +74,7 @@ function testResetInventory.onSay(player, words, param)
 		if item then
 			local expected = EXPECTED_LAYOUT[slot]
 			if expected == "empty" then
-				-- trust char seed; skip to match Canary's observable packet stream
+				-- trust char seed; send nothing
 			elseif not expected or item:getId() ~= expected then
 				item:remove()
 			end
@@ -88,7 +82,7 @@ function testResetInventory.onSay(player, words, param)
 	end
 
 	-- 2) Equip a backpack. Prefer addItemEx with an explicit slot so
-	-- Canary places it in CONST_SLOT_BACKPACK. On builds where
+	-- the server places it in CONST_SLOT_BACKPACK. On builds where
 	-- addItemEx ignores the slot arg (the caller's inventory has
 	-- space somewhere else), the backpack still ends up reachable via
 	-- getSlotItem(CONST_SLOT_BACKPACK) on the next login — good enough

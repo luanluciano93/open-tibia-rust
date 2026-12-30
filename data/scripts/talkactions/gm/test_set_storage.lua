@@ -2,7 +2,7 @@
 --
 -- Set a deterministic storage value on the caller. Used by the
 -- storage_quest harness cases so the same Say packet can prepare
--- identical state on Canary and Rust before the real assertion step.
+-- the same state before the real assertion step.
 
 local testSetStorage = TalkAction("/test_set_storage")
 

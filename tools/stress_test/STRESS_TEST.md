@@ -21,7 +21,7 @@ and stability metrics. Produces a JSON timeline + a markdown summary.
    port 80 (or override via CLI flags).
 2. **Seed the DB** with the bot accounts:
    ```bash
-   mysql -u root -p canary < tools/stress_test/scripts/seed_stress_bots.sql
+   mysql -u root -p crystalserver < tools/stress_test/scripts/seed_stress_bots.sql
    ```
    This creates 300 accounts/chars `stress_bot_001..stress_bot_300`, all
    knights level 50, password `test`, scattered around Thais temple.
@@ -68,7 +68,7 @@ BOTS=100 DURATION=120 ./scripts/run_stress.sh
 | `--drain-quiet-ms` | `150` | Quiet window for response packet drain |
 | `--sample-ms` | `1000` | Timeline sample interval |
 | `--output` | `stress_report` | Path prefix for `.json` / `.md` |
-| `--server-name` | `OTServBR-Global` | Handshake prefix (must match config.lua) |
+| `--server-name` | `Crystal` | Handshake prefix (must match config.lua) |
 
 ### Ctrl+C
 
@@ -230,7 +230,7 @@ Then run the harness. Stored reports live under `tools/stress_test/reports/`.
   bot atualmente só envia ações sem alvo; para testar combate seria
   preciso capturar os IDs dos monstros do `login burst` (0xB0/0x6A) e
   guardá-los no bot state.
-- O `server_name` prefix é hard-coded para `OTServBR-Global\n` — se o seu
+- O `server_name` prefix é hard-coded para `Crystal\n` — se o seu
   `config.lua` usa outro `serverName`, passe via `--server-name`.
 - Rate limiter: um bot faz ~0.4–2 ações/s (think time 500–2500ms). Para
   simular um player muito ativo, abaixe `--min-think-ms`/`--max-think-ms`;

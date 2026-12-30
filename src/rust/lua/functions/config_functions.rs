@@ -1,7 +1,7 @@
 //! Lua bindings for configManager + configKeys.
 //!
-//! The Canary datapack uses `configManager.getString(configKeys.XXX)`.
-//! We expose the full `configKeys` mapping derived from Canary C++ and typed
+//! The Crystal datapack uses `configManager.getString(configKeys.XXX)`.
+//! We expose the full `configKeys` mapping derived from Crystal's C++ and typed
 //! getters backed by the Rust config loader.
 //!
 //! Maps to C++ `src/lua/functions/core/game/config_functions.cpp`.
@@ -249,8 +249,8 @@ mod tests {
     }
 
     #[test]
-    fn config_keys_has_known_canary_enum_keys() {
-        // Spot-check a few enum keys derived from Canary C++ config_enums.hpp.
+    fn config_keys_has_known_enum_keys() {
+        // Spot-check a few enum keys derived from Crystal's config_enums.hpp.
         // We don't assert specific values (those depend on the parsed C++);
         // we only assert the entries exist.
         let lua = fresh_lua();

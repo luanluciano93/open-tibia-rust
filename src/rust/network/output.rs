@@ -7,7 +7,7 @@ use crate::utils::constants::{INITIAL_BUFFER_POSITION, MAX_BODY_LENGTH, NETWORKM
 use crate::utils::definitions::Position;
 
 /// Outgoing network message (write buffer).
-/// Uses fixed 65500-byte buffer like C++ Canary. Writes beyond the limit are silently dropped.
+/// Uses fixed 65500-byte buffer like Crystal. Writes beyond the limit are silently dropped.
 pub struct OutputMessage {
     buffer: Vec<u8>,
     position: usize,
@@ -318,7 +318,7 @@ impl OutputMessage {
         // The padding byte goes BEFORE the payload for XTEA
         // We write padding zeros at the end instead (simpler approach matching protocol)
         for _ in 0..padding {
-            self.write_u8(0x33); // Canary uses 0x33 as padding fill
+            self.write_u8(0x33); // Crystal uses 0x33 as padding fill
         }
 
         padding as u8

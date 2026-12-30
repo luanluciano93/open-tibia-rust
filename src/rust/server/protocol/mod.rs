@@ -4,7 +4,7 @@
 //! Handles XTEA encryption, checksums, and compression.
 //! Maps to C++ `src/server/network/protocol/`.
 //!
-//! Structure follows Canary C++ convention:
+//! Structure follows Crystal convention:
 //! - game.rs          → Login handler (ProtocolGame::onRecvFirstMessage)
 //! - protocolgame/    → Game protocol (parse, send, opcodes)
 //!   - opcodes.rs     → C2S (ClientOpcodes) e S2C (ServerOpcodes) enums

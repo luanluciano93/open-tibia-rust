@@ -44,14 +44,14 @@ jobs:
       - name: Build open-tibia-rust image
         working-directory: deploy
         run: |
-          docker compose -p canary-ci --env-file .env \
+          docker compose -p otr-ci --env-file .env \
             -f docker-compose.yml \
             build open-tibia-rust
 
       - name: Start stack (mariadb + open-tibia-rust)
         working-directory: deploy
         run: |
-          docker compose -p canary-ci --env-file .env \
+          docker compose -p otr-ci --env-file .env \
             -f docker-compose.yml \
             up -d
 
@@ -60,7 +60,7 @@ jobs:
         run: |
           # Aguarda log "Server startup complete" ou timeout 300s
           for i in {1..60}; do
-            if docker compose -p canary-ci logs open-tibia-rust 2>&1 \
+            if docker compose -p otr-ci logs open-tibia-rust 2>&1 \
                  | grep -q "Server startup complete"; then
               echo "✓ Startup completo em ${i}*5s"
               exit 0
@@ -69,14 +69,14 @@ jobs:
             sleep 5
           done
           echo "ERRO: timeout esperando 'Server startup complete'"
-          docker compose -p canary-ci logs open-tibia-rust | tail -100
+          docker compose -p otr-ci logs open-tibia-rust | tail -100
           exit 1
 
       - name: Report any Lua error or [ERROR] log (informativo)
         working-directory: deploy
         run: |
           # Capture todos os logs ate este ponto.
-          LOGS=$(docker compose -p canary-ci logs open-tibia-rust 2>&1)
+          LOGS=$(docker compose -p otr-ci logs open-tibia-rust 2>&1)
 
           # Conta erros relevantes. WARN intencionalmente NAO conta — datapack
           # tem warns inofensivos (config drift, etc).
@@ -113,10 +113,10 @@ jobs:
         working-directory: deploy
         run: |
           echo "=== Container status ==="
-          docker compose -p canary-ci ps
+          docker compose -p otr-ci ps
           echo ""
           echo "=== Server log highlights ==="
-          docker compose -p canary-ci logs open-tibia-rust 2>&1 \
+          docker compose -p otr-ci logs open-tibia-rust 2>&1 \
             | grep -E "INFO  open_tibia_rust|loaded|tick|listening" \
             | head -40
 
@@ -124,4 +124,4 @@ jobs:
         if: always()
         working-directory: deploy
         run: |
-          docker compose -p canary-ci down -v --remove-orphans || true
+          docker compose -p otr-ci down -v --remove-orphans || true

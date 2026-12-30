@@ -1447,7 +1447,7 @@ pub fn handle_throw_item(
     let from = decode_move_source(world, player_id, from_pos, sprite_id, from_stack, on_tile);
     let to = decode_move_destination(to_pos);
     let (Some(from), Some(to)) = (from, to) else {
-        // Canary C++ sends RETURNVALUE_NOTPOSSIBLE for move failures
+        // Crystal sends RETURNVALUE_NOTPOSSIBLE for move failures
         send_move_error(world, player_id, ItemError::NotPossible);
         return false;
     };
@@ -1532,8 +1532,8 @@ pub fn handle_use_item(
     stack_pos: u8,
     _index: u8,
 ) {
-    // ── Container cid sentinel: matches Canary Player::addContainer guard ──
-    // C++ Canary (player.cpp:1227): `if (cid > 0xF) return;` — silent no-op.
+    // ── Container cid sentinel: matches Crystal Player::addContainer guard ──
+    // Crystal (player.cpp:1233): `if (cid > 0xF) return;` — silent no-op.
     // When client sends UseItem on a container with `index > 0x0F`,
     // the C++ drops the open request and sends nothing.
     if _index > 0x0F {
@@ -1756,7 +1756,7 @@ pub fn handle_use_item(
     };
 
     // ── Distance pre-check for ground items (after item existence verified) ──
-    // Canary C++ Actions::canUse(player, pos) returns FIRSTGOUPSTAIRS /
+    // Crystal Actions::canUse(player, pos) returns FIRSTGOUPSTAIRS /
     // FIRSTGODOWNSTAIRS for z-level differences, and TOOFARAWAY for lateral
     // distance > 1. Then playerUseItem tries getPathTo(); if pathfinding
     // fails it sends THEREISNOWAY ("There is no way."). We replicate this
@@ -1781,7 +1781,7 @@ pub fn handle_use_item(
                 return;
             }
             if player_pos.distance_to(&position) > 1 {
-                // Canary tries pathfinding; if it fails → THEREISNOWAY.
+                // Crystal tries pathfinding; if it fails → THEREISNOWAY.
                 world.send_to_player(
                     player_id,
                     WorldToPlayerMessage::TextMessage {
@@ -1798,7 +1798,7 @@ pub fn handle_use_item(
         && get_item_type(sprite_id).is_some_and(|item_type| item_type.transform_to > 0)
         && !can_use_house_door(world, player_id, pos, sprite_id);
     if guard_denied {
-        // Canary C++ sends "There is no way." for blocked door attempts
+        // Crystal sends "There is no way." for blocked door attempts
         // (RETURNVALUE_THEREISNOWAY → MESSAGE_FAILURE 0x15 = 21)
         world.send_to_player(
             player_id,
@@ -2184,7 +2184,7 @@ pub(crate) fn send_open_container(
     world.send_container_page(player_id, container_id.value(), container);
 }
 
-/// Emit the minimal set of container packets that match C++ Canary behaviour.
+/// Emit the minimal set of container packets that match Crystal behaviour.
 ///
 /// C++ fires per-operation notifications inline (onAddContainerItem,
 /// onRemoveContainerItem, onUpdateContainerItem). Each notification maps 1:1
@@ -2892,7 +2892,7 @@ fn is_food(item_id: u16) -> bool {
 }
 
 fn send_item_error(world: &GameWorld, player_id: CreatureId, err: ItemError) {
-    // Error texts MUST match Canary C++ getReturnMessage() exactly.
+    // Error texts MUST match Crystal getReturnMessage() exactly.
     let text = match err {
         ItemError::TooFarAway => "Too far away.",
         ItemError::CapacityExceeded => "This object is too heavy for you to carry.",
@@ -2911,16 +2911,16 @@ fn send_item_error(world: &GameWorld, player_id: CreatureId, err: ItemError) {
         player_id,
         WorldToPlayerMessage::TextMessage {
             text: text.to_string(),
-            message_type: 21, // MESSAGE_FAILURE (0x15) — matches Canary wire value
+            message_type: 21, // MESSAGE_FAILURE (0x15) — matches Crystal wire value
         },
     );
 }
 
-/// Send "Sorry, not possible." — Canary's default RETURNVALUE_NOTPOSSIBLE text
+/// Send "Sorry, not possible." — Crystal's default RETURNVALUE_NOTPOSSIBLE text
 /// used for move/throw errors (as opposed to use-item errors which say
 /// "You cannot use this object.").
 fn send_move_error(world: &GameWorld, player_id: CreatureId, err: ItemError) {
-    // Error texts MUST match Canary C++ getReturnMessage() exactly.
+    // Error texts MUST match Crystal getReturnMessage() exactly.
     let text = match err {
         ItemError::TooFarAway => "Too far away.",
         ItemError::CapacityExceeded => "This object is too heavy for you to carry.",
@@ -2940,7 +2940,7 @@ fn send_move_error(world: &GameWorld, player_id: CreatureId, err: ItemError) {
         ItemError::DepotFull => "You cannot put more items in this depot.",
         ItemError::BoundToHouse => "You cannot move this item out of this house.",
         ItemError::MaxContainerDepth => "There is not enough room.",
-        // Canary C++ RETURNVALUE_NOTPOSSIBLE for generic move failures
+        // Crystal RETURNVALUE_NOTPOSSIBLE for generic move failures
         _ => "Sorry, not possible.",
     };
 
@@ -2948,7 +2948,7 @@ fn send_move_error(world: &GameWorld, player_id: CreatureId, err: ItemError) {
         player_id,
         WorldToPlayerMessage::TextMessage {
             text: text.to_string(),
-            message_type: 21, // MESSAGE_FAILURE (0x15) — matches Canary wire value
+            message_type: 21, // MESSAGE_FAILURE (0x15) — matches Crystal wire value
         },
     );
 }

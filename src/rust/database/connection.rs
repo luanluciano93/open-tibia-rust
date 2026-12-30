@@ -68,7 +68,7 @@ fn max_connections(config: Option<&crate::config::ServerConfig>) -> u32 {
 /// `my``db` `` interprets the inner backtick as an identifier terminator).
 ///
 /// We restrict to `[A-Za-z0-9_-]+` (length 1-64, MySQL identifier max).
-/// Schema names in real deployments are slugs like `canary`, `otserver_dev`,
+/// Schema names in real deployments are slugs like `crystalserver`, `otserver_dev`,
 /// `tibia-prod` — all match. Anything outside this set is rejected with
 /// an error rather than executed.
 fn validate_database_name(database: &str) -> Result<()> {
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn validate_database_name_accepts_simple_alpha() {
-        assert!(validate_database_name("canary").is_ok());
+        assert!(validate_database_name("crystalserver").is_ok());
     }
 
     #[test]
@@ -345,13 +345,13 @@ mod tests {
         let port = 3306u16;
         let user = "root";
         let password = "secret";
-        let database = "canary";
+        let database = "crystalserver";
         let url_with_pw = format!(
             "mysql://{}:{}@{}:{}/{}", user, password, host, port, database
         );
         assert!(url_with_pw.starts_with("mysql://"));
         assert!(url_with_pw.contains("@localhost:3306"));
-        assert!(url_with_pw.contains("/canary"));
+        assert!(url_with_pw.contains("/crystalserver"));
         assert!(url_with_pw.contains(":secret@"));
     }
 
@@ -360,11 +360,11 @@ mod tests {
         let host = "127.0.0.1";
         let port = 3306u16;
         let user = "root";
-        let database = "canary";
+        let database = "crystalserver";
         let url_no_pw = format!("mysql://{}@{}:{}/{}", user, host, port, database);
         assert!(url_no_pw.starts_with("mysql://"));
         assert!(!url_no_pw.contains(":@"));
-        assert_eq!(url_no_pw, "mysql://root@127.0.0.1:3306/canary");
+        assert_eq!(url_no_pw, "mysql://root@127.0.0.1:3306/crystalserver");
     }
 
     #[test]

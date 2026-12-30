@@ -809,7 +809,7 @@ pub enum PlayerToWorldMessage {
     CyclopediaCharacterInfo {
         player_id: CreatureId,
         /// Target character id from client. 0 means "empty placeholder
-        /// query" — Canary answers with a zero-entry frame in that case.
+        /// query" — Crystal answers with a zero-entry frame in that case.
         character_id: u32,
         info_type: u8,
         page: u16,
@@ -841,7 +841,7 @@ pub enum PlayerToWorldMessage {
     // Resource balance
     SendResourceBalance {
         player_id: CreatureId,
-        /// Optional resource type from the client request. Canary echoes
+        /// Optional resource type from the client request. Crystal echoes
         /// this byte back — the same EE opcode is reused for bank gold
         /// (0x00), prey bonus (0x0A), task hunting points (0x32), etc.
         resource_type: Option<u8>,
@@ -1334,7 +1334,7 @@ pub struct GameWorld {
 
     // Set de creatures com combate ativo (attack_target setado ou sofrendo/infligindo
     // dano recentemente). `process_combat` itera este set em vez de `creatures`,
-    // evitando O(N) sobre mapas com 86K+ monstros carregados (OTServBR global).
+    // evitando O(N) sobre mapas com 86K+ monstros carregados (mapa global).
     // Mantido sincronizado via `mark_combat_active` / `clear_combat_active`.
     // Reaproveitado tambem por `process_monster_ai` (sessao 20) para cobrir
     // monstros chasing targets fora da 11x11 spectator window.
@@ -1351,7 +1351,7 @@ pub struct GameWorld {
     pub field_owners: HashMap<Position, crate::game::magic_field::FieldOwner>,
 
     /// Team Finder listings — key = leader CreatureId (analogo ao C++ guidLeader).
-    /// Equivalente ao `Game::teamFinderMap` em C++ Canary.
+    /// Equivalente ao `Game::teamFinderMap` em Crystal.
     pub team_finders: HashMap<CreatureId, crate::game::team_finder::TeamFinder>,
 
 }
@@ -1985,8 +1985,8 @@ impl GameWorld {
     /// para todas zonas que a creature ocupava em `pos`. Use quando uma creature
     /// e' removida do mundo (handle_death / unregister_player / despawn).
     ///
-    /// Em C++ Canary `Game::removeCreature` chama `afterCreatureZoneChange(creature,
-    /// fromZones, {})` (game.cpp:1249), modelando despawn como "saiu de todas
+    /// Em Crystal `Game::removeCreature` chama `afterCreatureZoneChange(creature,
+    /// fromZones, {})` (game.cpp:1437), modelando despawn como "saiu de todas
     /// as zonas que estava". Esta funcao replica esse comportamento.
     ///
     /// O retorno do `before*` e' ignorado: nao podemos cancelar uma morte ou
@@ -3966,8 +3966,7 @@ impl GameWorld {
 
             // ── Player typing indicator (0x38, OTCR) ──
             // Purely cosmetic: would broadcast to nearby spectators via 0x38 S2C.
-            // Since Canary does not emit this packet (OTClient-only), we accept
-            // the C2S and rate-limit. Broadcast suppressed to match Canary behavior.
+            // Crystal sends it to spectators that use OTClient (`Game::playerSetTyping`); not sent here yet.
             PlayerToWorldMessage::PlayerTyping {
                 player_id,
                 typing,

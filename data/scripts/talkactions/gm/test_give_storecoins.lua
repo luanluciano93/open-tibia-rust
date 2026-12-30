@@ -2,7 +2,7 @@
 --
 -- Pins the caller's `accounts.coins` (GameStore "Tibia Coins" bucket) to a
 -- known value for the `tools/test_harness` store_hireling suite. The store
--- module in Canary checks `player:getTibiaCoins()` before every 0xFC
+-- module checks `player:getTibiaCoins()` before every 0xFC
 -- purchase path, so without a non-zero balance the purchase flow short-
 -- circuits into an error toast and the generated golden is meaningless.
 --
@@ -14,10 +14,7 @@
 -- this with one seed char affects every other character on the same test
 -- account — that's intended for reproducible recordings.
 --
--- Works on both winter-update-2025 Canary C++ and canary-rust. The
--- underlying `Player:addTibiaCoins(n)` / `Player:getTibiaCoins()` Lua
--- bindings are declared by `PlayerFunctions::luaPlayerAddTibiaCoins`
--- (C++) and consumed unchanged by the Rust Lua dispatch.
+-- Uses `Player:addTibiaCoins(n)` and `Player:getTibiaCoins()`, as in Crystal.
 
 local testGiveStoreCoins = TalkAction("/test_give_storecoins")
 

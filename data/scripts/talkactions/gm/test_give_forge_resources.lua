@@ -1,6 +1,6 @@
 -- /test_give_forge_resources <dust> [slivers] [cores]
 -- Sets the player's forge resource counts to exact values.
--- Storage keys match C++ Canary forge constants:
+-- Storage keys of the forge:
 --   FORGE_DUST_KEY   = 500000
 --   FORGE_SLIVER_KEY = 500001
 --   FORGE_CORE_KEY   = 500002

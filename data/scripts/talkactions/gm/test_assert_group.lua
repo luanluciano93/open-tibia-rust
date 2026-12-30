@@ -29,7 +29,7 @@ function demoteTmp.onSay(player, words, param)
 			return true
 		end
 		snapshots[pid] = player:getGroup():getId()
-		-- Group id 1 = normal player in stock Canary
+		-- Group id 1 = normal player
 		if player.setGroup then
 			local g = Group(1)
 			if g then

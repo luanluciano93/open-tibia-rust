@@ -15,26 +15,6 @@
 --     (0xB4) so the test_harness can dynamically resolve
 --     `creature_id: 900001` placeholders in subsequent Attack/Follow
 --     actions.
---
--- Cross-server API surface:
---
---   * Canary C++
---     - `Game.createMonster(name, position, extended?, force?)` →
---       spawns the monster and returns the creature userdata if the
---       name matches an existing `MonsterType`.
---
---   * canary-rust
---     - Same binding exposed via `game_functions.rs::createMonster`
---       which constructs a Monster struct and inserts it into
---       GameWorld.
---
--- Contract (from NEEDS_HELPERS.md):
---   - Spawn a real monster created from `MonsterType(<name>)` adjacent
---     to the caller.
---   - Do NOT auto-aggress (rely on engine defaults; we only spawn, no
---     forced targeting).
---   - Error out with a cancel message if the name is not a known boss
---     or if all 8 adjacent tiles are blocked.
 
 local testSpawnBoss = TalkAction("/test_spawn_boss")
 

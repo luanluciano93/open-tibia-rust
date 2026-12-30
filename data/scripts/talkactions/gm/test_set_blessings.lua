@@ -18,20 +18,6 @@
 --   6: Spark of the Phoenix
 --   7: Twist of Fate (PvP blessing)
 --   8: Heart of the Mountain
---
--- Cross-server API surface:
---
---   * Canary C++
---     - player:addBlessing(blessId, count) → sets the blessing.
---       The bless count is stored internally on the Player object.
---     - player:removeBlessing(blessId, count) → removes a blessing.
---
---   * canary-rust
---     - player:addBlessing(blessId, count) → same Lua binding via refs.rs.
---       Stored in the player's blessings array.
---
--- STATUS: Works on both servers. Blessing state is per-player and
--- deterministic.
 
 local testSetBlessings = TalkAction("/test_set_blessings")
 

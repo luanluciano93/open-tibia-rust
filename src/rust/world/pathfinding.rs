@@ -187,7 +187,7 @@ pub fn find_path(
                 // surcharge, giving 35. This makes one diagonal slightly more
                 // expensive than two cardinals (20), so A* prefers the
                 // cardinal route unless the diagonal saves >= 2 cardinal steps
-                // — which matches Canary's chase behaviour.
+                // — which matches Crystal's chase behaviour.
                 //
                 // Constants come from `utils::constants`:
                 // - MAP_NORMALWALKCOST   = 10  (base cost per tile)

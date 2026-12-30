@@ -46,13 +46,13 @@ Tudo orquestrado por **Docker Compose**. Nao usamos Kubernetes — para dev loca
 ┌─────────────────────────────────────────────────────────────────┐
 │                         HOST (Windows)                          │
 │                                                                 │
-│  Canary C++ nativo (existente, em outro projeto)                │
+│  Outro servidor Open Tibia (se houver)                          │
 │    └─ ouve 7173, 7171, 3306 (PADROES)                          │
 │                                                                 │
 │  ┌───────────────────────────────────────────────────────────┐  │
 │  │            Docker Desktop / docker-compose                │  │
 │  │                                                           │  │
-│  │  network: canary-${INSTANCE}_default                      │  │
+│  │  network: otr-${INSTANCE}_default                         │  │
 │  │                                                           │  │
 │  │   ┌──────────────────┐         ┌─────────────────────┐    │  │
 │  │   │  open-tibia-rust │         │      mysql 8.0      │    │  │
@@ -76,9 +76,9 @@ Tudo orquestrado por **Docker Compose**. Nao usamos Kubernetes — para dev loca
 
 Pontos-chave:
 - **Internamente** (dentro da network Docker), os containers usam portas padrao
-  do Canary (7173/7171/3306). Nao precisamos mudar `config.lua`.
+  do servidor (7173/7171/3306). Nao precisamos mudar `config.lua`.
 - **Externamente** (no host), o mapeamento e +100 (7273/7271/3406). Isso evita
-  conflito com Canary C++ nativo em Windows usando portas padrao.
+  conflito com outro servidor usando portas padrao.
 - O AAC (repo separado) conecta no MySQL via `localhost:3406` ou via network
   Docker compartilhada.
 
@@ -88,13 +88,13 @@ Pontos-chave:
 
 ### Padroes do Tibia (NAO usadas pelo projeto Rust)
 
-Reservadas para o Canary C++ nativo que voce ja tem em Windows.
+Livres para outro servidor na mesma maquina.
 
 | Servico | Porta padrao | Quem usa |
 |---------|-------------:|----------|
-| Game TCP | 7173 | Canary C++ nativo |
-| Status | 7171 | Canary C++ nativo |
-| MySQL | 3306 | Canary C++ nativo / MySQL Windows |
+| Game TCP | 7173 | Outro servidor |
+| Status | 7171 | Outro servidor |
+| MySQL | 3306 | Outro servidor / MySQL Windows |
 | HTTP login (AAC) | 80 | Site nativo |
 
 ### Faixa do projeto (offset +100, instancia "dev")
@@ -131,7 +131,7 @@ instancia:
 -- otclient/clients.lua
 { name = "Open Tibia Rust dev",     host = "localhost", port = 7273 },
 { name = "Open Tibia Rust agentA",  host = "localhost", port = 7373 },
-{ name = "Canary C++ nativo",   host = "localhost", port = 7173 },
+{ name = "Outro servidor",   host = "localhost", port = 7173 },
 ```
 
 ---
@@ -211,7 +211,7 @@ services:
     # ...
 networks:
   default:
-    name: canary-dev_default     # mesma network do servidor
+    name: otr-dev_default     # mesma network do servidor
     external: true
 ```
 
@@ -246,20 +246,20 @@ M3.
 ./deploy/up.sh dev
 
 # Logs
-docker compose -p canary-dev logs -f open-tibia-rust
+docker compose -p otr-dev logs -f open-tibia-rust
 
 # Reiniciar so o servidor (rebuild + restart)
-docker compose -p canary-dev up -d --build open-tibia-rust
+docker compose -p otr-dev up -d --build open-tibia-rust
 
 # Reset DB (CUIDADO — apaga volume)
-docker compose -p canary-dev down -v
+docker compose -p otr-dev down -v
 
 # Parar (preserva volumes)
-docker compose -p canary-dev down
+docker compose -p otr-dev down
 
 # Shell no container
-docker compose -p canary-dev exec open-tibia-rust bash
-docker compose -p canary-dev exec mysql mysql -uroot -p canary
+docker compose -p otr-dev exec open-tibia-rust bash
+docker compose -p otr-dev exec mysql mysql -uroot -p crystalserver
 ```
 
 ---
@@ -362,7 +362,7 @@ Quando agente termina, voce abre PR ou merge direto pela main.
 `deploy/.env.example` (commitado):
 
 ```bash
-# Identificador da instancia. Vira project-name do compose: canary-${INSTANCE}
+# Identificador da instancia. Vira project-name do compose: otr-${INSTANCE}
 INSTANCE=dev
 
 # Portas no HOST (mapeadas para 7173/7171/3306 internas)
@@ -372,8 +372,8 @@ PORT_MYSQL=3406
 
 # MySQL
 MYSQL_ROOT_PASSWORD=changeme
-MYSQL_DATABASE=canary
-MYSQL_USER=canary
+MYSQL_DATABASE=crystalserver
+MYSQL_USER=crystalserver
 MYSQL_PASSWORD=changeme
 
 # Logging do server
@@ -401,7 +401,7 @@ DATAPACK_PATH=../data
 | Decisao | Por que |
 |---------|---------|
 | Docker Compose, nao Kubernetes | Single-host dev/staging; compose e mais simples, suficiente |
-| Faixa +100 nas portas | Voce usa padroes 7173/7171/3306 no Canary C++ nativo Windows; +100 e fácil de lembrar |
+| Faixa +100 nas portas | Deixa as portas padrao 7173/7171/3306 livres para outro servidor; +100 e fácil de lembrar |
 | Mapeamento host:container variavel | Portas internas fixas em 7173/3306 (config.lua nao muda); externas variam por instancia |
 | AAC fora do repo | Acoplamento ruim — releases independentes, ferramentas distintas |
 | MySQL exposto no host | AAC e ferramentas (HeidiSQL, MySQL Workbench) precisam acessar |

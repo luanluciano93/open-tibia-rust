@@ -46,7 +46,7 @@ struct Args {
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
 
-    /// Target TCP port. Default is Canary's game port (7173).
+    /// Target TCP port. Default is the game port (7173).
     #[arg(long, default_value_t = 7173)]
     port: u16,
 

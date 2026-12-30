@@ -1,11 +1,15 @@
 {
   "dispatched_in_rust": [
-    "creatureOnTargetCombat",
+    "mapOnLoad",
     "monsterOnDropLoot",
+    "monsterOnSpawn",
+    "playerOnChangeZone",
+    "playerOnInventoryUpdate",
+    "playerOnItemMoved",
     "playerOnLook",
-    "playerOnLookInBattleList",
-    "playerOnRequestQuestLine",
-    "playerOnRequestQuestLog"
+    "playerOnRequestQuestLog",
+    "playerOnThink",
+    "playerOnWalk"
   ],
   "used_in_scripts": [
     "creatureOnAreaCombat",
@@ -15,67 +19,85 @@
     "monsterPostDropLoot",
     "partyOnDisband",
     "playerOnBrowseField",
+    "playerOnGainExperience",
     "playerOnLook",
     "playerOnLookInShop",
     "playerOnLookInTrade",
-    "playerOnMoveItem",
     "playerOnRemoveCount",
     "playerOnRequestQuestLine",
     "playerOnRequestQuestLog",
     "playerOnRotateItem",
     "playerOnSoulSealsFight",
+    "playerOnStashWithdraw",
     "playerOnStorageUpdate",
+    "playerOnStowItem",
     "playerOnThink",
     "playerOnTradeAccept",
     "playerOnWalk"
   ],
   "matched": [
+    "mapOnLoad",
     "monsterOnDropLoot",
     "playerOnLook",
-    "playerOnRequestQuestLine",
-    "playerOnRequestQuestLog"
+    "playerOnRequestQuestLog",
+    "playerOnThink",
+    "playerOnWalk"
   ],
   "missing_dispatch": [
     "creatureOnAreaCombat",
     "creatureOnCombat",
-    "mapOnLoad",
     "monsterPostDropLoot",
     "partyOnDisband",
     "playerOnBrowseField",
+    "playerOnGainExperience",
     "playerOnLookInShop",
     "playerOnLookInTrade",
-    "playerOnMoveItem",
     "playerOnRemoveCount",
+    "playerOnRequestQuestLine",
     "playerOnRotateItem",
     "playerOnSoulSealsFight",
+    "playerOnStashWithdraw",
     "playerOnStorageUpdate",
-    "playerOnThink",
-    "playerOnTradeAccept",
-    "playerOnWalk"
+    "playerOnStowItem",
+    "playerOnTradeAccept"
   ],
   "unused_dispatch": [
-    "creatureOnTargetCombat",
-    "playerOnLookInBattleList"
+    "monsterOnSpawn",
+    "playerOnChangeZone",
+    "playerOnInventoryUpdate",
+    "playerOnItemMoved"
   ],
   "suggested_name_matches": {},
   "details": {
     "dispatched": {
-      "creatureOnTargetCombat": [
-        "src/rust/game/combat_system.rs"
+      "mapOnLoad": [
+        "src/rust/lua/functions/game_functions.rs"
       ],
       "monsterOnDropLoot": [
-        "src/rust/game/combat_system.rs"
+        "src/rust/lua/event_dispatch.rs"
+      ],
+      "monsterOnSpawn": [
+        "src/rust/lua/event_dispatch.rs"
+      ],
+      "playerOnChangeZone": [
+        "src/rust/game/player_moves.rs"
+      ],
+      "playerOnInventoryUpdate": [
+        "src/rust/game/equipment.rs"
+      ],
+      "playerOnItemMoved": [
+        "src/rust/game/item_move.rs"
       ],
       "playerOnLook": [
-        "src/rust/game/game.rs"
-      ],
-      "playerOnLookInBattleList": [
-        "src/rust/game/game.rs"
-      ],
-      "playerOnRequestQuestLine": [
-        "src/rust/game/game.rs"
+        "src/rust/lua/event_dispatch.rs"
       ],
       "playerOnRequestQuestLog": [
+        "src/rust/lua/event_dispatch.rs"
+      ],
+      "playerOnThink": [
+        "src/rust/game/session.rs"
+      ],
+      "playerOnWalk": [
         "src/rust/game/game.rs"
       ]
     },
@@ -84,22 +106,23 @@
         "data/scripts/eventcallbacks/creature/on_area_combat.lua"
       ],
       "creatureOnCombat": [
-        "data-otservbr-global/scripts/quests/soul_war/eventcallback_on_combat_taint.lua"
+        "data-global/scripts/quests/soul_war/eventcallback_on_combat_taint.lua",
+        "data-global/scripts/quests/rotten_blood_quest/eventcallback_on_combat_rottenblood.lua"
       ],
       "mapOnLoad": [
-        "data-otservbr-global/scripts/quests/soul_war/globalevent-ebb_and_flow_change_maps.lua"
+        "data-global/scripts/quests/soul_war/globalevent-ebb_and_flow_change_maps.lua"
       ],
       "monsterOnDropLoot": [
-        "data/scripts/eventcallbacks/monster/ondroploot_boosted.lua",
-        "data/scripts/eventcallbacks/monster/ondroploot_bounty_talisman.lua",
-        "data/scripts/eventcallbacks/monster/ondroploot_gem_atelier.lua",
+        "data/scripts/eventcallbacks/monster/ondroploot_wealth_duplex.lua",
         "data/scripts/eventcallbacks/monster/ondroploot_hazard.lua",
         "data/scripts/eventcallbacks/monster/ondroploot_prey.lua",
-        "data/scripts/eventcallbacks/monster/ondroploot_wealth_duplex.lua",
         "data/scripts/eventcallbacks/monster/ondroploot__base.lua",
-        "data-otservbr-global/scripts/quests/soulpit/ondroploot_soul_core.lua",
-        "data-otservbr-global/scripts/quests/soul_war/soul_war_mechanics.lua",
-        "data-otservbr-global/scripts/custom/newhaven_update_2025/#ondroploot_the_corruptor.lua"
+        "data/scripts/eventcallbacks/monster/ondroploot_gem_atelier.lua",
+        "data/scripts/eventcallbacks/monster/ondroploot_boosted.lua",
+        "data-global/scripts/custom/echo_warden/ondroploot_echo_warden.lua",
+        "data-global/scripts/quests/soulpit/ondroploot_soul_core.lua",
+        "data-global/scripts/quests/soul_war/soul_war_mechanics.lua",
+        "data-global/scripts/quests/newhaven/#ondroploot_the_corruptor.lua"
       ],
       "monsterPostDropLoot": [
         "data/scripts/eventcallbacks/monster/postdroploot_analyzer.lua"
@@ -110,6 +133,9 @@
       "playerOnBrowseField": [
         "data/scripts/eventcallbacks/player/on_browse_field.lua"
       ],
+      "playerOnGainExperience": [
+        "data-global/scripts/quests/a_piece_of_cake/world_bonus.lua"
+      ],
       "playerOnLook": [
         "data/scripts/eventcallbacks/player/on_look.lua"
       ],
@@ -118,9 +144,6 @@
       ],
       "playerOnLookInTrade": [
         "data/scripts/eventcallbacks/player/on_look_in_trade.lua"
-      ],
-      "playerOnMoveItem": [
-        "data-otservbr-global/scripts/quests/bloody_tusks/breaking_in.lua"
       ],
       "playerOnRemoveCount": [
         "data/scripts/eventcallbacks/player/on_remove_count.lua"
@@ -137,11 +160,18 @@
       "playerOnSoulSealsFight": [
         "data/scripts/eventcallbacks/player/on_soul_seals_fight.lua"
       ],
+      "playerOnStashWithdraw": [
+        "data-global/scripts/quests/targuna/eventcallbacks_secondary_tasks.lua"
+      ],
       "playerOnStorageUpdate": [
-        "data/scripts/eventcallbacks/player/on_storage_update.lua"
+        "data/scripts/eventcallbacks/player/on_storage_update.lua",
+        "data-global/scripts/quests/targuna/eventcallbacks_secondary_tasks.lua"
+      ],
+      "playerOnStowItem": [
+        "data-global/scripts/quests/targuna/eventcallbacks_secondary_tasks.lua"
       ],
       "playerOnThink": [
-        "data-otservbr-global/scripts/quests/soul_war/eventcallback_on_combat_taint.lua"
+        "data-global/scripts/quests/soul_war/eventcallback_on_combat_taint.lua"
       ],
       "playerOnTradeAccept": [
         "data/scripts/eventcallbacks/player/on_trade_accept.lua"

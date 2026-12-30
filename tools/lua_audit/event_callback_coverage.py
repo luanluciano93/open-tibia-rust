@@ -82,7 +82,7 @@ def scan_rust_dispatches() -> dict[str, list[str]]:
 # ---------------------------------------------------------------------------
 
 # Pega `function callback.<nome>(...)`. `callback` é sempre o nome da variável
-# local atribuída a `EventCallback(...)` nos scripts do Canary.
+# local atribuída a `EventCallback(...)` nos scripts.
 RE_CALLBACK_FN = re.compile(
     r'function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\('
 )

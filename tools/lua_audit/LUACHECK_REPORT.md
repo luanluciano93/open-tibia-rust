@@ -1,11 +1,13 @@
 # luacheck_lite — Relatorio de Analise Estatica do Datapack Lua
 
+> Numeros medidos antes do datapack atual (etapa 8 do porte). Rode o script para os de hoje; o JSON ja e o novo.
+
 Scanner sintatico em Python puro (regex-based, sem dependencias externas)
 para detectar bugs comuns em scripts Lua do datapack Open Tibia Rust.
 
 ## Visao Geral
 
-- **Arquivos escaneados**: 2.365 (`data/scripts/**` + `data-otservbr-global/scripts/**`)
+- **Arquivos escaneados**: 2.365 (`data/scripts/**` + `data-global/scripts/**`)
 - **Arquivos com findings**: 1.016 (43%)
 - **Total de findings**: 2.937
 
@@ -25,26 +27,26 @@ para detectar bugs comuns em scripts Lua do datapack Open Tibia Rust.
 
 | # | Findings | Arquivo | Breakdown |
 |---|---------:|---------|-----------|
-| 1 | 136 | `data-otservbr-global/scripts/lib/register_actions.lua` | magic_number=84, duplicate_block=28, shadowing=14, many_params=10 |
-| 2 | 65 | `data-otservbr-global/scripts/quests/cults_of_tibia/actions_bosses_levers.lua` | duplicate_block=35, shadowing=14, magic_number=14 |
-| 3 | 53 | `data-otservbr-global/scripts/quests/dangerous_depth/actions_using_crystals.lua` | shadowing=29, duplicate_block=12, magic_number=8, unused_local=2, long_function=1 |
-| 4 | 46 | `data-otservbr-global/scripts/quests/heart_of_destruction/actions_charges_lever.lua` | duplicate_block=34, shadowing=10, magic_number=2 |
-| 5 | 43 | `data-otservbr-global/scripts/quests/soul_war/soul_war_mechanics.lua` | many_params=18, shadowing=17, magic_number=6, global_write=1, duplicate_block=1 |
-| 6 | 35 | `data-otservbr-global/scripts/quests/heart_of_destruction/actions_final_lever.lua` | shadowing=16, duplicate_block=15, magic_number=3, long_function=1 |
+| 1 | 136 | `data-global/scripts/lib/register_actions.lua` | magic_number=84, duplicate_block=28, shadowing=14, many_params=10 |
+| 2 | 65 | `data-global/scripts/quests/cults_of_tibia/actions_bosses_levers.lua` | duplicate_block=35, shadowing=14, magic_number=14 |
+| 3 | 53 | `data-global/scripts/quests/dangerous_depth/actions_using_crystals.lua` | shadowing=29, duplicate_block=12, magic_number=8, unused_local=2, long_function=1 |
+| 4 | 46 | `data-global/scripts/quests/heart_of_destruction/actions_charges_lever.lua` | duplicate_block=34, shadowing=10, magic_number=2 |
+| 5 | 43 | `data-global/scripts/quests/soul_war/soul_war_mechanics.lua` | many_params=18, shadowing=17, magic_number=6, global_write=1, duplicate_block=1 |
+| 6 | 35 | `data-global/scripts/quests/heart_of_destruction/actions_final_lever.lua` | shadowing=16, duplicate_block=15, magic_number=3, long_function=1 |
 | 7 | 34 | `data/scripts/talkactions/god/task_board.lua` | duplicate_block=33, long_function=1 |
 | 8 | 26 | `data/scripts/talkactions/god/forge_functions.lua` | duplicate_block=26 |
-| 9 | 24 | `data-otservbr-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua` | magic_number=13, shadowing=9 |
-| 10 | 17 | `data-otservbr-global/scripts/actions/other/fishing.lua` | magic_number=12, unused_local=3, shadowing=1 |
-| 11 | 17 | `data-otservbr-global/scripts/quests/cults_of_tibia/movements_tar.lua` | magic_number=13, shadowing=4 |
-| 12 | 16 | `data-otservbr-global/scripts/quests/forgotten_knowledge/actions_plant.lua` | duplicate_block=7, magic_number=6, shadowing=2 |
+| 9 | 24 | `data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua` | magic_number=13, shadowing=9 |
+| 10 | 17 | `data-global/scripts/actions/other/fishing.lua` | magic_number=12, unused_local=3, shadowing=1 |
+| 11 | 17 | `data-global/scripts/quests/cults_of_tibia/movements_tar.lua` | magic_number=13, shadowing=4 |
+| 12 | 16 | `data-global/scripts/quests/forgotten_knowledge/actions_plant.lua` | duplicate_block=7, magic_number=6, shadowing=2 |
 | 13 | 15 | `data/scripts/talkactions/god/charms.lua` | duplicate_block=15 |
-| 14 | 15 | `data-otservbr-global/scripts/actions/mounts/mounts.lua` | duplicate_block=10, magic_number=3, unused_local=1 |
-| 15 | 15 | `data-otservbr-global/scripts/actions/tools/skinning.lua` | magic_number=14 |
-| 16 | 15 | `data-otservbr-global/scripts/quests/ferumbras_ascension/actions_the_shatterer_levers.lua` | magic_number=6, duplicate_block=5 |
+| 14 | 15 | `data-global/scripts/actions/mounts/mounts.lua` | duplicate_block=10, magic_number=3, unused_local=1 |
+| 15 | 15 | `data-global/scripts/actions/tools/skinning.lua` | magic_number=14 |
+| 16 | 15 | `data-global/scripts/quests/ferumbras_ascension/actions_the_shatterer_levers.lua` | magic_number=6, duplicate_block=5 |
 | 17 | 14 | `data/scripts/movements/closing_door.lua` | shadowing=8, duplicate_block=6 |
 | 18 | 13 | `data/scripts/talkactions/god/manage_title.lua` | duplicate_block=13 |
-| 19 | 13 | `data-otservbr-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua` | shadowing=9, magic_number=4 |
-| 20 | 13 | `data-otservbr-global/scripts/quests/others/actions_fire_bug.lua` | magic_number=12 |
+| 19 | 13 | `data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua` | shadowing=9, magic_number=4 |
+| 20 | 13 | `data-global/scripts/quests/others/actions_fire_bug.lua` | magic_number=12 |
 
 ## Checks Implementados
 
@@ -77,7 +79,7 @@ declarado como `local` em lugar algum e nao e um global conhecido.
 Ignora:
 - Assignments dentro de table constructors `{ key = val }`
 - Nomes em UPPER_CASE (modulo exports legitimos)
-- Nomes em `KNOWN_GLOBALS` (Canary exports + Lua stdlib)
+- Nomes em `KNOWN_GLOBALS` (Crystal exports + Lua stdlib)
 
 ```lua
 function foo()
@@ -117,7 +119,7 @@ linhas vazias/comentarios.
 # Scan completo de ambos os datapacks
 python tools/lua_audit/luacheck_lite.py \
     --dir data/scripts \
-    --dir data-otservbr-global/scripts
+    --dir data-global/scripts
 
 # Apenas um tipo de check
 python tools/lua_audit/luacheck_lite.py \
@@ -126,7 +128,7 @@ python tools/lua_audit/luacheck_lite.py \
 
 # Top 50 arquivos sujos
 python tools/lua_audit/luacheck_lite.py \
-    --dir data-otservbr-global/scripts \
+    --dir data-global/scripts \
     --top 50
 
 # Ignorar arquivos conhecidos como false-positive
@@ -170,7 +172,7 @@ leve, portanto:
 
 4. **`global_write` em modulos de registro**
    ```lua
-   -- Canary pattern: modulo retorna table, mas expoe alguns globals
+   -- Crystal pattern: modulo retorna table, mas expoe alguns globals
    MyModule = {}
    function MyModule.foo() end
    ```
@@ -200,7 +202,7 @@ leve, portanto:
 2. **Suprimir false-positives conhecidos**: criar arquivo
    `luacheck_ignore.txt` com globs/paths (um por linha) e passar via
    `--ignore-files`.
-3. **Estender `KNOWN_GLOBALS`**: adicionar Canary exports legitimos ao
+3. **Estender `KNOWN_GLOBALS`**: adicionar Crystal exports legitimos ao
    set no topo do arquivo.
 4. **Ajustar thresholds**: `LONG_FUNC_THRESHOLD`, `MANY_PARAMS_THRESHOLD`,
    `DUP_BLOCK_MIN_LINES`.
@@ -209,7 +211,7 @@ leve, portanto:
 
 Baseado no ranking atual, os alvos de maior impacto para limpeza sao:
 
-1. `data-otservbr-global/scripts/lib/register_actions.lua` — 136 findings,
+1. `data-global/scripts/lib/register_actions.lua` — 136 findings,
    predominantemente magic_numbers (84). Revisar se sao item IDs
    legitimos ou se faltam constantes.
 2. Cults of Tibia / Heart of Destruction / Dangerous Depth — quests com

@@ -30,7 +30,7 @@ cd /caminho/para/open-tibia-rust
 ./deploy/up.sh dev
 
 # 2. Acompanhar logs
-docker compose -p canary-dev logs -f open-tibia-rust
+docker compose -p otr-dev logs -f open-tibia-rust
 ```
 
 **Primeira execucao:** build do binario Rust leva ~10-15 min (LTO release).
@@ -51,24 +51,24 @@ Quando ver `Server listening on 0.0.0.0:7173` nos logs, conecte o OTClient em
 ./deploy/up.sh agentA 200
 
 # Logs
-docker compose -p canary-dev logs -f open-tibia-rust
-docker compose -p canary-dev logs -f mariadb
+docker compose -p otr-dev logs -f open-tibia-rust
+docker compose -p otr-dev logs -f mariadb
 
 # Restart so do server (mantem DB)
-docker compose -p canary-dev restart open-tibia-rust
+docker compose -p otr-dev restart open-tibia-rust
 
 # Rebuild apos mudanca em src/ ou Cargo.toml
 ./deploy/up.sh dev --build
 
 # Shell no container
-docker compose -p canary-dev exec open-tibia-rust bash
-docker compose -p canary-dev exec mariadb mariadb -uroot -p canary
+docker compose -p otr-dev exec open-tibia-rust bash
+docker compose -p otr-dev exec mariadb mariadb -uroot -p crystalserver
 
 # Parar (preserva DB)
-docker compose -p canary-dev down
+docker compose -p otr-dev down
 
 # Reset COMPLETO (apaga volume MariaDB)
-docker compose -p canary-dev down -v
+docker compose -p otr-dev down -v
 ```
 
 ---
@@ -81,7 +81,7 @@ docker compose -p canary-dev down -v
 | Status | 7271 | 7171 |
 | MariaDB | 3406 | 3306 |
 
-Padroes 7173/7171/3306 ficam livres para Canary C++ nativo Windows.
+Padroes 7173/7171/3306 ficam livres para outro servidor no Windows.
 
 ---
 
@@ -111,15 +111,15 @@ deploy/
 **Build falha em `cargo build`:** verifique `cargo build --release` direto no
 host. Se falha la, e bug de codigo, nao de Docker.
 
-**MariaDB nao sobe:** `docker compose -p canary-dev logs mariadb`. Se diz
+**MariaDB nao sobe:** `docker compose -p otr-dev logs mariadb`. Se diz
 "unable to initialize", pode ter resto de volume corrompido. `down -v` e
 recomeca.
 
 **Server inicia mas nao loga player:** veja `docker compose logs open-tibia-rust`.
 Provavelmente schema nao importou. Confirme: `docker compose exec mariadb
-mariadb -uroot -p canary -e "SHOW TABLES;"` deve listar 24 tabelas.
+mariadb -uroot -p crystalserver -e "SHOW TABLES;"` deve listar 24 tabelas.
 
-**Conflito de porta no host:** outro processo (Canary C++ nativo?) usa a porta.
+**Conflito de porta no host:** outro processo (outro servidor?) usa a porta.
 Mude o offset: `./deploy/up.sh dev 200` usa +200 em vez de +100.
 
 **Quero conectar HeidiSQL/MySQL Workbench:** host `localhost`, porta `3406`,

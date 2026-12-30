@@ -11,7 +11,7 @@ use crate::utils::definitions::{CreatureId, ItemId, ItemTypeId};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-/// Maximum allowed item tier (mirrors C++ Canary tier cap). Quadratic
+/// Maximum allowed item tier (mirrors Crystal tier cap). Quadratic
 /// chance formulas (`get_dodge_chance`, `get_fatal_chance`, etc.) only
 /// produce sensible values within `[0, 10]` — beyond that they explode.
 pub const MAX_ITEM_TIER: u8 = 10;

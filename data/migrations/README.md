@@ -7,7 +7,7 @@ O servidor atualiza o banco ao iniciar: roda em ordem cada `N.lua` acima do `db_
 
 1. **Faca backup.** O MySQL nao desfaz `ALTER TABLE`, entao nao ha volta sem ele.
    ```bash
-   mysqldump --single-transaction canary > backup.sql
+   mysqldump --single-transaction crystalserver > backup.sql
    ```
 2. Teste em uma copia do banco primeiro.
 3. Inicie o servidor. Ele so abre as portas depois da ultima migracao.

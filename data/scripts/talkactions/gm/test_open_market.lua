@@ -10,23 +10,6 @@
 -- This talkaction bypasses that check by teleporting to a known depot
 -- location and opening the depot chest, which triggers the server to
 -- accept market commands.
---
--- Cross-server API surface:
---
---   * Canary C++
---     - player:getDepotChest(depotId, autoCreate=true) -> returns the
---       DepotChest container for the given depot city.
---     - player:getTown():getId() -> returns the player's home town id.
---     - After opening the depot chest, the server considers the player
---       "at a depot" and market commands are valid.
---
---   * canary-rust
---     - player:getDepotChest() -> depends on implementation status in
---       refs.rs. If implemented, same behavior. If stubbed, market
---       commands will fail with an error message — a real divergence.
---
--- STATUS: Best-effort. Works reliably on Canary; Rust may differ if
--- depot/market internals are not fully wired.
 
 local testOpenMarket = TalkAction("/test_open_market")
 
@@ -41,12 +24,8 @@ function testOpenMarket.onSay(player, words, param)
 	-- the internal "last depot id" on the player object, which is
 	-- the gate check for subsequent market C2S packets.
 	--
-	-- We intentionally DO NOT use `player:openMarket()` here, even
-	-- though canary-rust binds it: the committed golden was recorded
-	-- against vanilla Canary, which does not expose that binding, so
-	-- it falls back to this depot path. Using openMarket() on Rust
-	-- would reach the real in_market branch and emit packets Canary
-	-- never sent, creating a new DIVERGE.
+	-- `player:openMarket()` is not used on purpose: this follows the
+	-- path of a player that opens the depot.
 	local townId = player:getTown() and player:getTown():getId() or 8
 	local depot = player:getDepotChest(townId, true)
 	if depot then

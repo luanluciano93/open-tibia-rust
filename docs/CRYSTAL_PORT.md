@@ -1,7 +1,7 @@
 # Porte para a base Crystal Server
 
 A referencia C++ do projeto passa a ser o [Crystal Server](https://github.com/zimbadev/crystalserver).
-O codigo atual foi portado do Canary; este documento lista o que falta para seguir o Crystal.
+Este documento lista o que mudou e o que falta para seguir o Crystal.
 
 Medido em 27/12/2026 contra o Crystal `bd77467a` (protocolo 15.30).
 
@@ -17,8 +17,8 @@ Medido em 27/12/2026 contra o Crystal `bd77467a` (protocolo 15.30).
 | Datapack global | 4.964 arquivos | 5.256 | 3.189 iguais, 1.217 diferentes, 558 so nossos, 850 so do Crystal |
 | `data/` | 713 arquivos | 770 | 280 iguais, 324 diferentes, 109 so nossos, 166 so do Crystal |
 
-A contagem da API Lua compara so os nomes, sem conferir comportamento. O Crystal e o Canary atual
-tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo portado continua valida.
+A contagem da API Lua compara so os nomes, sem conferir comportamento. O Crystal e a base
+anterior tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo portado continua valida.
 
 ## Etapas
 
@@ -27,7 +27,7 @@ tem cerca de 81% das linhas de C++ em comum, entao a maior parte do codigo porta
 - [x] **2. Licenca e configuracao.** `src/config/*.cpp|hpp` sao os do Crystal (GPL-3.0), as 88 chaves novas sao
   lidas e 24 delas ganharam efeito (ver "Configuracao"). Primeiro codigo GPL-3.0 a entrar.
 - [x] **3. Schema.** Banco na versao 70 do Crystal. O servidor migra bancos antigos ao iniciar, inclusive
-  os do Canary (ver "Banco de dados").
+  os da base anterior (ver "Banco de dados").
 - [x] **4. Protocolo 15.25.** Commit `b3026cc4` e correcoes seguintes: posturas, Roda do Destino, magias
   e itens (ver "Protocolo 15.25"). Exige o client 15.25.
 - [x] **5. Protocolo 15.30.** Commit `9d4f337a`, com `appearances.dat`, `items.xml` e as correcoes seguintes
@@ -402,7 +402,7 @@ O servidor inicia sem erro de Lua. Restam avisos do proprio datapack: `getStorag
 
 ## Etapa 9
 
-Os 404 casos antigos eram do Canary 15.24. No lugar deles, `tools/test_harness/` tem 92 casos gravados no proprio Crystal
+Os 404 casos antigos eram da base anterior, 15.24. No lugar deles, `tools/test_harness/` tem 92 casos gravados no proprio Crystal
 `bd77467a`: login, movimento, itens, conversa, party e guilda, personagem, trocas e mercado, combate, NPC, comandos de GM
 e morte. Como gravar, o que conta como igual e os casos que ainda diferem: `tools/test_harness/README.md` e `known.txt`.
 
@@ -438,19 +438,22 @@ refeitos para mandar o que o Crystal manda.
 
 - **Client oficial 15.30**, carga com muitos jogadores e migracao de um banco real.
 - **Pedidos que o servidor aceita e ainda nao atende:** podios, `InspectPlayer`, estatisticas do mercado, encaixes de
-  exibicao, nome de hireling, troca de vocacao do tutorial e acompanhar missao. `Creature:onChangeOutfit` e
+  exibicao, nome de hireling, troca de vocacao do tutorial, acompanhar missao, busca no depot e o aviso de que
+  alguem esta digitando (OTClient). `Creature:onChangeOutfit` e
   `Player:onChangeHazard` nao sao chamados.
+- **Tamanho de pacote:** o Crystal recusa pacote do client acima de 4.096 bytes; nos, acima de 24.590.
 - **O que so aparece com sorte ou tempo:** golpes criticos raros, sorteio de presas e lugares de nascimento.
 
 ## Regras do porte
 
-1. **Comentario que cita o Canary marca codigo ainda nao comparado com o Crystal.** Troque a citacao
-   so depois de conferir o trecho em `../crystalserver/`. O que ainda cita Canary e o que falta.
+1. **Comentario cita o Crystal, e so depois de conferir o trecho em `../crystalserver/`.** Em 30/12/2026 os que citavam
+   a base anterior foram conferidos: funcoes, constantes e textos citados. Isso nao e uma comparacao de todo o codigo.
 2. **Uma referencia do harness so vem do Crystal gravado**, nunca do que o nosso servidor manda.
 3. **Os creditos do Canary em `AUTHORS.md` sao permanentes**, porque o codigo deriva dele.
-4. `CANARY_PROMETHEUS_BIND`, o projeto do compose (`canary-*`), o volume e o banco `canary` ficam com
-   o nome atual: renomear faria uma instalacao existente subir com banco vazio. Se mudarem, precisa
-   ser com migracao.
+4. **O nome Canary fica so** nos creditos, na secao Licenca, na conversao de bancos dele (`data/migrations/`) e nos
+   arquivos do Crystal que ja o citam.
+5. **Nomes padrao desde 30/12/2026:** banco `crystalserver`, compose `otr-<instancia>` e `OTR_PROMETHEUS_BIND`. Quem
+   subiu o compose antes disso precisa copiar o banco: com o nome novo, ele comeca vazio.
 
 ## Licenca
 
@@ -460,7 +463,12 @@ passou a ser GPL-3.0.
 - No primeiro commit do Canary (26/04/2021), 174 de 179 arquivos de `src/` diziam "GPL 2 ou qualquer
   versao posterior", o que permite usa-los sob GPL-3.0.
 - Em 30/12/2022 (`6d7c11d8f`) o aviso saiu dos cabecalhos, e o README do Canary hoje diz so "GPL-2.0".
+- Em 29/08/2025 um mantenedor do Canary respondeu que arquivo sem o aviso "ou posterior" deve ser tratado como
+  so GPL-2.0 ([canary#3668](https://github.com/opentibiabr/canary/issues/3668)).
+- Em 22/12/2026 o Crystal confirmou a GPL-3.0 e trocou o arquivo `LICENSE`, que ainda era o da versao 2
+  ([crystalserver#1195](https://github.com/zimbadev/crystalserver/issues/1195)).
 
-**Em aberto:** se o codigo escrito no Canary depois disso pode ir para GPL-3.0. Vale perguntar aos
-mantenedores do Canary e do Crystal **antes de tornar o repositorio publico**. Isto e um levantamento
-do historico, nao um parecer juridico.
+**Em aberto:** o uso, sob GPL-3.0, do que foi escrito no Canary depois de 30/12/2022. Este repositorio e publico
+desde 30/12/2026 com essa questao em aberto. Quem tiver direitos sobre algum trecho e discordar do uso pode abrir
+uma [issue](https://github.com/luanluciano93/open-tibia-rust/issues). Isto e um levantamento do historico, nao um
+parecer juridico.

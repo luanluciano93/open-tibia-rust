@@ -20,8 +20,8 @@ use std::collections::BTreeSet;
 // ─────────────────────────────────────────────────────────────────────────────
 // Robust integer column readers — handle any signed/unsigned variant in MySQL.
 //
-// OTServBR schemas vary: some columns are TINYINT, others TINYINT UNSIGNED,
-// SMALLINT, INT, INT UNSIGNED, etc. The Canary C++ code uses fixed types
+// Schemas vary between installations: some columns are TINYINT, others TINYINT UNSIGNED,
+// SMALLINT, INT, INT UNSIGNED, etc. The C++ code uses fixed types
 // (uint8_t, int32_t, etc.) but the actual schema may differ across forks.
 // These helpers try multiple types and coerce to the target.
 //
@@ -214,7 +214,7 @@ pub async fn authenticate_session(
         return Ok(None);
     }
 
-    // OTServBR schema uses INT (signed) for id columns; read as i32 then cast.
+    // The schema uses INT (signed) for id columns; read as i32 then cast.
     // Reject negative IDs explicitly: a -1 (or any negative) cast naively to
     // u32 wraps to a huge value and would later index into accounts that
     // don't exist (auth bypass risk if anything downstream resolves by id
@@ -722,7 +722,7 @@ pub async fn count_online_players(pool: &MySqlPool) -> Result<u32> {
 // ---------------------------------------------------------------------------
 
 /// Carrega itens do inventario do player (tabela player_items).
-/// Retorna ordenado por sid DESC (mesmo padrao do Canary C++).
+/// Retorna ordenado por sid DESC (mesmo padrao do Crystal).
 pub async fn load_player_items(pool: &MySqlPool, player_id: i32) -> Result<Vec<PlayerItemRow>> {
     let rows = sqlx::query(
         "SELECT player_id, pid, sid, itemtype, count, attributes
@@ -748,7 +748,7 @@ pub async fn load_player_items(pool: &MySqlPool, player_id: i32) -> Result<Vec<P
 }
 
 /// Salva itens do inventario do player.
-/// Padrao DELETE + INSERT (substitui tudo, mesmo do Canary C++).
+/// Padrao DELETE + INSERT (substitui tudo, mesmo do Crystal).
 pub async fn save_player_items(
     pool: &MySqlPool,
     player_id: i32,
@@ -843,7 +843,7 @@ pub async fn load_player_spells(pool: &MySqlPool, player_id: i32) -> Result<Vec<
 }
 
 /// Salva spells aprendidas do player.
-/// Padrao DELETE + INSERT (substitui tudo, como no Canary C++).
+/// Padrao DELETE + INSERT (substitui tudo, como no Crystal).
 pub async fn save_player_spells(pool: &MySqlPool, player_id: i32, spells: &[String]) -> Result<()> {
     sqlx::query("DELETE FROM player_spells WHERE player_id = ?")
         .bind(player_id)
@@ -1433,7 +1433,7 @@ pub async fn load_guild_members(pool: &MySqlPool, guild_id: i32) -> Result<Vec<G
 // ---------------------------------------------------------------------------
 
 /// Carrega todas as houses do banco (tabela houses).
-/// Mesmo padrao do Canary C++ em iomapserialize.cpp.
+/// Mesmo padrao do Crystal em iomapserialize.cpp.
 pub async fn load_houses(pool: &MySqlPool) -> Result<Vec<HouseRow>> {
     let rows = sqlx::query(
         "SELECT h.id, h.owner, h.new_owner, h.paid, h.warnings, h.name, h.rent, h.town_id, h.size,

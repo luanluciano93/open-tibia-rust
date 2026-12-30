@@ -1,6 +1,6 @@
 //! Team Finder (Leader/Member Finder).
 //!
-//! Equivalente a `creatures/players/grouping/team_finder.hpp` em C++ Canary.
+//! Equivalente a `creatures/players/grouping/team_finder.hpp` em Crystal.
 //! Sistema de "team assemble" — leaders criam listings com criterios (level,
 //! vocacao, slots) e tipo de team (boss/hunt/quest); members procuram listings
 //! e enviam pedidos de join. Leaders aceitam ou rejeitam pedidos.

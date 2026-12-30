@@ -1,7 +1,7 @@
 //! Open Tibia Rust — Open Tibia Server engine library.
 //!
 //! This crate contains all game server logic, organized into modules
-//! that map to the original C++ Canary server architecture.
+//! that map to the C++ architecture of Crystal Server.
 
 pub mod combat;
 pub mod config;

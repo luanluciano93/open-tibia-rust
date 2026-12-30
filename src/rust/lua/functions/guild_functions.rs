@@ -572,7 +572,7 @@ pub fn register_guild(lua: &Lua) -> LuaResult<()> {
 
     // Party() constructor + Party.getById()
     //
-    // Canary C++ PartyFunctions::luaPartyCreate:
+    // Crystal PartyFunctions::luaPartyCreate:
     //   Party(player) → if player has no party, CREATE a new one with
     //   that player as leader and return it. If player already has a
     //   party, return nil.

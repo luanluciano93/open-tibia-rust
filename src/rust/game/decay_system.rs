@@ -141,7 +141,7 @@ impl DecaySystem {
             return;
         }
 
-        // BUG #5 fix: normalize `Some(0)` to `None`. In Canary C++, a
+        // BUG #5 fix: normalize `Some(0)` to `None`. In Crystal, a
         // decayTo of 0 is the sentinel for "remove on decay", not
         // "transform into item id 0". `ItemType::decay_target()` already
         // filters `decay_to <= 0` to `None`, but defensive callers can
@@ -1243,7 +1243,7 @@ mod tests {
 
     #[test]
     fn test_schedule_decay_normalizes_decay_to_zero_to_remove() {
-        // BUG #5 fix: `Some(0)` was treated as Transform to id 0 — Canary
+        // BUG #5 fix: `Some(0)` was treated as Transform to id 0 — Crystal
         // C++ instead treats decayTo == 0 as the sentinel for "remove on
         // decay" (`g_game.internalRemoveItem`). `schedule_decay` now
         // normalizes `Some(0)` to `None`, so the action is Remove.
@@ -1341,7 +1341,7 @@ mod tests {
         // raw value 0 was not normalized upstream) used to produce a
         // Transform with to_item_id=0, leaving a phantom item id 0 on
         // the tile. The fix normalizes Some(0) to None at schedule time,
-        // matching C++ Canary's `Decay::internalDecayItem` which treats 0
+        // matching Crystal's `Decay::internalDecayItem` which treats 0
         // as the sentinel for `g_game.internalRemoveItem`.
         let pos = Position::new(1, 1, 7);
         let mut system = DecaySystem::new();

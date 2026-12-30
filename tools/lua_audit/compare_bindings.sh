@@ -1,5 +1,5 @@
 #!/bin/bash
-# compare_bindings.sh - Compara resultados de /test_lua_bindings entre Canary C++ e Open Tibia Rust.
+# compare_bindings.sh - Compara resultados de /test_lua_bindings entre o Crystal e Open Tibia Rust.
 #
 # Workflow:
 #   1. Inicia o servidor (C++ ou Rust) em background
@@ -171,7 +171,7 @@ Manual workflow (recommended):
      cd project_root && RUST_LOG=info cargo run --release -- --config config.lua
   2. Login as GM, type: /test_lua_bindings all
   3. Copy the PASS/FAIL output to: tools/lua_audit/results_rust.txt
-  4. Start C++ Canary server
+  4. Start Crystal Server
   5. Login as GM, type: /test_lua_bindings all
   6. Copy output to: tools/lua_audit/results_cpp.txt
   7. Run: ./compare_bindings.sh --diff

@@ -302,7 +302,7 @@ impl Creature {
     }
 
     /// Calculate step duration based on speed using real C++ logarithmic formula.
-    /// Delegates to `movement::calculate_step_duration` for the correct Canary formula:
+    /// Delegates to `movement::calculate_step_duration` for the correct Crystal formula:
     ///   calculatedStepSpeed = floor(speedA * ln(speed + speedB) + speedC + 0.5)
     ///   duration = floor(1000 * groundSpeed / calculatedStepSpeed)
     ///   duration = ceil(duration / SERVER_BEAT) * SERVER_BEAT

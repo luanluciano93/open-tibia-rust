@@ -13,24 +13,6 @@
 -- Default item_id is 5964 (dead rat). The corpse is placed as a
 -- ground item via Game.createItem, so it appears in the tile's item
 -- stack and can be targeted by LookAt, UseItem, and QuickLoot.
---
--- Cross-server API surface:
---
---   * Canary C++
---     - Game.createItem(itemId, count, position) -> creates the item
---       on the target tile. Works for any item type including corpses.
---       The corpse is a regular item with container attributes (it can
---       hold loot items if populated).
---
---   * canary-rust
---     - Game.createItem(itemId, count, position) -> same Lua binding.
---       Creates an Item struct and places it on the tile via
---       world.add_item_to_tile(). The tile update packet (0x69 or
---       0x6A) will fire — diff.rs filters these as background noise.
---
--- STATUS: Works on both servers. The corpse item_id and position are
--- deterministic; only the surrounding tile-update packets (which are
--- already filtered) will differ.
 
 local testSpawnCorpse = TalkAction("/test_spawn_corpse")
 

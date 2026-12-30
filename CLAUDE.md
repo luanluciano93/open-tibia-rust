@@ -1,9 +1,9 @@
 # CLAUDE.md — Open Tibia Rust
 
 Servidor Open Tibia em Rust. **Base C++ de referencia: [Crystal Server](https://github.com/zimbadev/crystalserver)** (protocolo 15.30).
-O codigo foi portado do Canary (15.24) e depois levado para o Crystal, em nove etapas: ver
+O codigo foi levado para o Crystal em nove etapas: ver
 [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
-**186.833 LOC Rust, 311 arquivos, 5.634 scripts Lua.**
+**186.830 LOC Rust, 311 arquivos, 5.634 scripts Lua.**
 
 ---
 
@@ -72,8 +72,8 @@ src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
 - **Login via HTTP** (Znote AAC porta 80) — nao TCP 7171
 - **API Lua, protocolo, schema MySQL, config.lua e OTBM/XML seguem o Crystal.** So mudar para igualar
   ao Crystal, dentro da etapa correspondente de `docs/CRYSTAL_PORT.md`
-- **Comentario que cita Canary = trecho ainda nao comparado com o Crystal.** Trocar so apos conferir
-- **Creditos do Canary em `AUTHORS.md` nao saem** — o codigo deriva dele
+- **O nome Canary so fica** em `AUTHORS.md`, na licenca (`docs/CRYSTAL_PORT.md`), na conversao de bancos dele e em
+  arquivos do Crystal que ja o citam. Em comentario, citar o Crystal e so depois de conferir o trecho
 - **Sem `unsafe`** | **items.otb NAO necessario** — usar appearances.dat
 - **Responder em pt-BR** | **Rodar servidor apos mudancas sem perguntar**
 - **Erros Lua**: nunca esconder — sempre logar com arquivo, linha, stack trace
@@ -122,7 +122,7 @@ open-tibia-rust/
 │   └── test_harness/      — pacotes comparados com o Crystal
 └── src/
     ├── config/            — 2 arquivos C++ (include_str! no compile)
-    └── rust/              — 311 arquivos, 186.833 linhas
+    └── rust/              — 311 arquivos, 186.830 linhas
 ```
 
 ### Deploy auxiliar (Docker)
@@ -132,8 +132,8 @@ compartilhado, multi-instancia (project-name + porta parametrizadas via `.env`).
 
 | Wrapper | Upstream | Funcao | Porta default (host) |
 |---------|----------|--------|---------------------:|
-| [`deploy/nexus/`](deploy/nexus/README.md) | [NexusAAC](https://github.com/luanluciano93/NexusAAC) | Site + AAC + admin (Node/React + nginx + mariadb + redis) | 8090 / 8453 |
-| [`deploy/login/`](deploy/login/README.md) | [nexus-login-server](https://github.com/luanluciano93/nexus-login-server) | Login HTTP/JSON em Go (substitui login.php) | 7779 |
+| [`deploy/nexus/`](deploy/nexus/README.md) | NexusAAC (privado) | Site + AAC + admin (Node/React + nginx + mariadb + redis) | 8090 / 8453 |
+| [`deploy/login/`](deploy/login/README.md) | nexus-login-server (privado) | Login HTTP/JSON em Go (substitui login.php) | 7779 |
 
 Multi-instancia: ambos suportam rodar dev + staging em paralelo via `INSTANCE`
 distinto + porta diferente no `.env`. O login se integra opcionalmente a
@@ -143,19 +143,19 @@ network do NexusAAC (`NEXUS_NETWORK`) para alcancar `mariadb` por DNS interno.
 
 | Modulo | LOC | Funcao Principal |
 |--------|----:|-----------------|
-| `lua/` | 41.756 | VM Lua, classes dos scripts, eventos |
-| `game/` | 60.434 | `GameWorld` e um arquivo por sistema do jogo |
-| `server/` | 25.317 | TCP, login, status, parse C2S (106), send S2C (70) |
+| `lua/` | 41.760 | VM Lua, classes dos scripts, eventos |
+| `game/` | 60.433 | `GameWorld` e um arquivo por sistema do jogo |
+| `server/` | 23.811 | TCP, login, status, parse C2S (106), send S2C (70) |
 | `creatures/` | 20.795 | Player, Monster, NPC, Roda, Bestiario, forja, prey |
-| `items/` | 8.019 | Item, Container, ItemType, itens em bytes |
-| `io/` | 7.666 | OTBM, XML, appearances.dat, spawns |
-| `database/` | 7.556 | Consultas async, migracoes, gravacao do progresso, copia do banco |
-| `world/` | 4.819 | Map, Tile, itens do chao, A* pathfinding, Houses |
-| `network/` | 2.131 | OutputMessage, NetworkMessage buffers |
-| `enums/` | 1.600 | Enums (combat, creature, item, player) |
-| `utils/` | 1.442 | Position, Direction, constants |
+| `items/` | 8.027 | Item, Container, ItemType, itens em bytes |
+| `io/` | 7.696 | OTBM, XML, appearances.dat, spawns |
+| `database/` | 7.797 | Consultas async, migracoes, gravacao do progresso, copia do banco |
+| `world/` | 4.845 | Map, Tile, itens do chao, A* pathfinding, Houses |
+| `network/` | 2.250 | OutputMessage, NetworkMessage buffers |
+| `enums/` | 1.618 | Enums (combat, creature, item, player) |
+| `utils/` | 1.451 | Position, Direction, constants |
 | `crypto/` | 1.370 | XTEA, RSA, SHA1, Argon2id PHC |
-| `config/` | 1.270 | config.lua parser |
+| `config/` | 1.280 | config.lua parser |
 | `protobuf/` | 1.205 | appearances.dat structs |
 | `metrics/` | 1.098 | ServerMetrics + histograma + Prometheus exporter |
 | `combat/` | 250 | Areas e sorteios do combate |
@@ -198,7 +198,6 @@ Client -> TCP (7173) -> [Header 2B][Checksum 4B][XTEA decrypt]
 | Projeto | Caminho | Uso |
 |---------|---------|-----|
 | **Crystal Server** | `../crystalserver/` | **Base de referencia.** Comparar logica server, validar handlers C2S/S2C |
-| **Canary C++** | `../canary-cpp/` | So para entender a origem de um trecho ainda nao portado |
 | **TibiaTrace** | `../TibiaTrace/` | Sniffer; arquivos `.oxr`. Sempre que houver duvida sobre bytes em pacotes |
 | **OTClient** | `../otclient/` | O que o client espera receber |
 

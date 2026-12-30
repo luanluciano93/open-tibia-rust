@@ -11,25 +11,9 @@
 --   /test_reset_prey_cooldown 2    → reset slot 2 only
 --
 -- Prey cooldown is tracked via storage values. The storage keys
--- used by Canary for prey slot data are per-slot, stored on the
+-- used for prey slot data are per-slot, stored on the
 -- player object. This talkaction zeroes the relevant cooldown
 -- storage keys.
---
--- Cross-server API surface:
---
---   * Canary C++
---     - Player::getPreyState/setPreyState — managed via
---       player storage values with keys starting at
---       STORAGEVALUE_PREY_SLOT_BASE + offset.
---     - player:setStorageValue(key, 0) resets the cooldown.
---
---   * canary-rust
---     - player:setStorageValue(key, 0) — same Lua binding via refs.rs.
---       The prey system reads these storage values to determine if
---       a slot is on cooldown.
---
--- STATUS: Works on both servers. The storage value reset is
--- deterministic; prey slot state is per-player.
 
 -- Prey storage key bases (from C++ prey.hpp / kv system).
 -- These are the conventional storage keys for prey slot data.

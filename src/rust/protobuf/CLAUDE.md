@@ -19,7 +19,7 @@ protobuf/
 
 ## Status: 100%
 
-Gerado a partir de `appearances.proto` do Canary. Cobre todos os tipos referenciados
+Gerado a partir de `appearances.proto` do Crystal. Cobre todos os tipos referenciados
 pelo loader em `io/`. Usado em vez de `items.otb` — mais novo e mais rico.
 
 ## Regras

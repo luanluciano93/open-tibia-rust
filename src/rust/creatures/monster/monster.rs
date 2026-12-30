@@ -499,7 +499,7 @@ pub struct Monster {
     // creation path we don't explicitly flag stays anchored and is NEVER
     // idle-despawned — zero regression risk to real map spawns.
     //
-    // Rationale: Canary bounds script adds via master-linkage + summon
+    // Rationale: Crystal bounds script adds via master-linkage + summon
     // caps. The Rust `Game.createMonster` path sets neither, so orphaned
     // adds accumulated unbounded (soak 2026-05-15: 87k→108k creatures over
     // 7h with 600 bots → monster_ai density blowup → tick 6ms→1200ms).

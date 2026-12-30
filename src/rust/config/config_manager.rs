@@ -26,12 +26,10 @@ const PROJECT_SPECS: &[ConfigSpec] = &[ConfigSpec {
 
 /// Defaults that stay different from Crystal's, as `(lua_name, default_expr)`.
 ///
-/// The first two keep an installation whose `config.lua` omits the key pointing
-/// at the same database and status port. The rest are new keys that would change
+/// The first keeps an installation whose `config.lua` omits the key on the same status port. The rest are new keys that would change
 /// the rules of a running server; their value is the one in Crystal's
 /// `config.lua.dist`, which is also how this server behaved before them.
 const PROJECT_DEFAULTS: &[(&str, &str)] = &[
-    ("mysqlDatabase", "\"canary\""),
     ("statusProtocolPort", "7171"),
     ("worldId", "1"),
     ("blockRespawn", "false"),
@@ -326,14 +324,14 @@ impl Default for ServerConfig {
             max_players: 0,
             motd: String::new(),
             world_type: "pvp".into(),
-            map_name: "canary".into(),
+            map_name: "world".into(),
             map_author: String::new(),
             house_rent_period: "never".into(),
             house_price_per_sqm: 1000,
             mysql_host: "127.0.0.1".into(),
             mysql_user: "root".into(),
             mysql_pass: String::new(),
-            mysql_db: "canary".into(),
+            mysql_db: "crystalserver".into(),
             mysql_port: 3306,
             mysql_sock: String::new(),
             mysql_db_backup: false,
@@ -522,7 +520,7 @@ impl ServerConfig {
         self.mysql_pass = self.get_string("mysqlPass").unwrap_or_default().to_string();
         self.mysql_db = self
             .get_string("mysqlDatabase")
-            .unwrap_or("canary")
+            .unwrap_or("crystalserver")
             .to_string();
         self.mysql_port = clamp_port(
             self.get_integer("mysqlPort").unwrap_or(3306),
@@ -1095,7 +1093,7 @@ mod tests {
         assert_eq!(config.get_integer("fairFightTimeRange"), Some(300_000));
         assert_eq!(config.get_float("combatChainSkillFormulaFist"), Some(1.0));
         assert_eq!(config.get_string("worldLocation"), Some("South America"));
-        assert_eq!(config.get_string("mysqlDatabase"), Some("canary"));
+        assert_eq!(config.get_string("mysqlDatabase"), Some("crystalserver"));
         assert_eq!(config.get_integer("statusProtocolPort"), Some(7171));
         assert_eq!(config.get_boolean("toggleLearnSpells"), Some(false));
         assert_eq!(config.get_boolean("halfLossExp"), Some(false));

@@ -1,8 +1,8 @@
 -- /test_advance_time <seconds>
 --
--- STATUS: BLOCKED on both Canary C++ and canary-rust.
+-- STATUS: BLOCKED.
 --
--- The Canary engine does not expose a way to fast-forward the server
+-- The engine does not expose a way to fast-forward the server
 -- clock at runtime. Time-based systems (item decay, imbuement expiry,
 -- prey cooldowns, market offer expiry, forge rolls, daily reward
 -- cooldown, etc.) all read from real `std::chrono::steady_clock` /

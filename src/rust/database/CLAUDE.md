@@ -71,7 +71,7 @@ Aplicado na gravacao do jogador (`game/player_save.rs`, uma transacao so) e em `
 
 ## Type coercion helpers (queries.rs)
 
-Schemas OTServBR/Canary variam — algumas forks usam `INT` (signed), outras
+Schemas de outros servidores variam — algumas forks usam `INT` (signed), outras
 `INT UNSIGNED`, `TINYINT UNSIGNED`, etc. Para evitar panic de `ColumnDecode`
 em mismatch SQL/Rust, ha helpers que tentam multiplos tipos:
 

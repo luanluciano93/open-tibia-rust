@@ -150,8 +150,7 @@ pub const INDEX_WHEREEVER: i32 = -1;
 
 /// Maximum number of items a single container can hold.
 ///
-/// Mirrors the C++ Canary default (`MAX_CONTAINER` config key, default 32 in
-/// the protocol when the server reports a generic container). The
+/// Same as the largest window Crystal opens (gold pouch and store inbox). The
 /// `Container::max_size` field per-instance can be smaller (e.g. backpack
 /// with 20 slots) but never larger than this hard ceiling.
 pub const MAX_CONTAINER_SIZE: usize = 32;
@@ -165,7 +164,7 @@ pub const MAX_CONTAINER_DEPTH: usize = 16;
 
 /// Maximum players in a single party (excluding leader).
 ///
-/// C++ Canary uses no compile-time const; this matches the long-standing
+/// Crystal has no constant for it; this matches the long-standing
 /// gameplay rule and aligns with party-window UI capacity.
 pub const MAX_PARTY_MEMBERS: usize = 30;
 

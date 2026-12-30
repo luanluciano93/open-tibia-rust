@@ -85,7 +85,7 @@ pub fn check_player_walk(
     Ok(to)
 }
 
-/// Map a `ReturnValue` to the text Canary sends in 0xB4 TextMessage.
+/// Map a `ReturnValue` to the text Crystal sends in 0xB4 TextMessage.
 ///
 /// C++ `getReturnMessage(ReturnValue)` in `game.cpp`.
 /// Only the most common walk-related values are mapped here; the rest
@@ -110,7 +110,7 @@ pub fn return_value_message(rv: &ReturnValue) -> &'static str {
         ReturnValue::ActionNotPermittedInProtectionZone => {
             "This action is not permitted in a protection zone."
         }
-        ReturnValue::DepotIsFull => "You cannot put more items in your depot.",
+        ReturnValue::DepotIsFull => "You cannot put more items in this depot.",
         ReturnValue::NeedExchange => "There is not enough room.",
         _ => "Sorry, not possible.",
     }
@@ -234,7 +234,7 @@ pub fn calculate_step_speed(creature_speed: u16) -> u16 {
 }
 
 /// Calculate step duration based on creature speed and ground speed.
-/// Uses the real C++ Canary formula:
+/// Uses the real Crystal formula:
 ///   calculatedStepSpeed = floor(speedA * ln(speed + speedB) + speedC + 0.5)
 ///   duration = floor(1000 * groundSpeed / calculatedStepSpeed)
 ///   duration = ceil(duration / SERVER_BEAT) * SERVER_BEAT
@@ -588,7 +588,7 @@ mod tests {
     fn test_return_value_message_fallback_for_unknown() {
         // Codigos nao listados retornam o generico
         let msg = return_value_message(&ReturnValue::DepotIsFull);
-        assert_eq!(msg, "You cannot put more items in your depot.");
+        assert_eq!(msg, "You cannot put more items in this depot.");
     }
 
     #[test]

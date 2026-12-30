@@ -220,7 +220,7 @@ pub fn register_db(lua: &Lua) -> LuaResult<()> {
     )?;
 
     // db.escapeString(s) — escape string for SQL.
-    // C++ Canary `Database::escapeString` calls escapeBlob which wraps the
+    // Crystal `Database::escapeString` calls escapeBlob which wraps the
     // result in single quotes (push_back('\'') before and after).
     // Datapack scripts EXPECT quoted output and use it with %s in string.format:
     //   string.format("VALUES (..., %s, ...)", db.escapeString(name))
@@ -231,7 +231,7 @@ pub fn register_db(lua: &Lua) -> LuaResult<()> {
         "escapeString",
         lua.create_function(|_, s: String| {
             let mut out = String::with_capacity(s.len() + 2);
-            out.push('\''); // opening quote (parity with C++ canary)
+            out.push('\''); // opening quote (parity with Crystal)
             for c in s.chars() {
                 match c {
                     '\0' => out.push_str("\\0"),
@@ -435,7 +435,7 @@ mod tests {
 
     // ── db.escapeString ─────────────────────────────────────────────────────
 
-    // Note: all escape_string tests below check parity with C++ canary
+    // Note: all escape_string tests below check parity with Crystal
     // `Database::escapeBlob`, which wraps the result in single quotes.
 
     #[test]

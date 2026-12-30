@@ -9,13 +9,13 @@
 //! `sum += DELTA` per round during encrypt (with `sum -= DELTA` per round
 //! during decrypt, starting from `sum = 32 * 0x9E3779B9 = 0xC6EF3720`).
 //!
-//! Tibia's Canary C++ implementation expresses the same algorithm with the
+//! Crystal's C++ implementation expresses the same algorithm with the
 //! two's-complement negation `0x61C88647` (= `-0x9E3779B9 mod 2^32`) and
 //! flips the signs of the per-round updates: `sum -= DELTA` during encrypt,
 //! `sum += DELTA` during decrypt. The two formulations are mathematically
 //! identical (`32 * 0x61C88647 = -0xC6EF3720 = 0x39_10C8E0` mod 2^32, and
 //! the decrypt sum schedule still terminates at zero after 32 rounds), but
-//! we keep the Canary form so byte-for-byte interop with the reference
+//! we keep that form so byte-for-byte interop with the reference
 //! C++ server is preserved.
 //!
 //! `0x61C88647 + 0x9E3779B9 == 0x100000000`, i.e. they are additive inverses
@@ -25,7 +25,7 @@
 pub type XteaKey = [u32; 4];
 
 /// Negated golden-ratio constant. `DELTA == 0u32.wrapping_sub(0x9E3779B9)`.
-/// See module-level docs for why we use the negated form (Canary parity).
+/// See module-level docs for why we use the negated form (same as Crystal).
 const DELTA: u32 = 0x61C88647;
 const ROUNDS: usize = 32;
 
@@ -40,7 +40,7 @@ impl RoundKeys {
         let mut encrypt = [[0u32; 2]; ROUNDS];
         let mut decrypt = [[0u32; 2]; ROUNDS];
 
-        // Encrypt round-key schedule. With Canary's negated delta the sum
+        // Encrypt round-key schedule. With Crystal's negated delta the sum
         // starts at 0 and decreases (wrapping) by `DELTA` each round,
         // mirroring `sum -= 0x61C88647` in the reference C++.
         let mut sum: u32 = 0;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 scan_datapack_bugs.py -- Scanner consolidado de bugs latentes em scripts Lua
-do datapack Canary.
+do datapack.
 
 Detecta:
   1. NIL_DEREF -- resultado de funcao que pode ser nil usado direto em
@@ -15,7 +15,7 @@ Detecta:
                     item:getParent, item:getContainer, tile:getTopCreature,
                     tile:getItemById, etc.
   2. DEPRECATED -- uso de API TFS antiga que foi removida/renomeada no
-                    Canary:
+                    Crystal:
                     getPlayerSlot, doPlayerAddItem, doCreatureSay,
                     doTeleportThing, pushThing, getItemDescriptions,
                     getThingPos, Container:addItemEx (removido), etc.
@@ -165,7 +165,7 @@ def check_nil_deref(text: str, lua_file: Path, root: Path):
 # ---------------------------------------------------------------------------
 
 DEPRECATED_APIS = {
-    # globais TFS antigos que foram substituidos por OO no Canary
+    # globais TFS antigos que foram substituidos por OO no Crystal
     "getPlayerSlotItem":   "Use player:getSlotItem(slot)",
     "doPlayerAddItem":     "Use player:addItem(itemId, count)",
     "doPlayerSendTextMessage": "Use player:sendTextMessage(type, text)",
@@ -193,7 +193,7 @@ DEPRECATED_APIS = {
     "isCreature":          "Use <Class>:isCreature() (method)",
     "isPlayer":            "Use <Class>:isPlayer() (method)",
     "isMonster":           "Use <Class>:isMonster() (method)",
-    "pushThing":           "no longer used; Canary uses OO Item/Creature refs",
+    "pushThing":           "no longer used; the datapack uses OO Item/Creature refs",
     "addItemEx":           "Use container:addItem(item) (removed addItemEx)",
 }
 

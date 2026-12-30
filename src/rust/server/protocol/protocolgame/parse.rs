@@ -16,7 +16,7 @@ use anyhow::Result;
 // ════════════════════════════════════════════════════════════════════════════════
 
 /// Todos os pacotes do game protocol enviados pelo client (C->S).
-/// Opcodes correspondem ao C++ Canary ProtocolGame::parsePacketFromDispatcher.
+/// Opcodes correspondem ao Crystal ProtocolGame::parsePacketFromDispatcher.
 #[derive(Debug)]
 pub enum GamePacket {
     // ── Conexao ────────────────────────────────────────────────────
@@ -299,7 +299,7 @@ pub enum GamePacket {
         leader_id: u32,
     }, // 0x2D
 
-    // ── Cipsoft acknowledge-only (não existe no Canary/TFS ou comentado) ──
+    // ── Cipsoft acknowledge-only (não existe no Crystal ou comentado) ──
     /// 0x10 — PurchaseSorting. u8 enabled + drain. No-op.
     PurchaseSorting, // 0x10
     /// 0x1C — ConnectionPingBack. No payload. No-op.
@@ -884,7 +884,7 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
 
         // ── Party Analyzer Action ──────────────────────────────────
         0x2B => {
-            // Canary PARTYANALYZERACTION: RESET=0, PRICETYPE=1, PRICEVALUE=2
+            // Crystal PARTYANALYZERACTION: RESET=0, PRICETYPE=1, PRICEVALUE=2
             // PRICEVALUE (2) sends the price list. PRICETYPE (1) names the price since
             // 15.30 (0 market, 1 leader).
             let action = msg.read_u8()?;
@@ -1313,7 +1313,7 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
         // ── Chat / Say ─────────────────────────────────────────────
         0x96 => {
             let speak_type = msg.read_u8()?;
-            // Mirror C++ Canary's `ProtocolGame::parseSay`:
+            // Mirror Crystal's `ProtocolGame::parseSay`:
             //   TALKTYPE_PRIVATE_TO (5) | TALKTYPE_PRIVATE_RED_TO (16) → read receiver, channelId=0
             //   TALKTYPE_CHANNEL_Y (7)  | TALKTYPE_CHANNEL_R1 (14)    → read channelId
             //   default                                                 → channelId=0, no extra fields
@@ -1501,7 +1501,7 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
         0xBE => GamePacket::CancelAttackAndFollow,
 
         // ── Forge ──────────────────────────────────────────────────
-        // C++ Canary ForgeAction_t: FUSION=0, TRANSFER=1, DUSTTOSLIVERS=2,
+        // Crystal ForgeAction_t: FUSION=0, TRANSFER=1, DUSTTOSLIVERS=2,
         //                           SLIVERSTOCORES=3, INCREASELIMIT=4
         // FUSION/TRANSFER read convergence+first_item+tier+second_item (6 bytes).
         // FUSION (non-convergence) additionally reads use_core + reduce_tier_loss (2 bytes).
@@ -1543,7 +1543,7 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
         }
 
         // ── CLIENT_OPERATION_SYSTEM_INFO (Cipsoft, no-op) ──────────
-        // Cipsoft envia string com nome do SO do cliente. Não catalogado em Canary/TFS.
+        // Cipsoft envia string com nome do SO do cliente. Não catalogado em Crystal.
         // Servidor consome os bytes e ignora.
         0xC1 => {
             let info = if msg.remaining() >= 2 {
@@ -1724,7 +1724,7 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
             let info_type = msg.read_u8()?;
             let (page, entries_per_page) = match info_type {
                 // RECENTDEATHS = 3, RECENTPVPKILLS = 4 per
-                // Cipsoft / Canary `CYCLOPEDIA_CHARACTERINFO_*` enum.
+                // Cipsoft / Crystal `CYCLOPEDIA_CHARACTERINFO_*` enum.
                 // C++ clamps: entriesPerPage min(30, max(5, val)), page max(1, val).
                 3 | 4 => {
                     let epp = msg.read_u16()?.max(5).min(30);
@@ -2008,7 +2008,7 @@ pub fn parse_packet(msg: &mut NetworkMessage) -> Result<Option<GamePacket>> {
             // preserve the raw bytes — previously we drained-and-dropped
             // them, leaving the Lua handler with an empty buffer and
             // making track/untrack silently no-op for every player.
-            // Wire format (validated against C++ Canary): u8 count,
+            // Wire format (validated against Crystal): u8 count,
             // N*u16 questIds, u8 autoTrack, u8 autoUntrack.
             let remaining = msg.remaining();
             let raw_data = if remaining > 0 {
@@ -3128,7 +3128,7 @@ mod tests {
     // Estes testes blindam contra regressao dos bugs de protocolo C2S
     // identificados em auditoria de producao. Cada teste documenta o
     // comportamento C++ esperado que foi violado pela implementacao
-    // anterior. NAO ALTERAR sem revisar o C++ Canary correspondente.
+    // anterior. NAO ALTERAR sem revisar o Crystal correspondente.
 
     // ── BUG-S9-1: 0x74 StartOfflineTraining — falta ler skill_type ──
     #[test]

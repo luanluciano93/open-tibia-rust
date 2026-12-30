@@ -51,7 +51,7 @@ pub enum ClientOpcodes {
     ClientTurnSouth = 0x71,
     ClientTurnWest = 0x72,
     ClientTeleport = 0x73,
-    ClientStartOfflineTraining = 0x74, // Canary 15.24: u8 skillType (0=Fist,1=Club,2=Sword,3=Axe,4=Distance,5=Magic)
+    ClientStartOfflineTraining = 0x74, // Crystal: u8 skillType (0=Fist,1=Club,2=Sword,3=Axe,4=Distance,5=Magic)
     ClientContainerFilters = 0x75, // Cipsoft: container sort/filter config
     ClientCharacterTradeConfigAction = 0x76,
     ClientEquipItem = 0x77,
@@ -119,7 +119,7 @@ pub enum ClientOpcodes {
     ClientCancelAttackAndFollow = 0xBE,
     ClientForgeEnter = 0xBF,
     ClientForgeBrowseHistory = 0xC0,
-    ClientOperationSystemInfo = 0xC1, // Cipsoft: reads string OS info — not in Canary/TFS
+    ClientOperationSystemInfo = 0xC1, // Cipsoft: reads string OS info — not in Crystal
     ClientBossDifficultySelection = 0xC2,
     ClientClaimTournamentReward = 0xC3, // Cipsoft: tournament (legacy)
     ClientTournamentInformation = 0xC4, // Cipsoft: tournament info (legacy)
@@ -558,7 +558,7 @@ pub enum ServerOpcodes {
     ServerEnterGame = 0x0F,
     ServerUpdateNeeded = 0x11,
     ServerLoginError = 0x14,
-    /// 0x15 — FYIBox (sendFYIBox(message)) no C++ canary.
+    /// 0x15 — FYIBox (sendFYIBox(message)) no Crystal.
     /// Antes mislabeled como ServerLoginAdvice — corrigido na sessao 64.
     ServerFyiBox = 0x15,
     ServerLoginWait = 0x16,
@@ -710,7 +710,7 @@ pub enum ServerOpcodes {
     ServerCoinBalance = 0xDF,
     ServerStoreError = 0xE0,
     ServerRequestPurchaseData = 0xE1,
-    /// 0xE6 — Bosstiary entry changed (sendBosstiaryEntryChanged) no C++ canary.
+    /// 0xE6 — Bosstiary entry changed (sendBosstiaryEntryChanged) no Crystal.
     /// Antes mislabeled como ServerSendPreyFreeRerolls — corrigido na sessao 64.
     ServerBosstiaryEntryChanged = 0xE6,
     ServerSendPreyTimeLeft = 0xE7,

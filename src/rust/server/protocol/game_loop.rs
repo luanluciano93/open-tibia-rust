@@ -1545,7 +1545,7 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         GamePacket::BestiarySendCreatures { search, data } => {
             // Re-prepend the `search` byte that parse.rs consumed separately,
             // so the handler in game.rs can use `data[0]` as the search flag
-            // exactly like the Canary C++ raw message layout.
+            // exactly like the Crystal raw message layout.
             let mut full = Vec::with_capacity(1 + data.len());
             full.push(search);
             full.extend_from_slice(&data);
@@ -1871,21 +1871,22 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId) -> Option<Out
 
         GamePacket::PreyAction { .. } => None,
 
-        // 0x93 CLOSE_DEPOT_SEARCH — Canary sends nothing for these depot actions;
-        // the client handles depot search results locally.
+        // The depot search is not implemented. Crystal keeps the search open per player and answers
+        // with the items found (`playerRequestDepotSearchItem`) or closes it.
+        // 0x93 CLOSE_DEPOT_SEARCH
         GamePacket::CloseDepotSearch => {
             Some(OutputMessage::new()) // empty = no response
         }
-        // 0x94 DEPOT_SEARCH_ITEM_REQUEST — Canary sends nothing
+        // 0x94 DEPOT_SEARCH_ITEM_REQUEST
         GamePacket::DepotSearchItemRequest { .. } => {
             Some(OutputMessage::new()) // empty = no response
         }
-        // 0x29 RETRIEVE_DEPOT_SEARCH — Canary sends nothing
+        // 0x29 RETRIEVE_DEPOT_SEARCH
         GamePacket::RetrieveDepotSearch { .. } => {
             Some(OutputMessage::new()) // empty = no response
         }
 
-        // 0x28 STASH action=0 (deposit) — Canary sends nothing.
+        // 0x28 STASH action=0 (stow item): no direct answer.
         // Other actions dispatch to GameWorld for withdraw/etc.
         GamePacket::StashWithdraw { action, .. } if *action == 0 => {
             Some(OutputMessage::new()) // empty = no response
@@ -2162,7 +2163,7 @@ fn convert_to_protocol(
             position,
             text,
         } => {
-            // C++ Canary: SpeakClasses without a position prefix go through
+            // Crystal: SpeakClasses without a position prefix go through
             // sendPrivateMessage (0xAA without 5B position). The relevant types
             // are PRIVATE_FROM=4, PRIVATE_TO=5, BROADCAST=13, PRIVATE_RED_FROM=15,
             // PRIVATE_RED_TO=16, CHANNEL_MANAGER=6. Channel speak types

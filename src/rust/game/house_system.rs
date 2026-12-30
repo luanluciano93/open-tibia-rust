@@ -1193,7 +1193,7 @@ mod tests {
     }
 
     #[test]
-    fn test_constants_match_canary() {
+    fn test_constants_match_crystal() {
         // GUEST_LIST e SUBOWNER_LIST correspondem aos valores C++
         assert_eq!(GUEST_LIST, 0x100);
         assert_eq!(SUBOWNER_LIST, 0x101);

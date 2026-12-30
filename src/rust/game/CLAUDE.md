@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Hub central da logica de jogo. **60.434 LOC, 108 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
+Hub central da logica de jogo. **60.433 LOC, 108 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
 
 ## Arquivos
 
@@ -12,7 +12,7 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `game.rs` | 6.147 | `GameWorld`: estado do mundo e handlers dos pacotes | `game/game.cpp` |
+| `game.rs` | 6.146 | `GameWorld`: estado do mundo e handlers dos pacotes | `game/game.cpp` |
 | `tick.rs` | 1.086 | Tick de 50 ms: decay, condicoes, monstros, gravacao, GC do Lua | `game/scheduling/` |
 | `scheduler.rs` | 727 | Eventos com hora marcada e `addEvent` | `game/scheduling/` |
 | `spatial_index.rs` | 883 | Criaturas por chunk, para achar quem ve o que | `map/map.cpp` (spectators) |

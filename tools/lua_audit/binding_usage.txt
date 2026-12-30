@@ -1,382 +1,405 @@
 ==============================================================================
   LUA BINDING USAGE REPORT
 ==============================================================================
-  Lua files scanned : 5386
-  Total method calls: 105083
-  Unique bindings   : 3031
+  Lua files scanned : 5727
+  Total method calls: 121989
+  Unique bindings   : 3086
   Classes found     : 51
-  Unknown bindings  : 19 (69 calls)
+  Unknown bindings  : 33 (134 calls)
 ==============================================================================
 
 ------------------------------------------------------------------------------
-  Player (460 methods, 20352 calls)
+  Player (480 methods, 23185 calls)
 ------------------------------------------------------------------------------
-    4866  Player:getStorageValue()  ##################################################
-    3732  Player:setStorageValue()  ##################################################
-    1750  Player:sendTextMessage()  ##################################################
-    1143  Player:getPosition()  ##################################################
-    1042  Player:__constructor()  ##################################################
-     808  Player:teleportTo()  ##################################################
-     696  Player:getId()  ##################################################
-     690  Player:addItem()  ##################################################
-     637  Player:removeItem()  ##################################################
-     435  Player:say()  ##################################################
-     380  Player:sendCancelMessage()  ##################################################
-     294  Player:getItemCount()  ##################################################
-     203  Player:getName()  ##################################################
-     177  Player:getLevel()  ##################################################
-     153  Player:addOutfitAddon()  ##################################################
-     128  Player:removeMoneyBank()  ##################################################
-     126  Player:hasBlessing()  ##################################################
-     125  Player:addAchievement()  ##################################################
-     105  Player:getGuid()  ##################################################
-      99  Player:getBankBalance()  ##################################################
-      84  Player:getMoney()  ##################################################
-      84  Player:getHealth()  ##################################################
-      81  Player:addOutfit()  ##################################################
-      78  Player:addHealth()  ##################################################
-      78  Player:hasOutfit()  ##################################################
-      75  Player:kv()  ##################################################
-      74  Player:addCondition()  ##################################################
-      71  Player:addExperience()  ##################################################
-      69  Player:getSex()  ##################################################
-      64  Player:getCondition()  ##################################################
+    5300  Player:getStorageValue()  ##################################################
+    4096  Player:setStorageValue()  ##################################################
+    2004  Player:sendTextMessage()  ##################################################
+    1295  Player:getPosition()  ##################################################
+    1112  Player:__constructor()  ##################################################
+     870  Player:teleportTo()  ##################################################
+     793  Player:addItem()  ##################################################
+     787  Player:getId()  ##################################################
+     716  Player:removeItem()  ##################################################
+     610  Player:sendCancelMessage()  ##################################################
+     507  Player:say()  ##################################################
+     367  Player:getItemCount()  ##################################################
+     241  Player:getName()  ##################################################
+     195  Player:getLevel()  ##################################################
+     162  Player:addAchievement()  ##################################################
+     154  Player:addOutfitAddon()  ##################################################
+     147  Player:kv()  ##################################################
+     132  Player:removeMoneyBank()  ##################################################
+     132  Player:hasBlessing()  ##################################################
+     110  Player:getBankBalance()  ##################################################
+     109  Player:getGuid()  ##################################################
+     101  Player:getHealth()  ##################################################
+      94  Player:getGroup()  ##################################################
+      92  Player:addOutfit()  ##################################################
+      92  Player:getMoney()  ##################################################
+      89  Player:removeCondition()  ##################################################
+      89  Player:addExperience()  ##################################################
+      86  Player:addHealth()  ##################################################
+      83  Player:hasOutfit()  ##################################################
+      80  Player:addCondition()  ##################################################
+      77  Player:getCondition()  ##################################################
+      67  Player:getSex()  ##################################################
+      64  Player:getSlotItem()  ##################################################
       63  Player:getVocation()  ##################################################
-      57  Player:removeCondition()  ##################################################
-      55  Player:getItemById()  ##################################################
-      50  Player:getSlotItem()  ##################################################
-      47  Player:getGroup()  ###############################################
-      45  Player:addItemEx()  #############################################
-      45  Player:addMapMark()  #############################################
-      38  Player:addAchievementProgress()  ######################################
-      38  Player:isPlayer()  ######################################
-      37  Player:isPremium()  #####################################
-      29  Player:addMoney()  #############################
+      60  Player:getItemById()  ##################################################
+      47  Player:addItemEx()  ###############################################
+      47  Player:addMapMark()  ###############################################
+      46  Player:addAchievementProgress()  ##############################################
+      46  Player:isPlayer()  ##############################################
+      41  Player:addMoney()  #########################################
+      38  Player:isPremium()  ######################################
+      36  Player:hasAchievement()  ####################################
+      33  Player:getGuild()  #################################
+      30  Player:addMount()  ##############################
+      27  Player:setExhaustion()  ###########################
+      26  Player:hasExhaustion()  ##########################
+      26  Player:getMaxHealth()  ##########################
+      26  Player:getTown()  ##########################
+      26  Player:getFreeCapacity()  ##########################
+      26  Player:removeMoney()  ##########################
       26  Player:soulWarQuestKV()  ##########################
-      25  Player:addMount()  #########################
-      25  Player:getTown()  #########################
-      24  Player:hasExhaustion()  ########################
-      24  Player:setExhaustion()  ########################
-      21  Player:getFreeCapacity()  #####################
-      18  Player:getSkillLevel()  ##################
-      18  Player:removeMoney()  ##################
+      24  Player:getGuildLevel()  ########################
+      23  Player:getElementalStance()  #######################
+      22  Player:isInGhostMode()  ######################
+      22  Player:getOutfit()  ######################
+      20  Player:sendChannelMessage()  ####################
+      20  Player:questKV()  ####################
+      18  Player:getMana()  ##################
+      18  Player:setCapacity()  ##################
+      17  Player:getSkillLevel()  #################
+      17  Player:hasMount()  #################
+      17  Player:setStance()  #################
+      17  Player:registerEvent()  #################
       17  Player:canFightBoss()  #################
-      15  Player:isInGhostMode()  ###############
-      15  Player:sendTutorial()  ###############
-      14  Player:getStoreInbox()  ##############
-      14  Player:getOutfit()  ##############
-      13  Player:getMaxHealth()  #############
-      13  Player:registerEvent()  #############
-      13  Player:getGuild()  #############
-      13  Player:setBossCooldown()  #############
-      13  Player:getCookiesDelivered()  #############
+      16  Player:addMana()  ################
+      16  Player:sendTutorial()  ################
+      15  Player:getMaxMana()  ###############
+      15  Player:removeIcon()  ###############
+      15  Player:setStamina()  ###############
+      15  Player:setBankBalance()  ###############
+      15  Player:setBossCooldown()  ###############
+      14  Player:getParty()  ##############
+      14  Player:getEffectiveSkillLevel()  ##############
+      14  Player:isMonster()  ##############
+      13  Player:isPzLocked()  #############
+      13  Player:getStoreInbox()  #############
+      13  Player:getExperience()  #############
       13  Player:addFamePoint()  #############
-      13  Player:questKV()  #############
-      12  Player:addMana()  ############
-      12  Player:isPzLocked()  ############
-      12  Player:isKnight()  ############
-      12  Player:isPaladin()  ############
-      12  Player:isSorcerer()  ############
-      12  Player:getClient()  ############
+      12  Player:addSkillTries()  ############
+      12  Player:getIp()  ############
+      12  Player:getForgeDusts()  ############
       12  Player:sendWeeklyTaskData()  ############
-      11  Player:getTile()  ###########
-      11  Player:hasMount()  ###########
+      12  Player:doCheckBossRoom()  ############
+      12  Player:getCookiesDelivered()  ############
       11  Player:remove()  ###########
-      11  Player:getParty()  ###########
-      11  Player:isDruid()  ###########
+      11  Player:getMagicLevel()  ###########
+      11  Player:getDirection()  ###########
+      11  Player:learnSpell()  ###########
+      11  Player:setDirection()  ###########
+      11  Player:setHealth()  ###########
       11  Player:sendBountyTaskData()  ###########
-      10  Player:canReceiveLoot()  ##########
-      10  Player:getIp()  ##########
-      10  Player:setTown()  ##########
-      10  Player:setIcon()  ##########
-      10  Player:checkGnomeRank()  ##########
+      11  Player:setTown()  ###########
+      11  Player:isKnight()  ###########
+      11  Player:isPaladin()  ###########
+      11  Player:setIcon()  ###########
+      11  Player:isSorcerer()  ###########
+      10  Player:showTextDialog()  ##########
+      10  Player:getStance()  ##########
+      10  Player:setFeature()  ##########
+      10  Player:getStamina()  ##########
+      10  Player:setOutfit()  ##########
+      10  Player:hasLearnedSpell()  ##########
+      10  Player:addBlessing()  ##########
+      10  Player:popupFYI()  ##########
+      10  Player:setMana()  ##########
       10  Player:isMage()  ##########
-       9  Player:getMaxMana()  #########
-       9  Player:showTextDialog()  #########
-       9  Player:addBlessing()  #########
-       9  Player:getForgeDusts()  #########
-       9  Player:getPawAndFurRank()  #########
+      10  Player:isDruid()  ##########
+      10  Player:checkGnomeRank()  ##########
+       9  Player:canReceiveLoot()  #########
        9  Player:getStartedTasks()  #########
        9  Player:getTaintNameByNumber()  #########
-       8  Player:hasFamiliar()  ########
-       8  Player:getMagicLevel()  ########
-       8  Player:getMaster()  ########
+       9  Player:getPawAndFurRank()  #########
+       8  Player:getTile()  ########
+       8  Player:hasFlag()  ########
        8  Player:isVip()  ########
+       8  Player:getMaster()  ########
+       8  Player:save()  ########
+       8  Player:getCapacity()  ########
        8  Player:resetGoshnarSymbolTormentCounter()  ########
-       8  Player:setDirection()  ########
-       8  Player:removeIcon()  ########
-       8  Player:showInfoModal()  ########
-       7  Player:getFamiliarLooktype()  #######
-       7  Player:addFamiliar()  #######
-       7  Player:save()  #######
-       7  Player:isMonk()  #######
-       7  Player:hasFlag()  #######
-       7  Player:getDirection()  #######
+       7  Player:sendMagicEffect()  #######
+       7  Player:setElementalStance()  #######
+       7  Player:setVocation()  #######
+       7  Player:sendBannerType()  #######
        7  Player:getTaskHuntingPoints()  #######
-       6  Player:setFamiliarLooktype()  ######
+       7  Player:getIcon()  #######
+       7  Player:unregisterEvent()  #######
+       7  Player:getBossCooldown()  #######
+       7  Player:setSkillLevel()  #######
        6  Player:addManaSpent()  ######
-       6  Player:addSkillTries()  ######
-       6  Player:isMonster()  ######
-       6  Player:getLastLoginSaved()  ######
-       6  Player:setOutfit()  ######
-       6  Player:getStashCount()  ######
-       6  Player:CreateFamiliarSpell()  ######
-       6  Player:popupFYI()  ######
        6  Player:getAccountId()  ######
+       6  Player:getWheelSpellAdditionalArea()  ######
+       6  Player:CreateFamiliarSpell()  ######
+       6  Player:getSkull()  ######
+       6  Player:setSpecialContainersAvailable()  ######
+       6  Player:removeIconBakragore()  ######
+       6  Player:setGuildNick()  ######
+       6  Player:addForgeDusts()  ######
        6  Player:getForgeDustLevel()  ######
        6  Player:getSoulWarZoneMonster()  ######
-       6  Player:getInquisitionGold()  ######
        6  Player:removeTaskHuntingPoints()  ######
-       6  Player:unregisterEvent()  ######
-       5  Player:addPremiumDays()  #####
-       5  Player:getTransferableCoins()  #####
+       6  Player:getInquisitionGold()  ######
+       5  Player:sendDiscoveryCurrentArea()  #####
+       5  Player:sendDiscoveryExploring()  #####
        5  Player:getAccountType()  #####
-       5  Player:setVocation()  #####
-       5  Player:getStamina()  #####
-       5  Player:setSpecialContainersAvailable()  #####
-       5  Player:getExperience()  #####
-       5  Player:addForgeDusts()  #####
+       5  Player:getLastLoginSaved()  #####
+       5  Player:updateStorage()  #####
+       5  Player:setGuild()  #####
+       5  Player:getStashItemCount()  #####
+       5  Player:getClosestFreePosition()  #####
+       5  Player:hasCondition()  #####
+       5  Player:canGetReward()  #####
+       5  Player:getPlayer()  #####
        5  Player:depositMoney()  #####
        5  Player:getBlessings()  #####
-       5  Player:learnSpell()  #####
-       5  Player:hasLearnedSpell()  #####
-       5  Player:canGetReward()  #####
-       5  Player:getBossCooldown()  #####
-       5  Player:getPlayer()  #####
-       5  Player:updateUIExhausted()  #####
-       5  Player:makeCoinTransaction()  #####
        4  Player:setTraining()  ####
-       4  Player:sendBannerType()  ####
+       4  Player:addPremiumDays()  ####
+       4  Player:upgradeSpellsWOD()  ####
+       4  Player:getWheelSpellAdditionalTarget()  ####
+       4  Player:revelationStageWOD()  ####
+       4  Player:getStashCount()  ####
+       4  Player:isPromoted()  ####
        4  Player:onRemoveVip()  ####
-       4  Player:onAddVip()  ####
        4  Player:getVipDays()  ####
-       4  Player:setStamina()  ####
-       4  Player:getSkull()  ####
-       4  Player:getMana()  ####
+       4  Player:hasFamiliar()  ####
        4  Player:getSlotBossId()  ####
-       4  Player:getClosestFreePosition()  ####
+       4  Player:getFreeBackpackSlots()  ####
        4  Player:getIdleTime()  ####
-       4  Player:getHouse()  ####
+       4  Player:setGuildLevel()  ####
+       4  Player:removeExperience()  ####
+       4  Player:addBestiaryKill()  ####
+       4  Player:setGroup()  ####
+       4  Player:getSoul()  ####
+       4  Player:getSkillTries()  ####
+       4  Player:getSpeed()  ####
+       4  Player:getBlessingCount()  ####
        4  Player:hasGroupFlag()  ####
-       4  Player:removePremiumDays()  ####
        4  Player:sendAmbientSoundEffect()  ####
        4  Player:getBountyPoints()  ####
        4  Player:getSoulsealsPoints()  ####
        4  Player:getRerollTasks()  ####
-       4  Player:setFeature()  ####
-       4  Player:getEffectiveSkillLevel()  ####
-       4  Player:removeFamePoints()  ####
+       4  Player:removePremiumDays()  ####
        4  Player:changeVocation()  ####
-       4  Player:getPawAndFurPoints()  ####
-       4  Player:getTaintLevel()  ####
+       4  Player:isMonk()  ####
        4  Player:resetTaints()  ####
+       4  Player:getTaintLevel()  ####
        4  Player:withdrawMoney()  ####
-       4  Player:openChannel()  ####
-       4  Player:canReceiveStoreItems()  ####
-       4  Player:canBuyOffer()  ####
-       3  Player:sendMagicEffect()  ###
-       3  Player:getMarkdownLink()  ###
+       4  Player:getPawAndFurPoints()  ####
+       4  Player:removeFamePoints()  ####
        3  Player:setOfflineTrainingSkill()  ###
-       3  Player:openStash()  ###
-       3  Player:setStreakLevel()  ###
-       3  Player:isPromoted()  ###
+       3  Player:getMarkdownLink()  ###
+       3  Player:getPremiumDays()  ###
+       3  Player:feed()  ###
+       3  Player:addTransferableCoins()  ###
+       3  Player:getLastLogout()  ###
        3  Player:getFinalLowLevelBonus()  ###
+       3  Player:onAddVip()  ###
        3  Player:sendVipStatus()  ###
        3  Player:setGhostMode()  ###
        3  Player:inBossFight()  ###
-       3  Player:setBountyTalismanEquipped()  ###
-       3  Player:updateHazard()  ###
+       3  Player:getFamiliarLooktype()  ###
+       3  Player:addFamiliar()  ###
        3  Player:getAchievements()  ###
-       3  Player:getWheelSpellAdditionalArea()  ###
-       3  Player:addCharmPoints()  ###
-       3  Player:getTibiaCoins()  ###
-       3  Player:setGuild()  ###
-       3  Player:setTaintIcon()  ###
+       3  Player:updateHazard()  ###
        3  Player:getBaseMagicLevel()  ###
-       3  Player:setBankBalance()  ###
-       3  Player:setAccountType()  ###
-       3  Player:clearAllHirelingStats()  ###
-       3  Player:addNewHireling()  ###
-       3  Player:hasCondition()  ###
+       3  Player:getHouse()  ###
+       3  Player:addItemStash()  ###
+       3  Player:addCharmPoints()  ###
+       3  Player:isCreature()  ###
+       3  Player:isNpc()  ###
+       3  Player:getBestiaryKillCount()  ###
+       3  Player:addTibiaCoins()  ###
+       3  Player:removeMount()  ###
+       3  Player:getGuildNick()  ###
+       3  Player:setStorageValueByName()  ###
        3  Player:setBountyTaskState()  ###
-       3  Player:weeklyTaskExpansion()  ###
        3  Player:getBountyTalismanLevel()  ###
        3  Player:sendTaskBoardResourceBalance()  ###
-       3  Player:canStartTask()  ###
-       3  Player:sendCreatureAppear()  ###
-       3  Player:getGoshnarSymbolTormentCounter()  ###
-       3  Player:pulsatingEnergyKV()  ###
+       3  Player:setAccountType()  ###
+       3  Player:clearAllHirelingStats()  ###
+       3  Player:setTaintIcon()  ###
        3  Player:getBaseMaxHealth()  ###
+       3  Player:pulsatingEnergyKV()  ###
+       3  Player:getGoshnarSymbolTormentCounter()  ###
        3  Player:hasRookgaardShield()  ###
+       3  Player:canStartTask()  ###
        3  Player:addMissingBless()  ###
-       3  Player:hasAchievement()  ###
-       3  Player:getSoul()  ###
-       3  Player:addSoul()  ###
-       3  Player:enableHirelingOutfit()  ###
-       3  Player:enableHirelingSkill()  ###
-       3  Player:getIcon()  ###
        3  Player:setHazardSystemPoints()  ###
-       3  Player:addItemStoreInbox()  ###
-       3  Player:getCollectionTokens()  ###
-       3  Player:sendHirelingSelectionModal()  ###
-       3  Player:sendButtonIndication()  ###
-       2  Player:setMonsterOutfit()  ##
-       2  Player:updateSupplyTracker()  ##
-       2  Player:getPremiumDays()  ##
-       2  Player:getInstantSpells()  ##
-       2  Player:addTransferableCoins()  ##
+       2  Player:openStash()  ##
        2  Player:openForge()  ##
-       2  Player:sendUpdateContainer()  ##
-       2  Player:createFamiliar()  ##
-       2  Player:getType()  ##
-       2  Player:sendChannelMessage()  ##
-       2  Player:getFinalBaseRateExperience()  ##
-       2  Player:getFinalBonusStamina()  ##
-       2  Player:initializeLoyaltySystem()  ##
-       2  Player:getLastLogout()  ##
+       2  Player:updateSupplyTracker()  ##
+       2  Player:getTransferableCoins()  ##
+       2  Player:getInstantSpells()  ##
+       2  Player:setMonsterOutfit()  ##
+       2  Player:setEditHouse()  ##
+       2  Player:sendHouseWindow()  ##
+       2  Player:getWheelSpellAdditionalDuration()  ##
+       2  Player:getSummons()  ##
+       2  Player:instantSkillWOD()  ##
+       2  Player:getDepotChest()  ##
        2  Player:addOfflineTrainingTime()  ##
        2  Player:addOfflineTrainingTries()  ##
+       2  Player:addInFightTicks()  ##
+       2  Player:getTarget()  ##
+       2  Player:getFinalBaseRateExperience()  ##
+       2  Player:getFinalBonusStamina()  ##
+       2  Player:saveLoginLog()  ##
+       2  Player:initializeLoyaltySystem()  ##
+       2  Player:getVirtue()  ##
+       2  Player:getType()  ##
+       2  Player:setFamiliarLooktype()  ##
+       2  Player:createFamiliar()  ##
+       2  Player:sendQuestLine()  ##
+       2  Player:sendQuestLog()  ##
        2  Player:getHazardSystemPoints()  ##
        2  Player:calculateLootFactor()  ##
        2  Player:getCharmMonsterType()  ##
-       2  Player:sendQuestLine()  ##
-       2  Player:sendQuestLog()  ##
-       2  Player:updateStorage()  ##
-       2  Player:getDepotChest()  ##
-       2  Player:getSummons()  ##
-       2  Player:upgradeSpellsWOD()  ##
-       2  Player:instantSkillWOD()  ##
-       2  Player:setEditHouse()  ##
-       2  Player:sendHouseWindow()  ##
-       2  Player:getWheelSpellAdditionalTarget()  ##
-       2  Player:getWheelSpellAdditionalDuration()  ##
        2  Player:getBossBonus()  ##
-       2  Player:addBestiaryKillCount()  ##
+       2  Player:transferMoneyTo()  ##
+       2  Player:getExhaustion()  ##
+       2  Player:getSkullTime()  ##
+       2  Player:vocationAbbrev()  ##
+       2  Player:removeBlessing()  ##
+       2  Player:setDailyReward()  ##
+       2  Player:preyThirdSlot()  ##
        2  Player:getRewardChest()  ##
-       2  Player:addTibiaCoins()  ##
-       2  Player:setDayStreak()  ##
-       2  Player:setNextRewardTime()  ##
-       2  Player:removeExperience()  ##
-       2  Player:setGuildNick()  ##
-       2  Player:setGroup()  ##
-       2  Player:charmExpansion()  ##
-       2  Player:addBestiaryKill()  ##
+       2  Player:canLearnSpell()  ##
+       2  Player:isAlive()  ##
+       2  Player:removeForgeDusts()  ##
        2  Player:talkactionHasFlag()  ##
        2  Player:talkactionSetFlag()  ##
        2  Player:talkactionRemoveFlag()  ##
-       2  Player:setFiendish()  ##
-       2  Player:sendNormalIcons()  ##
-       2  Player:sendIconBakragore()  ##
+       2  Player:addItemStoreInbox()  ##
        2  Player:getStorageValueTalkaction()  ##
        2  Player:setStorageValueTalkaction()  ##
        2  Player:sendSingleSoundEffect()  ##
        2  Player:sendDoubleSoundEffect()  ##
+       2  Player:sendNormalIcons()  ##
        2  Player:setBountyTaskDifficulty()  ##
        2  Player:clearBountyCreatureList()  ##
        2  Player:setBountyActiveTask()  ##
        2  Player:setBountyRerollTokens()  ##
        2  Player:setBountyRerollTimestamp()  ##
+       2  Player:addTaskHuntingPoints()  ##
        2  Player:setBountyTalismanLevel()  ##
-       2  Player:transferMoneyTo()  ##
-       2  Player:vocationAbbrev()  ##
-       2  Player:getFamePoints()  ##
-       2  Player:getTasks()  ##
-       2  Player:addNextTaint()  ##
-       2  Player:increaseGoshnarSymbolTormentCounter()  ##
-       2  Player:removeGoshnarSymbolTormentCounter()  ##
-       2  Player:getFreeBackpackSlots()  ##
-       2  Player:getAccountStorage()  ##
-       2  Player:isInRange()  ##
+       2  Player:addTitle()  ##
+       2  Player:setFiendish()  ##
+       2  Player:addNewHireling()  ##
+       2  Player:addSoul()  ##
        2  Player:getCharmChance()  ##
-       2  Player:sendTakeScreenshot()  ##
-       2  Player:sendTakeScreenshotUm()  ##
-       2  Player:sendTakeScreenshotDois()  ##
-       2  Player:sendTakeScreenshotTres()  ##
-       2  Player:removeMount()  ##
+       2  Player:isInRange()  ##
+       2  Player:getStorageValueByName()  ##
+       2  Player:enableHirelingOutfit()  ##
+       2  Player:enableHirelingSkill()  ##
+       2  Player:getMonster()  ##
+       2  Player:addNextTaint()  ##
+       2  Player:removeGoshnarSymbolTormentCounter()  ##
        2  Player:sendFakeDeathWindow()  ##
+       2  Player:getFamePoints()  ##
+       2  Player:getAccountStorage()  ##
+       2  Player:getTasks()  ##
+       2  Player:increaseGoshnarSymbolTormentCounter()  ##
        2  Player:getDepotItems()  ##
-       2  Player:getGuildLevel()  ##
-       2  Player:feed()  ##
-       2  Player:getZones()  ##
-       2  Player:setCollectionTokens()  ##
        2  Player:questIsStarted()  ##
        2  Player:missionIsStarted()  ##
-       2  Player:createTransactionSummary()  ##
-       2  Player:getBlessingCount()  ##
-       2  Player:preyThirdSlot()  ##
-       2  Player:taskHuntingThirdSlot()  ##
-       2  Player:getHirelingsCount()  ##
-       2  Player:findHirelingLamp()  ##
+       2  Player:getSavedMissions()  ##
+       2  Player:saveMissions()  ##
+       2  Player:getZones()  ##
        2  Player:sendHirelingOutfitWindow()  ##
+       1  Player:sendDiscoveryDonations()  #
+       1  Player:sendDiscoveryData()  #
+       1  Player:checkNewTitles()  #
+       1  Player:sendDiscoveryArea()  #
+       1  Player:sendMultiOfflineTrainingDialog()  #
+       1  Player:openMarket()  #
+       1  Player:openImbuementWindow()  #
+       1  Player:sendUpdateContainer()  #
        1  Player:onClearAllImbuementsOnEtcher()  #
        1  Player:isTraining()  #
-       1  Player:applyImbuementScrollToItem()  #
        1  Player:sendWeaponProficiencyExperience()  #
        1  Player:wheelUnlockScroll()  #
-       1  Player:openMarket()  #
-       1  Player:removeFamiliar()  #
-       1  Player:getEmptySlots()  #
-       1  Player:getKillers()  #
+       1  Player:applyImbuementScrollToItem()  #
+       1  Player:setSummon()  #
+       1  Player:getOfflineTrainingSkill()  #
+       1  Player:getOfflineTrainingTime()  #
+       1  Player:removeOfflineTrainingTime()  #
+       1  Player:setSkull()  #
+       1  Player:setMoveLocked()  #
+       1  Player:openStore()  #
        1  Player:sendOutfitWindow()  #
        1  Player:getRewardList()  #
        1  Player:setBaseXpGain()  #
        1  Player:setStaminaXpBoost()  #
-       1  Player:setRemoveBossTime()  #
-       1  Player:setMoveLocked()  #
-       1  Player:openStore()  #
-       1  Player:getOfflineTrainingSkill()  #
-       1  Player:getOfflineTrainingTime()  #
-       1  Player:removeOfflineTrainingTime()  #
-       1  Player:getBountyTalismanLootBonus()  #
-       1  Player:getPreyLootPercentage()  #
-       1  Player:updateKillTracker()  #
-       1  Player:sendWaste()  #
-       1  Player:closeForge()  #
-       1  Player:closeImbuementWindow()  #
+       1  Player:setVirtue()  #
+       1  Player:getEmptySlots()  #
+       1  Player:removeFamiliar()  #
        1  Player:addAllAchievements()  #
        1  Player:removeAllAchievements()  #
        1  Player:getSecretAchievements()  #
        1  Player:getPublicAchievements()  #
        1  Player:addPartyCondition()  #
        1  Player:conjureItem()  #
-       1  Player:setSummon()  #
        1  Player:getHarmony()  #
+       1  Player:isSerene()  #
+       1  Player:sendWaste()  #
+       1  Player:closeForge()  #
+       1  Player:closeImbuementWindow()  #
+       1  Player:getPreyLootPercentage()  #
+       1  Player:updateKillTracker()  #
        1  Player:clearSpellCooldowns()  #
        1  Player:getReward()  #
+       1  Player:getClient()  #
+       1  Player:dropConnection()  #
+       1  Player:closeChannel()  #
+       1  Player:openChannel()  #
+       1  Player:getKills()  #
        1  Player:sendBlessStatus()  #
-       1  Player:getSpeed()  #
        1  Player:setLight()  #
-       1  Player:setBossPoints()  #
+       1  Player:removeStashItem()  #
+       1  Player:setMaxCapacity()  #
+       1  Player:getSkillPercent()  #
+       1  Player:getBaseSpeed()  #
+       1  Player:getFollowCreature()  #
+       1  Player:getAttackSpeed()  #
+       1  Player:getBaseXpGain()  #
+       1  Player:getVoucherXpBoost()  #
+       1  Player:getStaminaXpBoost()  #
+       1  Player:getExpBoostStamina()  #
+       1  Player:getStoreXpBoost()  #
+       1  Player:getCharmPoints()  #
+       1  Player:getBossPoints()  #
+       1  Player:getPreyStars()  #
+       1  Player:getTibiaCoins()  #
        1  Player:removeTibiaCoins()  #
        1  Player:removeTransferableCoins()  #
-       1  Player:getStashItemCount()  #
-       1  Player:removeStashItem()  #
-       1  Player:addItemStash()  #
-       1  Player:removeBlessing()  #
-       1  Player:removeAchievement()  #
-       1  Player:getManaSpent()  #
-       1  Player:getSkillTries()  #
-       1  Player:setSkullTime()  #
-       1  Player:setMaxMana()  #
-       1  Player:setMaxHealth()  #
-       1  Player:addMinorCharmEchoes()  #
-       1  Player:resetCharmsBestiary()  #
-       1  Player:unlockAllCharmRunes()  #
+       1  Player:addBosstiaryKill()  #
+       1  Player:setBossPoints()  #
        1  Player:setGroupFlag()  #
        1  Player:removeGroupFlag()  #
-       1  Player:removeForgeDusts()  #
-       1  Player:setForgeDusts()  #
-       1  Player:addForgeDustLevel()  #
-       1  Player:removeIconBakragore()  #
-       1  Player:addBadge()  #
-       1  Player:addTitle()  #
-       1  Player:setCurrentTitle()  #
        1  Player:sendMusicSoundEffect()  #
+       1  Player:sendIconBakragore()  #
+       1  Player:addMinorCharmEchoes()  #
+       1  Player:resetCharmsBestiary()  #
+       1  Player:charmExpansion()  #
+       1  Player:unlockAllCharmRunes()  #
        1  Player:resetWeeklyTasks()  #
        1  Player:addBountyPoints()  #
-       1  Player:addTaskHuntingPoints()  #
        1  Player:addSoulsealsPoints()  #
        1  Player:addRerollTasks()  #
+       1  Player:weeklyTaskExpansion()  #
        1  Player:generateBountyCreatureList()  #
        1  Player:addBountyCreature()  #
        1  Player:generateWeeklyTasks()  #
@@ -391,34 +414,43 @@
        1  Player:setWeeklyRewards()  #
        1  Player:setWeeklyRewardExp()  #
        1  Player:sendHuntingTaskShopData()  #
-       1  Player:resetTaintConditions()  #
-       1  Player:furiousCraterKV()  #
-       1  Player:openImbuementWindow()  #
+       1  Player:setSkullTime()  #
+       1  Player:setMaxMana()  #
+       1  Player:setMaxHealth()  #
+       1  Player:removeAchievement()  #
+       1  Player:getManaSpent()  #
+       1  Player:setCurrentTitle()  #
+       1  Player:addDeflectCondition()  #
+       1  Player:removeDeflectCondition()  #
+       1  Player:setForgeDusts()  #
+       1  Player:addForgeDustLevel()  #
+       1  Player:addBadge()  #
+       1  Player:sendBossDifficultySelection()  #
        1  Player:getThingCount()  #
        1  Player:getThing()  #
        1  Player:addAchievementPoints()  #
        1  Player:resetOldCharms()  #
-       1  Player:sendBosstiaryCooldownTimer()  #
+       1  Player:forgetSpell()  #
+       1  Player:setTarget()  #
        1  Player:sendSoulSealsWindow()  #
-       1  Player:getMonster()  #
        1  Player:getHatredDamageMultiplier()  #
+       1  Player:sendBosstiaryCooldownTimer()  #
+       1  Player:setMagicLevel()  #
+       1  Player:addLeaderMonsterKill()  #
+       1  Player:sendCreatureAppear()  #
+       1  Player:resetTaintConditions()  #
+       1  Player:furiousCraterKV()  #
        1  Player:getLight()  #
        1  Player:getDeathPenalty()  #
-       1  Player:getGuildNick()  #
-       1  Player:canLearnSpell()  #
        1  Player:setSex()  #
-       1  Player:setGuildLevel()  #
        1  Player:removeOutfit()  #
        1  Player:removeOutfitAddon()  #
        1  Player:canCast()  #
-       1  Player:doCheckBossRoom()  #
-       1  Player:reloadData()  #
-       1  Player:isPartyLeaderOrSolo()  #
        1  Player:getUpdatedAccountStorage()  #
        1  Player:getFamiliarName()  #
        1  Player:dispellFamiliar()  #
        1  Player:addItemStoreInboxEx()  #
-       1  Player:getExhaustion()  #
+       1  Player:showInfoModal()  #
        1  Player:showConfirmationModal()  #
        1  Player:removeAll()  #
        1  Player:isUsingOtClient()  #
@@ -428,17 +460,11 @@
        1  Player:getObjectPronoun()  #
        1  Player:getPossessivePronoun()  #
        1  Player:getSubjectVerb()  #
-       1  Player:getJokerTokens()  #
-       1  Player:setJokerTokens()  #
-       1  Player:getDayStreak()  #
-       1  Player:getStreakLevel()  #
-       1  Player:getNextRewardTime()  #
-       1  Player:getActiveDailyRewardBonusesName()  #
-       1  Player:getDailyRewardBonusesCount()  #
-       1  Player:isBonusActiveById()  #
-       1  Player:loadDailyRewardBonuses()  #
        1  Player:getURL()  #
        1  Player:findItemInInbox()  #
+       1  Player:reloadData()  #
+       1  Player:getLastCharmTrigger()  #
+       1  Player:getLastItemUpgradeTriggerSlot()  #
        1  Player:hasTrackingQuest()  #
        1  Player:getQuestDataByMissionId()  #
        1  Player:resetTrackedMissions()  #
@@ -451,258 +477,254 @@
        1  Player:getMissionDescription()  #
        1  Player:sendTrackedQuests()  #
        1  Player:sendUpdateTrackedQuest()  #
-       1  Player:sendRemoveTrackedQuest()  #
-       1  Player:isUIExhausted()  #
-       1  Player:removeTransferableCoinsBalance()  #
-       1  Player:canPayForOffer()  #
-       1  Player:changeName()  #
-       1  Player:toggleSex()  #
-       1  Player:getXpBoostTime()  #
-       1  Player:setXpBoostPercent()  #
-       1  Player:setXpBoostTime()  #
-       1  Player:getPreyCards()  #
-       1  Player:addPreyCards()  #
+       1  Player:isPartyLeaderOrSolo()  #
        1  Player:updateConcoction()  #
-       1  Player:hasFeature()  #
-       1  Player:getFeature()  #
        1  Player:getHirelings()  #
+       1  Player:getHirelingsCount()  #
        1  Player:isChangingHirelingOutfit()  #
        1  Player:getHirelingChangingOutfit()  #
        1  Player:hasHirelings()  #
+       1  Player:findHirelingLamp()  #
+       1  Player:getHirelingsInLamp()  #
+       1  Player:sendHirelingSelectionModal()  #
        1  Player:hasHirelingSkill()  #
        1  Player:hasHirelingOutfit()  #
+       1  Player:hasFeature()  #
+       1  Player:getFeature()  #
 
 ------------------------------------------------------------------------------
-  Creature (403 methods, 4717 calls)
+  Creature (381 methods, 5281 calls)
 ------------------------------------------------------------------------------
-     565  Creature:getPosition()  ##################################################
-     406  Creature:getPlayer()  ##################################################
-     318  Creature:getId()  ##################################################
-     292  Creature:getName()  ##################################################
-     213  Creature:__constructor()  ##################################################
-     203  Creature:isPlayer()  ##################################################
-     185  Creature:isMonster()  ##################################################
-     173  Creature:remove()  ##################################################
-     154  Creature:teleportTo()  ##################################################
-     115  Creature:say()  ##################################################
-     100  Creature:transform()  ##################################################
-      96  Creature:getStorageValue()  ##################################################
-      95  Creature:getHealth()  ##################################################
-      82  Creature:addHealth()  ##################################################
-      80  Creature:getSummons()  ##################################################
-      73  Creature:sendCancelMessage()  ##################################################
-      70  Creature:setStorageValue()  ##################################################
-      62  Creature:getMaxHealth()  ##################################################
-      61  Creature:sendTextMessage()  ##################################################
+     646  Creature:getPosition()  ##################################################
+     483  Creature:getPlayer()  ##################################################
+     357  Creature:getName()  ##################################################
+     350  Creature:getId()  ##################################################
+     287  Creature:isPlayer()  ##################################################
+     250  Creature:isMonster()  ##################################################
+     225  Creature:__constructor()  ##################################################
+     192  Creature:remove()  ##################################################
+     165  Creature:teleportTo()  ##################################################
+     125  Creature:transform()  ##################################################
+     123  Creature:say()  ##################################################
+     106  Creature:getHealth()  ##################################################
+      98  Creature:addHealth()  ##################################################
+      81  Creature:getSummons()  ##################################################
+      78  Creature:getStorageValue()  ##################################################
+      77  Creature:getMaxHealth()  ##################################################
+      75  Creature:sendCancelMessage()  ##################################################
+      70  Creature:sendTextMessage()  ##################################################
+      57  Creature:getMaster()  ##################################################
       53  Creature:addCondition()  ##################################################
+      51  Creature:setStorageValue()  ##################################################
+      50  Creature:decay()  ##################################################
       50  Creature:conjureItem()  ##################################################
-      47  Creature:getMaster()  ###############################################
-      45  Creature:getMonster()  #############################################
-      38  Creature:decay()  ######################################
-      35  Creature:getVocation()  ###################################
-      28  Creature:getCondition()  ############################
-      27  Creature:isItem()  ###########################
-      27  Creature:kv()  ###########################
+      47  Creature:getMonster()  ###############################################
+      39  Creature:getVocation()  #######################################
+      35  Creature:isItem()  ###################################
+      33  Creature:kv()  #################################
+      32  Creature:getCondition()  ################################
+      26  Creature:setIcon()  ##########################
       24  Creature:type()  ########################
-      21  Creature:getType()  #####################
+      22  Creature:getType()  ######################
+      18  Creature:getLevel()  ##################
+      17  Creature:getSlotItem()  #################
       17  Creature:addAchievement()  #################
-      16  Creature:getSlotItem()  ################
       16  Creature:eventType()  ################
       15  Creature:getOutfit()  ###############
-      14  Creature:getLevel()  ##############
+      14  Creature:isCreature()  ##############
       13  Creature:getGuid()  #############
       12  Creature:revelationStageWOD()  ############
-      12  Creature:setMoveLocked()  ############
-      11  Creature:getParty()  ###########
-      11  Creature:removeCondition()  ###########
-      11  Creature:setType()  ###########
-      11  Creature:registerEvent()  ###########
+      12  Creature:getParty()  ############
+      12  Creature:registerEvent()  ############
+      10  Creature:setOnlyPlayer()  ##########
+      10  Creature:check()  ##########
+       9  Creature:reloadData()  #########
+       9  Creature:getTarget()  #########
+       9  Creature:addHarmony()  #########
+       9  Creature:setMoveLocked()  #########
+       9  Creature:setType()  #########
+       9  Creature:getPlayers()  #########
+       9  Creature:unregisterEvent()  #########
        9  Creature:soulWarQuestKV()  #########
        9  Creature:getZone()  #########
        9  Creature:getOwnerId()  #########
-       8  Creature:isCreature()  ########
-       8  Creature:addItem()  ########
-       8  Creature:addHarmony()  ########
        8  Creature:getDirection()  ########
+       8  Creature:addItem()  ########
        8  Creature:getBaseSpeed()  ########
-       8  Creature:getPlayers()  ########
-       8  Creature:setOnlyPlayer()  ########
-       8  Creature:check()  ########
+       8  Creature:removeCondition()  ########
+       8  Creature:getGroup()  ########
+       8  Creature:removeIcon()  ########
        7  Creature:checkCreatureInsideDoor()  #######
+       7  Creature:hasFlag()  #######
        7  Creature:addMana()  #######
        7  Creature:addManaSpent()  #######
-       7  Creature:hasFlag()  #######
-       7  Creature:addDefense()  #######
        7  Creature:setOutfit()  #######
+       7  Creature:forEachPlayer()  #######
        7  Creature:canFightBoss()  #######
-       7  Creature:getMonsters()  #######
+       7  Creature:addDefense()  #######
        7  Creature:hasProperty()  #######
+       7  Creature:getMonsters()  #######
        7  Creature:timeLeft()  #######
        6  Creature:getMana()  ######
-       6  Creature:upgradeSpellsWOD()  ######
-       6  Creature:getTarget()  ######
-       6  Creature:getClosestFreePosition()  ######
-       6  Creature:getStoreInbox()  ######
-       6  Creature:addEvent()  ######
+       6  Creature:setCheckPosition()  ######
+       6  Creature:removeMonsters()  ######
+       6  Creature:removePlayers()  ######
        6  Creature:getDefense()  ######
-       6  Creature:unregisterEvent()  ######
+       6  Creature:addEvent()  ######
        6  Creature:setAttribute()  ######
-       6  Creature:getSex()  ######
        6  Creature:addStage()  ######
-       5  Creature:getPathTo()  #####
        5  Creature:avatarTimer()  #####
-       5  Creature:reloadData()  #####
+       5  Creature:upgradeSpellsWOD()  #####
+       5  Creature:getPathTo()  #####
        5  Creature:getDamageMap()  #####
-       5  Creature:isPremium()  #####
-       5  Creature:setIcon()  #####
-       5  Creature:getActionId()  #####
-       5  Creature:forEachPlayer()  #####
-       5  Creature:setCheckPosition()  #####
-       5  Creature:removeMonsters()  #####
-       5  Creature:removePlayers()  #####
-       5  Creature:isMoveLocked()  #####
+       5  Creature:getClosestFreePosition()  #####
        5  Creature:changeSpeed()  #####
        5  Creature:getSpeed()  #####
+       5  Creature:setRemoveDestination()  #####
+       5  Creature:setBossCooldown()  #####
+       5  Creature:clearCreaturesCache()  #####
+       5  Creature:isPremium()  #####
+       5  Creature:getItemCount()  #####
        5  Creature:getPositions()  #####
+       5  Creature:getCreatureDetect()  #####
        5  Creature:getLeader()  #####
        5  Creature:hasVocation()  #####
        5  Creature:getPlayersWithVocation()  #####
-       5  Creature:getItemCount()  #####
-       5  Creature:getCreatureDetect()  #####
-       5  Creature:getHirelingsCount()  #####
-       4  Creature:hasAchievement()  ####
        4  Creature:setSummon()  ####
-       4  Creature:getGroup()  ####
+       4  Creature:hasAchievement()  ####
+       4  Creature:isInGhostMode()  ####
+       4  Creature:getActionId()  ####
+       4  Creature:onReceivDamageSL()  ####
+       4  Creature:sendBosstiaryCooldownTimer()  ####
+       4  Creature:getKillers()  ####
        4  Creature:getAccountType()  ####
        4  Creature:getSoulWarKV()  ####
-       4  Creature:onReceivDamageSL()  ####
-       4  Creature:setRemoveDestination()  ####
-       4  Creature:setBossCooldown()  ####
-       4  Creature:clearCreaturesCache()  ####
-       4  Creature:getKillers()  ####
-       4  Creature:getInfoPositions()  ####
-       4  Creature:getMembers()  ####
        4  Creature:getPronoun()  ####
-       4  Creature:getStreakLevel()  ####
-       4  Creature:getMissionName()  ####
-       4  Creature:getMissionDescription()  ####
-       4  Creature:missionIsCompleted()  ####
+       4  Creature:getSex()  ####
+       4  Creature:getStoreInbox()  ####
+       4  Creature:getInfoPositions()  ####
        4  Creature:onThink()  ####
-       4  Creature:hasOutfit()  ####
+       4  Creature:getQuestDataByMissionId()  ####
+       4  Creature:getMembers()  ####
        4  Creature:tickType()  ####
-       4  Creature:enterStage()  ####
        4  Creature:getPlayerCurrentLevel()  ####
-       3  Creature:changeTargetDistance()  ###
-       3  Creature:setHarmony()  ###
+       4  Creature:enterStage()  ####
        3  Creature:setVirtue()  ###
+       3  Creature:setHarmony()  ###
+       3  Creature:changeTargetDistance()  ###
+       3  Creature:isNpc()  ###
+       3  Creature:getTown()  ###
+       3  Creature:getAttribute()  ###
+       3  Creature:isMoveLocked()  ###
+       3  Creature:getFluidType()  ###
+       3  Creature:setHealth()  ###
+       3  Creature:getIcon()  ###
        3  Creature:increaseHatredDamageMultiplier()  ###
        3  Creature:isInBoatSpot()  ###
-       3  Creature:removeIcon()  ###
        3  Creature:applyZoneEffect()  ###
-       3  Creature:getAttribute()  ###
-       3  Creature:getTown()  ###
-       3  Creature:setHealth()  ###
-       3  Creature:getFluidType()  ###
-       3  Creature:sendBosstiaryCooldownTimer()  ###
        3  Creature:removeAttribute()  ###
-       3  Creature:getStamina()  ###
+       3  Creature:getClient()  ###
        3  Creature:setHazardSystemPoints()  ###
-       3  Creature:getFreeCapacity()  ###
-       3  Creature:getQuestDataByMissionId()  ###
-       3  Creature:missionIsStarted()  ###
-       3  Creature:isEmpty()  ###
-       3  Creature:onSay()  ###
-       3  Creature:__key()  ###
        3  Creature:getGround()  ###
-       3  Creature:canRemoveCoins()  ###
-       3  Creature:canRemoveTransferableCoins()  ###
+       3  Creature:onSay()  ###
+       3  Creature:getAllowedTrackedQuestCount()  ###
+       3  Creature:missionIsStarted()  ###
+       3  Creature:getMissionName()  ###
+       3  Creature:getMissionDescription()  ###
+       3  Creature:missionIsCompleted()  ###
+       3  Creature:isEmpty()  ###
+       3  Creature:__key()  ###
        3  Creature:update()  ###
        3  Creature:lastActivatedAt()  ###
+       3  Creature:getHirelings()  ###
        3  Creature:debug()  ###
+       2  Creature:getHarmony()  ##
+       2  Creature:move()  ##
+       2  Creature:getEffectiveSkillLevel()  ##
+       2  Creature:getMagicLevel()  ##
        2  Creature:addDamageCondition()  ##
        2  Creature:isImmune()  ##
        2  Creature:removeItem()  ##
-       2  Creature:getHarmony()  ##
-       2  Creature:move()  ##
-       2  Creature:setMaxHealth()  ##
-       2  Creature:getPawAndFurRank()  ##
-       2  Creature:addReflectElement()  ##
-       2  Creature:resetTaintConditions()  ##
-       2  Creature:getHatredDamageMultiplier()  ##
-       2  Creature:getTypeName()  ##
-       2  Creature:getGoshnarSymbolTormentCounter()  ##
-       2  Creature:removeGoshnarsMegalomaniaMonsters()  ##
+       2  Creature:hasBlessing()  ##
+       2  Creature:addBlessing()  ##
+       2  Creature:getForgeStack()  ##
        2  Creature:getCustomAttribute()  ##
+       2  Creature:setDirectionLocked()  ##
        2  Creature:inSharedLife()  ##
        2  Creature:setHiddenHealth()  ##
        2  Creature:hasAttribute()  ##
        2  Creature:isContainer()  ##
        2  Creature:getSize()  ##
+       2  Creature:getHatredDamageMultiplier()  ##
+       2  Creature:getTypeName()  ##
        2  Creature:addOutfit()  ##
-       2  Creature:setDirectionLocked()  ##
+       2  Creature:removeGoshnarsMegalomaniaMonsters()  ##
+       2  Creature:addReflectElement()  ##
+       2  Creature:setMaxHealth()  ##
+       2  Creature:getPawAndFurRank()  ##
+       2  Creature:resetTaintConditions()  ##
+       2  Creature:getGoshnarSymbolTormentCounter()  ##
        2  Creature:setDirection()  ##
        2  Creature:setItemOutfit()  ##
        2  Creature:setMonsterOutfit()  ##
-       2  Creature:lastEncounterTime()  ##
-       2  Creature:onUse()  ##
-       2  Creature:setCallback()  ##
-       2  Creature:execute()  ##
        2  Creature:getDepotChest()  ##
-       2  Creature:getClient()  ##
        2  Creature:getBankBalance()  ##
        2  Creature:removeMoney()  ##
-       2  Creature:getAccountId()  ##
        2  Creature:getAccountStorage()  ##
        2  Creature:getFamiliarName()  ##
        2  Creature:setGrindingXpBoost()  ##
        2  Creature:addItemStoreInboxEx()  ##
-       2  Creature:getAllowedTrackedQuestCount()  ##
-       2  Creature:sendTrackedQuests()  ##
-       2  Creature:questIsCompleted()  ##
-       2  Creature:sendUpdateTrackedQuest()  ##
+       2  Creature:getFreeCapacity()  ##
+       2  Creature:getThing()  ##
+       2  Creature:onUse()  ##
        2  Creature:onAppear()  ##
        2  Creature:onDisappear()  ##
        2  Creature:onMove()  ##
        2  Creature:onBuyItem()  ##
-       2  Creature:contains()  ##
-       2  Creature:getFunctionMonster()  ##
+       2  Creature:setCallback()  ##
+       2  Creature:execute()  ##
        2  Creature:getCheckPosition()  ##
        2  Creature:convertPosToRange()  ##
-       2  Creature:getThing()  ##
-       2  Creature:getBlessingCount()  ##
-       2  Creature:setSex()  ##
+       2  Creature:lastEncounterTime()  ##
+       2  Creature:getFunctionMonster()  ##
+       2  Creature:sendTrackedQuests()  ##
+       2  Creature:hasTrackingQuest()  ##
+       2  Creature:contains()  ##
        2  Creature:totalDuration()  ##
+       2  Creature:getPlayerMaxLevel()  ##
        2  Creature:getStage()  ##
        2  Creature:reset()  ##
        2  Creature:broadcast()  ##
        2  Creature:start()  ##
-       2  Creature:getPlayerMaxLevel()  ##
-       2  Creature:getHirelings()  ##
        2  Creature:getActivePlayerCount()  ##
+       1  Creature:getCharges()  #
        1  Creature:getCount()  #
-       1  Creature:sendChannelMessage()  #
-       1  Creature:closeForge()  #
-       1  Creature:closeImbuementWindow()  #
-       1  Creature:removeAchievement()  #
-       1  Creature:onExecute()  #
-       1  Creature:_validateName()  #
-       1  Creature:addLoot()  #
-       1  Creature:getContainerById()  #
-       1  Creature:getTile()  #
-       1  Creature:getWheelSpellAdditionalTarget()  #
        1  Creature:setEditHouse()  #
        1  Creature:sendHouseWindow()  #
        1  Creature:onThinkWheelOfDestiny()  #
-       1  Creature:isMonsterBestiaryUnlocked()  #
-       1  Creature:getTimeToChangeFiendish()  #
        1  Creature:setSereneCooldown()  #
        1  Creature:clearSpellCooldowns()  #
+       1  Creature:isMonsterBestiaryUnlocked()  #
+       1  Creature:getTimeToChangeFiendish()  #
+       1  Creature:getWheelSpellAdditionalTarget()  #
+       1  Creature:getTile()  #
+       1  Creature:getContainerById()  #
+       1  Creature:removeAchievement()  #
+       1  Creature:onExecute()  #
+       1  Creature:_validateName()  #
+       1  Creature:closeForge()  #
+       1  Creature:closeImbuementWindow()  #
        1  Creature:generateGemAtelierLoot()  #
        1  Creature:inBossFight()  #
-       1  Creature:isInGhostMode()  #
+       1  Creature:lower()  #
        1  Creature:addBosstiaryKill()  #
-       1  Creature:addItemStoreInbox()  #
        1  Creature:setName()  #
+       1  Creature:setTarget()  #
+       1  Creature:isDirectionLocked()  #
+       1  Creature:getItem()  #
+       1  Creature:increaseAspectOfPowerDeathCount()  #
+       1  Creature:sendMagicEffect()  #
+       1  Creature:getUniqueId()  #
        1  Creature:getBaseMagicLevel()  #
        1  Creature:getManaSpent()  #
        1  Creature:getSkillLevel()  #
@@ -719,58 +741,25 @@
        1  Creature:getTaintLevel()  #
        1  Creature:resetGoshnarSymbolTormentCounter()  #
        1  Creature:furiousCraterKV()  #
-       1  Creature:getItem()  #
-       1  Creature:walkTo()  #
-       1  Creature:getIcon()  #
-       1  Creature:increaseAspectOfPowerDeathCount()  #
-       1  Creature:getUniqueId()  #
-       1  Creature:isDirectionLocked()  #
-       1  Creature:setTarget()  #
        1  Creature:setDropLoot()  #
        1  Creature:hasCondition()  #
        1  Creature:getTicks()  #
        1  Creature:isRemoved()  #
        1  Creature:getCapacity()  #
-       1  Creature:setLastEncounterTime()  #
-       1  Creature:removeSummon()  #
-       1  Creature:canAccessPz()  #
-       1  Creature:isPzLocked()  #
-       1  Creature:addEventStamina()  #
-       1  Creature:isNpc()  #
-       1  Creature:isTeleport()  #
-       1  Creature:isTile()  #
-       1  Creature:setStorage()  #
-       1  Creature:beginSharedLife()  #
-       1  Creature:setFiendish()  #
-       1  Creature:setForgeStack()  #
-       1  Creature:getMonsterForgeClassification()  #
-       1  Creature:getSlotPosition()  #
-       1  Creature:addPlayer()  #
-       1  Creature:getTeleportPlayerFunc()  #
-       1  Creature:setId()  #
-       1  Creature:create()  #
-       1  Creature:isForgeable()  #
-       1  Creature:clearFiendishStatus()  #
-       1  Creature:setReward()  #
-       1  Creature:generateLootRoll()  #
-       1  Creature:getLoot()  #
-       1  Creature:isRewardBoss()  #
-       1  Creature:calculateBagYouDesireChance()  #
-       1  Creature:getSorcerers()  #
-       1  Creature:getDruids()  #
        1  Creature:getPremiumDays()  #
        1  Creature:isUsingOtClient()  #
        1  Creature:getMoney()  #
        1  Creature:setBankBalance()  #
+       1  Creature:getAccountId()  #
        1  Creature:isVip()  #
        1  Creature:createFamiliar()  #
        1  Creature:getFamiliarLooktype()  #
+       1  Creature:getStamina()  #
        1  Creature:getGrindingXpBoost()  #
        1  Creature:getZones()  #
        1  Creature:canReceiveLoot()  #
        1  Creature:getExhaustion()  #
        1  Creature:getBossCooldown()  #
-       1  Creature:getActiveDailyRewardBonusesName()  #
        1  Creature:getLoyaltyPoints()  #
        1  Creature:setLoyaltyTitle()  #
        1  Creature:setLoyaltyBonus()  #
@@ -778,11 +767,24 @@
        1  Creature:questKV()  #
        1  Creature:vocationAbbrev()  #
        1  Creature:getURL()  #
-       1  Creature:questIsStarted()  #
-       1  Creature:getMissionId()  #
-       1  Creature:getMissionsData()  #
-       1  Creature:hasTrackingQuest()  #
-       1  Creature:sendRemoveTrackedQuest()  #
+       1  Creature:getIp()  #
+       1  Creature:setStorage()  #
+       1  Creature:beginSharedLife()  #
+       1  Creature:setFiendish()  #
+       1  Creature:setForgeStack()  #
+       1  Creature:getThingCount()  #
+       1  Creature:getTopCreature()  #
+       1  Creature:getTopTopItem()  #
+       1  Creature:getItems()  #
+       1  Creature:getHouse()  #
+       1  Creature:getTopItemCount()  #
+       1  Creature:addPlayer()  #
+       1  Creature:getTeleportPlayerFunc()  #
+       1  Creature:isForgeable()  #
+       1  Creature:clearFiendishStatus()  #
+       1  Creature:setReward()  #
+       1  Creature:generateLootRoll()  #
+       1  Creature:getSurpriseBagLoot()  #
        1  Creature:onLogin()  #
        1  Creature:onLogout()  #
        1  Creature:onPrepareDeath()  #
@@ -812,15 +814,14 @@
        1  Creature:onSpawn()  #
        1  Creature:onSellItem()  #
        1  Creature:onCheckItem()  #
-       1  Creature:iter()  #
-       1  Creature:__tostring()  #
-       1  Creature:addFunction()  #
-       1  Creature:executeFunction()  #
-       1  Creature:executeFunctionMonster()  #
-       1  Creature:addFunctionMonster()  #
-       1  Creature:spawnMonsterTimer()  #
-       1  Creature:spawnMonsterIndex()  #
-       1  Creature:deleteMonster()  #
+       1  Creature:removeSummon()  #
+       1  Creature:canAccessPz()  #
+       1  Creature:isPzLocked()  #
+       1  Creature:addEventStamina()  #
+       1  Creature:isTeleport()  #
+       1  Creature:isTile()  #
+       1  Creature:setId()  #
+       1  Creature:create()  #
        1  Creature:getBlacklistPos()  #
        1  Creature:getRemoveDestination()  #
        1  Creature:removePlayer()  #
@@ -829,46 +830,43 @@
        1  Creature:getOnlyPlayer()  #
        1  Creature:setCreatureDetect()  #
        1  Creature:removeCreatureDetect()  #
-       1  Creature:getThingCount()  #
-       1  Creature:getTopCreature()  #
-       1  Creature:getTopTopItem()  #
-       1  Creature:getItems()  #
-       1  Creature:getHouse()  #
-       1  Creature:getTopItemCount()  #
-       1  Creature:getItemById()  #
-       1  Creature:hasMount()  #
-       1  Creature:getCollectionTokens()  #
-       1  Creature:getPreyCards()  #
-       1  Creature:charmExpansion()  #
-       1  Creature:taskHuntingThirdSlot()  #
-       1  Creature:weeklyTaskExpansion()  #
-       1  Creature:preyThirdSlot()  #
-       1  Creature:getXpBoostTime()  #
-       1  Creature:hasHirelingSkill()  #
-       1  Creature:hasHirelingOutfit()  #
-       1  Creature:getTibiaCoins()  #
-       1  Creature:removeTibiaCoins()  #
-       1  Creature:addTibiaCoins()  #
-       1  Creature:getTransferableCoins()  #
-       1  Creature:removeTransferableCoins()  #
-       1  Creature:addTransferableCoins()  #
-       1  Creature:removeCoinsBalance()  #
-       1  Creature:removeTransferableCoinsBalance()  #
-       1  Creature:hasBlessing()  #
-       1  Creature:addBlessing()  #
-       1  Creature:sendBlessStatus()  #
+       1  Creature:setLastEncounterTime()  #
+       1  Creature:addFunction()  #
+       1  Creature:executeFunction()  #
+       1  Creature:executeFunctionMonster()  #
+       1  Creature:addFunctionMonster()  #
+       1  Creature:spawnMonsterTimer()  #
+       1  Creature:spawnMonsterIndex()  #
+       1  Creature:deleteMonster()  #
+       1  Creature:getSlotPosition()  #
+       1  Creature:getMonsterForgeClassification()  #
+       1  Creature:questIsStarted()  #
+       1  Creature:questIsCompleted()  #
+       1  Creature:getMissionId()  #
+       1  Creature:getSavedMissions()  #
+       1  Creature:saveMissions()  #
+       1  Creature:getMissionsData()  #
+       1  Creature:sendUpdateTrackedQuest()  #
+       1  Creature:getLoot()  #
+       1  Creature:isRewardBoss()  #
+       1  Creature:calculateBagYouDesireChance()  #
+       1  Creature:getSorcerers()  #
+       1  Creature:getDruids()  #
+       1  Creature:iter()  #
+       1  Creature:__tostring()  #
        1  Creature:cooldown()  #
        1  Creature:activate()  #
+       1  Creature:sendBlessStatus()  #
+       1  Creature:getAvailableOutfits()  #
+       1  Creature:hasOutfit()  #
+       1  Creature:setCreature()  #
+       1  Creature:setPlayerMaxLevel()  #
        1  Creature:cancelEvents()  #
        1  Creature:getSpawnZone()  #
        1  Creature:onReset()  #
        1  Creature:nextStage()  #
        1  Creature:spawnMonsters()  #
        1  Creature:countPlayers()  #
-       1  Creature:getForgeStack()  #
-       1  Creature:setPlayerMaxLevel()  #
-       1  Creature:getAvailableOutfits()  #
-       1  Creature:setCreature()  #
        1  Creature:canStart()  #
        1  Creature:isAllowedDay()  #
        1  Creature:getTargetList()  #
@@ -880,266 +878,269 @@
        1  Creature:getVipTime()  #
 
 ------------------------------------------------------------------------------
-  Item (97 methods, 1757 calls)
+  Item (89 methods, 1979 calls)
 ------------------------------------------------------------------------------
-     439  Item:transform()  ##################################################
-     349  Item:remove()  ##################################################
-     152  Item:getPosition()  ##################################################
-     137  Item:getId()  ##################################################
-      60  Item:setAttribute()  ##################################################
-      50  Item:addItem()  ##################################################
-      49  Item:setActionId()  #################################################
-      47  Item:decay()  ###############################################
-      43  Item:getName()  ###########################################
-      33  Item:getActionId()  #################################
-      26  Item:getType()  ##########################
-      20  Item:getCount()  ####################
-      17  Item:getAttribute()  #################
+     521  Item:transform()  ##################################################
+     428  Item:remove()  ##################################################
+     163  Item:getId()  ##################################################
+     154  Item:getPosition()  ##################################################
+      56  Item:addItem()  ##################################################
+      54  Item:setActionId()  ##################################################
+      53  Item:decay()  ##################################################
+      53  Item:setAttribute()  ##################################################
+      42  Item:getName()  ##########################################
+      41  Item:getActionId()  #########################################
+      29  Item:getType()  #############################
+      22  Item:getCount()  ######################
+      18  Item:getAttribute()  ##################
+      18  Item:getSize()  ##################
+      17  Item:isContainer()  #################
+      17  Item:isItem()  #################
       16  Item:moveTo()  ################
-      15  Item:getSize()  ###############
+      14  Item:getUniqueId()  ##############
       14  Item:setCustomAttribute()  ##############
-      12  Item:isContainer()  ############
-      12  Item:getUniqueId()  ############
-      12  Item:getItems()  ############
-      11  Item:isItem()  ###########
-      11  Item:getItem()  ###########
-      11  Item:getCorpseOwner()  ###########
-      11  Item:setDestination()  ###########
-      10  Item:getCustomAttribute()  ##########
-      10  Item:addLoot()  ##########
-      10  Item:getMaxCapacity()  ##########
+      13  Item:setDestination()  #############
+      12  Item:getCustomAttribute()  ############
+      12  Item:getItem()  ############
+      11  Item:getItems()  ###########
+      10  Item:getCorpseOwner()  ##########
        9  Item:isCreature()  #########
+       9  Item:addLoot()  #########
+       9  Item:getMaxCapacity()  #########
        9  Item:getArticle()  #########
-       8  Item:teleportTo()  ########
-       7  Item:isMonster()  #######
        7  Item:addItemEx()  #######
        7  Item:getEmptySlots()  #######
-       6  Item:setText()  ######
-       6  Item:isTeleport()  ######
-       5  Item:isPlayer()  #####
+       7  Item:teleportTo()  #######
+       7  Item:setText()  #######
+       7  Item:isTeleport()  #######
+       6  Item:isMonster()  ######
+       5  Item:getParent()  #####
        5  Item:hasProperty()  #####
-       4  Item:setDescription()  ####
        4  Item:hasAttribute()  ####
-       4  Item:getParent()  ####
-       4  Item:getHealth()  ####
+       4  Item:setDescription()  ####
        4  Item:lower()  ####
-       4  Item:setDuration()  ####
+       4  Item:isPlayer()  ####
+       4  Item:getHealth()  ####
+       4  Item:register()  ####
        4  Item:getPluralName()  ####
+       4  Item:setLoadedFromMap()  ####
        3  Item:getDescription()  ###
        3  Item:getGuid()  ###
-       3  Item:register()  ###
+       3  Item:isNpc()  ###
        3  Item:addRewardBossItems()  ###
        3  Item:getWeight()  ###
        3  Item:setName()  ###
        3  Item:addHealth()  ###
        3  Item:say()  ###
-       3  Item:setOwner()  ###
        3  Item:getSubType()  ###
        2  Item:getCharges()  ##
+       2  Item:setDuration()  ##
        2  Item:getMaxMana()  ##
-       2  Item:isNpc()  ##
-       2  Item:setSubType()  ##
        2  Item:getContentDescription()  ##
        2  Item:sendMagicEffect()  ##
-       2  Item:stopDecay()  ##
+       2  Item:id()  ##
        2  Item:removeAttribute()  ##
+       2  Item:setOwner()  ##
        2  Item:serializeAttributes()  ##
        1  Item:canReceiveAutoCarpet()  #
+       1  Item:addTier()  #
        1  Item:getMaster()  #
+       1  Item:getScriptBindings()  #
        1  Item:getMana()  #
        1  Item:getMaxHealth()  #
        1  Item:getBaseSpeed()  #
        1  Item:getSpeed()  #
        1  Item:getIp()  #
-       1  Item:addTier()  #
-       1  Item:setChance()  #
-       1  Item:setMinCount()  #
-       1  Item:setMaxCount()  #
-       1  Item:setNameItem()  #
-       1  Item:setArticle()  #
-       1  Item:setAttack()  #
-       1  Item:setDefense()  #
-       1  Item:setExtraDefense()  #
-       1  Item:setArmor()  #
-       1  Item:setShootRange()  #
-       1  Item:setUnique()  #
        1  Item:registerReward()  #
-       1  Item:getCapacity()  #
        1  Item:getContainer()  #
-       1  Item:aid()  #
+       1  Item:getCapacity()  #
+       1  Item:type()  #
        1  Item:removeItem()  #
-       1  Item:clone()  #
-       1  Item:id()  #
+       1  Item:aid()  #
+       1  Item:gsub()  #
+       1  Item:getTier()  #
        1  Item:getTile()  #
        1  Item:isTile()  #
        1  Item:setUniqueId()  #
        1  Item:getDuration()  #
        1  Item:setDurationAttr()  #
+       1  Item:stopDecay()  #
        1  Item:getSubjectPronoun()  #
        1  Item:getSubjectVerb()  #
        1  Item:getMonster()  #
        1  Item:getFluidType()  #
 
 ------------------------------------------------------------------------------
-  Monster (83 methods, 559 calls)
+  Monster (93 methods, 819 calls)
 ------------------------------------------------------------------------------
-      51  Monster:__constructor()  ##################################################
-      47  Monster:getPosition()  ###############################################
-      38  Monster:getType()  ######################################
-      36  Monster:getName()  ####################################
-      32  Monster:registerEvent()  ################################
-      29  Monster:say()  #############################
-      28  Monster:remove()  ############################
-      25  Monster:getHealth()  #########################
-      21  Monster:getId()  #####################
-      20  Monster:addHealth()  ####################
-      19  Monster:setReward()  ###################
-      19  Monster:setStorageValue()  ###################
-      17  Monster:getMaster()  #################
-      17  Monster:setMaster()  #################
-      14  Monster:getStorageValue()  ##############
+      93  Monster:getPosition()  ##################################################
+      79  Monster:__constructor()  ##################################################
+      64  Monster:getId()  ##################################################
+      52  Monster:getName()  ##################################################
+      44  Monster:remove()  ############################################
+      42  Monster:registerEvent()  ##########################################
+      41  Monster:say()  #########################################
+      40  Monster:getType()  ########################################
+      36  Monster:getHealth()  ####################################
+      26  Monster:addHealth()  ##########################
+      26  Monster:setReward()  ##########################
+      23  Monster:setStorageValue()  #######################
+      21  Monster:getStorageValue()  #####################
+      20  Monster:getMaxHealth()  ####################
+      18  Monster:setMaster()  ##################
+      13  Monster:setHealth()  #############
+      11  Monster:getMaster()  ###########
+      11  Monster:teleportTo()  ###########
+      10  Monster:isMonster()  ##########
+      10  Monster:setType()  ##########
        9  Monster:getBaseSpeed()  #########
-       9  Monster:teleportTo()  #########
        7  Monster:tryTeleportToPlayer()  #######
-       7  Monster:getMaxHealth()  #######
-       6  Monster:setHealth()  ######
-       6  Monster:setMoveLocked()  ######
-       5  Monster:setType()  #####
-       5  Monster:beginSharedLife()  #####
-       5  Monster:isMonster()  #####
-       4  Monster:addCondition()  ####
+       5  Monster:addCondition()  #####
+       5  Monster:setTarget()  #####
+       4  Monster:hazard()  ####
+       4  Monster:getOutfit()  ####
+       4  Monster:setOutfit()  ####
        4  Monster:handleCobraOnSpawn()  ####
+       4  Monster:beginSharedLife()  ####
+       4  Monster:getTarget()  ####
        3  Monster:getDamageMap()  ###
-       3  Monster:hazard()  ###
-       3  Monster:getOutfit()  ###
-       3  Monster:setOutfit()  ###
-       3  Monster:resetHatredDamageMultiplier()  ###
+       3  Monster:setRewardBoss()  ###
+       3  Monster:isDead()  ###
+       3  Monster:isRemoved()  ###
        2  Monster:generateGemAtelierLoot()  ##
+       2  Monster:isPlayer()  ##
+       2  Monster:isCreature()  ##
+       2  Monster:isNpc()  ##
        2  Monster:isForgeable()  ##
+       2  Monster:setSpawnPosition()  ##
+       2  Monster:setInvulnerable()  ##
+       2  Monster:unregisterEvent()  ##
+       2  Monster:hazardCrit()  ##
+       2  Monster:hazardDodge()  ##
+       2  Monster:hazardDamageBoost()  ##
+       2  Monster:hazardDefenseBoost()  ##
        2  Monster:createSoulWarWhiteTiles()  ##
        2  Monster:getSoulWarKV()  ##
+       2  Monster:resetHatredDamageMultiplier()  ##
        2  Monster:goshnarsDefenseIncrease()  ##
-       2  Monster:setSummon()  ##
-       2  Monster:unregisterEvent()  ##
-       2  Monster:walkTo()  ##
-       2  Monster:setInvulnerable()  ##
-       2  Monster:setTarget()  ##
-       2  Monster:setRewardBoss()  ##
+       2  Monster:setMaxHealth()  ##
        2  Monster:setFiendish()  ##
        1  Monster:executeFunctionMonster()  #
        1  Monster:deleteMonster()  #
        1  Monster:removeSpawn()  #
        1  Monster:removeMonsters()  #
+       1  Monster:setHiddenHealth()  #
+       1  Monster:getDirection()  #
+       1  Monster:removeInvulnerable()  #
+       1  Monster:setIcon()  #
+       1  Monster:sendMagicEffect()  #
+       1  Monster:getMonsterForgeClassification()  #
+       1  Monster:name()  #
+       1  Monster:getClosestFreePosition()  #
+       1  Monster:lower()  #
+       1  Monster:setMoveLocked()  #
+       1  Monster:immune()  #
        1  Monster:criticalChance()  #
        1  Monster:criticalDamage()  #
        1  Monster:addAttackSpell()  #
+       1  Monster:applyEchoWarden()  #
+       1  Monster:removeIcon()  #
        1  Monster:onThinkMegalomaniaWhiteTiles()  #
        1  Monster:getHatredDamageMultiplier()  #
        1  Monster:increaseHatredDamageMultiplier()  #
        1  Monster:onThinkGoshnarTormentCounter()  #
        1  Monster:increaseAspectOfPowerDeathCount()  #
        1  Monster:removeGoshnarsMegalomaniaMonsters()  #
-       1  Monster:immune()  #
-       1  Monster:removeInvulnerable()  #
-       1  Monster:setIcon()  #
-       1  Monster:setDirection()  #
-       1  Monster:getMonsterForgeClassification()  #
-       1  Monster:name()  #
-       1  Monster:isDead()  #
-       1  Monster:setSpawnPosition()  #
        1  Monster:getTargetList()  #
        1  Monster:isTarget()  #
        1  Monster:getFriendList()  #
        1  Monster:selectTarget()  #
        1  Monster:searchTarget()  #
-       1  Monster:setFollowCreature()  #
-       1  Monster:setDropLoot()  #
-       1  Monster:setSkillLoss()  #
+       1  Monster:changeSpeed()  #
        1  Monster:getStorage()  #
        1  Monster:setStorage()  #
        1  Monster:inSharedLife()  #
        1  Monster:onReceivDamageSL()  #
-       1  Monster:changeSpeed()  #
+       1  Monster:setFollowCreature()  #
+       1  Monster:setDropLoot()  #
+       1  Monster:setSkillLoss()  #
        1  Monster:getID()  #
        1  Monster:getTimeToChangeFiendish()  #
-       1  Monster:hazardCrit()  #
-       1  Monster:hazardDodge()  #
-       1  Monster:hazardDamageBoost()  #
-       1  Monster:hazardDefenseBoost()  #
 
 ------------------------------------------------------------------------------
-  NPC (21 methods, 549 calls)
+  NPC (22 methods, 575 calls)
 ------------------------------------------------------------------------------
-     306  NPC:sellItem()  ##################################################
-      36  NPC:getPosition()  ####################################
-      29  NPC:openShopWindowTable()  #############################
-      28  NPC:getRemainingShopCategories()  ############################
-      26  NPC:parseBank()  ##########################
-      26  NPC:parseGuildBank()  ##########################
-      26  NPC:parseBankMessages()  ##########################
-      24  NPC:getId()  ########################
+     324  NPC:sellItem()  ##################################################
+      37  NPC:getPosition()  #####################################
+      28  NPC:openShopWindowTable()  ############################
+      27  NPC:parseBank()  ###########################
+      27  NPC:parseGuildBank()  ###########################
+      27  NPC:parseBankMessages()  ###########################
+      26  NPC:getRemainingShopCategories()  ##########################
+      25  NPC:getId()  #########################
       12  NPC:say()  ############
       10  NPC:getCurrency()  ##########
-       8  NPC:setMasterPos()  ########
-       5  NPC:openShopWindow()  #####
+       7  NPC:setMasterPos()  #######
+       6  NPC:openShopWindow()  ######
+       3  NPC:getName()  ###
+       3  NPC:isNpc()  ###
        3  NPC:getStorageValue()  ###
-       2  NPC:getName()  ##
+       2  NPC:isPlayer()  ##
+       2  NPC:isMonster()  ##
        2  NPC:remove()  ##
-       1  NPC:closeShopWindow()  #
        1  NPC:register()  #
        1  NPC:teleportTo()  #
-       1  NPC:isNpc()  #
        1  NPC:setSpeechBubble()  #
        1  NPC:place()  #
 
 ------------------------------------------------------------------------------
-  Tile (1160 methods, 4995 calls)
+  Tile (1151 methods, 5499 calls)
 ------------------------------------------------------------------------------
-     991  Tile:__constructor()  ##################################################
-     204  Tile:transform()  ##################################################
-     168  Tile:getItemById()  ##################################################
-     151  Tile:getTopCreature()  ##################################################
-     136  Tile:remove()  ##################################################
-     104  Tile:getPosition()  ##################################################
-      47  Tile:getGround()  ###############################################
-      47  Tile:getId()  ###############################################
-      42  Tile:teleportTo()  ##########################################
-      42  Tile:isPlayer()  ##########################################
+    1145  Tile:__constructor()  ##################################################
+     251  Tile:getItemById()  ##################################################
+     209  Tile:transform()  ##################################################
+     173  Tile:getTopCreature()  ##################################################
+     134  Tile:remove()  ##################################################
+     116  Tile:getPosition()  ##################################################
+      56  Tile:getGround()  ##################################################
+      54  Tile:getId()  ##################################################
+      54  Tile:getCreatures()  ##################################################
+      51  Tile:teleportTo()  ##################################################
+      48  Tile:isPlayer()  ################################################
+      42  Tile:getItems()  ##########################################
+      40  Tile:getName()  ########################################
       40  Tile:setActionId()  ########################################
-      39  Tile:getCreatures()  #######################################
-      39  Tile:getName()  #######################################
-      32  Tile:getItems()  ################################
-      31  Tile:hasFlag()  ###############################
+      38  Tile:hasFlag()  ######################################
+      28  Tile:isWalkable()  ############################
       28  Tile:getHouse()  ############################
-      22  Tile:getItemCountById()  ######################
+      28  Tile:setAttribute()  ############################
+      22  Tile:setStorageValue()  ######################
       21  Tile:getStorageValue()  #####################
-      19  Tile:isWalkable()  ###################
-      18  Tile:isMonster()  ##################
-      18  Tile:setAttribute()  ##################
+      19  Tile:isMonster()  ###################
+      18  Tile:getThing()  ##################
+      17  Tile:getItemCountById()  #################
       17  Tile:addHealth()  #################
-      16  Tile:setStorageValue()  ################
-      15  Tile:getThing()  ###############
-      13  Tile:say()  #############
+      14  Tile:say()  ##############
       12  Tile:getHealth()  ############
+      12  Tile:hasProperty()  ############
       11  Tile:setDestination()  ###########
+      10  Tile:getTopDownItem()  ##########
+      10  Tile:getCreatureCount()  ##########
+      10  Tile:getThingCount()  ##########
       10  Tile:getOutfit()  ##########
       10  Tile:setBossCooldown()  ##########
-       9  Tile:getCreatureCount()  #########
+       9  Tile:getItemCount()  #########
        9  Tile:getPlayer()  #########
-       9  Tile:hasProperty()  #########
        9  Tile:getActionId()  #########
        9  Tile:moveTo()  #########
+       8  Tile:getItemByType()  ########
        8  Tile:new()  ########
        8  Tile:sendTextMessage()  ########
-       8  Tile:getItemCount()  ########
+       8  Tile:registerEvent()  ########
        8  Tile:decay()  ########
        8  Tile:getTopVisibleThing()  ########
-       7  Tile:getThingCount()  #######
        7  Tile:addCondition()  #######
-       7  Tile:registerEvent()  #######
        6  Tile:sendMagicEffect()  ######
-       6  Tile:type()  ######
-       6  Tile:getTopDownItem()  ######
        6  Tile:addItem()  ######
        6  Tile:getVocation()  ######
        6  Tile:getMaxHealth()  ######
@@ -1147,25 +1148,22 @@
        6  Tile:getMaster()  ######
        6  Tile:setOutfit()  ######
        6  Tile:getType()  ######
-       5  Tile:getTopTopItem()  #####
-       5  Tile:getItemByType()  #####
-       5  Tile:id()  #####
+       6  Tile:isItem()  ######
        5  Tile:canEditAccessList()  #####
        5  Tile:removeItem()  #####
-       5  Tile:addItemEx()  #####
        5  Tile:getTown()  #####
        5  Tile:setDirection()  #####
        5  Tile:getDirection()  #####
        5  Tile:setSummon()  #####
        5  Tile:getSpeed()  #####
        5  Tile:relocateTo()  #####
-       5  Tile:isItem()  #####
        5  Tile:isCreature()  #####
        5  Tile:removeMonsters()  #####
        5  Tile:removeAttribute()  #####
        5  Tile:setId()  #####
        5  Tile:getTopItemCount()  #####
-       4  Tile:register()  ####
+       5  Tile:setDropLoot()  #####
+       4  Tile:getTopTopItem()  ####
        4  Tile:isRopeSpot()  ####
        4  Tile:setCallback()  ####
        4  Tile:getLevel()  ####
@@ -1174,6 +1172,7 @@
        4  Tile:hasOutfit()  ####
        4  Tile:removeCondition()  ####
        4  Tile:getGroup()  ####
+       4  Tile:addItemEx()  ####
        4  Tile:isPremium()  ####
        4  Tile:isInGhostMode()  ####
        4  Tile:addMana()  ####
@@ -1209,7 +1208,6 @@
        4  Tile:reset()  ####
        4  Tile:start()  ####
        4  Tile:onThinkGoshnarTormentCounter()  ####
-       4  Tile:setDropLoot()  ####
        4  Tile:isNpc()  ####
        4  Tile:isTeleport()  ####
        4  Tile:generateLootRoll()  ####
@@ -1223,10 +1221,11 @@
        4  Tile:getParent()  ####
        4  Tile:raceId()  ####
        4  Tile:isInZone()  ####
-       3  Tile:actor()  ###
        3  Tile:getDoorIdByPosition()  ###
        3  Tile:getOwnerGuid()  ###
+       3  Tile:actor()  ###
        3  Tile:getExitPosition()  ###
+       3  Tile:setMessage()  ###
        3  Tile:sendCancelMessage()  ###
        3  Tile:addOutfitAddon()  ###
        3  Tile:hasBlessing()  ###
@@ -1289,6 +1288,7 @@
        3  Tile:upgradeSpellsWOD()  ###
        3  Tile:setEditHouse()  ###
        3  Tile:getWheelSpellAdditionalTarget()  ###
+       3  Tile:addBestiaryKill()  ###
        3  Tile:addTibiaCoins()  ###
        3  Tile:charmExpansion()  ###
        3  Tile:sendSingleSoundEffect()  ###
@@ -1326,8 +1326,6 @@
        3  Tile:getSubjectPronoun()  ###
        3  Tile:getPossessivePronoun()  ###
        3  Tile:getSubjectVerb()  ###
-       3  Tile:getStreakLevel()  ###
-       3  Tile:getActiveDailyRewardBonusesName()  ###
        3  Tile:getURL()  ###
        3  Tile:hasTrackingQuest()  ###
        3  Tile:getQuestDataByMissionId()  ###
@@ -1346,8 +1344,11 @@
        3  Tile:hasHirelingOutfit()  ###
        3  Tile:setMaster()  ###
        3  Tile:getPathTo()  ###
+       3  Tile:toPosition()  ###
        3  Tile:mana()  ###
        3  Tile:allowFarUse()  ###
+       3  Tile:addAliasKeyword()  ###
+       3  Tile:type()  ###
        3  Tile:getOwnerId()  ###
        3  Tile:addDefense()  ###
        3  Tile:getMonsters()  ###
@@ -1475,8 +1476,20 @@
        3  Tile:countMonsters()  ###
        3  Tile:getDemotion()  ###
        3  Tile:removeMember()  ###
-       2  Tile:kickPlayer()  ##
-       2  Tile:setMessage()  ##
+       3  Tile:setPositions()  ###
+       3  Tile:setNameItem()  ###
+       3  Tile:titleCase()  ###
+       3  Tile:addChildKeywordNode()  ###
+       3  Tile:addBroadcast()  ###
+       2  Tile:startTrade()  ##
+       2  Tile:setTopic()  ##
+       2  Tile:getTopic()  ##
+       2  Tile:addModule()  ##
+       2  Tile:checkInteraction()  ##
+       2  Tile:removeInteraction()  ##
+       2  Tile:resetNpc()  ##
+       2  Tile:unGreet()  ##
+       2  Tile:setInteraction()  ##
        2  Tile:removeMoneyBank()  ##
        2  Tile:addExperience()  ##
        2  Tile:addMapMark()  ##
@@ -1592,14 +1605,10 @@
        2  Tile:instantSkillWOD()  ##
        2  Tile:getWheelSpellAdditionalDuration()  ##
        2  Tile:getBossBonus()  ##
-       2  Tile:addBestiaryKillCount()  ##
        2  Tile:getRewardChest()  ##
-       2  Tile:setDayStreak()  ##
-       2  Tile:setNextRewardTime()  ##
        2  Tile:removeExperience()  ##
        2  Tile:setGuildNick()  ##
        2  Tile:setGroup()  ##
-       2  Tile:addBestiaryKill()  ##
        2  Tile:talkactionHasFlag()  ##
        2  Tile:talkactionSetFlag()  ##
        2  Tile:talkactionRemoveFlag()  ##
@@ -1644,6 +1653,8 @@
        2  Tile:getOfflineTrainingTime()  ##
        2  Tile:removeOfflineTrainingTime()  ##
        2  Tile:getBountyTalismanLootBonus()  ##
+       2  Tile:getPreyLootPercentage()  ##
+       2  Tile:updateKillTracker()  ##
        2  Tile:sendWaste()  ##
        2  Tile:addAllAchievements()  ##
        2  Tile:removeAllAchievements()  ##
@@ -1692,6 +1703,11 @@
        2  Tile:sendHuntingTaskShopData()  ##
        2  Tile:addAchievementPoints()  ##
        2  Tile:resetOldCharms()  ##
+       2  Tile:getLight()  ##
+       2  Tile:getDeathPenalty()  ##
+       2  Tile:getGuildNick()  ##
+       2  Tile:canLearnSpell()  ##
+       2  Tile:setGuildLevel()  ##
        2  Tile:removeOutfitAddon()  ##
        2  Tile:canCast()  ##
        2  Tile:doCheckBossRoom()  ##
@@ -1704,11 +1720,6 @@
        2  Tile:getObjectPronoun()  ##
        2  Tile:getJokerTokens()  ##
        2  Tile:setJokerTokens()  ##
-       2  Tile:getDayStreak()  ##
-       2  Tile:getNextRewardTime()  ##
-       2  Tile:getDailyRewardBonusesCount()  ##
-       2  Tile:isBonusActiveById()  ##
-       2  Tile:loadDailyRewardBonuses()  ##
        2  Tile:findItemInInbox()  ##
        2  Tile:resetTrackedMissions()  ##
        2  Tile:isUIExhausted()  ##
@@ -1740,7 +1751,6 @@
        2  Tile:revertItem()  ##
        2  Tile:isSightClear()  ##
        2  Tile:removeMagicEffect()  ##
-       2  Tile:toPosition()  ##
        2  Tile:moveDownstairs()  ##
        2  Tile:getDistanceBetween()  ##
        2  Tile:hasCreature()  ##
@@ -1757,7 +1767,14 @@
        2  Tile:harmony()  ##
        2  Tile:hasPlayerNameParam()  ##
        2  Tile:isBlockingWalls()  ##
-       2  Tile:addAliasKeyword()  ##
+       2  Tile:addKeyword()  ##
+       2  Tile:addSpellKeyword()  ##
+       2  Tile:addGreetKeyword()  ##
+       2  Tile:addFarewellKeyword()  ##
+       2  Tile:addCustomGreetKeyword()  ##
+       2  Tile:moveUp()  ##
+       2  Tile:getLastNode()  ##
+       2  Tile:id()  ##
        2  Tile:eventType()  ##
        2  Tile:revelationStageWOD()  ##
        2  Tile:addHarmony()  ##
@@ -1861,11 +1878,9 @@
        2  Tile:separator()  ##
        2  Tile:setSkull()  ##
        2  Tile:getTopParent()  ##
-       2  Tile:position()  ##
        2  Tile:getThingIndex()  ##
        2  Tile:getFieldItem()  ##
        2  Tile:getBottomCreature()  ##
-       2  Tile:startTrade()  ##
        2  Tile:get()  ##
        2  Tile:set()  ##
        2  Tile:getMaxCapacity()  ##
@@ -2098,217 +2113,195 @@
        2  Tile:setNewOwnerGuid()  ##
        2  Tile:getRankByLevel()  ##
        2  Tile:queryAdd()  ##
-       2  Tile:setPositions()  ##
-       2  Tile:setNameItem()  ##
-       2  Tile:titleCase()  ##
-       2  Tile:addChildKeywordNode()  ##
-       2  Tile:addBroadcast()  ##
-       1  Tile:setTopic()  #
-       1  Tile:getTopic()  #
-       1  Tile:addModule()  #
-       1  Tile:checkInteraction()  #
-       1  Tile:removeInteraction()  #
-       1  Tile:resetNpc()  #
-       1  Tile:unGreet()  #
-       1  Tile:setInteraction()  #
-       1  Tile:getPreyLootPercentage()  #
-       1  Tile:updateKillTracker()  #
-       1  Tile:getLight()  #
-       1  Tile:getDeathPenalty()  #
-       1  Tile:getGuildNick()  #
-       1  Tile:canLearnSpell()  #
-       1  Tile:setGuildLevel()  #
-       1  Tile:addKeyword()  #
-       1  Tile:addSpellKeyword()  #
-       1  Tile:addGreetKeyword()  #
-       1  Tile:addFarewellKeyword()  #
-       1  Tile:addCustomGreetKeyword()  #
-       1  Tile:moveUp()  #
-       1  Tile:getLastNode()  #
-       1  Tile:setOnlyPlayer()  #
-       1  Tile:check()  #
-       1  Tile:clearCreaturesCache()  #
-       1  Tile:addReflectElement()  #
-       1  Tile:closeForge()  #
-       1  Tile:closeImbuementWindow()  #
+       2  Tile:setOnlyPlayer()  ##
+       2  Tile:check()  ##
+       2  Tile:clearCreaturesCache()  ##
+       2  Tile:addReflectElement()  ##
+       2  Tile:closeForge()  ##
+       2  Tile:closeImbuementWindow()  ##
+       2  Tile:checkPositions()  ##
+       2  Tile:setCondition()  ##
+       2  Tile:checkConditions()  ##
+       2  Tile:teleportPlayers()  ##
+       2  Tile:kvScope()  ##
+       2  Tile:executeOnPlayers()  ##
+       2  Tile:setCooldownAllPlayers()  ##
+       2  Tile:setSubType()  ##
+       2  Tile:setMinCount()  ##
+       2  Tile:setMaxCount()  ##
+       2  Tile:setArticle()  ##
+       2  Tile:setAttack()  ##
+       2  Tile:setDefense()  ##
+       2  Tile:setExtraDefense()  ##
+       2  Tile:setArmor()  ##
+       2  Tile:setShootRange()  ##
+       2  Tile:setUnique()  ##
+       2  Tile:slot()  ##
+       2  Tile:addChildKeyword()  ##
+       2  Tile:setCount()  ##
+       2  Tile:setBuyPrice()  ##
+       2  Tile:setSellPrice()  ##
+       2  Tile:setStorageKey()  ##
+       2  Tile:addChildShop()  ##
+       2  Tile:getSummonList()  ##
+       2  Tile:getNameDescription()  ##
+       2  Tile:isRune()  ##
+       2  Tile:getTargetDistance()  ##
+       2  Tile:getClientId()  ##
+       2  Tile:isQuiver()  ##
+       2  Tile:scoped()  ##
+       2  Tile:keys()  ##
+       2  Tile:split()  ##
+       2  Tile:match()  ##
+       2  Tile:len()  ##
+       2  Tile:gmatch()  ##
+       2  Tile:trim()  ##
+       2  Tile:upper()  ##
+       2  Tile:reverse()  ##
+       2  Tile:format()  ##
+       2  Tile:subtractArea()  ##
+       2  Tile:tryStart()  ##
+       2  Tile:time()  ##
+       2  Tile:getNumber()  ##
+       2  Tile:insert()  ##
+       2  Tile:getHazardPlayerAndPoints()  ##
+       2  Tile:updateFlag()  ##
+       2  Tile:tick()  ##
+       2  Tile:active()  ##
+       2  Tile:setPlayerCurrentLevel()  ##
+       2  Tile:autoAdvance()  ##
+       2  Tile:levelUp()  ##
+       2  Tile:dequeue()  ##
+       2  Tile:init()  ##
+       2  Tile:description()  ##
+       2  Tile:category()  ##
+       2  Tile:damageType()  ##
+       2  Tile:percentage()  ##
+       2  Tile:chance()  ##
+       2  Tile:messageCancel()  ##
+       2  Tile:messageServerLog()  ##
+       2  Tile:effect()  ##
+       2  Tile:points()  ##
+       2  Tile:getParameters()  ##
+       2  Tile:updateNumber()  ##
+       2  Tile:enqueue()  ##
+       2  Tile:peek()  ##
+       2  Tile:size()  ##
+       2  Tile:intersection()  ##
+       2  Tile:__eq()  ##
+       2  Tile:__len()  ##
+       2  Tile:tostring()  ##
+       2  Tile:finish()  ##
+       2  Tile:getCurrentLevel()  ##
+       2  Tile:getPlayerMaxLevelEver()  ##
+       2  Tile:addRemoveMonsters()  ##
+       2  Tile:addSpawnMonsters()  ##
+       2  Tile:addRemovePlayers()  ##
+       2  Tile:startOnEnter()  ##
+       2  Tile:resetConfig()  ##
+       2  Tile:executeSpawn()  ##
+       2  Tile:addAnimusMastery()  ##
+       2  Tile:addMonster()  ##
+       2  Tile:previousStage()  ##
+       2  Tile:addIntermission()  ##
+       2  Tile:unregister()  ##
+       2  Tile:hasSkill()  ##
+       2  Tile:setPosition()  ##
+       2  Tile:spawn()  ##
+       2  Tile:returnToLamp()  ##
+       2  Tile:requestOutfitChange()  ##
+       2  Tile:canTalkTo()  ##
+       2  Tile:changeOutfit()  ##
+       2  Tile:disband()  ##
+       2  Tile:setPriority()  ##
+       2  Tile:setTitle()  ##
+       2  Tile:removeButton()  ##
+       2  Tile:callButton()  ##
+       2  Tile:clearButtons()  ##
+       2  Tile:setDefaultCallback()  ##
+       2  Tile:removeChoice()  ##
+       2  Tile:callChoice()  ##
+       2  Tile:clearChoices()  ##
+       2  Tile:clear()  ##
+       2  Tile:getTileCount()  ##
+       2  Tile:getRent()  ##
+       2  Tile:getAccessList()  ##
+       2  Tile:attack()  ##
+       2  Tile:shootType()  ##
+       2  Tile:maxHitChance()  ##
+       2  Tile:action()  ##
+       2  Tile:ammoType()  ##
+       2  Tile:wieldUnproperly()  ##
+       2  Tile:breakChance()  ##
+       2  Tile:getMembersOnline()  ##
+       2  Tile:close()  ##
+       2  Tile:write()  ##
+       2  Tile:read()  ##
+       2  Tile:setIdFromName()  ##
+       2  Tile:addChildLoot()  ##
+       1  Tile:isGuildhall()  #
+       1  Tile:kickPlayer()  #
+       1  Tile:addBestiaryKillCount()  #
+       1  Tile:position()  #
        1  Tile:uid()  #
        1  Tile:getTownId()  #
        1  Tile:getArmor()  #
        1  Tile:getRace()  #
-       1  Tile:checkPositions()  #
-       1  Tile:setCondition()  #
-       1  Tile:checkConditions()  #
-       1  Tile:teleportPlayers()  #
-       1  Tile:kvScope()  #
-       1  Tile:executeOnPlayers()  #
-       1  Tile:setCooldownAllPlayers()  #
-       1  Tile:setSubType()  #
-       1  Tile:setMinCount()  #
-       1  Tile:setMaxCount()  #
-       1  Tile:setArticle()  #
-       1  Tile:setAttack()  #
-       1  Tile:setDefense()  #
-       1  Tile:setExtraDefense()  #
-       1  Tile:setArmor()  #
-       1  Tile:setShootRange()  #
-       1  Tile:setUnique()  #
-       1  Tile:slot()  #
-       1  Tile:addChildKeyword()  #
-       1  Tile:setCount()  #
-       1  Tile:setBuyPrice()  #
-       1  Tile:setSellPrice()  #
-       1  Tile:setStorageKey()  #
-       1  Tile:addChildShop()  #
-       1  Tile:getSummonList()  #
-       1  Tile:getNameDescription()  #
-       1  Tile:isRune()  #
-       1  Tile:getTargetDistance()  #
-       1  Tile:getClientId()  #
-       1  Tile:isQuiver()  #
-       1  Tile:scoped()  #
-       1  Tile:keys()  #
-       1  Tile:split()  #
-       1  Tile:match()  #
-       1  Tile:len()  #
-       1  Tile:gmatch()  #
-       1  Tile:trim()  #
-       1  Tile:upper()  #
-       1  Tile:reverse()  #
-       1  Tile:format()  #
-       1  Tile:subtractArea()  #
-       1  Tile:tryStart()  #
-       1  Tile:time()  #
-       1  Tile:getNumber()  #
-       1  Tile:insert()  #
-       1  Tile:getHazardPlayerAndPoints()  #
-       1  Tile:updateFlag()  #
-       1  Tile:tick()  #
-       1  Tile:active()  #
-       1  Tile:setPlayerCurrentLevel()  #
-       1  Tile:autoAdvance()  #
-       1  Tile:levelUp()  #
-       1  Tile:dequeue()  #
-       1  Tile:init()  #
-       1  Tile:description()  #
-       1  Tile:category()  #
-       1  Tile:damageType()  #
-       1  Tile:percentage()  #
-       1  Tile:chance()  #
-       1  Tile:messageCancel()  #
-       1  Tile:messageServerLog()  #
-       1  Tile:effect()  #
-       1  Tile:points()  #
-       1  Tile:getParameters()  #
-       1  Tile:updateNumber()  #
-       1  Tile:enqueue()  #
-       1  Tile:peek()  #
-       1  Tile:size()  #
-       1  Tile:intersection()  #
-       1  Tile:__eq()  #
-       1  Tile:__len()  #
-       1  Tile:tostring()  #
-       1  Tile:finish()  #
-       1  Tile:getCurrentLevel()  #
-       1  Tile:getPlayerMaxLevelEver()  #
-       1  Tile:addRemoveMonsters()  #
-       1  Tile:addSpawnMonsters()  #
-       1  Tile:addRemovePlayers()  #
-       1  Tile:startOnEnter()  #
-       1  Tile:resetConfig()  #
-       1  Tile:executeSpawn()  #
-       1  Tile:addAnimusMastery()  #
-       1  Tile:addMonster()  #
-       1  Tile:previousStage()  #
-       1  Tile:addIntermission()  #
-       1  Tile:unregister()  #
-       1  Tile:hasSkill()  #
-       1  Tile:setPosition()  #
-       1  Tile:spawn()  #
-       1  Tile:returnToLamp()  #
-       1  Tile:requestOutfitChange()  #
-       1  Tile:canTalkTo()  #
-       1  Tile:changeOutfit()  #
-       1  Tile:disband()  #
-       1  Tile:setPriority()  #
-       1  Tile:setTitle()  #
-       1  Tile:removeButton()  #
-       1  Tile:callButton()  #
-       1  Tile:clearButtons()  #
-       1  Tile:setDefaultCallback()  #
-       1  Tile:removeChoice()  #
-       1  Tile:callChoice()  #
-       1  Tile:clearChoices()  #
-       1  Tile:clear()  #
-       1  Tile:getTileCount()  #
-       1  Tile:getRent()  #
-       1  Tile:getAccessList()  #
-       1  Tile:attack()  #
-       1  Tile:shootType()  #
-       1  Tile:maxHitChance()  #
-       1  Tile:action()  #
-       1  Tile:ammoType()  #
-       1  Tile:wieldUnproperly()  #
-       1  Tile:breakChance()  #
-       1  Tile:getMembersOnline()  #
-       1  Tile:close()  #
-       1  Tile:write()  #
-       1  Tile:read()  #
-       1  Tile:setIdFromName()  #
-       1  Tile:addChildLoot()  #
 
 ------------------------------------------------------------------------------
-  Game (69 methods, 4427 calls)
+  Game (91 methods, 4990 calls)
 ------------------------------------------------------------------------------
-    1750  Game:createMonsterType()  ##################################################
-    1073  Game:createNpcType()  ##################################################
-     502  Game:createMonster()  ##################################################
-     294  Game:createItem()  ##################################################
-     211  Game:setStorageValue()  ##################################################
-     210  Game:getStorageValue()  ##################################################
-     139  Game:getSpectators()  ##################################################
-      24  Game:getPlayers()  ########################
+    1879  Game:createMonsterType()  ##################################################
+    1155  Game:createNpcType()  ##################################################
+     612  Game:createMonster()  ##################################################
+     323  Game:createItem()  ##################################################
+     244  Game:setStorageValue()  ##################################################
+     243  Game:getStorageValue()  ##################################################
+     210  Game:getSpectators()  ##################################################
+      37  Game:getPlayers()  #####################################
+      28  Game:broadcastMessage()  ############################
       14  Game:loadMap()  ##############
+      12  Game:getTimeInWords()  ############
+      12  Game:createNpc()  ############
       11  Game:getQuest()  ###########
-       9  Game:broadcastMessage()  #########
-       9  Game:getTimeInWords()  #########
+       8  Game:getReturnMessage()  ########
        8  Game:setGameState()  ########
-       8  Game:createNpc()  ########
        8  Game:getMission()  ########
-       7  Game:getReturnMessage()  #######
+       7  Game:convertIpToString()  #######
        7  Game:getAchievementInfoById()  #######
        7  Game:getOfflinePlayer()  #######
+       6  Game:getHouses()  ######
+       6  Game:getMonstersByBestiaryStars()  ######
+       5  Game:getWorldType()  #####
        5  Game:getPlayerAccountId()  #####
-       5  Game:convertIpToString()  #####
-       5  Game:getHouses()  #####
+       5  Game:getNpcCount()  #####
+       5  Game:getMonsterCount()  #####
        5  Game:getAchievementInfoByName()  #####
-       5  Game:getMonstersByBestiaryStars()  #####
-       4  Game:getNpcCount()  ####
-       4  Game:getMonsterCount()  ####
-       4  Game:getWorldType()  ####
-       4  Game:getNormalizedPlayerName()  ####
+       5  Game:startRaid()  #####
+       4  Game:getTowns()  ####
        4  Game:isValidQuest()  ####
+       4  Game:getPlayerCount()  ####
+       4  Game:getFiendishMonsters()  ####
+       4  Game:getInfluencedMonsters()  ####
        3  Game:getBoostedCreature()  ###
        3  Game:getBoostedBoss()  ###
-       3  Game:getTowns()  ###
-       3  Game:getMonsterTypes()  ###
-       3  Game:getPlayerCount()  ###
-       3  Game:startRaid()  ###
+       3  Game:getNormalizedPlayerName()  ###
        3  Game:addInfluencedMonster()  ###
        3  Game:isValidMission()  ###
        3  Game:getQuestIdByName()  ###
        3  Game:isQuestStorage()  ###
        3  Game:getMissionsCount()  ###
-       3  Game:getFiendishMonsters()  ###
-       3  Game:getInfluencedMonsters()  ###
+       3  Game:getQuestsCount()  ###
        2  Game:getDummies()  ##
        2  Game:getLadderIds()  ##
        2  Game:registerAchievement()  ##
        2  Game:isAchievementSecret()  ##
        2  Game:createBestiaryCharm()  ##
-       2  Game:getMonsterTypeByName()  ##
        2  Game:createItemClassification()  ##
-       2  Game:getExperienceForLevel()  ##
+       2  Game:removePlayerFromGuild()  ##
        2  Game:getTalkActions()  ##
+       2  Game:getMonsterTypes()  ##
+       2  Game:getExperienceForLevel()  ##
        2  Game:getSoulCoreItems()  ##
        2  Game:createSoulPitMonster()  ##
        2  Game:getMonstersByRace()  ##
@@ -2319,61 +2312,82 @@
        2  Game:getSkillType()  ##
        2  Game:removeFiendishMonster()  ##
        2  Game:makeFiendishMonster()  ##
-       2  Game:getQuestsCount()  ##
        2  Game:addQuest()  ##
        2  Game:getEventCallbacks()  ##
        2  Game:generateNpc()  ##
        2  Game:getNpcs()  ##
+       2  Game:getGameState()  ##
+       2  Game:getCreatureById()  ##
+       1  Game:setImprovedRespawnZones()  #
+       1  Game:updateDailyRewardLastServerSave()  #
+       1  Game:setGuildMotd()  #
+       1  Game:disbandGuild()  #
+       1  Game:invitePlayerToGuild()  #
+       1  Game:promotePlayer()  #
+       1  Game:demotePlayer()  #
+       1  Game:passLeadership()  #
+       1  Game:setPlayerGuildNick()  #
+       1  Game:setRankName()  #
+       1  Game:createGuild()  #
+       1  Game:joinGuild()  #
+       1  Game:getMonsterTypeByName()  #
        1  Game:getWorldTime()  #
        1  Game:getWorldUpTime()  #
-       1  Game:getGameState()  #
+       1  Game:getPlayersOnline()  #
+       1  Game:getExperienceStage()  #
+       1  Game:forceDay()  #
+       1  Game:forceNight()  #
+       1  Game:releaseForcedLight()  #
        1  Game:reload()  #
+       1  Game:setWorldTime()  #
+       1  Game:reportShadowedScripts()  #
+       1  Game:getTitleByName()  #
 
 ------------------------------------------------------------------------------
-  Position (47 methods, 12748 calls)
+  Position (47 methods, 13819 calls)
 ------------------------------------------------------------------------------
-   10540  Position:__constructor()  ##################################################
-    1922  Position:sendMagicEffect()  ##################################################
+   11234  Position:__constructor()  ##################################################
+    2274  Position:sendMagicEffect()  ##################################################
+      66  Position:isInRange()  ##################################################
       59  Position:setMaster()  ##################################################
-      53  Position:isInRange()  ##################################################
+      23  Position:getDistance()  #######################
       22  Position:getTile()  ######################
       19  Position:getNextPosition()  ###################
-      18  Position:getDistance()  ##################
+      17  Position:toString()  #################
       11  Position:sendSingleSoundEffect()  ###########
-      11  Position:toString()  ###########
+       9  Position:compare()  #########
        9  Position:hasItem()  #########
-       8  Position:compare()  ########
-       6  Position:moveUpstairs()  ######
-       5  Position:isProtectionZoneTile()  #####
+       5  Position:moveUpstairs()  #####
        5  Position:getPosition()  #####
-       4  Position:getHealth()  ####
+       4  Position:isProtectionZoneTile()  ####
        4  Position:addHealth()  ####
+       4  Position:getHealth()  ####
        3  Position:sendDistanceEffect()  ###
-       3  Position:getWithinRange()  ###
-       3  Position:transformItem()  ###
        3  Position:getPathTo()  ###
+       3  Position:transformItem()  ###
+       3  Position:getId()  ###
        3  Position:getZones()  ###
+       2  Position:getWithinRange()  ##
        2  Position:relocateTo()  ##
-       2  Position:increaseNecromaticMegalomaniaStrength()  ##
-       2  Position:getFreeSand()  ##
        2  Position:registerEvent()  ##
-       2  Position:say()  ##
-       2  Position:getFreePosition()  ##
-       2  Position:removeMonster()  ##
-       2  Position:hasCreatureInArea()  ##
-       2  Position:revertItem()  ##
-       2  Position:removeItem()  ##
        2  Position:setSummon()  ##
-       1  Position:isSightClear()  #
+       2  Position:say()  ##
+       2  Position:hasCreatureInArea()  ##
+       2  Position:increaseNecromaticMegalomaniaStrength()  ##
+       2  Position:removeMonster()  ##
+       2  Position:sendMonsterSay()  ##
+       2  Position:getFreePosition()  ##
+       2  Position:removeItem()  ##
+       2  Position:revertItem()  ##
+       2  Position:getFreeSand()  ##
        1  Position:removeMagicEffect()  #
+       1  Position:isSightClear()  #
        1  Position:sendDoubleSoundEffect()  #
-       1  Position:toPosition()  #
-       1  Position:getId()  #
-       1  Position:remove()  #
-       1  Position:setActionId()  #
        1  Position:getName()  #
-       1  Position:isWalkable()  #
+       1  Position:setActionId()  #
+       1  Position:remove()  #
        1  Position:setReward()  #
+       1  Position:toPosition()  #
        1  Position:moveDownstairs()  #
        1  Position:getDistanceBetween()  #
        1  Position:hasCreature()  #
@@ -2381,224 +2395,237 @@
        1  Position:getDirectionTo()  #
 
 ------------------------------------------------------------------------------
-  Combat (9 methods, 3939 calls)
+  Combat (9 methods, 4413 calls)
 ------------------------------------------------------------------------------
-    1487  Combat:setParameter()  ##################################################
-     801  Combat:__constructor()  ##################################################
-     679  Combat:execute()  ##################################################
-     471  Combat:setArea()  ##################################################
-     273  Combat:addCondition()  ##################################################
-     204  Combat:setCallback()  ##################################################
-      22  Combat:setFormula()  ######################
+    1686  Combat:setParameter()  ##################################################
+     877  Combat:__constructor()  ##################################################
+     771  Combat:execute()  ##################################################
+     521  Combat:setArea()  ##################################################
+     286  Combat:addCondition()  ##################################################
+     245  Combat:setCallback()  ##################################################
+      25  Combat:setFormula()  #########################
        1  Combat:getPositions()  #
        1  Combat:getTargets()  #
 
 ------------------------------------------------------------------------------
-  Condition (8 methods, 1569 calls)
+  Condition (8 methods, 1660 calls)
 ------------------------------------------------------------------------------
-     754  Condition:setParameter()  ##################################################
-     456  Condition:__constructor()  ##################################################
-     174  Condition:addDamage()  ##################################################
-     119  Condition:setFormula()  ##################################################
-      36  Condition:setTicks()  ####################################
+     800  Condition:setParameter()  ##################################################
+     478  Condition:__constructor()  ##################################################
+     186  Condition:addDamage()  ##################################################
+     120  Condition:setFormula()  ##################################################
+      35  Condition:setTicks()  ###################################
       28  Condition:setOutfit()  ############################
-       1  Condition:getFoodTicks()  #
-       1  Condition:getTicks()  #
+      11  Condition:getParameter()  ###########
+       2  Condition:getTicks()  ##
 
 ------------------------------------------------------------------------------
-  Spell (35 methods, 8127 calls)
+  Spell (38 methods, 8611 calls)
 ------------------------------------------------------------------------------
-     857  Spell:__constructor()  ##################################################
-     854  Spell:name()  ##################################################
-     854  Spell:register()  ##################################################
-     817  Spell:words()  ##################################################
-     808  Spell:needLearn()  ##################################################
-     570  Spell:blockWalls()  ##################################################
-     550  Spell:isAggressive()  ##################################################
-     297  Spell:cooldown()  ##################################################
-     229  Spell:group()  ##################################################
-     229  Spell:level()  ##################################################
-     229  Spell:groupCooldown()  ##################################################
-     213  Spell:needTarget()  ##################################################
-     198  Spell:vocation()  ##################################################
-     192  Spell:mana()  ##################################################
-     191  Spell:id()  ##################################################
-     170  Spell:needDirection()  ##################################################
-     169  Spell:castSound()  ##################################################
-     158  Spell:isSelfTarget()  ##################################################
-     129  Spell:isPremium()  ##################################################
-      65  Spell:impactSound()  ##################################################
+     908  Spell:__constructor()  ##################################################
+     905  Spell:name()  ##################################################
+     905  Spell:register()  ##################################################
+     868  Spell:words()  ##################################################
+     683  Spell:needLearn()  ##################################################
+     602  Spell:blockWalls()  ##################################################
+     579  Spell:isAggressive()  ##################################################
+     328  Spell:cooldown()  ##################################################
+     250  Spell:level()  ##################################################
+     250  Spell:group()  ##################################################
+     250  Spell:groupCooldown()  ##################################################
+     226  Spell:needTarget()  ##################################################
+     219  Spell:vocation()  ##################################################
+     209  Spell:mana()  ##################################################
+     208  Spell:id()  ##################################################
+     181  Spell:needDirection()  ##################################################
+     178  Spell:castSound()  ##################################################
+     176  Spell:isSelfTarget()  ##################################################
+     146  Spell:isPremium()  ##################################################
+     108  Spell:basePower()  ##################################################
+      69  Spell:impactSound()  ##################################################
+      55  Spell:range()  ##################################################
       50  Spell:soul()  ##################################################
-      46  Spell:range()  ##############################################
       37  Spell:runeId()  #####################################
+      37  Spell:magicLevel()  #####################################
       37  Spell:allowFarUse()  #####################################
       37  Spell:charges()  #####################################
-      37  Spell:magicLevel()  #####################################
       31  Spell:isBlocking()  ###############################
       20  Spell:needCasterTargetOrDirection()  ####################
-      14  Spell:needWeapon()  ##############
-      13  Spell:hasParams()  #############
+      17  Spell:needWeapon()  #################
+      12  Spell:hasParams()  ############
       10  Spell:setPzLocked()  ##########
-       6  Spell:harmony()  ######
-       6  Spell:hasPlayerNameParam()  ######
-       3  Spell:allowOnSelf()  ###
+       5  Spell:hasPlayerNameParam()  #####
+       5  Spell:needPosition()  #####
+       5  Spell:harmony()  #####
+       2  Spell:allowOnSelf()  ##
+       2  Spell:getBasePower()  ##
        1  Spell:isBlockingWalls()  #
 
 ------------------------------------------------------------------------------
-  Action (22 methods, 2224 calls)
+  Action (24 methods, 2430 calls)
 ------------------------------------------------------------------------------
-     752  Action:register()  ##################################################
-     678  Action:__constructor()  ##################################################
-     398  Action:id()  ##################################################
-     133  Action:aid()  ##################################################
-     130  Action:uid()  ##################################################
-      96  Action:position()  ##################################################
+     817  Action:register()  ##################################################
+     751  Action:__constructor()  ##################################################
+     424  Action:id()  ##################################################
+     146  Action:uid()  ##################################################
+     146  Action:aid()  ##################################################
+     105  Action:position()  ##################################################
        9  Action:getZone()  #########
        6  Action:allowFarUse()  ######
        3  Action:checkPositions()  ###
        3  Action:getInfoPositions()  ###
+       2  Action:onUse()  ##
        2  Action:setPositions()  ##
        2  Action:setCondition()  ##
        2  Action:checkConditions()  ##
        2  Action:teleportPlayers()  ##
+       2  Action:executeOnPlayers()  ##
        1  Action:transform()  #
+       1  Action:toString()  #
+       1  Action:clearPlayerRefs()  #
        1  Action:kvScope()  #
        1  Action:lastEncounterTime()  #
        1  Action:setLastEncounterTime()  #
-       1  Action:onUse()  #
        1  Action:getPlayers()  #
-       1  Action:executeOnPlayers()  #
        1  Action:setCooldownAllPlayers()  #
 
 ------------------------------------------------------------------------------
-  MoveEvent (9 methods, 1613 calls)
+  MoveEvent (10 methods, 1823 calls)
 ------------------------------------------------------------------------------
-     446  MoveEvent:__constructor()  ##################################################
-     435  MoveEvent:register()  ##################################################
-     276  MoveEvent:type()  ##################################################
-     183  MoveEvent:aid()  ##################################################
-     110  MoveEvent:position()  ##################################################
-      98  MoveEvent:uid()  ##################################################
-      63  MoveEvent:id()  ##################################################
+     499  MoveEvent:__constructor()  ##################################################
+     492  MoveEvent:register()  ##################################################
+     317  MoveEvent:type()  ##################################################
+     194  MoveEvent:aid()  ##################################################
+     140  MoveEvent:position()  ##################################################
+      97  MoveEvent:uid()  ##################################################
+      81  MoveEvent:id()  ##################################################
        1  MoveEvent:slot()  #
        1  MoveEvent:level()  #
+       1  MoveEvent:sendMagicEffect()  #
 
 ------------------------------------------------------------------------------
-  TalkAction (8 methods, 654 calls)
+  TalkAction (10 methods, 942 calls)
 ------------------------------------------------------------------------------
-     165  TalkAction:__constructor()  ##################################################
-     164  TalkAction:groupType()  ##################################################
-     164  TalkAction:register()  ##################################################
-     152  TalkAction:separator()  ##################################################
-       4  TalkAction:setDescription()  ####
+     237  TalkAction:__constructor()  ##################################################
+     235  TalkAction:register()  ##################################################
+     234  TalkAction:groupType()  ##################################################
+     213  TalkAction:separator()  ##################################################
+      10  TalkAction:channel()  ##########
+       7  TalkAction:setDescription()  #######
        2  TalkAction:getGroupType()  ##
        2  TalkAction:getDescription()  ##
+       1  TalkAction:onSay()  #
        1  TalkAction:getName()  #
 
 ------------------------------------------------------------------------------
-  CreatureEvent (17 methods, 598 calls)
+  CreatureEvent (20 methods, 711 calls)
 ------------------------------------------------------------------------------
-     281  CreatureEvent:register()  ##################################################
-     281  CreatureEvent:__constructor()  ##################################################
+     335  CreatureEvent:__constructor()  ##################################################
+     334  CreatureEvent:register()  ##################################################
        4  CreatureEvent:onThinkGoshnarTormentCounter()  ####
        3  CreatureEvent:pickFiendish()  ###
        3  CreatureEvent:pickInfluenced()  ###
        3  CreatureEvent:onThinkMegalomaniaWhiteTiles()  ###
        3  CreatureEvent:goshnarsDefenseIncrease()  ###
+       3  CreatureEvent:immune()  ###
+       3  CreatureEvent:teleportTo()  ###
+       3  CreatureEvent:setSpeed()  ###
        3  CreatureEvent:getId()  ###
-       2  CreatureEvent:onDeath()  ##
+       2  CreatureEvent:type()  ##
        2  CreatureEvent:pickClosestFiendish()  ##
        2  CreatureEvent:getTimeLeftToChangeMonster()  ##
-       2  CreatureEvent:immune()  ##
-       2  CreatureEvent:teleportTo()  ##
-       2  CreatureEvent:setSpeed()  ##
-       2  CreatureEvent:type()  ##
+       2  CreatureEvent:onDeath()  ##
        2  CreatureEvent:exceededMaxInfluencedMonsters()  ##
+       1  CreatureEvent:getClosestFreePosition()  #
+       1  CreatureEvent:getPosition()  #
+       1  CreatureEvent:sendMagicEffect()  #
        1  CreatureEvent:onSpawn()  #
 
 ------------------------------------------------------------------------------
-  GlobalEvent (10 methods, 175 calls)
+  GlobalEvent (10 methods, 233 calls)
 ------------------------------------------------------------------------------
-      75  GlobalEvent:register()  ##################################################
-      55  GlobalEvent:__constructor()  ##################################################
-      26  GlobalEvent:interval()  ##########################
-       9  GlobalEvent:addBroadcast()  #########
-       4  GlobalEvent:tryStart()  ####
-       2  GlobalEvent:time()  ##
+      88  GlobalEvent:register()  ##################################################
+      88  GlobalEvent:__constructor()  ##################################################
+      42  GlobalEvent:interval()  ##########################################
+       5  GlobalEvent:time()  #####
+       5  GlobalEvent:tryStart()  #####
        1  GlobalEvent:reset()  #
        1  GlobalEvent:canStart()  #
        1  GlobalEvent:isAllowedDay()  #
        1  GlobalEvent:getActivePlayerCount()  #
+       1  GlobalEvent:addBroadcast()  #
 
 ------------------------------------------------------------------------------
-  ItemType (49 methods, 367 calls)
+  ItemType (51 methods, 392 calls)
 ------------------------------------------------------------------------------
-     140  ItemType:__constructor()  ##################################################
-      25  ItemType:isRewardBoss()  #########################
-      24  ItemType:getId()  ########################
-      20  ItemType:getName()  ####################
+     151  ItemType:__constructor()  ##################################################
+      34  ItemType:isRewardBoss()  ##################################
+      25  ItemType:getId()  #########################
+      21  ItemType:getName()  #####################
       15  ItemType:getArticle()  ###############
-      13  ItemType:getElementalBond()  #############
-       9  ItemType:getWeaponType()  #########
-       9  ItemType:getCharges()  #########
+      14  ItemType:getElementalBond()  ##############
+      12  ItemType:getCharges()  ############
+      11  ItemType:getWeaponType()  ###########
+      11  ItemType:getWeight()  ###########
        9  ItemType:isStackable()  #########
-       9  ItemType:getWeight()  #########
-       8  ItemType:raceId()  ########
        8  ItemType:isMovable()  ########
-       7  ItemType:generateLootRoll()  #######
-       5  ItemType:getStackSize()  #####
+       7  ItemType:raceId()  #######
+       6  ItemType:generateLootRoll()  ######
        5  ItemType:getType()  #####
        4  ItemType:familiar()  ####
-       4  ItemType:isFluidContainer()  ####
-       4  ItemType:getSummonList()  ####
+       4  ItemType:getDefense()  ####
        4  ItemType:getPluralName()  ####
-       3  ItemType:getNameDescription()  ###
-       3  ItemType:isRune()  ###
+       3  ItemType:targetDistance()  ###
        3  ItemType:isCorpse()  ###
-       3  ItemType:getTargetDistance()  ###
+       3  ItemType:isRune()  ###
+       3  ItemType:getStackSize()  ###
+       3  ItemType:isFluidContainer()  ###
        2  ItemType:getAttack()  ##
+       2  ItemType:getNameDescription()  ##
        2  ItemType:getBossReward()  ##
+       2  ItemType:bossRace()  ##
        2  ItemType:getFluidSource()  ##
-       2  ItemType:isKey()  ##
-       2  ItemType:remove()  ##
        2  ItemType:defense()  ##
-       2  ItemType:getClientId()  ##
+       2  ItemType:remove()  ##
+       1  ItemType:BestiarytoKill()  #
+       1  ItemType:isConvinceable()  #
+       1  ItemType:manaCost()  #
        1  ItemType:getTransformEquipId()  #
        1  ItemType:getTransformDeEquipId()  #
        1  ItemType:getDecayId()  #
-       1  ItemType:isConvinceable()  #
-       1  ItemType:getManaCost()  #
-       1  ItemType:BestiarytoKill()  #
-       1  ItemType:getPosition()  #
-       1  ItemType:setStorageValue()  #
+       1  ItemType:new()  #
+       1  ItemType:getCapacity()  #
+       1  ItemType:BestiaryStars()  #
+       1  ItemType:name()  #
+       1  ItemType:registerEvent()  #
+       1  ItemType:isKey()  #
        1  ItemType:getAmmoType()  #
        1  ItemType:isQuiver()  #
+       1  ItemType:Bestiaryrace()  #
        1  ItemType:isContainer()  #
        1  ItemType:getTypeName()  #
-       1  ItemType:Bestiaryrace()  #
        1  ItemType:getDescription()  #
        1  ItemType:isReadable()  #
        1  ItemType:isWritable()  #
-       1  ItemType:bossRace()  #
-       1  ItemType:usesSlot()  #
        1  ItemType:isForgeCreature()  #
+       1  ItemType:usesSlot()  #
 
 ------------------------------------------------------------------------------
-  MonsterType (89 methods, 1882 calls)
+  MonsterType (88 methods, 2021 calls)
 ------------------------------------------------------------------------------
-    1748  MonsterType:register()  ##################################################
-      15  MonsterType:__constructor()  ###############
-       8  MonsterType:name()  ########
-       8  MonsterType:getName()  ########
+    1880  MonsterType:register()  ##################################################
+      19  MonsterType:__constructor()  ###################
+      12  MonsterType:name()  ############
+       7  MonsterType:registerEvent()  #######
+       6  MonsterType:getName()  ######
        5  MonsterType:raceId()  #####
-       4  MonsterType:registerEvent()  ####
-       4  MonsterType:createLoot()  ####
+       3  MonsterType:getOutfit()  ###
        3  MonsterType:BestiaryStars()  ###
        3  MonsterType:isForgeCreature()  ###
        2  MonsterType:isSummonable()  ##
+       2  MonsterType:manaCost()  ##
        2  MonsterType:isIllusionable()  ##
        2  MonsterType:targetDistance()  ##
-       2  MonsterType:getOutfit()  ##
        1  MonsterType:nameDescription()  #
        1  MonsterType:variant()  #
        1  MonsterType:experience()  #
@@ -2617,7 +2644,6 @@
        1  MonsterType:maxHealth()  #
        1  MonsterType:health()  #
        1  MonsterType:race()  #
-       1  MonsterType:manaCost()  #
        1  MonsterType:baseSpeed()  #
        1  MonsterType:corpseId()  #
        1  MonsterType:faction()  #
@@ -2660,6 +2686,7 @@
        1  MonsterType:addVoice()  #
        1  MonsterType:maxSummons()  #
        1  MonsterType:addSummon()  #
+       1  MonsterType:addLoot()  #
        1  MonsterType:addElement()  #
        1  MonsterType:addReflect()  #
        1  MonsterType:addHealing()  #
@@ -2670,18 +2697,17 @@
        1  MonsterType:armor()  #
        1  MonsterType:mitigation()  #
        1  MonsterType:addDefense()  #
-       1  MonsterType:getManaCost()  #
-       1  MonsterType:calculateBagYouDesireChance()  #
        1  MonsterType:getCorpseId()  #
+       1  MonsterType:calculateBagYouDesireChance()  #
        1  MonsterType:getBossReward()  #
        1  MonsterType:generateLootRoll()  #
 
 ------------------------------------------------------------------------------
-  NpcType (28 methods, 1223 calls)
+  NpcType (28 methods, 1727 calls)
 ------------------------------------------------------------------------------
-    1072  NpcType:register()  ##################################################
-     101  NpcType:speechBubble()  ##################################################
-      25  NpcType:addDialogOptions()  #########################
+    1154  NpcType:register()  ##################################################
+     455  NpcType:addDialogOptions()  ##################################################
+      93  NpcType:speechBubble()  ##################################################
        1  NpcType:name()  #
        1  NpcType:nameDescription()  #
        1  NpcType:outfit()  #
@@ -2709,29 +2735,30 @@
        1  NpcType:__constructor()  #
 
 ------------------------------------------------------------------------------
-  Group (4 methods, 52 calls)
+  Group (5 methods, 106 calls)
 ------------------------------------------------------------------------------
-      41  Group:getAccess()  #########################################
-       8  Group:getId()  ########
-       2  Group:__constructor()  ##
+      75  Group:getAccess()  ##################################################
+      23  Group:getId()  #######################
+       6  Group:__constructor()  ######
+       1  Group:new()  #
        1  Group:hasFlag()  #
 
 ------------------------------------------------------------------------------
-  Guild (7 methods, 19 calls)
+  Guild (7 methods, 51 calls)
 ------------------------------------------------------------------------------
-       8  Guild:getName()  ########
-       5  Guild:getId()  #####
-       2  Guild:getMembersOnline()  ##
-       1  Guild:__constructor()  #
+      27  Guild:getId()  ###########################
+       9  Guild:getName()  #########
+       8  Guild:__constructor()  ########
+       4  Guild:getMembersOnline()  ####
        1  Guild:getRankByLevel()  #
        1  Guild:addMember()  #
        1  Guild:removeMember()  #
 
 ------------------------------------------------------------------------------
-  Party (24 methods, 59 calls)
+  Party (24 methods, 69 calls)
 ------------------------------------------------------------------------------
-      17  Party:getLeader()  #################
-      14  Party:getMembers()  ##############
+      23  Party:getLeader()  #######################
+      18  Party:getMembers()  ##################
        5  Party:isSharedExperienceEnabled()  #####
        2  Party:refreshHazard()  ##
        2  Party:isSharedExperienceActive()  ##
@@ -2756,27 +2783,31 @@
        1  Party:hasMonk()  #
 
 ------------------------------------------------------------------------------
-  Vocation (16 methods, 117 calls)
+  Vocation (20 methods, 131 calls)
 ------------------------------------------------------------------------------
-      40  Vocation:getBaseId()  ########################################
-      28  Vocation:getId()  ############################
-       8  Vocation:__constructor()  ########
-       6  Vocation:getBase()  ######
-       4  Vocation:getManaGainAmount()  ####
+      41  Vocation:getBaseId()  #########################################
+      30  Vocation:getId()  ##############################
+      12  Vocation:__constructor()  ############
+       6  Vocation:getName()  ######
+       4  Vocation:getPromotion()  ####
        4  Vocation:getRequiredManaSpent()  ####
        4  Vocation:getRequiredSkillTries()  ####
-       4  Vocation:getName()  ####
-       3  Vocation:getHealthGainAmount()  ###
-       3  Vocation:getPromotion()  ###
+       4  Vocation:getBase()  ####
+       3  Vocation:getManaGainTicks()  ###
+       3  Vocation:getManaGainAmount()  ###
        3  Vocation:getHealthGain()  ###
        3  Vocation:getManaGain()  ###
        3  Vocation:getCapacityGain()  ###
        2  Vocation:getBaseAttackSpeed()  ##
-       1  Vocation:getDemotion()  #
-       1  Vocation:getSoulGainTicks()  #
+       2  Vocation:getDemotion()  ##
+       2  Vocation:getHealthGainAmount()  ##
+       2  Vocation:getHealthGainTicks()  ##
+       1  Vocation:groupType()  #
+       1  Vocation:register()  #
+       1  Vocation:new()  #
 
 ------------------------------------------------------------------------------
-  House (19 methods, 47 calls)
+  House (21 methods, 49 calls)
 ------------------------------------------------------------------------------
       10  House:__constructor()  ##########
        7  House:getOwnerGuid()  #######
@@ -2788,11 +2819,13 @@
        2  House:setOwnerGuid()  ##
        2  House:getName()  ##
        1  House:canEditAccessList()  #
-       1  House:hasItemOnTile()  #
-       1  House:getPrice()  #
+       1  House:kickPlayer()  #
        1  House:hasNewOwnership()  #
        1  House:getTiles()  #
        1  House:setNewOwnerGuid()  #
+       1  House:isGuildhall()  #
+       1  House:hasItemOnTile()  #
+       1  House:getPrice()  #
        1  House:getTown()  #
        1  House:getTileCount()  #
        1  House:getRent()  #
@@ -2801,28 +2834,28 @@
 ------------------------------------------------------------------------------
   Town (5 methods, 47 calls)
 ------------------------------------------------------------------------------
-      18  Town:__constructor()  ##################
-      13  Town:getId()  #############
+      19  Town:__constructor()  ###################
+      12  Town:getId()  ############
       10  Town:getTemplePosition()  ##########
        4  Town:getName()  ####
        2  Town:addChildKeywordNode()  ##
 
 ------------------------------------------------------------------------------
-  Weapon (13 methods, 45 calls)
+  Weapon (13 methods, 90 calls)
 ------------------------------------------------------------------------------
-       7  Weapon:__constructor()  #######
-       7  Weapon:id()  #######
-       6  Weapon:register()  ######
-       4  Weapon:attack()  ####
-       4  Weapon:shootType()  ####
-       4  Weapon:maxHitChance()  ####
-       3  Weapon:action()  ###
-       3  Weapon:ammoType()  ###
+      12  Weapon:id()  ############
+      12  Weapon:__constructor()  ############
+      11  Weapon:register()  ###########
+       9  Weapon:attack()  #########
+       9  Weapon:shootType()  #########
+       9  Weapon:maxHitChance()  #########
+       8  Weapon:action()  ########
+       8  Weapon:ammoType()  ########
+       6  Weapon:level()  ######
        2  Weapon:mana()  ##
        2  Weapon:range()  ##
-       1  Weapon:level()  #
-       1  Weapon:wieldUnproperly()  #
        1  Weapon:breakChance()  #
+       1  Weapon:wieldUnproperly()  #
 
 ------------------------------------------------------------------------------
   ModalWindow (20 methods, 57 calls)
@@ -2849,51 +2882,64 @@
        1  ModalWindow:create()  #
 
 ------------------------------------------------------------------------------
-  EventCallback (3 methods, 72 calls)
+  EventCallback (2 methods, 77 calls)
 ------------------------------------------------------------------------------
-      36  EventCallback:__constructor()  ####################################
-      35  EventCallback:register()  ###################################
-       1  EventCallback:unregister()  #
+      39  EventCallback:__constructor()  #######################################
+      38  EventCallback:register()  ######################################
 
 ------------------------------------------------------------------------------
-  Zone (29 methods, 226 calls)
+  Zone (29 methods, 201 calls)
 ------------------------------------------------------------------------------
-      56  Zone:__constructor()  ##################################################
-      52  Zone:addArea()  ##################################################
+      38  Zone:__constructor()  ######################################
+      28  Zone:addArea()  ############################
       19  Zone:getName()  ###################
-      10  Zone:getPlayers()  ##########
+      14  Zone:getPlayers()  ##############
+      12  Zone:refresh()  ############
+       9  Zone:removePlayers()  #########
        9  Zone:getByName()  #########
-       8  Zone:removePlayers()  ########
+       8  Zone:sendTextMessage()  ########
        7  Zone:randomPosition()  #######
        7  Zone:getPositions()  #######
        7  Zone:subtractArea()  #######
-       7  Zone:register()  #######
-       5  Zone:refresh()  #####
+       5  Zone:removeMonsters()  #####
+       5  Zone:register()  #####
        5  Zone:countPlayers()  #####
-       4  Zone:sendTextMessage()  ####
-       4  Zone:removeMonsters()  ####
-       4  Zone:setRemoveDestination()  ####
-       4  Zone:isInZone()  ####
+       4  Zone:getMonsters()  ####
        4  Zone:blockFamiliars()  ####
-       2  Zone:getRandomPlayer()  ##
+       4  Zone:setRemoveDestination()  ####
+       3  Zone:isInZone()  ###
        2  Zone:countMonsters()  ##
+       2  Zone:getRandomPlayer()  ##
        1  Zone:setPositions()  #
-       1  Zone:getMonsters()  #
        1  Zone:removeNpcs()  #
        1  Zone:getNpcs()  #
        1  Zone:getAll()  #
-       1  Zone:getCreatures()  #
        1  Zone:getItems()  #
+       1  Zone:getCreatures()  #
        1  Zone:getMonstersByName()  #
        1  Zone:trapMonsters()  #
        1  Zone:monsterIcon()  #
 
 ------------------------------------------------------------------------------
-  Loot (4 methods, 8 calls)
+  Loot (18 methods, 38 calls)
 ------------------------------------------------------------------------------
+       4  Loot:setSubType()  ####
        3  Loot:__constructor()  ###
        2  Loot:setIdFromName()  ##
        2  Loot:setId()  ##
+       2  Loot:setChance()  ##
+       2  Loot:setMinCount()  ##
+       2  Loot:setMaxCount()  ##
+       2  Loot:setActionId()  ##
+       2  Loot:setText()  ##
+       2  Loot:setNameItem()  ##
+       2  Loot:setArticle()  ##
+       2  Loot:setAttack()  ##
+       2  Loot:setDefense()  ##
+       2  Loot:setExtraDefense()  ##
+       2  Loot:setArmor()  ##
+       2  Loot:setShootRange()  ##
+       2  Loot:setUnique()  ##
        1  Loot:addChildLoot()  #
 
 ------------------------------------------------------------------------------
@@ -2925,23 +2971,19 @@
        1  MonsterSpell:setScriptName()  #
 
 ------------------------------------------------------------------------------
-  NetworkMessage (15 methods, 528 calls)
+  NetworkMessage (11 methods, 330 calls)
 ------------------------------------------------------------------------------
-     190  NetworkMessage:lower()  ##################################################
-     130  NetworkMessage:addByte()  ##################################################
-      54  NetworkMessage:addU16()  ##################################################
-      38  NetworkMessage:addString()  ######################################
-      29  NetworkMessage:addU32()  #############################
-      28  NetworkMessage:sendToPlayer()  ############################
-      27  NetworkMessage:__constructor()  ###########################
-      10  NetworkMessage:delete()  ##########
-       7  NetworkMessage:getString()  #######
-       6  NetworkMessage:getByte()  ######
-       4  NetworkMessage:getU32()  ####
-       2  NetworkMessage:addU64()  ##
-       1  NetworkMessage:sub()  #
+     225  NetworkMessage:lower()  ##################################################
+      38  NetworkMessage:addByte()  ######################################
+      20  NetworkMessage:addU16()  ####################
+      13  NetworkMessage:addString()  #############
+      11  NetworkMessage:__constructor()  ###########
+      10  NetworkMessage:sendToPlayer()  ##########
+       5  NetworkMessage:delete()  #####
+       4  NetworkMessage:addU32()  ####
+       2  NetworkMessage:sub()  ##
+       1  NetworkMessage:addU64()  #
        1  NetworkMessage:gsub()  #
-       1  NetworkMessage:add32()  #
 
 ------------------------------------------------------------------------------
   Imbuement (1 methods, 1 calls)
@@ -2954,66 +2996,66 @@
       19  Webhook:sendMessage()  ###################
 
 ------------------------------------------------------------------------------
-  Bank (6 methods, 15 calls)
+  Bank (7 methods, 13 calls)
 ------------------------------------------------------------------------------
-       3  Bank:credit()  ###
-       3  Bank:deposit()  ###
-       3  Bank:withdraw()  ###
-       2  Bank:balance()  ##
-       2  Bank:transfer()  ##
-       2  Bank:debit()  ##
+       3  Bank:balance()  ###
+       2  Bank:deposit()  ##
+       2  Bank:withdraw()  ##
+       2  Bank:getBalance()  ##
+       2  Bank:credit()  ##
+       1  Bank:transfer()  #
+       1  Bank:debit()  #
 
 ------------------------------------------------------------------------------
-  configManager (4 methods, 152 calls)
+  configManager (4 methods, 211 calls)
 ------------------------------------------------------------------------------
-      74  configManager:getNumber()  ##################################################
-      54  configManager:getBoolean()  ##################################################
-      13  configManager:getFloat()  #############
-      11  configManager:getString()  ###########
+      93  configManager:getNumber()  ##################################################
+      84  configManager:getBoolean()  ##################################################
+      22  configManager:getFloat()  ######################
+      12  configManager:getString()  ############
 
 ------------------------------------------------------------------------------
-  db (4 methods, 225 calls)
+  db (4 methods, 105 calls)
 ------------------------------------------------------------------------------
-     163  db:query()  ##################################################
-      28  db:storeQuery()  ############################
-      24  db:escapeString()  ########################
-      10  db:asyncQuery()  ##########
+      35  db:query()  ###################################
+      29  db:storeQuery()  #############################
+      27  db:escapeString()  ###########################
+      14  db:asyncQuery()  ##############
 
 ------------------------------------------------------------------------------
   result (2 methods, 3 calls)
 ------------------------------------------------------------------------------
-       2  result:getNumber()  ##
-       1  result:free()  #
+       2  result:free()  ##
+       1  result:getNumber()  #
 
 ------------------------------------------------------------------------------
-  NpcHandler (18 methods, 22517 calls)
+  NpcHandler (18 methods, 24694 calls)
 ------------------------------------------------------------------------------
-    5297  NpcHandler:say()  ##################################################
-    3660  NpcHandler:setTopic()  ##################################################
-    1871  NpcHandler:getTopic()  ##################################################
-    1746  NpcHandler:setMessage()  ##################################################
-    1067  NpcHandler:new()  ##################################################
-    1066  NpcHandler:onThink()  ##################################################
-    1066  NpcHandler:onAppear()  ##################################################
-    1066  NpcHandler:onDisappear()  ##################################################
-    1066  NpcHandler:onSay()  ##################################################
-    1062  NpcHandler:addModule()  ##################################################
-    1059  NpcHandler:onCloseChannel()  ##################################################
-    1020  NpcHandler:onMove()  ##################################################
-     788  NpcHandler:setCallback()  ##################################################
-     469  NpcHandler:checkInteraction()  ##################################################
+    5910  NpcHandler:say()  ##################################################
+    4012  NpcHandler:setTopic()  ##################################################
+    2035  NpcHandler:getTopic()  ##################################################
+    1986  NpcHandler:setMessage()  ##################################################
+    1149  NpcHandler:new()  ##################################################
+    1148  NpcHandler:onAppear()  ##################################################
+    1148  NpcHandler:onDisappear()  ##################################################
+    1148  NpcHandler:onSay()  ##################################################
+    1148  NpcHandler:onThink()  ##################################################
+    1145  NpcHandler:addModule()  ##################################################
+    1141  NpcHandler:onCloseChannel()  ##################################################
+    1102  NpcHandler:onMove()  ##################################################
+     884  NpcHandler:setCallback()  ##################################################
+     522  NpcHandler:checkInteraction()  ##################################################
       91  NpcHandler:removeInteraction()  ##################################################
-      90  NpcHandler:resetNpc()  ##################################################
+      91  NpcHandler:resetNpc()  ##################################################
       18  NpcHandler:unGreet()  ##################
-      15  NpcHandler:setInteraction()  ###############
+      16  NpcHandler:setInteraction()  ################
 
 ------------------------------------------------------------------------------
-  KeywordHandler (9 methods, 5756 calls)
+  KeywordHandler (8 methods, 8560 calls)
 ------------------------------------------------------------------------------
-    3861  KeywordHandler:addKeyword()  ##################################################
-    1068  KeywordHandler:new()  ##################################################
+    6759  KeywordHandler:addKeyword()  ##################################################
+    1150  KeywordHandler:new()  ##################################################
      551  KeywordHandler:addAliasKeyword()  ##################################################
-     176  KeywordHandler:addSpellKeyword()  ##################################################
       53  KeywordHandler:addGreetKeyword()  ##################################################
       27  KeywordHandler:addFarewellKeyword()  ###########################
       13  KeywordHandler:addCustomGreetKeyword()  #############
@@ -3021,10 +3063,10 @@
        1  KeywordHandler:getLastNode()  #
 
 ------------------------------------------------------------------------------
-  KeywordNode (14 methods, 554 calls)
+  KeywordNode (14 methods, 3561 calls)
 ------------------------------------------------------------------------------
-     498  KeywordNode:addChildKeyword()  ##################################################
-      33  KeywordNode:titleCase()  #################################
+    3506  KeywordNode:addChildKeyword()  ##################################################
+      32  KeywordNode:titleCase()  ################################
        7  KeywordNode:new()  #######
        6  KeywordNode:addChildKeywordNode()  ######
        1  KeywordNode:setNameItem()  #
@@ -3039,19 +3081,18 @@
        1  KeywordNode:addAliasKeyword()  #
 
 ------------------------------------------------------------------------------
-  FocusModule (1 methods, 1062 calls)
+  FocusModule (1 methods, 1145 calls)
 ------------------------------------------------------------------------------
-    1062  FocusModule:new()  ##################################################
+    1145  FocusModule:new()  ##################################################
 
 ------------------------------------------------------------------------------
-  KV (6 methods, 259 calls)
+  KV (5 methods, 452 calls)
 ------------------------------------------------------------------------------
-      95  KV:get()  ##################################################
-      80  KV:set()  ##################################################
-      70  KV:scoped()  ##################################################
-      11  KV:remove()  ###########
+     176  KV:get()  ##################################################
+     146  KV:set()  ##################################################
+     111  KV:scoped()  ##################################################
+      17  KV:remove()  #################
        2  KV:getDemotion()  ##
-       1  KV:keys()  #
 
 ------------------------------------------------------------------------------
   Encounter (34 methods, 113 calls)
@@ -3063,24 +3104,24 @@
        6  Encounter:onReset()  ######
        6  Encounter:removeMonsters()  ######
        6  Encounter:addSpawnMonsters()  ######
-       5  Encounter:reset()  #####
        5  Encounter:addStage()  #####
        5  Encounter:countMonsters()  #####
+       5  Encounter:reset()  #####
        5  Encounter:addBroadcast()  #####
-       4  Encounter:addEvent()  ####
        4  Encounter:start()  ####
+       4  Encounter:addEvent()  ####
        3  Encounter:spawnMonsters()  ###
        2  Encounter:getStage()  ##
        2  Encounter:getZone()  ##
-       2  Encounter:addRemovePlayers()  ##
-       2  Encounter:startOnEnter()  ##
        2  Encounter:isInZone()  ##
        2  Encounter:broadcast()  ##
+       2  Encounter:addRemovePlayers()  ##
+       2  Encounter:startOnEnter()  ##
        2  Encounter:debug()  ##
        2  Encounter:resetConfig()  ##
        1  Encounter:executeSpawn()  #
-       1  Encounter:addAnimusMastery()  #
        1  Encounter:removeInvulnerable()  #
+       1  Encounter:addAnimusMastery()  #
        1  Encounter:spawnMonsterIndex()  #
        1  Encounter:addMonster()  #
        1  Encounter:cancelEvents()  #
@@ -3092,19 +3133,19 @@
        1  Encounter:addIntermission()  #
 
 ------------------------------------------------------------------------------
-  Hireling (18 methods, 66 calls)
+  Hireling (18 methods, 60 calls)
 ------------------------------------------------------------------------------
-      12  Hireling:hasSkill()  ############
-       9  Hireling:getName()  #########
-       8  Hireling:getOwnerId()  ########
-       6  Hireling:getId()  ######
+      10  Hireling:hasSkill()  ##########
+       8  Hireling:getName()  ########
+       7  Hireling:getOwnerId()  #######
+       5  Hireling:getId()  #####
        4  Hireling:setPosition()  ####
        3  Hireling:spawn()  ###
        3  Hireling:returnToLamp()  ###
-       3  Hireling:requestOutfitChange()  ###
        3  Hireling:new()  ###
        2  Hireling:setCreature()  ##
        2  Hireling:canTalkTo()  ##
+       2  Hireling:requestOutfitChange()  ##
        2  Hireling:getPosition()  ##
        2  Hireling:getOutfit()  ##
        2  Hireling:getAvailableOutfits()  ##
@@ -3114,51 +3155,52 @@
        1  Hireling:changeOutfit()  #
 
 ------------------------------------------------------------------------------
-  string (14 methods, 250 calls)
+  string (14 methods, 273 calls)
 ------------------------------------------------------------------------------
-      78  string:lower()  ##################################################
-      62  string:split()  ##################################################
-      32  string:match()  ################################
-      19  string:sub()  ###################
+      72  string:lower()  ##################################################
+      72  string:split()  ##################################################
+      41  string:match()  #########################################
+      24  string:sub()  ########################
+      17  string:find()  #################
       14  string:gsub()  ##############
-      14  string:find()  ##############
-      10  string:len()  ##########
+       9  string:trim()  #########
        7  string:gmatch()  #######
-       5  string:trim()  #####
-       4  string:upper()  ####
+       7  string:len()  #######
+       5  string:upper()  #####
        2  string:reverse()  ##
        1  string:toPosition()  #
-       1  string:titleCase()  #
+       1  string:trimSpace()  #
        1  string:format()  #
 
 ------------------------------------------------------------------------------
-  table (68 methods, 140 calls)
+  table (68 methods, 146 calls)
 ------------------------------------------------------------------------------
+      13  table:register()  #############
       12  table:getNumber()  ############
-      11  table:register()  ###########
       11  table:union()  ###########
-       6  table:onExecute()  ######
+       8  table:onExecute()  ########
        5  table:getString()  #####
+       5  table:getPosition()  #####
        5  table:insert()  #####
+       4  table:iter()  ####
        4  table:getHazardPlayerAndPoints()  ####
        4  table:getPlayerCurrentLevel()  ####
-       4  table:iter()  ####
-       3  table:getPosition()  ###
        3  table:updateFlag()  ###
        3  table:getPlayerMaxLevel()  ###
        3  table:tick()  ###
-       2  table:active()  ##
        2  table:execute()  ##
-       2  table:setPlayerCurrentLevel()  ##
-       2  table:autoAdvance()  ##
+       2  table:active()  ##
        2  table:levelUp()  ##
+       2  table:autoAdvance()  ##
        2  table:isInZone()  ##
+       2  table:setPlayerCurrentLevel()  ##
        2  table:new()  ##
        2  table:dequeue()  ##
        2  table:contains()  ##
        2  table:init()  ##
        2  table:tickType()  ##
-       1  table:raceId()  #
+       1  table:forEachPlayer()  #
+       1  table:_validateName()  #
        1  table:name()  #
        1  table:description()  #
        1  table:castSound()  #
@@ -3172,12 +3214,11 @@
        1  table:messageServerLog()  #
        1  table:effect()  #
        1  table:points()  #
-       1  table:forEachPlayer()  #
-       1  table:_validateName()  #
+       1  table:raceId()  #
        1  table:getParameters()  #
+       1  table:isVip()  #
        1  table:hasFlag()  #
        1  table:updateNumber()  #
-       1  table:isVip()  #
        1  table:isEmpty()  #
        1  table:enqueue()  #
        1  table:peek()  #
@@ -3197,102 +3238,116 @@
        1  table:addCondition()  #
        1  table:removeCondition()  #
        1  table:activate()  #
-       1  table:finish()  #
-       1  table:start()  #
        1  table:getCurrentLevel()  #
        1  table:getPlayerMaxLevelEver()  #
        1  table:setPlayerMaxLevel()  #
+       1  table:finish()  #
+       1  table:start()  #
 
 ------------------------------------------------------------------------------
-  BossLever (1 methods, 67 calls)
+  BossLever (1 methods, 59 calls)
 ------------------------------------------------------------------------------
-      67  BossLever:__constructor()  ##################################################
+      59  BossLever:__constructor()  ##################################################
 
 ------------------------------------------------------------------------------
-  Npc (1 methods, 9 calls)
+  Npc (1 methods, 8 calls)
 ------------------------------------------------------------------------------
-       9  Npc:__constructor()  #########
+       8  Npc:__constructor()  ########
 
 ------------------------------------------------------------------------------
-  Unknown (19 methods, 69 calls)
+  Unknown (33 methods, 134 calls)
 ------------------------------------------------------------------------------
-      23  Unknown:getName()  #######################
-      13  Unknown:remove()  #############
-       7  Unknown:getPosition()  #######
-       6  Unknown:getId()  ######
-       3  Unknown:set()  ###
+      26  Unknown:getName()  ##########################
+      16  Unknown:remove()  ################
+      12  Unknown:set()  ############
+      12  Unknown:getId()  ############
+      11  Unknown:getPosition()  ###########
+       6  Unknown:get()  ######
+       6  Unknown:sendCreatureEmblem()  ######
+       5  Unknown:addItem()  #####
+       4  Unknown:reloadGuildWarList()  ####
+       4  Unknown:getMonster()  ####
+       3  Unknown:setMoveLocked()  ###
+       2  Unknown:getType()  ##
+       2  Unknown:getParty()  ##
+       2  Unknown:getHouseCountByAccount()  ##
        2  Unknown:isTile()  ##
-       2  Unknown:addItem()  ##
+       2  Unknown:say()  ##
        2  Unknown:moveTo()  ##
-       1  Unknown:getType()  #
+       2  Unknown:getTarget()  ##
+       1  Unknown:isContainer()  #
+       1  Unknown:persist()  #
        1  Unknown:setNameItem()  #
        1  Unknown:setId()  #
        1  Unknown:setCount()  #
        1  Unknown:setBuyPrice()  #
        1  Unknown:setSellPrice()  #
        1  Unknown:setStorageKey()  #
-       1  Unknown:get()  #
-       1  Unknown:say()  #
+       1  Unknown:sendDistanceEffect()  #
+       1  Unknown:beginSharedLife()  #
+       1  Unknown:toString()  #
+       1  Unknown:getItemCount()  #
+       1  Unknown:getTier()  #
        1  Unknown:getGround()  #
        1  Unknown:insert()  #
 
 ------------------------------------------------------------------------------
-  file (3 methods, 11 calls)
+  file (3 methods, 33 calls)
 ------------------------------------------------------------------------------
-       5  file:close()  #####
-       4  file:write()  ####
+      19  file:write()  ###################
+      12  file:close()  ############
        2  file:read()  ##
 
 ==============================================================================
   TOP 50 BINDINGS (ALL CLASSES)
 ==============================================================================
-    1.  10540  Position:__constructor()
-    2.   5297  NpcHandler:say()
-    3.   4866  Player:getStorageValue()
-    4.   3861  KeywordHandler:addKeyword()
-    5.   3732  Player:setStorageValue()
-    6.   3660  NpcHandler:setTopic()
-    7.   1922  Position:sendMagicEffect()
-    8.   1871  NpcHandler:getTopic()
-    9.   1750  Player:sendTextMessage()
-   10.   1750  Game:createMonsterType()
-   11.   1748  MonsterType:register()
-   12.   1746  NpcHandler:setMessage()
-   13.   1487  Combat:setParameter()
-   14.   1143  Player:getPosition()
-   15.   1073  Game:createNpcType()
-   16.   1072  NpcType:register()
-   17.   1068  KeywordHandler:new()
-   18.   1067  NpcHandler:new()
-   19.   1066  NpcHandler:onThink()
-   20.   1066  NpcHandler:onAppear()
-   21.   1066  NpcHandler:onDisappear()
-   22.   1066  NpcHandler:onSay()
-   23.   1062  NpcHandler:addModule()
-   24.   1062  FocusModule:new()
-   25.   1059  NpcHandler:onCloseChannel()
-   26.   1042  Player:__constructor()
-   27.   1020  NpcHandler:onMove()
-   28.    991  Tile:__constructor()
-   29.    857  Spell:__constructor()
-   30.    854  Spell:name()
-   31.    854  Spell:register()
-   32.    817  Spell:words()
-   33.    808  Player:teleportTo()
-   34.    808  Spell:needLearn()
-   35.    801  Combat:__constructor()
-   36.    788  NpcHandler:setCallback()
-   37.    754  Condition:setParameter()
-   38.    752  Action:register()
-   39.    696  Player:getId()
-   40.    690  Player:addItem()
-   41.    679  Combat:execute()
-   42.    678  Action:__constructor()
-   43.    637  Player:removeItem()
-   44.    570  Spell:blockWalls()
-   45.    565  Creature:getPosition()
-   46.    551  KeywordHandler:addAliasKeyword()
-   47.    550  Spell:isAggressive()
-   48.    502  Game:createMonster()
-   49.    498  KeywordNode:addChildKeyword()
-   50.    471  Combat:setArea()
+    1.  11234  Position:__constructor()
+    2.   6759  KeywordHandler:addKeyword()
+    3.   5910  NpcHandler:say()
+    4.   5300  Player:getStorageValue()
+    5.   4096  Player:setStorageValue()
+    6.   4012  NpcHandler:setTopic()
+    7.   3506  KeywordNode:addChildKeyword()
+    8.   2274  Position:sendMagicEffect()
+    9.   2035  NpcHandler:getTopic()
+   10.   2004  Player:sendTextMessage()
+   11.   1986  NpcHandler:setMessage()
+   12.   1880  MonsterType:register()
+   13.   1879  Game:createMonsterType()
+   14.   1686  Combat:setParameter()
+   15.   1295  Player:getPosition()
+   16.   1155  Game:createNpcType()
+   17.   1154  NpcType:register()
+   18.   1150  KeywordHandler:new()
+   19.   1149  NpcHandler:new()
+   20.   1148  NpcHandler:onAppear()
+   21.   1148  NpcHandler:onDisappear()
+   22.   1148  NpcHandler:onSay()
+   23.   1148  NpcHandler:onThink()
+   24.   1145  Tile:__constructor()
+   25.   1145  NpcHandler:addModule()
+   26.   1145  FocusModule:new()
+   27.   1141  NpcHandler:onCloseChannel()
+   28.   1112  Player:__constructor()
+   29.   1102  NpcHandler:onMove()
+   30.    908  Spell:__constructor()
+   31.    905  Spell:name()
+   32.    905  Spell:register()
+   33.    884  NpcHandler:setCallback()
+   34.    877  Combat:__constructor()
+   35.    870  Player:teleportTo()
+   36.    868  Spell:words()
+   37.    817  Action:register()
+   38.    800  Condition:setParameter()
+   39.    793  Player:addItem()
+   40.    787  Player:getId()
+   41.    771  Combat:execute()
+   42.    751  Action:__constructor()
+   43.    716  Player:removeItem()
+   44.    683  Spell:needLearn()
+   45.    646  Creature:getPosition()
+   46.    612  Game:createMonster()
+   47.    610  Player:sendCancelMessage()
+   48.    602  Spell:blockWalls()
+   49.    579  Spell:isAggressive()
+   50.    551  KeywordHandler:addAliasKeyword()

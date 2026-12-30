@@ -59,8 +59,8 @@ impl RsaManager {
         Ok(Self { private_key: key })
     }
 
-    /// Create RSA manager with Canary's default key.
-    pub fn default_canary() -> anyhow::Result<Self> {
+    /// Create RSA manager with the default key, the one Crystal uses without `key.pem`.
+    pub fn with_default_key() -> anyhow::Result<Self> {
         Self::from_primes(
             "14299623962416399520070177382898895550795403345466153217470516082934737582776038882967213386204600674145392845853859217990626450972452084065728686565928113",
             "7630979195970404721891201847792002125535401292779123937207447574596692788513647179235335529307251350570728407373705564708871762033017096809910315212884101",
@@ -143,7 +143,7 @@ impl RsaManager {
         // First, do the raw decrypt (this includes the bounds-check fix).
         self.decrypt(data)?;
 
-        // Reference: see C++ Canary `src/security/rsa.cpp` (`decrypt`) for
+        // Reference: see Crystal `src/security/rsa.cpp` (`decrypt`) for
         // the layout the Tibia protocol uses; PKCS#1 v1.5 specifically is
         // RFC 8017 §7.2.2.
         //
@@ -245,20 +245,20 @@ mod tests {
 
     #[test]
     fn test_default_key_loads() {
-        let rsa = RsaManager::default_canary();
+        let rsa = RsaManager::with_default_key();
         assert!(rsa.is_ok());
     }
 
     #[test]
     fn test_modulus_not_empty() {
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let hex = rsa.modulus_hex();
         assert!(!hex.is_empty());
     }
 
     #[test]
     fn test_decrypt_zeros() {
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let mut data = [0u8; RSA_BLOCK_SIZE];
         let result = rsa.decrypt(&mut data);
         assert!(result.is_ok());
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn test_rsa_modulus_hex_is_long_enough() {
         // RSA 1024-bit → modulus tem ate 256 chars hex
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let hex = rsa.modulus_hex();
         assert!(hex.len() >= 250, "modulus hex inesperadamente curto: {}", hex.len());
         assert!(hex.len() <= 256, "modulus hex inesperadamente longo: {}", hex.len());
@@ -317,7 +317,7 @@ mod tests {
     fn test_rsa_roundtrip_xtea_key_payload() {
         // Simula payload de login real: 1 byte XTEA flag + 16 bytes XTEA
         // key + zeros padding ate 128 bytes.
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let mut plaintext = [0u8; RSA_BLOCK_SIZE];
         // Bytes diferentes em posicoes diferentes para verificar layout
         plaintext[0] = 0x01;
@@ -335,7 +335,7 @@ mod tests {
     fn test_rsa_roundtrip_small_payload_left_padded_with_zeros() {
         // Plaintext muito pequeno — o decrypt deve left-pad com zeros
         // ate atingir 128 bytes (preserva endianness do C++).
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let mut plaintext = [0u8; RSA_BLOCK_SIZE];
         // Apenas o ultimo byte e diferente de zero
         plaintext[RSA_BLOCK_SIZE - 1] = 0x42;
@@ -348,7 +348,7 @@ mod tests {
     fn test_rsa_roundtrip_high_bit_payload() {
         // Plaintext com high bit set no primeiro byte — verifica que o
         // BigUint nao trata o byte como signed.
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let mut plaintext = [0u8; RSA_BLOCK_SIZE];
         // Iniciar com 0x7F (high bit nao setado) para garantir m < n
         // — RSA raw exige m < modulus, e n inicia com bit ~1024.
@@ -365,7 +365,7 @@ mod tests {
     fn test_rsa_decrypt_does_not_change_buffer_size() {
         // Defesa: decrypt deve sempre escrever exatamente RSA_BLOCK_SIZE
         // bytes (in-place no slice). Nao deve panicar com input "lixo".
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let mut data = [0xFFu8; RSA_BLOCK_SIZE];
         // Garantir que o byte mais significativo nao excede n
         data[0] = 0x00;
@@ -408,7 +408,7 @@ mod tests {
 
     #[test]
     fn test_pkcs1_v15_valid_padding_recovers_plaintext() {
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let message = b"hello, world";
         let mut ct = build_pkcs1_v15_ciphertext(&rsa, message, None);
         let pt = rsa.decrypt_pkcs1_v15(&mut ct).expect("valid padding");
@@ -417,7 +417,7 @@ mod tests {
 
     #[test]
     fn test_pkcs1_v15_rejects_bad_first_byte() {
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let message = b"x";
         // Corrupt byte 0 (must be 0x00).
         let mut ct = build_pkcs1_v15_ciphertext(&rsa, message, Some((0, 0x01)));
@@ -426,7 +426,7 @@ mod tests {
 
     #[test]
     fn test_pkcs1_v15_rejects_bad_block_type() {
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let message = b"x";
         // Corrupt byte 1 (must be 0x02).
         let mut ct = build_pkcs1_v15_ciphertext(&rsa, message, Some((1, 0x01)));
@@ -435,7 +435,7 @@ mod tests {
 
     #[test]
     fn test_pkcs1_v15_rejects_short_padding() {
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let message = b"x";
         // Force the separator (0x00) to appear at index 5 — short PS.
         let mut ct = build_pkcs1_v15_ciphertext(&rsa, message, Some((5, 0x00)));
@@ -446,7 +446,7 @@ mod tests {
     fn test_pkcs1_v15_rejects_no_separator() {
         // Build a ciphertext where the plaintext has 00 02 then all-0xFF
         // (no zero separator anywhere). decrypt_pkcs1_v15 must reject.
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let mut plaintext = [0xFFu8; RSA_BLOCK_SIZE];
         plaintext[0] = 0x00;
         plaintext[1] = 0x02;
@@ -463,7 +463,7 @@ mod tests {
         // Defense-in-depth: even pathological input must not panic.
         // The bounds check converts the hypothetical "result longer than
         // RSA_BLOCK_SIZE" case from a panic to an Err.
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         for seed in [0u8, 0x55, 0xAA, 0xFF] {
             let mut data = [seed; RSA_BLOCK_SIZE];
             // Force m < n by clearing top bit (defensive).

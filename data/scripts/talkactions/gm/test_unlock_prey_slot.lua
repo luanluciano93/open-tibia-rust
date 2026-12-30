@@ -7,36 +7,6 @@
 -- Used by prey_hunting/boss_quest test cases that pick
 -- `slot: 2` on a character whose natural premium/level gate would keep
 -- that slot Locked.
---
--- Cross-server API surface:
---
---   * Canary C++
---     - player:preyThirdSlot(true) — toggles the KV flag that the prey
---       slot state machine checks when deciding whether slot 2 is
---       Locked vs Inactive.
---     - player:setStorageValue(PREY_UNLOCK_KEY, 1) — backup storage
---       key some datapacks use to override the unlock gate.
---
---   * canary-rust
---     - player:preyThirdSlot(true) — refs.rs:4707, sets
---       `player.prey_third_slot = true`. Does NOT transition the slot
---       state from Locked → Inactive on its own; the next prey handler
---       tick promotes it.
---     - player:setStorageValue(342030, 1) — Rust does not currently
---       read this key, but setting it is a safe no-op so the same
---       YAML runs on both servers.
---
--- Contract (from NEEDS_HELPERS.md):
---   - Force-unlock slot `<slot>` regardless of character level /
---     premium status. Slot 2 is Locked on fresh seeds and silently
---     errors when targeted.
---
--- Limitations:
---   - On canary-rust, slot 0/1 are already unlocked by default (state
---     starts at Inactive). For slot 2, `preyThirdSlot(true)` sets the
---     flag; the slot itself transitions on the next prey handler touch.
---   - We also zero the cooldown timestamp so an immediate reroll does
---     not hit the "too soon" branch.
 
 local PREY_SLOT_COOLDOWN_KEYS = {
 	[0] = 342000,

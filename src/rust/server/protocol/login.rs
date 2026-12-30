@@ -204,10 +204,10 @@ mod tests {
     }
 
     #[test]
-    fn rsa_default_canary_key_loads() {
-        // Sanity: a chave default do Canary (com primes hardcoded) deve carregar.
-        let rsa = RsaManager::default_canary();
-        assert!(rsa.is_ok(), "default_canary deveria construir RsaManager");
+    fn rsa_default_key_loads() {
+        // Sanity: a chave padrao (com primes hardcoded) deve carregar.
+        let rsa = RsaManager::with_default_key();
+        assert!(rsa.is_ok(), "with_default_key deveria construir RsaManager");
     }
 
     #[test]
@@ -215,7 +215,7 @@ mod tests {
         // RSA decrypt nao tem encrypt local (apenas client encrypt), entao
         // testamos que decrypt nao panica para inputs arbitrarios e respeita
         // o tamanho do bloco. Decrypt de input zero deve produzir zero.
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let mut block = [0u8; RSA_BLOCK_SIZE];
         // 0^d mod n = 0
         rsa.decrypt(&mut block).expect("decrypt nao deve falhar");
@@ -300,7 +300,7 @@ mod tests {
     #[test]
     fn rsa_decrypt_idempotent_for_zero_block() {
         // Decrypt repetido de um bloco zero permanece zero.
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let mut block = [0u8; RSA_BLOCK_SIZE];
         for _ in 0..3 {
             rsa.decrypt(&mut block).unwrap();
@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn rsa_decrypt_does_not_change_buffer_size() {
         // Decrypt opera in-place, sem realocar.
-        let rsa = RsaManager::default_canary().unwrap();
+        let rsa = RsaManager::with_default_key().unwrap();
         let mut block = [0u8; RSA_BLOCK_SIZE];
         let original_ptr = block.as_ptr();
         rsa.decrypt(&mut block).unwrap();

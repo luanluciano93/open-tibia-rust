@@ -1,8 +1,8 @@
 # Protocol Audit — 2026-04-10
 
-Auditoria byte-a-byte de todos os 5 módulos de rede (parse C2S, send S2C parte 1, send S2C parte 2, connection/login, game_loop dispatch) contra Canary C++ (winter-update-2025) + TibiaTrace.
+Auditoria byte-a-byte de todos os 5 módulos de rede (parse C2S, send S2C parte 1, send S2C parte 2, connection/login, game_loop dispatch) contra o servidor C++ de referencia da epoca (15.24) + TibiaTrace.
 
-**Invariante**: protocolo deve ser byte-perfect vs Canary C++ ANTES de qualquer teste com client Cipsoft oficial.
+**Invariante**: protocolo deve ser byte-perfect vs o C++ ANTES de qualquer teste com client Cipsoft oficial.
 
 ## Resumo
 
@@ -19,9 +19,9 @@ Auditoria byte-a-byte de todos os 5 módulos de rede (parse C2S, send S2C parte 
 | 2 | 0xBF ForgeEnter | CRITICAL | parse.rs:1236-1253 | Conditional reads: actions 2/3/4 lêem apenas u8; action 0/1 lêem 8 bytes; action 0 não-convergent lê +2 bytes |
 | 3 | 0xB2 ImbuementWindow | CRITICAL | parse.rs:1196 | `imbuement_type == 0` → `imbuement_type == 1` (SELECT_ITEM=1) |
 | 4 | 0xD3 SetOutfit | CRITICAL | parse.rs:1347-1380 | Branch on outfit_type: 0 = current, 1 = u32, 2 = pos+item+stack+mount+dir+visible |
-| 5 | 0x78 MoveObject | HIGH | parse.rs:793-808 | **AMBÍGUO**: TibiaTrace diz +useManualSort u8, Canary não lê. Trust Canary (invariante) |
-| 6 | 0xA0 FightModes | HIGH | parse.rs:1112-1121 | **AMBÍGUO**: TibiaTrace diz +pvpMode u8, Canary não lê. Trust Canary |
-| 7 | 0x8E JoinAggression | MEDIUM | parse.rs:998 | **AMBÍGUO**: TibiaTrace diz +creatureId u32, Canary não lê. Trust Canary |
+| 5 | 0x78 MoveObject | HIGH | parse.rs:793-808 | **AMBÍGUO**: TibiaTrace diz +useManualSort u8, C++ não lê. Vale o C++ (invariante) |
+| 6 | 0xA0 FightModes | HIGH | parse.rs:1112-1121 | **AMBÍGUO**: TibiaTrace diz +pvpMode u8, C++ não lê. Vale o C++ |
+| 7 | 0x8E JoinAggression | MEDIUM | parse.rs:998 | **AMBÍGUO**: TibiaTrace diz +creatureId u32, C++ não lê. Vale o C++ |
 
 ## Fase 2 — Missing C2S opcode arms
 
@@ -111,7 +111,7 @@ Não quebra protocolo byte-exato, aplicar depois. Lista completa em cada agent r
 
 - [x] Fase 0 — Fixes urgentes (offline training + 0x2E/0xC1) aplicados
 - [x] Fase 1 — Parse desync bugs aplicados (0x2B, 0xBF, 0xB2, 0xD3)
-  - Deferrals: 0x78 MoveObject, 0xA0 FightModes, 0x8E JoinAggression (TibiaTrace/Canary conflitam — trust Canary)
+  - Deferrals: 0x78 MoveObject, 0xA0 FightModes, 0x8E JoinAggression (TibiaTrace/C++ conflitam — vale o C++)
 - [x] Fase 2 — Missing parse opcodes aplicados (27 opcodes Cipsoft ack-only)
 - [x] Fase 3 — Send bugs críticos (parciais): 0x61 BosstiaryData inline, 0x5B Hunt Shop sub-type, 0xB9 RefreshMonsterTracker, 0xD2 VIP icon clamp, 0xA1 PlayerSkills element byte + ratio
   - Deferrals: 0x5D InventoryImbuements full AddItem, 0xC2 MonsterPodium bifurcate, 0xD6 BestiaryOverview full format, 0xD4 VipGroups max_entries, 0x9F BasicData GM/shield/spells (refactors grandes, não disparam em startup)
@@ -126,6 +126,6 @@ Não quebra protocolo byte-exato, aplicar depois. Lista completa em cada agent r
 Release build limpo, 0 warnings. Servidor reiniciado. Pronto para Rodada 1 de testes.
 
 **Fix de protocolo que NÃO foi aplicado** (deferred):
-- Bugs ambíguos onde TibiaTrace e Canary C++ discordam: 0x78 MoveObject extra byte, 0xA0 FightModes pvpMode, 0x8E JoinAggression creatureId. **Trust Canary** per invariante — servidor funciona com Canary C++, então Cipsoft deve aceitar o mesmo layout.
+- Bugs ambíguos onde TibiaTrace e o C++ discordam: 0x78 MoveObject extra byte, 0xA0 FightModes pvpMode, 0x8E JoinAggression creatureId. **Vale o C++** per invariante — servidor funciona com o C++, então Cipsoft deve aceitar o mesmo layout.
 - Refactors grandes que exigem mudanças de API (0x5D InventoryImbuements precisa receber Item ref, 0xC2 Podium bifurcate, 0xD6 BestiaryOverview full format). Bugs funcionais mas não disparam em fluxo básico.
 - Challenge verification, compression config, OTCv8 — melhorias de robustez, não bloqueio de startup.
