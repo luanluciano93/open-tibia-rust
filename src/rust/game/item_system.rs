@@ -2146,15 +2146,7 @@ fn apply_item_system_changes(
         || before.player.health != after.player.health
         || before.player.mana != after.player.mana;
     if stats_changed {
-        if let (Some(player), Some(creature)) = (
-            world.players.get(&player_id).cloned(),
-            world.creatures.get(&player_id).cloned(),
-        ) {
-            world.send_to_player(
-                player_id,
-                WorldToPlayerMessage::StatsUpdate { player, creature },
-            );
-        }
+        crate::game::game::send_stats_update(world, player_id);
     }
 
     for action in actions {
@@ -2907,7 +2899,7 @@ mod tests {
 
     fn ensure_item_registry() {
         ITEM_TYPES.get_or_init(|| {
-            let mut map = HashMap::new();
+            let mut map = fxhash::FxHashMap::default();
 
             let mut helmet = ItemType::new(100);
             helmet.weight = 100;

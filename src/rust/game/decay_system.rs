@@ -165,7 +165,7 @@ impl DecaySystem {
     /// first visited; here the whole map is loaded, so everything starts now.
     pub fn add_map_items(&mut self, map: &Map) -> usize {
         let mut count = 0;
-        for (&(x, y, z), tile) in &map.tiles {
+        for tile in map.tiles() {
             for (index, item) in tile.items.iter().enumerate() {
                 let Some(kind) = get_item_type(item.type_id).filter(|_| item.unique_id == 0) else {
                     continue;
@@ -179,7 +179,7 @@ impl DecaySystem {
                 // Spread over the wheel, so that no tick has to walk them all.
                 let bucket = count % DECAY_BUCKET_COUNT;
                 self.buckets[bucket].push(DecayEntry {
-                    position: Position { x, y, z },
+                    position: tile.position,
                     item_index: Some(index),
                     item_id: item.type_id,
                     decay_to: Some(target),
@@ -494,11 +494,10 @@ mod tests {
     use super::*;
     use crate::enums::item::ObjectCategory;
     use crate::items::item_type::{ItemFlags, ItemType, ITEM_TYPES};
-    use std::collections::HashMap;
 
     fn ensure_item_registry() {
         ITEM_TYPES.get_or_init(|| {
-            let mut map = HashMap::new();
+            let mut map = fxhash::FxHashMap::default();
 
             let mut helmet = ItemType::new(100);
             helmet.flags = ItemFlags {

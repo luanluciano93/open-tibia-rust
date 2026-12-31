@@ -3,7 +3,7 @@
 Servidor Open Tibia em Rust. **Base C++ de referencia: [Crystal Server](https://github.com/zimbadev/crystalserver)** (protocolo 15.30).
 O codigo foi levado para o Crystal em nove etapas: ver
 [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
-**187.891 LOC Rust, 312 arquivos, 5.634 scripts Lua.**
+**188.236 LOC Rust, 313 arquivos, 5.634 scripts Lua.**
 
 ---
 
@@ -14,7 +14,7 @@ O codigo foi levado para o Crystal em nove etapas: ver
 | Metrica | Valor |
 |---------|-------|
 | Build | `cargo build --release` — 0 warnings |
-| Testes | **4.208 PASS / 0 FAIL** |
+| Testes | **4.213 PASS / 0 FAIL** |
 | Metodos Lua do Crystal | 1.389 de 1.390 |
 | Pacotes comparados com o Crystal | 93 de 95 casos iguais, 2 com diferenca conhecida |
 | C2S packets | 106/106 |
@@ -47,6 +47,7 @@ plan.md                          — roadmap das proximas etapas
 docs/CRYSTAL_PORT.md             — porte para o Crystal: diferencas, etapas, licenca
 README.md                        — overview publico do projeto
 AUDIT_FINAL.md                   — pendencias fora-de-escopo (false positives, ops)
+docs/PERFORMANCE.md              — auditoria de performance: medidas, o que mudou, o que sobra
 docs/VALIDATION_PLAN.md          — 6 fases de validacao operacional (paridade C++)
 docs/archive/                    — docs historicos (PROTOCOL_AUDIT.md)
 src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
@@ -93,7 +94,7 @@ src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
 ```bash
 cargo build --release
 RUST_LOG=info cargo run --release -- --config config.lua
-cargo test --release    # 4.207 testes (4.208 em debug)
+cargo test --release    # 4.212 testes (4.213 em debug)
 ```
 
 ## Estrutura
@@ -122,7 +123,7 @@ open-tibia-rust/
 │   └── test_harness/      — pacotes comparados com o Crystal
 └── src/
     ├── config/            — 2 arquivos C++ (include_str! no compile)
-    └── rust/              — 312 arquivos, 187.891 linhas
+    └── rust/              — 313 arquivos, 188.236 linhas
 ```
 
 ### Deploy auxiliar (Docker)
@@ -143,19 +144,19 @@ network do NexusAAC (`NEXUS_NETWORK`) para alcancar `mariadb` por DNS interno.
 
 | Modulo | LOC | Funcao Principal |
 |--------|----:|-----------------|
-| `lua/` | 41.978 | VM Lua, classes dos scripts, eventos |
+| `lua/` | 42.010 | VM Lua, classes dos scripts, eventos |
 | `game/` | 61.307 | `GameWorld` e um arquivo por sistema do jogo |
-| `server/` | 23.738 | TCP, login, status, parse C2S (106), send S2C (70) |
-| `creatures/` | 20.821 | Player, Monster, NPC, Roda, Bestiario, forja, prey |
-| `items/` | 8.030 | Item, Container, ItemType, itens em bytes |
-| `io/` | 7.696 | OTBM, XML, appearances.dat, spawns |
+| `server/` | 23.735 | TCP, login, status, parse C2S (106), send S2C (70) |
+| `creatures/` | 20.891 | Player, Monster, NPC, Roda, Bestiario, forja, prey |
+| `items/` | 8.031 | Item, Container, ItemType, itens em bytes |
+| `io/` | 7.733 | OTBM, XML, appearances.dat, spawns |
 | `database/` | 7.797 | Consultas async, migracoes, gravacao do progresso, copia do banco |
-| `world/` | 4.845 | Map, Tile, itens do chao, A* pathfinding, Houses |
-| `network/` | 2.248 | OutputMessage, NetworkMessage buffers |
+| `world/` | 5.032 | Map, Tile, itens do chao, A* pathfinding, Houses |
+| `network/` | 2.261 | OutputMessage, NetworkMessage buffers |
 | `enums/` | 1.618 | Enums (combat, creature, item, player) |
 | `utils/` | 1.466 | Position, Direction, constants |
 | `crypto/` | 1.370 | XTEA, RSA, SHA1, Argon2id PHC |
-| `config/` | 1.280 | config.lua parser |
+| `config/` | 1.287 | config.lua parser |
 | `protobuf/` | 1.205 | appearances.dat structs |
 | `metrics/` | 1.098 | ServerMetrics + histograma + Prometheus exporter |
 | `combat/` | 250 | Areas e sorteios do combate |

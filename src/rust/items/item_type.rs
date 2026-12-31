@@ -8,11 +8,12 @@ use crate::enums::item::ObjectCategory;
 use crate::io::appearances::{get_appearance_flags, AppearanceItemFlags};
 use crate::items::abilities::Abilities;
 use crate::utils::definitions::ItemTypeId;
+use fxhash::FxHashMap;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 /// Global item type registry (loaded once at startup from items.xml/appearances).
-pub static ITEM_TYPES: OnceLock<HashMap<ItemTypeId, ItemType>> = OnceLock::new();
+pub static ITEM_TYPES: OnceLock<FxHashMap<ItemTypeId, ItemType>> = OnceLock::new();
 
 /// Global ladder item IDs (populated from items.xml `type="ladder"`).
 /// C++ equivalent: `Item::items.getLadders()` / `Items::addLadderId(id)`.
@@ -670,18 +671,18 @@ pub fn get_item_type(id: ItemTypeId) -> Option<&'static ItemType> {
 }
 
 #[cfg(not(test))]
-fn all_item_types() -> Option<&'static HashMap<ItemTypeId, ItemType>> {
+fn all_item_types() -> Option<&'static FxHashMap<ItemTypeId, ItemType>> {
     ITEM_TYPES.get()
 }
 
 #[cfg(test)]
-fn all_item_types() -> Option<&'static HashMap<ItemTypeId, ItemType>> {
+fn all_item_types() -> Option<&'static FxHashMap<ItemTypeId, ItemType>> {
     TEST_ITEM_TYPES.get().or_else(|| ITEM_TYPES.get())
 }
 
 #[cfg(test)]
 thread_local! {
-    static TEST_ITEM_TYPES: std::cell::Cell<Option<&'static HashMap<ItemTypeId, ItemType>>> =
+    static TEST_ITEM_TYPES: std::cell::Cell<Option<&'static FxHashMap<ItemTypeId, ItemType>>> =
         const { std::cell::Cell::new(None) };
 }
 
@@ -698,7 +699,7 @@ static ITEM_NAMES: OnceLock<HashMap<String, ItemTypeId>> = OnceLock::new();
 
 /// Set the item types and the index of their names, once.
 pub fn set_item_types(types: HashMap<ItemTypeId, ItemType>, names: HashMap<String, ItemTypeId>) {
-    let _ = ITEM_TYPES.set(types);
+    let _ = ITEM_TYPES.set(types.into_iter().collect());
     let _ = ITEM_NAMES.set(names);
 }
 

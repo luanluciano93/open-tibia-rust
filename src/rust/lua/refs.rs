@@ -322,13 +322,6 @@ fn kv_key_string(value: &LuaValue) -> Option<String> {
     }
 }
 
-fn normalize_kv_args(args: &[LuaValue]) -> &[LuaValue] {
-    match args.first() {
-        Some(LuaValue::Table(_)) => &args[1..],
-        _ => args,
-    }
-}
-
 fn lua_to_kv_value(value: LuaValue) -> LuaResult<Option<crate::game::kv_store::KvValue>> {
     use crate::game::kv_store::KvValue;
 
@@ -397,117 +390,88 @@ fn kv_to_lua_value(lua: &Lua, value: &crate::game::kv_store::KvValue) -> LuaResu
     })
 }
 
+/// A scope of the store: a table with its prefix, and the methods in a metatable
+/// that all of them share. Scripts ask for one at every hit.
 pub fn create_kv_ref(lua: &Lua, prefix: String) -> LuaResult<LuaValue> {
+    let shared = match lua.named_registry_value::<Option<LuaTable>>(KV_METATABLE)? {
+        Some(shared) => shared,
+        None => {
+            let shared = lua.create_table_from([("__index", kv_methods(lua)?)])?;
+            lua.set_named_registry_value(KV_METATABLE, &shared)?;
+            shared
+        }
+    };
     let kv = lua.create_table()?;
-
-    let get_prefix = prefix.clone();
-    kv.set(
-        "get",
-        lua.create_function(move |lua, args: mlua::Variadic<LuaValue>| {
-            let args = normalize_kv_args(args.as_slice());
-            let Some(key) = args.first().and_then(kv_key_string) else {
-                return Ok(LuaNil);
-            };
-
-            let full_key = format!("{get_prefix}{key}");
-            match crate::game::kv_store::get(&full_key) {
-                Some(value) => kv_to_lua_value(lua, &value),
-                None => Ok(LuaNil),
-            }
-        })?,
-    )?;
-
-    let get_float_prefix = prefix.clone();
-    kv.set(
-        "getFloat",
-        lua.create_function(move |_, args: mlua::Variadic<LuaValue>| {
-            let args = normalize_kv_args(args.as_slice());
-            let Some(key) = args.first().and_then(kv_key_string) else {
-                return Ok(LuaNil);
-            };
-
-            let full_key = format!("{get_float_prefix}{key}");
-            Ok(
-                match crate::game::kv_store::get(&full_key).and_then(|value| value.as_f64()) {
-                    Some(value) => LuaValue::Number(value),
-                    None => LuaNil,
-                },
-            )
-        })?,
-    )?;
-
-    let set_prefix = prefix.clone();
-    kv.set(
-        "set",
-        lua.create_function(move |_, args: mlua::Variadic<LuaValue>| {
-            let args = normalize_kv_args(args.as_slice());
-            let Some(key) = args.first().and_then(kv_key_string) else {
-                return Ok(false);
-            };
-            let Some(raw_value) = args.get(1).cloned() else {
-                return Ok(false);
-            };
-            let Some(value) = lua_to_kv_value(raw_value)? else {
-                return Ok(false);
-            };
-
-            crate::game::kv_store::set(&format!("{set_prefix}{key}"), value);
-            Ok(true)
-        })?,
-    )?;
-
-    let remove_prefix = prefix.clone();
-    kv.set(
-        "remove",
-        lua.create_function(move |_, args: mlua::Variadic<LuaValue>| {
-            let args = normalize_kv_args(args.as_slice());
-            let Some(key) = args.first().and_then(kv_key_string) else {
-                return Ok(LuaNil);
-            };
-
-            crate::game::kv_store::remove(&format!("{remove_prefix}{key}"));
-            Ok(LuaNil)
-        })?,
-    )?;
-
-    // Every write already goes to the database at once.
-    kv.set(
-        "persist",
-        lua.create_function(|_, _key: mlua::Variadic<LuaValue>| Ok(true))?,
-    )?;
-
-    let keys_prefix = prefix.clone();
-    kv.set(
-        "keys",
-        lua.create_function(move |lua, args: mlua::Variadic<LuaValue>| {
-            let args = normalize_kv_args(args.as_slice());
-            let extra_prefix = if keys_prefix.is_empty() {
-                args.first().and_then(kv_key_string).unwrap_or_default()
-            } else {
-                String::new()
-            };
-            let keys = crate::game::kv_store::keys(&format!("{keys_prefix}{extra_prefix}"));
-            let table = lua.create_table()?;
-            for (index, key) in keys.iter().enumerate() {
-                table.raw_set(index + 1, key.as_str())?;
-            }
-            Ok(LuaValue::Table(table))
-        })?,
-    )?;
-
-    let scoped_prefix = prefix;
-    kv.set(
-        "scoped",
-        lua.create_function(move |lua, args: mlua::Variadic<LuaValue>| {
-            let args = normalize_kv_args(args.as_slice());
-            let Some(scope) = args.first().and_then(kv_key_string) else {
-                return Ok(LuaNil);
-            };
-            create_kv_ref(lua, format!("{scoped_prefix}{scope}."))
-        })?,
-    )?;
-
+    kv.raw_set(KV_PREFIX, prefix)?;
+    kv.set_metatable(Some(shared));
     Ok(LuaValue::Table(kv))
+}
+
+const KV_METATABLE: &str = "__kv_metatable";
+const KV_PREFIX: &str = "_prefix";
+
+/// The prefix of the scope and the other arguments. `kv.get(key)`, without the
+/// scope, is the whole store.
+fn kv_call(args: &[LuaValue]) -> (String, &[LuaValue]) {
+    match args.split_first() {
+        Some((LuaValue::Table(scope), rest)) => (scope.raw_get(KV_PREFIX).unwrap_or_default(), rest),
+        _ => (String::new(), args),
+    }
+}
+
+/// The key of a call, with the prefix of its scope.
+fn kv_full_key(args: &[LuaValue]) -> Option<String> {
+    let (prefix, args) = kv_call(args);
+    Some(prefix + &args.first().and_then(kv_key_string)?)
+}
+
+fn kv_methods(lua: &Lua) -> LuaResult<LuaTable> {
+    use crate::game::kv_store;
+    type Args = mlua::Variadic<LuaValue>;
+
+    let methods = lua.create_table()?;
+    let get = lua.create_function(|lua, args: Args| {
+        let value = kv_full_key(&args).and_then(|key| kv_store::get(&key));
+        value.map_or(Ok(LuaNil), |value| kv_to_lua_value(lua, &value))
+    })?;
+    methods.set("get", get)?;
+    let get_float = lua.create_function(|_, args: Args| {
+        let value = kv_full_key(&args).and_then(|key| kv_store::get(&key));
+        Ok(value.and_then(|value| value.as_f64()))
+    })?;
+    methods.set("getFloat", get_float)?;
+    let set = lua.create_function(|_, args: Args| {
+        let (Some(key), Some(value)) = (kv_full_key(&args), kv_call(&args).1.get(1)) else {
+            return Ok(false);
+        };
+        let Some(value) = lua_to_kv_value(value.clone())? else {
+            return Ok(false);
+        };
+        kv_store::set(&key, value);
+        Ok(true)
+    })?;
+    methods.set("set", set)?;
+    let remove = lua.create_function(|_, args: Args| {
+        if let Some(key) = kv_full_key(&args) {
+            kv_store::remove(&key);
+        }
+        Ok(())
+    })?;
+    methods.set("remove", remove)?;
+    // Every write already goes to the database at once.
+    methods.set("persist", lua.create_function(|_, _: Args| Ok(true))?)?;
+    let keys = lua.create_function(|lua, args: Args| {
+        let (prefix, args) = kv_call(&args);
+        // Only the whole store takes the start of the keys.
+        let start = args.first().filter(|_| prefix.is_empty()).and_then(kv_key_string);
+        lua.create_sequence_from(kv_store::keys(&(prefix + &start.unwrap_or_default())))
+    })?;
+    methods.set("keys", keys)?;
+    let scoped = lua.create_function(|lua, args: Args| {
+        kv_full_key(&args).map_or(Ok(LuaNil), |key| create_kv_ref(lua, key + "."))
+    })?;
+    methods.set("scoped", scoped)?;
+    Ok(methods)
 }
 
 fn resolve_outfit_looktype(sex: u8, value: &LuaValue) -> Option<u16> {
@@ -3032,7 +2996,6 @@ mod tests {
     // Helpers tested (do NOT touch live world/players):
     //   - lua_value_to_pos (parses Position from table or userdata)
     //   - kv_key_string (LuaValue → Option<String>)
-    //   - normalize_kv_args (skips first arg if it is the receiver table)
     //   - lua_to_kv_value (Lua → KvValue conversion)
     //   - kv_to_lua_value (KvValue → Lua conversion)
     //   - is_hireling_lamp_id (id range predicate)
@@ -3153,38 +3116,26 @@ mod tests {
         assert!(kv_key_string(&v).is_none());
     }
 
-    // ── normalize_kv_args ────────────────────────────────────────────────
+    // ── create_kv_ref ────────────────────────────────────────────────────
 
     #[test]
-    fn test_normalize_kv_args_strips_leading_table() {
+    fn a_scope_keeps_its_own_keys() {
         let lua = Lua::new();
-        let t = lua.create_table().unwrap();
-        let args = vec![
-            LuaValue::Table(t),
-            LuaValue::String(lua.create_string("k").unwrap()),
-            LuaValue::Integer(42),
-        ];
-        let out = normalize_kv_args(&args);
-        assert_eq!(out.len(), 2);
-        assert!(matches!(&out[0], LuaValue::String(_)));
-    }
-
-    #[test]
-    fn test_normalize_kv_args_keeps_non_table_first() {
-        let lua = Lua::new();
-        let args = vec![
-            LuaValue::String(lua.create_string("k").unwrap()),
-            LuaValue::Integer(42),
-        ];
-        let out = normalize_kv_args(&args);
-        assert_eq!(out.len(), 2);
-    }
-
-    #[test]
-    fn test_normalize_kv_args_empty() {
-        let args: Vec<LuaValue> = vec![];
-        let out = normalize_kv_args(&args);
-        assert_eq!(out.len(), 0);
+        lua.globals().set("kv", create_kv_ref(&lua, String::new()).unwrap()).unwrap();
+        lua.load(
+            r#"
+            local scope = kv.scoped("refs-test"):scoped("inner")
+            assert(scope:set("gold", 7) and scope:set("name", "x"))
+            assert(scope:get("gold") == 7 and scope:getFloat("gold") == 7)
+            assert(kv.get("refs-test.inner.gold") == 7 and kv:get("gold") == nil)
+            assert(#scope:keys() == 2 and #kv.keys("refs-test.") == 2)
+            scope:remove("gold")
+            assert(scope:get("gold") == nil and scope:get("name") == "x")
+            assert(scope:get(nil) == nil and not scope:set("empty"))
+            "#,
+        )
+        .exec()
+        .unwrap();
     }
 
     // ── lua_to_kv_value ──────────────────────────────────────────────────

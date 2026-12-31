@@ -308,7 +308,7 @@ fn apply_penalties(world: &mut GameWorld, victim: CreatureId, last_hit_is_player
         world.send_to_player(victim, WorldToPlayerMessage::InventoryUpdate { slot, item: None });
     }
     crate::game::game::send_stats_update(world, victim);
-    if let Some(player) = world.players.get(&victim).cloned() {
+    if let Some(player) = world.players.get(&victim).cloned().map(Box::new) {
         world.send_to_player(victim, WorldToPlayerMessage::SkillsUpdate { player });
     }
     world.send_to_player(

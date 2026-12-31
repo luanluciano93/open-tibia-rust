@@ -4,6 +4,7 @@
 //! Loaded once at startup and stored in OnceLock.
 
 use anyhow::{Context, Result};
+use fxhash::FxHashMap;
 use mlua::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -144,8 +145,14 @@ pub fn set_config(config: ServerConfig) {
 }
 
 pub fn current_config() -> Option<ServerConfig> {
+    with_config(ServerConfig::clone)
+}
+
+/// Read the config without copying it.
+pub fn with_config<T>(read: impl FnOnce(&ServerConfig) -> T) -> Option<T> {
     CONFIG.get().map(|lock| {
-        lock.read()
+        let config = lock
+            .read()
             .unwrap_or_else(|poisoned| {
                 tracing::error!(
                     target: "open_tibia_rust::config",
@@ -153,8 +160,8 @@ pub fn current_config() -> Option<ServerConfig> {
                      A previous writer panicked while holding the lock."
                 );
                 poisoned.into_inner()
-            })
-            .clone()
+            });
+        read(&config)
     })
 }
 
@@ -304,10 +311,10 @@ pub struct ServerConfig {
     pub enabled_otc_features: Vec<u8>,
     pub disabled_otc_features: Vec<u8>,
 
-    string_values: HashMap<String, String>,
-    integer_values: HashMap<String, i64>,
-    boolean_values: HashMap<String, bool>,
-    float_values: HashMap<String, f64>,
+    string_values: FxHashMap<String, String>,
+    integer_values: FxHashMap<String, i64>,
+    boolean_values: FxHashMap<String, bool>,
+    float_values: FxHashMap<String, f64>,
     loaded_keys: HashSet<String>,
 }
 
@@ -366,10 +373,10 @@ impl Default for ServerConfig {
             owner_email: String::new(),
             enabled_otc_features: DEFAULT_OTCR_FEATURES.to_vec(),
             disabled_otc_features: Vec::new(),
-            string_values: HashMap::new(),
-            integer_values: HashMap::new(),
-            boolean_values: HashMap::new(),
-            float_values: HashMap::new(),
+            string_values: FxHashMap::default(),
+            integer_values: FxHashMap::default(),
+            boolean_values: FxHashMap::default(),
+            float_values: FxHashMap::default(),
             loaded_keys: HashSet::new(),
         }
     }

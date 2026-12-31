@@ -6,7 +6,7 @@
 
 use std::time::Instant;
 
-use crate::game::game::{GameWorld, WorldToPlayerMessage};
+use crate::game::game::GameWorld;
 use crate::game::{creature_control, monster_attack, weapon_attack};
 use crate::utils::definitions::{CreatureId, Position};
 
@@ -60,18 +60,8 @@ pub fn process_combat(world: &mut GameWorld) {
 }
 
 pub(crate) fn send_target_stats_if_player(world: &GameWorld, target_id: CreatureId, alive: bool) {
-    if !alive || !world.players.contains_key(&target_id) {
-        return;
-    }
-
-    if let (Some(player), Some(creature)) = (
-        world.players.get(&target_id).cloned(),
-        world.creatures.get(&target_id).cloned(),
-    ) {
-        world.send_to_player(
-            target_id,
-            WorldToPlayerMessage::StatsUpdate { player, creature },
-        );
+    if alive {
+        crate::game::game::send_stats_update(world, target_id);
     }
 }
 

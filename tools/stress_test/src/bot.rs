@@ -38,6 +38,10 @@ pub struct BotConfig {
     pub probe_mode: bool,
     /// Max wait (ms) for first response packet in probe mode.
     pub probe_timeout_ms: u64,
+    /// Say attack spells instead of small talk.
+    pub hunt: bool,
+    /// Another number, other actions.
+    pub seed: u64,
 }
 
 /// Weighted action kinds — keep it small and safe.
@@ -96,7 +100,7 @@ fn pick_kind(rng: &mut SmallRng) -> ActionKind {
 }
 
 /// The packet of an action, or `None` to do nothing.
-fn build_payload(kind: ActionKind, rng: &mut SmallRng) -> Option<Vec<u8>> {
+fn build_payload(kind: ActionKind, hunt: bool, rng: &mut SmallRng) -> Option<Vec<u8>> {
     // North, east, south, west and the four diagonals; a turn only takes the first four.
     const STEPS: [u8; 8] = [0x65, 0x66, 0x67, 0x68, 0x6A, 0x6B, 0x6C, 0x6D];
     const TURNS: [u8; 4] = [0x6F, 0x70, 0x71, 0x72];
@@ -106,10 +110,14 @@ fn build_payload(kind: ActionKind, rng: &mut SmallRng) -> Option<Vec<u8>> {
         ActionKind::Turn => msg.add_u8(TURNS[rng.gen_range(0..TURNS.len())]),
         ActionKind::Say => {
             // Short, benign messages. Never trigger chat commands (`/`).
-            let msgs = [
-                "hello", "hi there", "nice day", "test", "ok",
-                "just walking", "lorem ipsum", "...", "yo", "greetings",
-            ];
+            let msgs: &[&str] = if hunt {
+                &["exori", "exori gran", "exori mas", "exori min", "exura ico"]
+            } else {
+                &[
+                    "hello", "hi there", "nice day", "test", "ok",
+                    "just walking", "lorem ipsum", "...", "yo", "greetings",
+                ]
+            };
             msg.add_u8(0x96);
             msg.add_u8(0x01);
             msg.add_string(msgs[rng.gen_range(0..msgs.len())]);
@@ -166,7 +174,7 @@ pub async fn run_bot(
     };
 
     // Phase 2: action loop
-    let mut rng = SmallRng::seed_from_u64(bot_id as u64 ^ 0xA5A5_5A5A);
+    let mut rng = SmallRng::seed_from_u64(bot_id as u64 ^ 0xA5A5_5A5A ^ (cfg.seed << 32));
     let mut conn = conn;
 
     let deadline = started + cfg.duration;
@@ -213,7 +221,7 @@ pub async fn run_bot(
 
         // Pick + build action
         let kind = pick_kind(&mut rng);
-        let Some(payload) = build_payload(kind, &mut rng) else {
+        let Some(payload) = build_payload(kind, cfg.hunt, &mut rng) else {
             continue;
         };
 

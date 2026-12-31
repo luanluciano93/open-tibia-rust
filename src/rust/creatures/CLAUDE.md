@@ -2,14 +2,14 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Structs e logica por criatura. **20.821 LOC, 39 arquivos**.
+Structs e logica por criatura. **20.891 LOC, 39 arquivos**.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `creature.rs` | 1.871 | Base: id, nome, posicao, vida, roupa, condicoes, velocidade | `creatures/creature.cpp` |
-| `monster/monster.rs`, `monster/spell.rs` | 2.490 | Monstro e `MonsterType`; magias dos monstros | `monster.cpp` + `monsters.cpp` |
+| `creature.rs` | 1.887 | Base: id, nome, posicao, vida, roupa, condicoes, velocidade | `creatures/creature.cpp` |
+| `monster/monster.rs`, `monster/spell.rs` | 2.544 | Monstro e `MonsterType`; magias dos monstros | `monster.cpp` + `monsters.cpp` |
 | `npc/npc.rs` | 295 | NPC e `NpcType` | `npc.cpp` + `npcs.cpp` |
 | `player/player.rs` | 2.629 | Struct `Player` | `player.cpp` |
 | `player/stats.rs`, `player/combat_state.rs` | 1.139 | O que equipamento, Roda e perks somam; estado de luta que nao e gravado | `player.cpp` |

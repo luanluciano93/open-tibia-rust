@@ -15,6 +15,7 @@ use crate::game::daily_reward;
 use crate::game::game::{GameWorld, WorldToPlayerMessage};
 use crate::game::hit;
 use crate::game::outfit;
+use crate::game::steps::LateScript;
 use crate::utils::definitions::{CreatureId, Direction, LightInfo, Outfit, Position};
 use std::collections::VecDeque;
 
@@ -869,7 +870,10 @@ fn start(world: &mut GameWorld, id: CreatureId, mut condition: Condition) -> boo
         _ => {}
     }
     if let Some((value, field)) = first_hit {
-        if !hit::condition_damage(world, owner, id, kind, value, field) {
+        if !crate::lua::world_bridge::scripts_can_run() {
+            // A script gave the condition: the events of the hit need the world.
+            world.late_scripts.push(LateScript::ConditionHit { owner, id, kind, value, field });
+        } else if !hit::condition_damage(world, owner, id, kind, value, field) {
             return false;
         }
         if world.creatures.get(&id).is_none_or(|creature| creature.health <= 0) {
@@ -881,6 +885,7 @@ fn start(world: &mut GameWorld, id: CreatureId, mut condition: Condition) -> boo
     };
     let effect = condition.effect.clone();
     creature.conditions.push(condition);
+    world.with_conditions.insert(id);
     if matches!(effect, Effect::Outfit(_)) {
         outfit::dismount_for_now(world, id);
     }
@@ -954,7 +959,7 @@ fn show_change(world: &GameWorld, id: CreatureId, kind: ConditionType, effect: &
         Effect::Attributes(attributes) => {
             if let Some(player) = world.players.get(&id).filter(|_| attributes.changes_skills()) {
                 hit::send_stats(world, id);
-                world.send_to_player(id, WorldToPlayerMessage::SkillsUpdate { player: player.clone() });
+                world.send_to_player(id, WorldToPlayerMessage::SkillsUpdate { player: Box::new(player.clone()) });
             }
         }
         Effect::ManaShield(_) | Effect::Regeneration(_) => hit::send_stats(world, id),
@@ -1065,12 +1070,9 @@ pub fn remove_where(world: &mut GameWorld, id: CreatureId, matches: impl Fn(&Con
 
 /// Run the conditions of every creature for one server tick.
 pub fn process_conditions(world: &mut GameWorld) {
-    let ids: Vec<CreatureId> = world
-        .creatures
-        .iter()
-        .filter(|(_, creature)| !creature.conditions.is_empty())
-        .map(|(id, _)| *id)
-        .collect();
+    let creatures = &world.creatures;
+    world.with_conditions.retain(|id| creatures.get(id).is_some_and(|creature| !creature.conditions.is_empty()));
+    let ids: Vec<CreatureId> = world.with_conditions.iter().copied().collect();
     for id in ids {
         process_creature(world, id);
     }

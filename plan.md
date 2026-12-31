@@ -12,7 +12,7 @@
 
 | Camada | Status | Detalhe |
 |--------|--------|---------|
-| **Codigo** | Verde | 187.8k LOC (312 arquivos), 0 warnings, 4.208 testes PASS, 0 `unimplemented!()` |
+| **Codigo** | Verde | 188.2k LOC (313 arquivos), 0 warnings, 4.213 testes PASS, 0 `unimplemented!()` |
 | **Protocolo** | Verde | 106/106 C2S, 70/70 S2C. Comparado com o Crystal: 93 de 95 casos iguais, 2 com diferenca conhecida. Falta o client oficial 15.30 |
 | **Lua bindings** | Verde | 1.389 dos 1.390 metodos do Crystal; os sem efeito estao em `docs/CRYSTAL_PORT.md` |
 | **Testes ao vivo** | Verde | `tools/test_harness/` com 95 casos gravados no Crystal |
@@ -403,12 +403,16 @@ Nao causam crash; afetam balanceamento.
 O datapack e o do Crystal `bd77467a`, com as diferencas listadas na "Etapa 8" de `docs/CRYSTAL_PORT.md`. Atualizacoes
 do Crystal podem ser trazidas comparando `data/` e `data-global/` com esse commit.
 
-### D5. Performance polish — M — Codigo
+### D5. Performance polish — M — Codigo — AUDITORIA FEITA (12/2026)
 
-Items identificados mas com ganho marginal:
-- Arc<ItemType> retry (concluido em Sessao 73 via wrapper 2-byte LuaItemType)
-- Spatial index granularity (16x16 → adaptive)
-- Lua GC tuning sob workloads especificos
+Medido com profiler e corrigido: ver [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Com 200 bots cacando, a thread do jogo foi
+de 58,9% para 27,1% de um nucleo; a memoria, de 4,5 GB para 2,5 GB.
+
+Sobra:
+- Entradas no jogo: muitas de uma vez passam de um tick
+- Menos objetos Lua por golpe (o coletor custa perto de 10% do tick)
+- Pathfinding com grade fixa no lugar das tabelas hash
+- Monstro parado e sem jogador a vista sair da lista de quem pensa, como no Crystal (muda o que se ve, sem ganho medido)
 
 ### D6. Protocol detection follow-up — S — Codigo — CONCLUIDO (refactor 26-27/05)
 

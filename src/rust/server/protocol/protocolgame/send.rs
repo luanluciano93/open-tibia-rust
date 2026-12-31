@@ -6638,7 +6638,7 @@ mod tests {
         use std::collections::HashMap;
 
         ITEM_TYPES.get_or_init(|| {
-            let mut map = HashMap::new();
+            let mut map = fxhash::FxHashMap::default();
             // Item simples (no flags) — mesmo set usado por items/item.rs::ensure_item_registry
             let helmet = ItemType::new(100);
             map.insert(helmet.id, helmet);

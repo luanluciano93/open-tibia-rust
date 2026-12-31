@@ -116,6 +116,16 @@ struct Args {
     /// the recorded latency.
     #[arg(long, default_value_t = 1000)]
     probe_timeout_ms: u64,
+
+    /// Cast the area spells of a knight instead of talking: for bots placed among
+    /// monsters by `scripts/scatter_bots.py`.
+    #[arg(long, default_value_t = false)]
+    hunt: bool,
+
+    /// The bots always do the same for the same number. Compare two servers over
+    /// several numbers: one alone is a single match, played again and again.
+    #[arg(long, default_value_t = 0)]
+    seed: u64,
 }
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 8)]
@@ -232,6 +242,8 @@ async fn main() -> Result<()> {
             drain_quiet_ms: args.drain_quiet_ms,
             probe_mode: !args.legacy_drain,
             probe_timeout_ms: args.probe_timeout_ms,
+            hunt: args.hunt,
+            seed: args.seed,
         };
 
         let tx = ev_tx.clone();

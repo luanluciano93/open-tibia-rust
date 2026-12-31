@@ -8,16 +8,19 @@ use crate::enums::creature::{RaceType, Skull};
 use crate::game::condition_system::ConditionType;
 use crate::items::item_type::{get_item_id_by_name, get_item_type};
 use crate::utils::definitions::{CreatureId, Outfit, Position};
+use fxhash::FxHashMap;
 use rand::Rng;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, OnceLock, PoisonError, RwLock};
 
 /// Global monster type registry (loaded from Lua monster definitions).
-pub static MONSTER_TYPES: OnceLock<HashMap<String, MonsterType>> = OnceLock::new();
+pub static MONSTER_TYPES: OnceLock<FxHashMap<String, MonsterType>> = OnceLock::new();
 
 /// Types a script changed after the load, by lowercase name. They replace the
 /// ones of `MONSTER_TYPES` everywhere.
-static CHANGED_TYPES: LazyLock<RwLock<HashMap<String, &'static MonsterType>>> =
+static CHANGED_TYPES: LazyLock<RwLock<FxHashMap<String, &'static MonsterType>>> =
     LazyLock::new(RwLock::default);
 
 fn changed_type(key: &str) -> Option<&'static MonsterType> {
@@ -39,6 +42,15 @@ pub fn change_monster_type(name: &str, change: impl FnOnce(&mut MonsterType)) ->
 fn put_monster_type(key: String, kind: MonsterType) {
     let mut types = CHANGED_TYPES.write().unwrap_or_else(PoisonError::into_inner);
     types.insert(key, Box::leak(Box::new(kind)));
+    CHANGES.fetch_add(1, Ordering::Release);
+}
+
+/// How many times a type changed: what each thread remembers of
+/// `get_monster_type` holds until the next one.
+static CHANGES: AtomicU32 = AtomicU32::new(0);
+
+thread_local! {
+    static FOUND: RefCell<(u32, FxHashMap<String, &'static MonsterType>)> = RefCell::default();
 }
 
 /// Every type, with the changes.
@@ -325,6 +337,12 @@ impl MonsterType {
     pub fn type_name(&self) -> String {
         let key = format!("{}|{}", self.variant, self.name);
         if self.variant.is_empty() || get_monster_type(&key).is_none() { self.name.clone() } else { key }
+    }
+
+    /// Whether this is its name, or its name after its variant, letter by letter.
+    fn is_spelled(&self, name: &str) -> bool {
+        name == self.name
+            || name.split_once('|').is_some_and(|(variant, name)| variant == self.variant && name == self.name)
     }
 
     /// C++ `MonsterType::isBoss`.
@@ -799,10 +817,10 @@ impl Monster {
 
     /// Check if monster is fleeing (below run_health threshold).
     pub fn is_fleeing(&self, current_health: i32) -> bool {
-        get_monster_type(&self.type_name).map_or(false, |mt| {
+        get_monster_type(&self.type_name).filter(|mt| mt.run_health > 0).map_or(false, |mt| {
             let health = self.echo_warden.map_or(1.0, |warden| warden.health)
                 * crate::game::rates::monster_rates(&mt).health as f32;
-            mt.run_health > 0 && current_health <= (mt.run_health as f32 * health).ceil() as i32
+            current_health <= (mt.run_health as f32 * health).ceil() as i32
         })
     }
 
@@ -901,7 +919,22 @@ impl Monster {
 }
 
 pub fn get_monster_type(name: &str) -> Option<&'static MonsterType> {
-    find_type(name).map(|(_, kind)| kind)
+    let changes = CHANGES.load(Ordering::Acquire);
+    FOUND.with_borrow_mut(|(seen, found)| {
+        if *seen != changes {
+            found.clear();
+            *seen = changes;
+        }
+        if let Some(kind) = found.get(name) {
+            return Some(*kind);
+        }
+        let (key, kind) = find_type(name)?;
+        // Names come from the clients too: only the spellings of the type are kept.
+        if name == key || kind.is_spelled(name) {
+            found.insert(name.to_string(), kind);
+        }
+        Some(kind)
+    })
 }
 
 /// A type and its key, looked up by the key or by the name it shows.
@@ -923,6 +956,27 @@ fn find_type(name: &str) -> Option<(String, &'static MonsterType)> {
 mod tests {
     use super::*;
     use crate::utils::definitions::Position;
+
+    /// Clients send names too (Creature Illusion): each spelling must not stay in memory.
+    #[test]
+    fn only_the_spellings_of_a_type_are_remembered() {
+        add_monster_type("Spelled Rat", |_| ());
+        add_monster_type("Odd|Spelled Cat", |kind| {
+            kind.name = "Spelled Cat".into();
+            kind.variant = "Odd".into();
+        });
+        let kept = |name: &str| {
+            assert!(get_monster_type(name).is_some(), "{name}");
+            FOUND.with_borrow(|(_, found)| found.contains_key(name))
+        };
+        for name in ["SPELLED RAT", "sPELLED rAT", "Spelled rat", "ODD|Spelled Cat", "Odd|spelled cat"] {
+            assert!(!kept(name), "{name}");
+        }
+        // Another test may change a type in between, which forgets them all.
+        for name in ["Spelled Rat", "spelled rat", "Odd|Spelled Cat", "odd|spelled cat"] {
+            assert!((0..100).any(|_| kept(name)), "{name}");
+        }
+    }
 
     #[test]
     fn test_target_strategy_weights_pick_default_nearest_when_zero() {
@@ -1564,12 +1618,12 @@ mod tests {
 
 }
 
-pub fn extract_monster_types(lua: &mlua::Lua) -> HashMap<String, MonsterType> {
+pub fn extract_monster_types(lua: &mlua::Lua) -> FxHashMap<String, MonsterType> {
     let Ok(registry) = lua.globals().get::<mlua::Table>("__monsterTypes") else {
-        return HashMap::new();
+        return FxHashMap::default();
     };
 
-    let mut types = HashMap::new();
+    let mut types = FxHashMap::default();
     for pair in registry.pairs::<String, mlua::Table>() {
         let Ok((name, table)) = pair else { continue };
         types.insert(name.to_lowercase(), parse_monster_type(&name, &table));

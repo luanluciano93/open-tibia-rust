@@ -47,7 +47,18 @@ and stability metrics. Produces a JSON timeline + a markdown summary.
 
 # Or use the wrapper script
 BOTS=100 DURATION=120 ./scripts/run_stress.sh
+
+# Bots spread among the monsters of the map, casting area spells
+python3 scripts/scatter_bots.py ../../data-global/world/world-monster.xml 200 \
+    | mysql -u root -p crystalserver
+./target/release/stress_test --bots 200 --duration 60 --hunt
 ```
+
+`scatter_bots.py` changes the level, health and place of the `stress_bot_*`
+characters: use it only on a test database. It takes a seed after the count.
+
+To compare two servers, play each of several seeds on both. The same seed is the same
+match, so repeating it says little about the others.
 
 ### CLI flags
 
@@ -67,6 +78,8 @@ BOTS=100 DURATION=120 ./scripts/run_stress.sh
 | `--max-think-ms` | `2500` | Max wait between actions |
 | `--drain-quiet-ms` | `150` | Quiet window for response packet drain |
 | `--sample-ms` | `1000` | Timeline sample interval |
+| `--hunt` | off | Say attack spells instead of small talk |
+| `--seed` | 0 | Which actions the bots choose; the same number repeats them |
 | `--output` | `stress_report` | Path prefix for `.json` / `.md` |
 | `--server-name` | `Crystal` | Handshake prefix (must match config.lua) |
 

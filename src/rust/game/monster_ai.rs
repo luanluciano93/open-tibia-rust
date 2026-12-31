@@ -86,14 +86,8 @@ pub fn process_monster_ai(world: &mut GameWorld) {
 }
 
 fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
-    let Some(type_name) = world
-        .monsters
-        .get(&monster_id)
-        .map(|monster| monster.type_name.clone())
-    else {
-        return;
-    };
-    let Some(monster_type) = get_monster_type(&type_name).cloned() else {
+    let kind = world.monsters.get(&monster_id).and_then(|monster| get_monster_type(&monster.type_name));
+    let Some(monster_type) = kind else {
         return;
     };
 
@@ -119,13 +113,13 @@ fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
         return;
     }
 
-    let target_id = refresh_target(world, monster_id, monster_pos, &monster_type, current_tick);
-    maybe_sound(world, monster_id, monster_pos, &monster_type, current_tick);
+    let target_id = refresh_target(world, monster_id, monster_pos, monster_type, current_tick);
+    maybe_sound(world, monster_id, monster_pos, monster_type, current_tick);
     maybe_say(
         world,
         monster_id,
         monster_pos,
-        &monster_type,
+        monster_type,
         current_tick,
         target_id.is_some(),
     );
@@ -195,17 +189,17 @@ fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
             .map(|master| master.position);
         if let Some(master_pos) = master_pos {
             if monster_pos.distance_to(&master_pos) > 1 {
-                move_towards(world, monster_id, monster_pos, master_pos, &monster_type, current_tick);
+                move_towards(world, monster_id, monster_pos, master_pos, monster_type, current_tick);
             }
-        } else if walk_on(world, monster_id, monster_pos, &monster_type, current_tick) {
+        } else if walk_on(world, monster_id, monster_pos, monster_type, current_tick) {
             // On its way to where a script sent it.
         } else if is_watched(world, monster_pos) {
             let last = world.creatures.get(&monster_id).map_or(current_tick, |creature| creature.last_step_time);
             if current_tick >= last + IDLE_STEP_TICKS {
-                random_walk(world, monster_id, monster_pos, &monster_type, current_tick);
+                random_walk(world, monster_id, monster_pos, monster_type, current_tick);
             }
         } else if monster_pos != spawn_pos {
-            move_towards(world, monster_id, monster_pos, spawn_pos, &monster_type, current_tick);
+            move_towards(world, monster_id, monster_pos, spawn_pos, monster_type, current_tick);
         }
         return;
     };
@@ -229,7 +223,7 @@ fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
             monster_id,
             monster_pos,
             target_pos,
-            &monster_type,
+            monster_type,
             current_tick,
         );
     } else if distance > desired_distance {
@@ -238,7 +232,7 @@ fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
             monster_id,
             monster_pos,
             target_pos,
-            &monster_type,
+            monster_type,
             current_tick,
         );
     } else if desired_distance > 1 && distance < desired_distance {
@@ -247,7 +241,7 @@ fn think(world: &mut GameWorld, monster_id: CreatureId, current_tick: u64) {
             monster_id,
             monster_pos,
             target_pos,
-            &monster_type,
+            monster_type,
             current_tick,
         );
     }
@@ -725,11 +719,19 @@ fn move_towards(
         return;
     }
 
-    let preferred = next_path_direction(world, monster_id, monster_pos, target_pos);
     if let Some(monster) = world.monsters.get_mut(&monster_id) {
         monster.last_path_tick = current_tick;
     }
+    // A diagonal step takes longer, so this holds for every direction. The
+    // search is the expensive part, and `try_move` would drop its result.
+    if !monster_type.can_walk
+        || world.is_rooted(monster_id)
+        || !can_step(world, monster_id, monster_pos, current_tick, Direction::North)
+    {
+        return;
+    }
 
+    let preferred = next_path_direction(world, monster_id, monster_pos, target_pos);
     if let Some(direction) = preferred {
         let _ = try_move(
             world,

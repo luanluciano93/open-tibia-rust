@@ -9,6 +9,7 @@ pub mod house;
 pub mod map;
 pub mod pathfinding;
 pub mod tile;
+mod tile_store;
 
 pub use house::House;
 pub use map::Map;

@@ -5,7 +5,8 @@ use mlua::prelude::*;
 
 use crate::game::condition_system::{Condition, ConditionType};
 use crate::creatures::creature::Creature;
-use crate::creatures::monster::monster::{add_monster_type, get_monster_type, Monster};
+use crate::creatures::monster::monster::{add_monster_type, change_monster_type, get_monster_type, Monster};
+use crate::creatures::monster::spell::SpellDefinition;
 use crate::creatures::npc::npc::Npc;
 use crate::creatures::npc::NpcType;
 use crate::creatures::player::player::Player;
@@ -13,6 +14,7 @@ use crate::enums::combat::CombatType;
 use crate::enums::creature::CreatureType;
 use crate::game::game::{GameWorld, SendLua};
 use crate::game::monster_ai::process_monster_ai;
+use crate::game::monster_attack::cast_spell;
 use crate::lua::creature_events::creature_value;
 use crate::lua::environment::create_lua_state;
 use crate::lua::refs::LuaMonsterTypeRef;
@@ -524,4 +526,89 @@ fn a_monster_of_the_night_leaves_by_day() {
     let day = crate::game::world_clock::is_day();
     assert_eq!(!world.creatures.contains_key(&MONSTER), day);
     assert_eq!(world.respawn_queue.len(), usize::from(day), "it comes back at night");
+}
+
+/// The first round of a condition comes at once, and its events ask for the
+/// world that the script is still using.
+#[test]
+fn a_condition_that_hurts_runs_the_health_events() {
+    let mut scene = Scene::new("Drowned Rat");
+    scene.run(
+        r#"
+        seen = {}
+        local event = CreatureEvent("Watch")
+        event:type("healthchange")
+        event:onHealthChange(function(creature, attacker, primaryDamage, primaryType, secondaryDamage, secondaryType, origin)
+            seen[#seen + 1] = { id = creature and creature:getId(), damage = primaryDamage }
+            return primaryDamage, primaryType, secondaryDamage, secondaryType
+        end)
+        event:register()
+        monster:registerEvent("Watch")
+        local condition = Condition(CONDITION_DROWN)
+        condition:setParameter(CONDITION_PARAM_PERIODICDAMAGE, -20)
+        condition:setParameter(CONDITION_PARAM_TICKS, -1)
+        condition:setParameter(CONDITION_PARAM_TICKINTERVAL, 2000)
+        assert(monster:addCondition(condition))
+        "#,
+    );
+    crate::game::steps::process(&mut scene.world);
+    scene.run("assert(#seen == 1 and seen[1].id == monster:getId(), 'the event found no creature')");
+    assert_eq!(scene.world.creatures[&MONSTER].health, 80);
+    scene.run("assert(monster:getCondition(CONDITION_DROWN))");
+}
+
+#[test]
+fn a_condition_whose_hit_is_refused_does_not_stay() {
+    let mut scene = Scene::new("Water Rat");
+    change_monster_type("Water Rat", |kind| {
+        kind.damage_immunities.insert(CombatType::DrownDamage);
+    });
+    scene.run(
+        r#"
+        local condition = Condition(CONDITION_DROWN)
+        condition:setParameter(CONDITION_PARAM_PERIODICDAMAGE, -20)
+        condition:setParameter(CONDITION_PARAM_TICKS, -1)
+        condition:setParameter(CONDITION_PARAM_TICKINTERVAL, 2000)
+        monster:addCondition(condition)
+        "#,
+    );
+    crate::game::steps::process(&mut scene.world);
+    assert_eq!(scene.world.creatures[&MONSTER].health, 100);
+    scene.run("assert(not monster:getCondition(CONDITION_DROWN))");
+}
+
+/// An area rune does not ask for a target, and a monster still throws it at one
+/// (C++ `RuneSpell::castSpell`). An area spell stays around the monster.
+#[test]
+fn a_monster_throws_an_area_rune_at_its_target() {
+    let mut scene = Scene::new("Rune Rat");
+    scene.run(
+        r#"
+        local combat = Combat()
+        combat:setParameter(COMBAT_PARAM_TYPE, COMBAT_ENERGYDAMAGE)
+        combat:setArea(createCombatArea({ { 1, 1, 1 }, { 1, 3, 1 }, { 1, 1, 1 } }))
+        cast = {}
+        local function add(spell, name)
+            spell:name(name)
+            function spell.onCastSpell(creature, var)
+                cast[#cast + 1] = name
+                return combat:execute(creature, var)
+            end
+            spell:register()
+        end
+        local rune = Spell("rune")
+        rune:runeId(60125)
+        add(rune, "Rat Storm")
+        local wave = Spell("instant")
+        wave:words("ut rat wave")
+        add(wave, "Rat Wave")
+        "#,
+    );
+    // The player is four tiles away, out of the area around the monster.
+    for (name, health) in [("rat wave", 100), ("rat storm", 80)] {
+        let spell = SpellDefinition { name: name.into(), min: -20, max: -20, ..SpellDefinition::default() };
+        cast_spell(&mut scene.world, MONSTER, PLAYER, &spell.build().expect("spell"));
+        assert_eq!(scene.world.creatures[&PLAYER].health, health, "{name}");
+    }
+    scene.run("assert(#cast == 2)");
 }

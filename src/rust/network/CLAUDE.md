@@ -10,7 +10,7 @@ Buffers de leitura/escrita de pacotes. 2.131 linhas em 3 arquivos.
 |---------|----:|--------|
 | `mod.rs` | 11 | Re-exports |
 | `message.rs` | 968 | `NetworkMessage` — read buffer para parsing C2S |
-| `output.rs` | 1.269 | `OutputMessage` — write buffer para serialize S2C |
+| `output.rs` | 1.282 | `OutputMessage` — write buffer para serialize S2C |
 
 ## Equivalencias C++
 
@@ -31,8 +31,8 @@ primitivos (`u8`/`u16`/`u32`/`u64`/`String`/`Position`/`addDouble`).
 2. **String length prefix**: `u16` little-endian.
 3. **`OutputMessage` e o buffer de escrita**; flush, encrypt e compress sao
    responsabilidade do `server/connection/`.
-4. **Sem alocacao por packet em hot path** — buffers sao reutilizados via pool
-   no `server/`.
+4. **O buffer comeca com 256 bytes e cresce** ate os 65.500 do Crystal: quase todo pacote e pequeno. Toda escrita
+   passa por `reserve`; depois do limite ela e descartada e liga o `overflow`.
 
 ## Status
 

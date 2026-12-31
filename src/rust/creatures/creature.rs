@@ -163,6 +163,22 @@ impl Creature {
         stronger(stronger(self.light, self.mount_light), self.items_light)
     }
 
+    /// A copy for who sees it, without what no packet shows: copying those is
+    /// most of the cost, and each step is shown to everybody around.
+    pub fn to_show(&self) -> Self {
+        Self {
+            name: self.name.clone(),
+            icons: self.icons.clone(),
+            attached_effects: self.attached_effects.clone(),
+            shader: self.shader.clone(),
+            conditions: Vec::new(),
+            summons: Vec::new(),
+            damage_map: Default::default(),
+            icon_keys: Default::default(),
+            ..*self
+        }
+    }
+
     pub fn new(id: CreatureId, name: String, creature_type: CreatureType) -> Self {
         Self {
             id,

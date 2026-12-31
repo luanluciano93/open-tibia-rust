@@ -122,7 +122,7 @@ pub enum WorldToPlayerMessage {
     CreatureUpdate { creature: Box<Creature> },
     // Criaturas
     CreatureAppear {
-        creature: Creature,
+        creature: Box<Creature>,
         stack_pos: u8,
         /// Icons of the bounty and weekly tasks of who receives it.
         viewer_augment_icons: Vec<(u8, u8, u16)>,
@@ -195,12 +195,13 @@ pub enum WorldToPlayerMessage {
     CancelTarget,
 
     // Stats/Skills
+    // Boxed, so that the other messages stay small.
     StatsUpdate {
-        player: Player,
-        creature: Creature,
+        player: Box<Player>,
+        creature: Box<Creature>,
     },
     SkillsUpdate {
-        player: Player,
+        player: Box<Player>,
     },
 
     // Map / Tiles
@@ -1216,10 +1217,12 @@ pub struct GameWorld {
     pub delayed_uses: HashMap<CreatureId, crate::game::use_target::DelayedUse>,
     pub pushes: HashMap<CreatureId, crate::game::push::Push>,
     // Armazenamento de entidades (ID-based, sem shared_ptr)
-    pub creatures: HashMap<CreatureId, Creature>,
-    pub players: HashMap<CreatureId, Player>,
-    pub monsters: HashMap<CreatureId, Monster>,
-    pub npcs: HashMap<CreatureId, Npc>,
+    pub creatures: FxHashMap<CreatureId, Creature>,
+    pub players: FxHashMap<CreatureId, Player>,
+    pub monsters: FxHashMap<CreatureId, Monster>,
+    pub npcs: FxHashMap<CreatureId, Npc>,
+    /// Creatures that may have conditions, to not look at all of them each tick.
+    pub(crate) with_conditions: FxHashSet<CreatureId>,
     pub items: HashMap<ItemId, Item>,
     pub guild_system: crate::game::guild_system::GuildSystem,
     /// Where monsters come back faster, set by `Game.setImprovedRespawnZones`.
@@ -1277,7 +1280,7 @@ pub struct GameWorld {
     pub world_receiver: mpsc::UnboundedReceiver<PlayerToWorldMessage>,
 
     // Channels de saida (um por jogador conectado)
-    pub player_senders: HashMap<CreatureId, mpsc::UnboundedSender<WorldToPlayerMessage>>,
+    pub player_senders: FxHashMap<CreatureId, mpsc::UnboundedSender<WorldToPlayerMessage>>,
 
     /// Ground items someone is using, such as an exercise dummy (C++ `Item::hasActor`).
     pub busy_items: HashSet<(Position, u16)>,
@@ -1342,10 +1345,11 @@ pub(crate) fn unix_now_ms() -> u64 {
 impl GameWorld {
     pub fn new(world_receiver: mpsc::UnboundedReceiver<PlayerToWorldMessage>) -> Self {
         Self {
-            creatures: HashMap::new(),
-            players: HashMap::new(),
-            monsters: HashMap::new(),
-            npcs: HashMap::new(),
+            creatures: FxHashMap::default(),
+            players: FxHashMap::default(),
+            monsters: FxHashMap::default(),
+            npcs: FxHashMap::default(),
+            with_conditions: FxHashSet::default(),
             items: HashMap::new(),
             guild_system: crate::game::guild_system::GuildSystem::default(),
             improved_respawn_zones: Vec::new(),
@@ -1376,7 +1380,7 @@ impl GameWorld {
             next_party_id: AtomicU32::new(1),
             tick_count: 0,
             world_receiver,
-            player_senders: HashMap::new(),
+            player_senders: FxHashMap::default(),
             busy_items: HashSet::new(),
             forge_monsters: Default::default(),
             daily_rewards: Default::default(),
@@ -4611,15 +4615,7 @@ impl GameWorld {
 
         self.show_removal(&departure);
         self.show_map(player_id);
-        if let (Some(player), Some(creature)) = (
-            self.players.get(&player_id).cloned(),
-            self.creatures.get(&player_id).cloned(),
-        ) {
-            self.send_to_player(
-                player_id,
-                WorldToPlayerMessage::StatsUpdate { player, creature },
-            );
-        }
+        send_stats_update(self, player_id);
 
         self.show_arrival(player_id);
 
@@ -5270,14 +5266,9 @@ fn sync_open_container_chain(
 }
 
 pub(crate) fn send_stats_update(world: &GameWorld, player_id: CreatureId) {
-    if let (Some(player), Some(creature)) = (
-        world.players.get(&player_id).cloned(),
-        world.creatures.get(&player_id).cloned(),
-    ) {
-        world.send_to_player(
-            player_id,
-            WorldToPlayerMessage::StatsUpdate { player, creature },
-        );
+    if let (Some(player), Some(creature)) = (world.players.get(&player_id), world.creatures.get(&player_id)) {
+        let (player, creature) = (Box::new(player.clone()), Box::new(creature.clone()));
+        world.send_to_player(player_id, WorldToPlayerMessage::StatsUpdate { player, creature });
     }
 }
 

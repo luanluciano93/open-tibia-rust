@@ -214,6 +214,11 @@ impl Tile {
     /// Give the items their places after all were pushed as the map file has
     /// them. Returns where each one went.
     pub fn settle_loaded_items(&mut self) -> Vec<usize> {
+        // Most tiles: nothing to sort, and millions of them, so no spare room.
+        if self.items.len() <= 1 {
+            self.items.shrink_to_fit();
+            return vec![0; self.items.len()];
+        }
         let mut order: Vec<usize> = (0..self.items.len()).rev().collect();
         let kind = |index: usize| crate::io::appearances::top_order(self.items[index].type_id);
         // The newest first above the creatures, the oldest first below them.
@@ -226,7 +231,8 @@ impl Tile {
             places[index] = place;
         }
         let mut items: Vec<Option<TileItem>> = std::mem::take(&mut self.items).into_iter().map(Some).collect();
-        self.items = order.into_iter().filter_map(|index| items[index].take()).collect();
+        self.items = Vec::with_capacity(order.len());
+        self.items.extend(order.into_iter().filter_map(|index| items[index].take()));
         places
     }
 

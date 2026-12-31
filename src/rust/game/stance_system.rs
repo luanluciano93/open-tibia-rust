@@ -40,7 +40,7 @@ pub fn send_stances(world: &GameWorld, player_id: CreatureId) {
         return;
     };
     let ids = player.active_stance_spell_ids();
-    let player = player.clone();
+    let player = Box::new(player.clone());
     send_packet(world, player_id, |msg| send::send_stance_protocol(msg, &ids));
     world.send_to_player(player_id, WorldToPlayerMessage::SkillsUpdate { player });
 }

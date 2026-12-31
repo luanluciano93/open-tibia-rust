@@ -12,7 +12,7 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `game.rs` | 5.840 | `GameWorld`: estado do mundo e handlers dos pacotes | `game/game.cpp` |
+| `game.rs` | 5.831 | `GameWorld`: estado do mundo e handlers dos pacotes | `game/game.cpp` |
 | `tick.rs` | 1.086 | Tick de 50 ms: decay, condicoes, monstros, gravacao, GC do Lua | `game/scheduling/` |
 | `scheduler.rs` | 727 | Eventos com hora marcada e `addEvent` | `game/scheduling/` |
 | `spatial_index.rs` | 883 | Criaturas por chunk, para achar quem ve o que | `map/map.cpp` (spectators) |
@@ -21,7 +21,7 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 | `events_scheduler.rs` | 536 | Eventos de `events.json`: taxas e scripts | `game/scheduling/events_scheduler.cpp` |
 | `map_load.rs` | 150 | `Game.loadMap` com o servidor no ar | `map/map.cpp` + `io/iomap.cpp` |
 | `raids.rs` | 491 | Raids de `raids.xml` | `lua/creature/raids.cpp` |
-| `kv_store.rs` | 874 | Chave e valor persistente | `kv/` |
+| `kv_store.rs` | 867 | Chave e valor persistente | `kv/` |
 | `return_message.rs`, `chat_constants.rs` | 129 | Textos dos `RETURNVALUE_*`; canais e tipos de fala | `utils/tools.cpp` |
 
 ### O que o client ve
@@ -39,11 +39,11 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 | `hit.rs` | 2.419 | Um golpe, do valor sorteado ao dano: bloqueio, absorcao, critico, ganho de vida e mana, reflexo, charms | `game/game.cpp` (`combatChangeHealth`) + `combat.cpp` |
 | `weapon_attack.rs` | 1.083 | Golpe com a arma: municao, cargas, quebra, cadeia | `items/weapons/weapons.cpp` |
 | `cast.rs` | 1.130 | Um `Combat` no mapa: area, alvos, campos, cadeia | `creatures/combat/combat.cpp` |
-| `spell_cast.rs`, `spell_registry.rs` | 1.674 | Requisitos e custo de magias e runas; registro feito pelos scripts | `creatures/combat/spells.cpp` |
+| `spell_cast.rs`, `spell_registry.rs` | 1.688 | Requisitos e custo de magias e runas; registro feito pelos scripts | `creatures/combat/spells.cpp` |
 | `use_target.rs` | 593 | Itens usados em algo: runas, pocoes, ferramentas | `game/game.cpp` (`playerUseItemEx`) |
-| `combat_system.rs` | 202 | Quem ataca neste tick e a limpeza depois de uma morte | `creature.cpp` (`onThink`) |
+| `combat_system.rs` | 192 | Quem ataca neste tick e a limpeza depois de uma morte | `creature.cpp` (`onThink`) |
 | `combat_validation.rs` | 767 | Quem pode atacar quem, caveiras, zona de protecao | `combat.cpp` (`canDoCombat`) + `player.cpp` |
-| `condition_system.rs`, `condition_attributes.rs`, `condition_blob.rs` | 2.109 | Condicoes: efeito, bonus e a coluna `players.conditions` | `creatures/combat/condition.cpp` |
+| `condition_system.rs`, `condition_attributes.rs`, `condition_blob.rs` | 2.111 | Condicoes: efeito, bonus e a coluna `players.conditions` | `creatures/combat/condition.cpp` |
 | `magic_field.rs` | 156 | Campos no chao | `items/tile.cpp` + `combat.cpp` |
 | `monk.rs`, `stance_system.rs`, `tier_triggers.rs` | 626 | Harmonia e virtudes; posturas; Momentum e Transcendence | `player.cpp` |
 | `analyzers.rs` | 85 | Analisadores de dano do client | `protocolgame.cpp` |
@@ -52,12 +52,12 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `monster_ai.rs` | 1.506 | Alvo, movimento, fuga, vozes, respawn | `creatures/monsters/monster.cpp` |
+| `monster_ai.rs` | 1.508 | Alvo, movimento, fuga, vozes, respawn | `creatures/monsters/monster.cpp` |
 | `monster_attack.rs` | 342 | Ataques, defesas e invocacoes | `monster.cpp` |
 | `monster_targets.rs`, `summons.rs` | 367 | Alvos e amigos; invocacoes que ficam para tras | `monster.cpp` |
 | `monster_creation.rs`, `spawn_kinds.rs` | 246 | Criar monstros; qual nasce em cada ponto | `game.cpp` + `spawn_monster.cpp` |
 | `monster_death.rs`, `death.rs` | 534 | Corpo e loot; quem ganha o que | `monster.cpp` + `creature.cpp` |
-| `forge_monsters.rs`, `echo_warden.rs` | 614 | Influenced, fiendish e Echo Wardens | `game.cpp` + `monster.cpp` |
+| `forge_monsters.rs`, `echo_warden.rs` | 622 | Influenced, fiendish e Echo Wardens | `game.cpp` + `monster.cpp` |
 | `soul_seals.rs` | 101 | Lutas no soulpit pagas com soul seals | `player.cpp` |
 | `creature_control.rs` | 630 | O que os scripts mandam a criatura fazer | `creatures/creature.cpp` |
 
@@ -68,7 +68,7 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 | `session.rs`, `offline_players.rs` | 386 | Saida, ping, inatividade; personagens usados por scripts sem estar no jogo | `protocolgame.cpp` + `player.cpp` |
 | `player_save.rs` | 372 | Gravacao: o jogador inteiro em uma transacao | `save_manager.cpp` + `iologindata_save_player.cpp` |
 | `player_death.rs` | 374 | Morte: penalidade, itens perdidos, corpo | `player.cpp` (`death`) |
-| `player_moves.rs`, `movement.rs`, `steps.rs` | 1.496 | Zona, montaria e alvo a cada passo; andar e mudar de andar; scripts dos tiles | `player.cpp` + `lua/creature/movement.cpp` |
+| `player_moves.rs`, `movement.rs`, `steps.rs` | 1.505 | Zona, montaria e alvo a cada passo; andar e mudar de andar; scripts dos tiles | `player.cpp` + `lua/creature/movement.cpp` |
 | `walk.rs` | 174 | Caminhos que o client manda: fila de passos, parada e atraso | `creature.cpp` (`onWalk`) + `game.cpp` |
 | `chat.rs`, `vip.rs` | 1.079 | Fala, canais e conversa privada; lista VIP | `creatures/interactions/chat.cpp` + `player_vip.cpp` |
 | `cyclopedia.rs` | 273 | Paginas do personagem na Cyclopedia | `player_cyclopedia.cpp` |
@@ -86,14 +86,14 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `item_system.rs` | 3.716 | Inventario, containers, usar e mover itens | `game/game.cpp` + `items/` |
+| `item_system.rs` | 3.708 | Inventario, containers, usar e mover itens | `game/game.cpp` + `items/` |
 | `container_windows.rs`, `ground_containers.rs` | 1.211 | Janelas com paginas; containers no chao | `protocolgame.cpp` + `game.cpp` |
 | `item_move.rs` | 358 | Arrastar itens: espera, distancia, eventos e regras do tile | `game.cpp` (`playerMoveItem`) |
 | `browse_field.rs` | 111 | Janela com o que ha em um tile | `game.cpp` (`playerBrowseField`) |
 | `depot_search.rs` | 774 | Busca no depot, no inbox e no stash; as posicoes dos itens achados | `player.cpp` (`requestDepotItems`...) |
 | `floor_takers.rs` | 354 | O que cai no teleporte, na lixeira, na agua ou no correio | `items/tile.cpp` + `trashholder.cpp`, `mailbox.cpp` |
 | `store_items.rs`, `wrapping.rs` | 616 | Itens da loja e com dono; embrulhar moveis | `game/game.cpp` |
-| `decay_system.rs` | 1.440 | Itens que se transformam com o tempo | `items/decay/` |
+| `decay_system.rs` | 1.439 | Itens que se transformam com o tempo | `items/decay/` |
 | `imbuing.rs`, `imbuement_system.rs` | 2.017 | Janela de encantamento, pergaminhos, rastreador e gasto; registro do XML | `creatures/players/imbuements/` |
 | `quick_loot.rs`, `stash.rs` | 1.326 | Quick loot e auto loot; stash | `game/game.cpp` + `player.cpp` |
 | `trade.rs`, `npc_shop.rs`, `market.rs`, `web_orders.rs` | 2.555 | Troca; lojas de NPC; mercado; pedidos do site | `game.cpp` + `io/iomarket.cpp` |
@@ -151,6 +151,12 @@ parse.rs (server/) -> PlayerToWorldMessage -> game_loop.rs dispatcher
 20. **Quem muda o que o jogador carrega** usa `GameWorld::change_carried`: ela atualiza janelas, inventario, peso e dinheiro.
 21. **`Player::collect` e `Player::place`** mexem no inventario sem olhar as janelas: chame dentro de `change_held`, senao a
     janela aberta apaga o que entrou.
+
+22. **`with_conditions`** diz quais criaturas tem condicoes: quem poe uma condicao passa por `condition_system::start`.
+23. **O que um script causa e precisa de outro script** (dano de uma condicao, item vestido, zona) vai para
+    `world.late_scripts`: dentro de `with_world_mut` nenhum script alcanca o mundo.
+24. **Mensagens com jogador ou criatura inteiros** (`StatsUpdate`, `SkillsUpdate`, `CreatureAppear`) levam `Box`. Para
+    mostrar uma criatura, `Creature::to_show()`: sem condicoes e sem o que nenhum pacote usa.
 
 ## Dependencias entre os arquivos
 

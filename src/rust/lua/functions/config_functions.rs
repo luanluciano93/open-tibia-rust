@@ -6,7 +6,7 @@
 //!
 //! Maps to C++ `src/lua/functions/core/game/config_functions.cpp`.
 
-use crate::config::{config_key_bindings, current_config};
+use crate::config::{config_key_bindings, with_config};
 use mlua::prelude::*;
 
 /// Register configManager namespace and configKeys table.
@@ -30,9 +30,7 @@ pub fn register_config(lua: &Lua) -> LuaResult<()> {
                 return Ok(value);
             }
 
-            Ok(current_config()
-                .and_then(|config| config.get_string(&key).map(str::to_string))
-                .unwrap_or_default())
+            Ok(with_config(|config| config.get_string(&key).map(str::to_string)).flatten().unwrap_or_default())
         })?,
     )?;
 
@@ -47,9 +45,7 @@ pub fn register_config(lua: &Lua) -> LuaResult<()> {
                 return Ok(value);
             }
 
-            Ok(current_config()
-                .and_then(|config| config.get_number(&key))
-                .unwrap_or(0.0))
+            Ok(with_config(|config| config.get_number(&key)).flatten().unwrap_or(0.0))
         })?,
     )?;
 
@@ -64,9 +60,7 @@ pub fn register_config(lua: &Lua) -> LuaResult<()> {
                 return Ok(value);
             }
 
-            Ok(current_config()
-                .and_then(|config| config.get_boolean(&key))
-                .unwrap_or(false))
+            Ok(with_config(|config| config.get_boolean(&key)).flatten().unwrap_or(false))
         })?,
     )?;
 

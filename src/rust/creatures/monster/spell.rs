@@ -309,7 +309,7 @@ impl SpellDefinition {
         if let (Some(min), Some(max)) = (get("minDamage"), get("maxDamage")) {
             let (min, max) = (min as i32, max as i32);
             let is_known = matches!(spell.name.as_str(), "melee" | "combat")
-                || crate::game::spell_registry::find_spell_by_name(&spell.name).is_some();
+                || crate::game::spell_registry::find_monster_spell(&spell.name).is_some();
             if is_known {
                 (spell.min, spell.max) = (min, max);
             } else {
