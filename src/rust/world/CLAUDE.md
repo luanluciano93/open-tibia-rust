@@ -2,14 +2,15 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Representacao do mundo. **4.845 LOC, 6 arquivos**.
+Representacao do mundo. **5.032 LOC, 7 arquivos**.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
-| `map.rs` | 990 | `Map`: tiles, zonas, waypoints e atributos raros dos itens do mapa |
-| `tile.rs` | 1.765 | `Tile`: chao, itens, criaturas e `TILESTATE_*` |
+| `map.rs` | 987 | `Map`: tiles, zonas, waypoints e atributos raros dos itens do mapa |
+| `tile_store.rs` | 183 | `TileStore`: onde os tiles ficam, em setores de 16x16 |
+| `tile.rs` | 1.771 | `Tile`: chao, itens, criaturas e `TILESTATE_*` |
 | `ground_items.rs` | 355 | Itens do chao que precisam de estado: conteudo, atributos, tier |
 | `pathfinding.rs` | 1.069 | A* em um andar e entre andares |
 | `house.rs` | 651 | `House` e `HouseMap` |
@@ -19,6 +20,7 @@ Representacao do mundo. **4.845 LOC, 6 arquivos**.
 | Rust | C++ |
 |------|-----|
 | `map.rs` | `map/map.cpp` + `map/zones/zones.cpp` |
+| `tile_store.rs` | `map/mapcache.hpp` (setores) |
 | `tile.rs` | `items/tile.cpp` |
 | `pathfinding.rs` | `map/utils/astarnodes.hpp` + combat pathfinding |
 | `house.rs` | `map/house/house.cpp` (struct apenas — logica em `game/house_system.rs`) |
@@ -37,6 +39,12 @@ Representacao do mundo. **4.845 LOC, 6 arquivos**.
   `get_bed_item_idx`, `get_trash_holder_idx`, `get_mailbox_idx`, `get_door_item_idx`.
 - `get_item_count_by_id(id, subtype)`, `has_height(n)`, `is_movable_blocking()`,
   `has_harmful_field()`.
+
+### Onde os tiles ficam (tile_store.rs)
+
+- Andar -> regiao -> setor de 16x16 -> tile, tudo por indice, sem hash. So existem setores com tiles.
+- O resto do codigo usa `Map::get_tile`, `get_tile_mut`, `set_tile`, `get_or_create_tile` e `tiles()`.
+- `Map::tiles()` passa por 18 milhoes de tiles: so na partida. Para uma area, `get_tiles_in_range`.
 
 ### Map (map.rs)
 

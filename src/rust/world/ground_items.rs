@@ -279,7 +279,7 @@ impl Map {
     }
 
     fn index_unique_items(&mut self) {
-        let of_items = self.tiles.values().flat_map(|tile| {
+        let of_items = self.tiles().flat_map(|tile| {
             tile.items.iter().map(|item| (item.unique_id, tile.position))
         });
         let of_floors = self.ground_items.floors.iter();

@@ -1210,7 +1210,7 @@ mod tests {
 
     fn ensure_item_registry() {
         ITEM_TYPES.get_or_init(|| {
-            let mut map = HashMap::new();
+            let mut map = fxhash::FxHashMap::default();
 
             let mut helmet = ItemType::new(100);
             helmet.weight = 100;

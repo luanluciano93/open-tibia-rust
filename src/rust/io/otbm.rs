@@ -11,6 +11,7 @@ use crate::utils::definitions::Position;
 use crate::world::map::Map;
 use crate::world::tile::{NestedItem, Tile, TileItem, TileItemExtras};
 use anyhow::{bail, Context, Result};
+use std::borrow::Cow;
 use std::path::Path;
 use tracing::{info, warn};
 
@@ -87,10 +88,11 @@ pub struct Waypoint {
 }
 
 /// OTBM node (recursive tree structure).
-struct OtbmNode {
+struct OtbmNode<'a> {
     node_type: u8,
-    data: Vec<u8>,
-    children: Vec<OtbmNode>,
+    /// Part of the file, copied only when it has escaped bytes.
+    data: Cow<'a, [u8]>,
+    children: Vec<OtbmNode<'a>>,
 }
 
 /// Binary reader helper.
@@ -172,11 +174,22 @@ impl<'a> BinaryReader<'a> {
 ///
 /// Stack-based approach: each NODE_START pushes a node onto the stack.
 /// Each NODE_END pops the node and attaches it as a child of the parent.
-fn parse_nodes(data: &[u8], pos: &mut usize) -> Result<Vec<OtbmNode>> {
+#[cfg(test)]
+fn parse_nodes<'a>(data: &'a [u8], pos: &mut usize) -> Result<Vec<OtbmNode<'a>>> {
+    parse_nodes_with(data, pos, |_, node| Ok(Some(node)))
+}
+
+/// Parse the nodes, giving each one to `closed` when it ends, with the ones
+/// around it. It returns the node to leave it in its parent.
+fn parse_nodes_with<'a>(
+    data: &'a [u8],
+    pos: &mut usize,
+    mut closed: impl FnMut(&[OtbmNode], OtbmNode<'a>) -> Result<Option<OtbmNode<'a>>>,
+) -> Result<Vec<OtbmNode<'a>>> {
     // Stack of nodes being built. The bottom entry is a virtual root that collects top-level nodes.
-    let mut stack: Vec<OtbmNode> = vec![OtbmNode {
+    let mut stack: Vec<OtbmNode<'a>> = vec![OtbmNode {
         node_type: 0xFF, // virtual root
-        data: Vec::new(),
+        data: Cow::default(),
         children: Vec::new(),
     }];
 
@@ -192,16 +205,15 @@ fn parse_nodes(data: &[u8], pos: &mut usize) -> Result<Vec<OtbmNode>> {
                 *pos += 1;
 
                 // Read node data until NODE_START or NODE_END
-                let mut node_data = Vec::new();
+                let start = *pos;
+                let mut escaped = false;
                 while *pos < data.len() && data[*pos] != NODE_START && data[*pos] != NODE_END {
-                    if data[*pos] == ESCAPE_CHAR && *pos + 1 < data.len() {
-                        node_data.push(data[*pos + 1]);
-                        *pos += 2;
-                    } else {
-                        node_data.push(data[*pos]);
-                        *pos += 1;
-                    }
+                    let escape = data[*pos] == ESCAPE_CHAR && *pos + 1 < data.len();
+                    escaped |= escape;
+                    *pos += 1 + usize::from(escape);
                 }
+                let raw = &data[start..*pos];
+                let node_data = if escaped { Cow::Owned(unescape(raw)) } else { Cow::Borrowed(raw) };
 
                 // Push this node onto the stack (children will be added via NODE_END pops)
                 stack.push(OtbmNode {
@@ -220,6 +232,7 @@ fn parse_nodes(data: &[u8], pos: &mut usize) -> Result<Vec<OtbmNode>> {
                         Some(n) => n,
                         None => bail!("OTBM NODE_END underflow at offset {}", *pos),
                     };
+                    let kept = closed(&stack, node)?;
                     let parent = match stack.last_mut() {
                         Some(p) => p,
                         None => bail!(
@@ -227,7 +240,7 @@ fn parse_nodes(data: &[u8], pos: &mut usize) -> Result<Vec<OtbmNode>> {
                             *pos
                         ),
                     };
-                    parent.children.push(node);
+                    parent.children.extend(kept);
                 } else {
                     break;
                 }
@@ -246,6 +259,17 @@ fn parse_nodes(data: &[u8], pos: &mut usize) -> Result<Vec<OtbmNode>> {
         .unwrap_or_default())
 }
 
+fn unescape(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut bytes = raw.iter();
+    while let Some(&byte) = bytes.next() {
+        // At the end of the data it escapes nothing and is kept.
+        let escaped = if byte == ESCAPE_CHAR { bytes.next() } else { None };
+        out.push(*escaped.unwrap_or(&byte));
+    }
+    out
+}
+
 /// Decompress a gzip map (C++ IOMap::loadMap), returning any other file as is.
 fn decompress_map(raw: Vec<u8>, allowed: bool) -> Result<Vec<u8>> {
     if !raw.starts_with(&[0x1f, 0x8b]) {
@@ -262,6 +286,185 @@ fn decompress_map(raw: Vec<u8>, allowed: bool) -> Result<Vec<u8>> {
     }
     info!("Loaded compressed map: {} -> {} bytes", raw.len(), out.len());
     Ok(out)
+}
+
+/// Put the tiles of an `OTBM_TILE_AREA` on the map; returns how many.
+fn load_area(area: &OtbmNode, map: &mut Map, offset: Position, pending_zones: &mut Vec<(Position, u16)>) -> Result<u32> {
+    let mut loaded = 0;
+    let mut reader = BinaryReader::new(&area.data);
+    let base_x = reader
+        .read_u16()
+        .context("OTBM_TILE_AREA truncated reading base_x")?;
+    let base_y = reader
+        .read_u16()
+        .context("OTBM_TILE_AREA truncated reading base_y")?;
+    let base_z = reader
+        .read_u8()
+        .context("OTBM_TILE_AREA truncated reading base_z")?;
+
+    // Each tile_area child is a TILE or HOUSETILE
+    for tile_node in &area.children {
+        if tile_node.node_type != OTBM_TILE
+            && tile_node.node_type != OTBM_HOUSETILE
+        {
+            continue;
+        }
+
+        let mut tr = BinaryReader::new(&tile_node.data);
+        let offset_x = tr
+            .read_u8()
+            .context("OTBM TILE truncated reading offset_x")?
+            as u16;
+        let offset_y = tr
+            .read_u8()
+            .context("OTBM TILE truncated reading offset_y")?
+            as u16;
+        let tile_x = (base_x + offset_x).wrapping_add(offset.x);
+        let tile_y = (base_y + offset_y).wrapping_add(offset.y);
+        let tile_pos = Position::new(tile_x, tile_y, base_z.wrapping_add(offset.z));
+
+        let mut tile = Tile::new(tile_pos);
+
+        // House tile?
+        if tile_node.node_type == OTBM_HOUSETILE {
+            let house_id = tr.read_u32().with_context(|| {
+                format!(
+                    "OTBM_HOUSETILE truncated reading house_id at {:?}",
+                    tile_pos
+                )
+            })?;
+            tile.house_id = Some(house_id);
+            tile.flags.house = true;
+        }
+
+        // Parse tile attributes. Errors must propagate so
+        // we don't silently lose data on a truncated stream.
+        while tr.remaining() > 0 {
+            let attr_offset = tr.pos;
+            let attr = tr.read_u8().with_context(|| {
+                format!(
+                    "OTBM tile attr byte truncated at offset {} (tile {:?})",
+                    attr_offset, tile_pos
+                )
+            })?;
+            match attr {
+                OTBM_ATTR_TILE_FLAGS => {
+                    let flags = tr.read_u32().with_context(|| {
+                        format!(
+                            "OTBM_ATTR_TILE_FLAGS truncated at offset {} (tile {:?})",
+                            attr_offset, tile_pos
+                        )
+                    })?;
+                    tile.flags.protection_zone =
+                        flags & TILESTATE_PROTECTIONZONE != 0;
+                    tile.flags.no_pvp_zone = flags & TILESTATE_NOPVPZONE != 0;
+                    tile.flags.no_logout = flags & TILESTATE_NOLOGOUT != 0;
+                    tile.flags.pvp_zone = flags & TILESTATE_PVPZONE != 0;
+                    tile.flags.refresh = flags & TILESTATE_REFRESH != 0;
+                }
+                OTBM_ATTR_ITEM => {
+                    let item_type_id = tr.read_u16().with_context(|| {
+                        format!(
+                            "OTBM_ATTR_ITEM truncated at offset {} (tile {:?})",
+                            attr_offset, tile_pos
+                        )
+                    })?;
+                    if is_ground(item_type_id, tile.ground.is_none()) {
+                        tile.ground = Some(item_type_id as u32);
+                    } else {
+                        tile.items.push(TileItem::new(item_type_id));
+                    }
+                }
+                other => {
+                    // C++ `iomap.cpp` treats unexpected
+                    // tile attrs as a hard error
+                    // (`IOMapException`). We log and stop
+                    // walking this tile's attr stream —
+                    // children (OTBM_ITEM nodes) are
+                    // still parsed below.
+                    warn!(
+                        "OTBM unknown tile attr id={:#x} at offset {} (tile {:?}); stopping attr parse for this tile",
+                        other, attr_offset, tile_pos
+                    );
+                    break;
+                }
+            }
+        }
+
+        // Parse item/zone children
+        let mut pending_extras: Vec<(u16, TileItemExtras)> = Vec::new();
+        let mut pending_contents: Vec<(u16, Vec<NestedItem>)> = Vec::new();
+        let mut pending_floor: Option<Item> = None;
+        for item_node in &tile_node.children {
+            match item_node.node_type {
+                OTBM_ITEM => {
+                    let mut ir = BinaryReader::new(&item_node.data);
+                    let item_type_id = ir.read_u16().unwrap_or(0);
+                    let (tile_item, extras) =
+                        parse_item_attributes(&mut ir, item_type_id);
+
+                    // The editor writes a ground with attributes as an item.
+                    if is_ground(item_type_id, false) {
+                        let mut floor = Item::new(0, item_type_id);
+                        floor.action_id = tile_item.action_id;
+                        floor.unique_id = tile_item.unique_id;
+                        tile.ground = Some(u32::from(item_type_id));
+                        pending_floor = Some(floor);
+                        continue;
+                    }
+
+                    // Record item and remember its index for the extras sidecar.
+                    let idx = tile.items.len() as u16;
+                    let is_container = get_item_type(item_type_id)
+                        .map_or(false, |it| it.is_container());
+
+                    // Recursively walk child OTBM_ITEM nodes — maps to
+                    // C++ `BasicItem::unserializeItemNode`.
+                    let contents = parse_nested_items(
+                        &item_node.children,
+                        1,
+                        tile_pos,
+                        is_container,
+                    );
+
+                    tile.items.push(tile_item);
+                    if !extras_is_default(&extras) {
+                        pending_extras.push((idx, extras));
+                    }
+                    if !contents.is_empty() {
+                        pending_contents.push((idx, contents));
+                    }
+                }
+                OTBM_TILE_ZONE => {
+                    // Zone list: u16 zone_count followed by `count` u16 ids.
+                    let mut zr = BinaryReader::new(&item_node.data);
+                    if let Ok(zone_count) = zr.read_u16() {
+                        for _ in 0..zone_count {
+                            let zid = zr.read_u16().unwrap_or(0);
+                            if zid != 0 {
+                                pending_zones.push((tile_pos, zid));
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let places = tile.settle_loaded_items();
+        map.set_tile(tile);
+        if pending_floor.is_some() {
+            map.set_floor(&tile_pos, pending_floor);
+        }
+        for (idx, extras) in pending_extras {
+            map.set_loaded_extras(&tile_pos, places[usize::from(idx)], &extras);
+        }
+        for (idx, contents) in pending_contents {
+            map.set_tile_item_contents(tile_pos, places[usize::from(idx)] as u16, contents);
+        }
+        loaded += 1;
+    }
+    Ok(loaded)
 }
 
 /// Load an OTBM map file and populate the Map.
@@ -284,13 +487,22 @@ pub fn load_otbm_at(path: &Path, map: &mut Map, offset: Position) -> Result<(Vec
 
     // Skip 4-byte header identifier
     let mut pos = 4;
-    let nodes = parse_nodes(&raw, &mut pos)?;
-
     let mut tiles_loaded = 0u32;
     let mut towns = Vec::new();
     let mut waypoints = Vec::new();
     // Zones discovered on tiles. Applied to `map` after tile insertion.
     let mut pending_zones: Vec<(Position, u16)> = Vec::new();
+
+    // Each area goes to the map as soon as it is read: the nodes of the whole
+    // file take more memory than the map itself.
+    let nodes = parse_nodes_with(&raw, &mut pos, |around, node| {
+        let in_map_data = around.len() == 3 && around[2].node_type == OTBM_MAP_DATA;
+        if !in_map_data || node.node_type != OTBM_TILE_AREA {
+            return Ok(Some(node));
+        }
+        tiles_loaded += load_area(&node, map, offset, &mut pending_zones)?;
+        Ok(None)
+    })?;
 
     // Process root node
     for root in &nodes {
@@ -305,181 +517,6 @@ pub fn load_otbm_at(path: &Path, map: &mut Map, offset: Position) -> Result<(Vec
 
             for child in &map_data.children {
                 match child.node_type {
-                    OTBM_TILE_AREA => {
-                        let mut reader = BinaryReader::new(&child.data);
-                        let base_x = reader
-                            .read_u16()
-                            .context("OTBM_TILE_AREA truncated reading base_x")?;
-                        let base_y = reader
-                            .read_u16()
-                            .context("OTBM_TILE_AREA truncated reading base_y")?;
-                        let base_z = reader
-                            .read_u8()
-                            .context("OTBM_TILE_AREA truncated reading base_z")?;
-
-                        // Each tile_area child is a TILE or HOUSETILE
-                        for tile_node in &child.children {
-                            if tile_node.node_type != OTBM_TILE
-                                && tile_node.node_type != OTBM_HOUSETILE
-                            {
-                                continue;
-                            }
-
-                            let mut tr = BinaryReader::new(&tile_node.data);
-                            let offset_x = tr
-                                .read_u8()
-                                .context("OTBM TILE truncated reading offset_x")?
-                                as u16;
-                            let offset_y = tr
-                                .read_u8()
-                                .context("OTBM TILE truncated reading offset_y")?
-                                as u16;
-                            let tile_x = (base_x + offset_x).wrapping_add(offset.x);
-                            let tile_y = (base_y + offset_y).wrapping_add(offset.y);
-                            let tile_pos = Position::new(tile_x, tile_y, base_z.wrapping_add(offset.z));
-
-                            let mut tile = Tile::new(tile_pos);
-
-                            // House tile?
-                            if tile_node.node_type == OTBM_HOUSETILE {
-                                let house_id = tr.read_u32().with_context(|| {
-                                    format!(
-                                        "OTBM_HOUSETILE truncated reading house_id at {:?}",
-                                        tile_pos
-                                    )
-                                })?;
-                                tile.house_id = Some(house_id);
-                                tile.flags.house = true;
-                            }
-
-                            // Parse tile attributes. Errors must propagate so
-                            // we don't silently lose data on a truncated stream.
-                            while tr.remaining() > 0 {
-                                let attr_offset = tr.pos;
-                                let attr = tr.read_u8().with_context(|| {
-                                    format!(
-                                        "OTBM tile attr byte truncated at offset {} (tile {:?})",
-                                        attr_offset, tile_pos
-                                    )
-                                })?;
-                                match attr {
-                                    OTBM_ATTR_TILE_FLAGS => {
-                                        let flags = tr.read_u32().with_context(|| {
-                                            format!(
-                                                "OTBM_ATTR_TILE_FLAGS truncated at offset {} (tile {:?})",
-                                                attr_offset, tile_pos
-                                            )
-                                        })?;
-                                        tile.flags.protection_zone =
-                                            flags & TILESTATE_PROTECTIONZONE != 0;
-                                        tile.flags.no_pvp_zone = flags & TILESTATE_NOPVPZONE != 0;
-                                        tile.flags.no_logout = flags & TILESTATE_NOLOGOUT != 0;
-                                        tile.flags.pvp_zone = flags & TILESTATE_PVPZONE != 0;
-                                        tile.flags.refresh = flags & TILESTATE_REFRESH != 0;
-                                    }
-                                    OTBM_ATTR_ITEM => {
-                                        let item_type_id = tr.read_u16().with_context(|| {
-                                            format!(
-                                                "OTBM_ATTR_ITEM truncated at offset {} (tile {:?})",
-                                                attr_offset, tile_pos
-                                            )
-                                        })?;
-                                        if is_ground(item_type_id, tile.ground.is_none()) {
-                                            tile.ground = Some(item_type_id as u32);
-                                        } else {
-                                            tile.items.push(TileItem::new(item_type_id));
-                                        }
-                                    }
-                                    other => {
-                                        // C++ `iomap.cpp` treats unexpected
-                                        // tile attrs as a hard error
-                                        // (`IOMapException`). We log and stop
-                                        // walking this tile's attr stream —
-                                        // children (OTBM_ITEM nodes) are
-                                        // still parsed below.
-                                        warn!(
-                                            "OTBM unknown tile attr id={:#x} at offset {} (tile {:?}); stopping attr parse for this tile",
-                                            other, attr_offset, tile_pos
-                                        );
-                                        break;
-                                    }
-                                }
-                            }
-
-                            // Parse item/zone children
-                            let mut pending_extras: Vec<(u16, TileItemExtras)> = Vec::new();
-                            let mut pending_contents: Vec<(u16, Vec<NestedItem>)> = Vec::new();
-                            let mut pending_floor: Option<Item> = None;
-                            for item_node in &tile_node.children {
-                                match item_node.node_type {
-                                    OTBM_ITEM => {
-                                        let mut ir = BinaryReader::new(&item_node.data);
-                                        let item_type_id = ir.read_u16().unwrap_or(0);
-                                        let (tile_item, extras) =
-                                            parse_item_attributes(&mut ir, item_type_id);
-
-                                        // The editor writes a ground with attributes as an item.
-                                        if is_ground(item_type_id, false) {
-                                            let mut floor = Item::new(0, item_type_id);
-                                            floor.action_id = tile_item.action_id;
-                                            floor.unique_id = tile_item.unique_id;
-                                            tile.ground = Some(u32::from(item_type_id));
-                                            pending_floor = Some(floor);
-                                            continue;
-                                        }
-
-                                        // Record item and remember its index for the extras sidecar.
-                                        let idx = tile.items.len() as u16;
-                                        let is_container = get_item_type(item_type_id)
-                                            .map_or(false, |it| it.is_container());
-
-                                        // Recursively walk child OTBM_ITEM nodes — maps to
-                                        // C++ `BasicItem::unserializeItemNode`.
-                                        let contents = parse_nested_items(
-                                            &item_node.children,
-                                            1,
-                                            tile_pos,
-                                            is_container,
-                                        );
-
-                                        tile.items.push(tile_item);
-                                        if !extras_is_default(&extras) {
-                                            pending_extras.push((idx, extras));
-                                        }
-                                        if !contents.is_empty() {
-                                            pending_contents.push((idx, contents));
-                                        }
-                                    }
-                                    OTBM_TILE_ZONE => {
-                                        // Zone list: u16 zone_count followed by `count` u16 ids.
-                                        let mut zr = BinaryReader::new(&item_node.data);
-                                        if let Ok(zone_count) = zr.read_u16() {
-                                            for _ in 0..zone_count {
-                                                let zid = zr.read_u16().unwrap_or(0);
-                                                if zid != 0 {
-                                                    pending_zones.push((tile_pos, zid));
-                                                }
-                                            }
-                                        }
-                                    }
-                                    _ => {}
-                                }
-                            }
-
-                            let places = tile.settle_loaded_items();
-                            map.set_tile(tile);
-                            if pending_floor.is_some() {
-                                map.set_floor(&tile_pos, pending_floor);
-                            }
-                            for (idx, extras) in pending_extras {
-                                map.set_loaded_extras(&tile_pos, places[usize::from(idx)], &extras);
-                            }
-                            for (idx, contents) in pending_contents {
-                                map.set_tile_item_contents(tile_pos, places[usize::from(idx)] as u16, contents);
-                            }
-                            tiles_loaded += 1;
-                        }
-                    }
                     OTBM_TOWNS => {
                         for town_node in &child.children {
                             if town_node.node_type != OTBM_TOWN {
@@ -1069,7 +1106,7 @@ mod tests {
         data.extend_from_slice(&type_id.to_le_bytes());
         OtbmNode {
             node_type: OTBM_ITEM,
-            data,
+            data: data.into(),
             children,
         }
     }
@@ -1113,7 +1150,7 @@ mod tests {
         // A non-OTBM_ITEM sibling must be silently skipped.
         let sibling = OtbmNode {
             node_type: 0x99,
-            data: vec![],
+            data: vec![].into(),
             children: vec![],
         };
         let good = nested_item_node(2160, Vec::new());
@@ -1374,10 +1411,10 @@ mod tests {
         // OtbmNode com children — vec preservado corretamente.
         let node = OtbmNode {
             node_type: OTBM_TILE,
-            data: vec![1, 2, 3],
+            data: vec![1, 2, 3].into(),
             children: vec![OtbmNode {
                 node_type: OTBM_ITEM,
-                data: vec![],
+                data: vec![].into(),
                 children: vec![],
             }],
         };
@@ -1756,8 +1793,8 @@ mod tests {
     fn test_parse_nested_items_all_non_otbm_item_skipped() {
         // All siblings are not OTBM_ITEM → empty result.
         let nodes = vec![
-            OtbmNode { node_type: 0x99, data: vec![], children: vec![] },
-            OtbmNode { node_type: 0x55, data: vec![], children: vec![] },
+            OtbmNode { node_type: 0x99, data: vec![].into(), children: vec![] },
+            OtbmNode { node_type: 0x55, data: vec![].into(), children: vec![] },
         ];
         let result = parse_nested_items(&nodes, 1, Position::new(0, 0, 0), true);
         assert!(result.is_empty());
@@ -1766,7 +1803,7 @@ mod tests {
     #[test]
     fn test_parse_nested_items_truncated_id_bytes_skipped() {
         // OTBM_ITEM with only 1 byte of data — type_id read fails, skipped.
-        let bad = OtbmNode { node_type: OTBM_ITEM, data: vec![0xAB], children: vec![] };
+        let bad = OtbmNode { node_type: OTBM_ITEM, data: vec![0xAB].into(), children: vec![] };
         let result = parse_nested_items(&[bad], 1, Position::new(0, 0, 0), true);
         assert!(result.is_empty());
     }

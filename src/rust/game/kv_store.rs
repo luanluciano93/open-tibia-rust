@@ -27,6 +27,7 @@ use crate::protobuf::kv::{
 use anyhow::{Context, Result};
 use prost::Message;
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Bound;
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tracing::warn;
@@ -52,7 +53,8 @@ pub struct KvScope {
     prefix: String,
 }
 
-static GLOBAL_KV: RwLock<Option<HashMap<String, KvEntry>>> = RwLock::new(None);
+/// In order, so that the keys of a scope are next to each other.
+static GLOBAL_KV: RwLock<Option<BTreeMap<String, KvEntry>>> = RwLock::new(None);
 
 /// The value to write and its time, or `None` to delete the key.
 pub(crate) type Change = Option<(Vec<u8>, u64)>;
@@ -110,7 +112,7 @@ impl KvScope {
 pub fn init() {
     let mut store = GLOBAL_KV.write().unwrap();
     if store.is_none() {
-        *store = Some(HashMap::new());
+        *store = Some(Default::default());
     }
 }
 
@@ -131,7 +133,7 @@ pub fn set(key: &str, value: KvValue) {
     let timestamp = now_seconds();
     {
         let mut store = GLOBAL_KV.write().unwrap();
-        let map = store.get_or_insert_with(HashMap::new);
+        let map = store.get_or_insert_with(BTreeMap::new);
         map.insert(
             key.to_string(),
             KvEntry {
@@ -148,7 +150,7 @@ pub fn remove(key: &str) -> Option<KvValue> {
     let removed = {
         let mut store = GLOBAL_KV.write().unwrap();
         store
-            .get_or_insert_with(HashMap::new)
+            .get_or_insert_with(BTreeMap::new)
             .remove(key)
             .map(|entry| entry.value)
     };
@@ -163,20 +165,11 @@ pub fn remove(key: &str) -> Option<KvValue> {
 
 pub fn keys(prefix: &str) -> Vec<String> {
     let store = GLOBAL_KV.read().unwrap();
-    let mut result = Vec::new();
-
-    if let Some(map) = store.as_ref() {
-        for key in map.keys() {
-            if prefix.is_empty() {
-                result.push(key.clone());
-            } else if let Some(stripped) = key.strip_prefix(prefix) {
-                result.push(stripped.to_string());
-            }
-        }
-    }
-
-    result.sort();
-    result
+    let Some(map) = store.as_ref() else {
+        return Vec::new();
+    };
+    let from = map.range::<str, _>((Bound::Included(prefix), Bound::Unbounded));
+    from.map_while(|(key, _)| key.strip_prefix(prefix)).map(str::to_string).collect()
 }
 
 pub fn get_all() -> HashMap<String, KvValue> {
@@ -192,7 +185,7 @@ pub fn get_all() -> HashMap<String, KvValue> {
 }
 
 pub fn load_from_rows(rows: &[(String, u64, Vec<u8>)]) -> usize {
-    let mut decoded = HashMap::new();
+    let mut decoded = BTreeMap::new();
 
     for (key, timestamp, value) in rows {
         match decode_value(value) {
@@ -472,7 +465,7 @@ mod tests {
         let _guard = GLOBAL_KV_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
+        *super::GLOBAL_KV.write().unwrap() = Some(Default::default());
         let root = scoped("quest").scoped("soul-war");
         root.set("access", KvValue::Int(3));
         root.scoped("boss").set("cooldown", KvValue::Int(9));
@@ -525,7 +518,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         // Reset store
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
+        *super::GLOBAL_KV.write().unwrap() = Some(Default::default());
 
         super::set("test_key_x", KvValue::Int(123));
         assert_eq!(super::get("test_key_x"), Some(KvValue::Int(123)));
@@ -631,7 +624,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         // Reset
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
+        *super::GLOBAL_KV.write().unwrap() = Some(Default::default());
         assert_eq!(super::get("__no_such_key__"), None);
     }
 
@@ -640,7 +633,7 @@ mod tests {
         let _guard = GLOBAL_KV_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
+        *super::GLOBAL_KV.write().unwrap() = Some(Default::default());
         super::set("a", KvValue::Int(1));
         super::set("b", KvValue::Int(2));
         super::set("c", KvValue::Int(3));
@@ -655,7 +648,7 @@ mod tests {
         let _guard = GLOBAL_KV_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
+        *super::GLOBAL_KV.write().unwrap() = Some(Default::default());
         super::set("foo.x", KvValue::Int(1));
         super::set("foo.y", KvValue::Int(2));
         super::set("bar.z", KvValue::Int(3));
@@ -672,7 +665,7 @@ mod tests {
         let _guard = GLOBAL_KV_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
+        *super::GLOBAL_KV.write().unwrap() = Some(Default::default());
         super::set("zzz", KvValue::Int(1));
         super::set("aaa", KvValue::Int(2));
         super::set("mmm", KvValue::Int(3));
@@ -687,7 +680,7 @@ mod tests {
         let _guard = GLOBAL_KV_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
+        *super::GLOBAL_KV.write().unwrap() = Some(Default::default());
         super::set("k1", KvValue::String("v1".into()));
         super::set("k2", KvValue::Int(2));
         let all = super::get_all();
@@ -746,7 +739,7 @@ mod tests {
         let _guard = GLOBAL_KV_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
+        *super::GLOBAL_KV.write().unwrap() = Some(Default::default());
         let scope = scoped("test_scope_remove");
         scope.set("x", KvValue::Int(99));
         assert_eq!(scope.get("x"), Some(KvValue::Int(99)));
@@ -760,7 +753,7 @@ mod tests {
         let _guard = GLOBAL_KV_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
+        *super::GLOBAL_KV.write().unwrap() = Some(Default::default());
         let s = scoped("a").scoped("b").scoped("c");
         s.set("k", KvValue::Int(42));
         // O prefixo gerado eh "a.b.c."
@@ -839,7 +832,7 @@ mod tests {
         let _guard = GLOBAL_KV_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
+        *super::GLOBAL_KV.write().unwrap() = Some(Default::default());
 
         // Sem DB pool inicializado, persist_* retorna early — pending count == 0.
         assert_eq!(super::pending_writes_count(), 0);
@@ -864,7 +857,7 @@ mod tests {
         let _guard = GLOBAL_KV_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        *super::GLOBAL_KV.write().unwrap() = Some(HashMap::new());
+        *super::GLOBAL_KV.write().unwrap() = Some(Default::default());
         for i in 0..5000 {
             super::set(&format!("many.{i}"), KvValue::Int(i));
         }

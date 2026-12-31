@@ -37,14 +37,11 @@ pub enum WorldType {
 }
 
 impl WorldType {
-    /// Resolve world type do `config_manager::current_config()`.
+    /// Resolve world type da configuracao.
     /// Nunca falha — fallback `Pvp` se config nao foi carregado.
     pub fn from_config() -> Self {
         use crate::config::config_manager;
-        let Some(cfg) = config_manager::current_config() else {
-            return Self::Pvp;
-        };
-        Self::from_name(&cfg.world_type)
+        config_manager::with_config(|config| Self::from_name(&config.world_type)).unwrap_or(Self::Pvp)
     }
 
     /// C++ `Worlds::getWorldTypeIdByKey`.

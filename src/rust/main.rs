@@ -645,6 +645,7 @@ async fn main() -> Result<()> {
         }
 
         info!("Containers of the map with contents: {}", map.adopt_loaded_contents());
+        map.shrink();
 
         info!(
             "All maps loaded in {:.2}s: {} tiles, {} towns, {} waypoints",

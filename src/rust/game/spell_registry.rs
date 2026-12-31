@@ -146,6 +146,8 @@ impl SpellData {
 #[derive(Default)]
 struct Registry {
     instants: HashMap<String, Arc<SpellData>>,
+    /// The same spells, by the name in lower case.
+    instants_by_name: HashMap<String, Arc<SpellData>>,
     runes: HashMap<u16, Arc<SpellData>>,
 }
 
@@ -167,10 +169,12 @@ pub fn register(mut spell: SpellData) -> bool {
     if spell.words.is_empty() {
         return false;
     }
+    let spell = Arc::new(spell);
     match registry.instants.entry(spell.words.clone()) {
         Entry::Occupied(_) => return false,
-        Entry::Vacant(free) => free.insert(Arc::new(spell)),
+        Entry::Vacant(free) => free.insert(Arc::clone(&spell)),
     };
+    registry.instants_by_name.entry(spell.name.to_ascii_lowercase()).or_insert(spell);
     true
 }
 
@@ -199,19 +203,18 @@ pub fn find_rune(item_id: u16) -> Option<Arc<SpellData>> {
 
 /// Instant spell with this name (case-insensitive).
 pub fn find_spell_by_name(name: &str) -> Option<Arc<SpellData>> {
-    named(REGISTRY.read().instants.values(), name)
+    REGISTRY.read().instants_by_name.get(&name.to_ascii_lowercase()).cloned()
+}
+
+/// What a monster casts with this name: a rune comes before the spell that makes
+/// it (C++ `Spells::getSpellByName`).
+pub fn find_monster_spell(name: &str) -> Option<Arc<SpellData>> {
+    find_rune_by_name(name).or_else(|| find_spell_by_name(name))
 }
 
 /// Rune with this name (case-insensitive).
 pub fn find_rune_by_name(name: &str) -> Option<Arc<SpellData>> {
-    named(REGISTRY.read().runes.values(), name)
-}
-
-fn named<'a>(
-    mut spells: impl Iterator<Item = &'a Arc<SpellData>>,
-    name: &str,
-) -> Option<Arc<SpellData>> {
-    spells.find(|spell| spell.name.eq_ignore_ascii_case(name)).cloned()
+    REGISTRY.read().runes.values().find(|rune| rune.name.eq_ignore_ascii_case(name)).cloned()
 }
 
 /// Secondary cooldown group of a spell, when it has one.
@@ -337,6 +340,16 @@ mod tests {
         assert_eq!(find_rune(60_123).unwrap().name, "Registry Rune");
         assert!(find_rune_by_name("registry rune").is_some());
         assert!(find_spell_by_name("registry rune").is_none(), "runa nao e magia instantanea");
+    }
+
+    #[test]
+    fn a_monster_casts_the_rune_and_not_the_spell_that_makes_it() {
+        register(instant("utreg make", "Registry Twin"));
+        register(SpellData { rune_id: 60_124, name: "Registry Twin".into(), ..SpellData::default() });
+        register(instant("utreg alone", "Registry Alone"));
+        assert_eq!(find_monster_spell("registry twin").unwrap().rune_id, 60_124);
+        assert_eq!(find_monster_spell("registry alone").unwrap().words, "utreg alone");
+        assert_eq!(find_spell_by_name("REGISTRY TWIN").unwrap().words, "utreg make");
     }
 
     #[test]

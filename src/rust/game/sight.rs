@@ -109,7 +109,7 @@ impl GameWorld {
 
     /// The creature with what depends on who looks at it (C++ `AddCreature`).
     pub(crate) fn creature_for(&self, viewer: CreatureId, id: CreatureId) -> Option<Creature> {
-        let mut creature = self.creatures.get(&id)?.clone();
+        let mut creature = self.creatures.get(&id)?.to_show();
         if self.players.get(&id).is_some_and(|player| player.ghost_mode) {
             creature.outfit = Outfit::default();
         }
@@ -187,7 +187,7 @@ impl GameWorld {
             self.send_to_player(
                 viewer,
                 WorldToPlayerMessage::CreatureAppear {
-                    creature: seen.creature,
+                    creature: Box::new(seen.creature),
                     stack_pos: place,
                     viewer_augment_icons: seen.icons,
                 },

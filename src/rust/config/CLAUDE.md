@@ -29,6 +29,6 @@ secao "Configuracao".
 2. **NAO editar `src/config/*.cpp|hpp`** — sao copias do Crystal. Diferencas nossas vao em `PROJECT_SPECS`
    (chaves) e `PROJECT_DEFAULTS` (valores padrao)
 3. Para ler uma chave no jogo, use `crate::config::get_boolean` / `get_integer` / `get_unsigned`.
-   `current_config()` clona a configuracao inteira
+   Para o resto, `with_config(|config| ..)`: `current_config()` clona a configuracao inteira
 4. Keys desconhecidas retornam `false` ou `0` — nao panicam
 5. Ligou uma chave: tire-a da ultima secao do `config.lua.dist` e atualize `docs/CRYSTAL_PORT.md`

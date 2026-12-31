@@ -260,7 +260,7 @@ pub fn cast_spell(world: &mut GameWorld, id: CreatureId, target: CreatureId, spe
     // The combats of the scripts read it.
     monster.combat_values = (spell.min, spell.max);
 
-    if let Some(scripted) = spell_registry::find_spell_by_name(&spell.name) {
+    if let Some(scripted) = spell_registry::find_monster_spell(&spell.name) {
         spell_cast::cast_as_creature(world, id, &scripted, Some(target));
         cast::process_script_casts(world);
         return;

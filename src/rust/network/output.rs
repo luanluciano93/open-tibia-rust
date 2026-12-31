@@ -7,7 +7,8 @@ use crate::utils::constants::{INITIAL_BUFFER_POSITION, MAX_BODY_LENGTH, NETWORKM
 use crate::utils::definitions::Position;
 
 /// Outgoing network message (write buffer).
-/// Uses fixed 65500-byte buffer like Crystal. Writes beyond the limit are silently dropped.
+/// Holds up to 65500 bytes, as in Crystal, and grows as needed: most messages
+/// are small. Writes beyond the limit are dropped and set the overflow flag.
 pub struct OutputMessage {
     buffer: Vec<u8>,
     position: usize,
@@ -49,9 +50,12 @@ impl From<Vec<u8>> for RawPacket {
     }
 }
 
+/// Size of the buffer of a new message.
+const FIRST_SIZE: usize = 256;
+
 impl OutputMessage {
     pub fn new() -> Self {
-        let buffer = vec![0u8; NETWORKMESSAGE_MAXSIZE];
+        let buffer = vec![0u8; FIRST_SIZE];
         Self {
             buffer,
             position: INITIAL_BUFFER_POSITION,
@@ -120,11 +124,6 @@ impl OutputMessage {
         &self.buffer[self.header_position..self.position]
     }
 
-    /// Get mutable access to the full buffer (for XTEA encryption, checksum, etc.).
-    pub fn buffer_mut(&mut self) -> &mut [u8] {
-        &mut self.buffer
-    }
-
     /// Get the buffer slice from a given start to current position.
     pub fn slice_from(&self, start: usize) -> &[u8] {
         &self.buffer[start..self.position]
@@ -148,14 +147,28 @@ impl OutputMessage {
         }
     }
 
-    /// Check if there's room to write N more bytes without growing.
+    /// Check if there's room to write N more bytes.
     pub fn can_write(&self, n: usize) -> bool {
-        self.position + n <= self.buffer.len()
+        self.position + n <= NETWORKMESSAGE_MAXSIZE
     }
 
-    /// Remaining bytes before needing to grow.
+    /// Bytes that can still be written.
     pub fn space_left(&self) -> usize {
-        self.buffer.len().saturating_sub(self.position)
+        NETWORKMESSAGE_MAXSIZE.saturating_sub(self.position)
+    }
+
+    /// Make room for `n` more bytes; past the limit it sets the overflow flag.
+    fn reserve(&mut self, n: usize) -> bool {
+        if !self.can_write(n) {
+            self.overflow = true;
+            return false;
+        }
+        let end = self.position + n;
+        if end > self.buffer.len() {
+            let size = end.max(self.buffer.len() * 2).min(NETWORKMESSAGE_MAXSIZE);
+            self.buffer.resize(size, 0);
+        }
+        true
     }
 
     // ── Write primitives (bounded — drops writes on overflow) ──────
@@ -169,8 +182,7 @@ impl OutputMessage {
 
     #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_u8(&mut self, value: u8) {
-        if self.position + 1 > self.buffer.len() {
-            self.overflow = true;
+        if !self.reserve(1) {
             return;
         }
         #[cfg(feature = "packet-trace")]
@@ -181,8 +193,7 @@ impl OutputMessage {
 
     #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_u16(&mut self, value: u16) {
-        if self.position + 2 > self.buffer.len() {
-            self.overflow = true;
+        if !self.reserve(2) {
             return;
         }
         #[cfg(feature = "packet-trace")]
@@ -194,8 +205,7 @@ impl OutputMessage {
 
     #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_u32(&mut self, value: u32) {
-        if self.position + 4 > self.buffer.len() {
-            self.overflow = true;
+        if !self.reserve(4) {
             return;
         }
         #[cfg(feature = "packet-trace")]
@@ -207,8 +217,7 @@ impl OutputMessage {
 
     #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_u64(&mut self, value: u64) {
-        if self.position + 8 > self.buffer.len() {
-            self.overflow = true;
+        if !self.reserve(8) {
             return;
         }
         #[cfg(feature = "packet-trace")]
@@ -240,8 +249,7 @@ impl OutputMessage {
             return;
         }
         // Buffer-level bound check (fits in the remaining buffer space).
-        if self.position + 2 + enc_len > self.buffer.len() {
-            self.overflow = true;
+        if !self.reserve(2 + enc_len) {
             return;
         }
         #[cfg(feature = "packet-trace")]
@@ -255,8 +263,7 @@ impl OutputMessage {
 
     #[cfg_attr(feature = "packet-trace", track_caller)]
     pub fn write_bytes(&mut self, data: &[u8]) {
-        if self.position + data.len() > self.buffer.len() {
-            self.overflow = true;
+        if !self.reserve(data.len()) {
             return;
         }
         #[cfg(feature = "packet-trace")]
@@ -278,8 +285,7 @@ impl OutputMessage {
     }
 
     pub fn write_raw(&mut self, packet: &RawPacket) {
-        if self.position + packet.len() > self.buffer.len() {
-            self.overflow = true;
+        if !self.reserve(packet.len()) {
             return;
         }
         #[cfg(feature = "packet-trace")]
@@ -933,11 +939,18 @@ mod tests {
     }
 
     #[test]
-    fn test_buffer_mut_returns_full_buffer_size() {
+    fn the_buffer_grows_up_to_the_limit() {
         let mut msg = OutputMessage::new();
-        let buf = msg.buffer_mut();
-        // The internal buffer is the full NETWORKMESSAGE_MAXSIZE.
-        assert!(buf.len() > 1024);
+        let room = msg.space_left();
+        for index in 0..room {
+            msg.write_u8(index as u8);
+        }
+        assert!(!msg.has_overflow());
+        assert_eq!(msg.length(), room);
+        assert!(msg.as_bytes().iter().enumerate().all(|(index, byte)| *byte == index as u8));
+        msg.write_u8(1);
+        assert!(msg.has_overflow());
+        assert_eq!(msg.length(), room);
     }
 
     #[test]

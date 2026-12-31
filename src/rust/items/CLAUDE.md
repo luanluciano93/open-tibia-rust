@@ -2,14 +2,14 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Sistema de items do servidor. **8.030 LOC, 11 arquivos**.
+Sistema de items do servidor. **8.031 LOC, 11 arquivos**.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
 | `item.rs` | 1.931 | `Item`: quantidade, atributos, dono, tier, encantamentos, decay |
-| `item_type.rs` | 1.419 | `ItemType`: propriedades fixas; registros de escadas, portas e unique ids |
+| `item_type.rs` | 1.420 | `ItemType`: propriedades fixas; registros de escadas, portas e unique ids |
 | `item_script.rs` | 410 | Blocos `script` e `augments` do `items.xml`, e o que os scripts registram |
 | `item_stream.rs` | 460 | Itens em bytes: atributos das tabelas e `tile_store`, no formato do C++ |
 | `container.rs` | 1.458 | `Container`, com `add_item` atomico |

@@ -5,7 +5,7 @@ use mlua::prelude::*;
 
 use crate::game::condition_system::{Condition, ConditionType};
 use crate::creatures::creature::Creature;
-use crate::creatures::monster::monster::{add_monster_type, get_monster_type, Monster};
+use crate::creatures::monster::monster::{add_monster_type, change_monster_type, get_monster_type, Monster};
 use crate::creatures::npc::npc::Npc;
 use crate::creatures::npc::NpcType;
 use crate::creatures::player::player::Player;
@@ -524,4 +524,53 @@ fn a_monster_of_the_night_leaves_by_day() {
     let day = crate::game::world_clock::is_day();
     assert_eq!(!world.creatures.contains_key(&MONSTER), day);
     assert_eq!(world.respawn_queue.len(), usize::from(day), "it comes back at night");
+}
+
+/// The first round of a condition comes at once, and its events ask for the
+/// world that the script is still using.
+#[test]
+fn a_condition_that_hurts_runs_the_health_events() {
+    let mut scene = Scene::new("Drowned Rat");
+    scene.run(
+        r#"
+        seen = {}
+        local event = CreatureEvent("Watch")
+        event:type("healthchange")
+        event:onHealthChange(function(creature, attacker, primaryDamage, primaryType, secondaryDamage, secondaryType, origin)
+            seen[#seen + 1] = { id = creature and creature:getId(), damage = primaryDamage }
+            return primaryDamage, primaryType, secondaryDamage, secondaryType
+        end)
+        event:register()
+        monster:registerEvent("Watch")
+        local condition = Condition(CONDITION_DROWN)
+        condition:setParameter(CONDITION_PARAM_PERIODICDAMAGE, -20)
+        condition:setParameter(CONDITION_PARAM_TICKS, -1)
+        condition:setParameter(CONDITION_PARAM_TICKINTERVAL, 2000)
+        assert(monster:addCondition(condition))
+        "#,
+    );
+    crate::game::steps::process(&mut scene.world);
+    scene.run("assert(#seen == 1 and seen[1].id == monster:getId(), 'the event found no creature')");
+    assert_eq!(scene.world.creatures[&MONSTER].health, 80);
+    scene.run("assert(monster:getCondition(CONDITION_DROWN))");
+}
+
+#[test]
+fn a_condition_whose_hit_is_refused_does_not_stay() {
+    let mut scene = Scene::new("Water Rat");
+    change_monster_type("Water Rat", |kind| {
+        kind.damage_immunities.insert(CombatType::DrownDamage);
+    });
+    scene.run(
+        r#"
+        local condition = Condition(CONDITION_DROWN)
+        condition:setParameter(CONDITION_PARAM_PERIODICDAMAGE, -20)
+        condition:setParameter(CONDITION_PARAM_TICKS, -1)
+        condition:setParameter(CONDITION_PARAM_TICKINTERVAL, 2000)
+        monster:addCondition(condition)
+        "#,
+    );
+    crate::game::steps::process(&mut scene.world);
+    assert_eq!(scene.world.creatures[&MONSTER].health, 100);
+    scene.run("assert(not monster:getCondition(CONDITION_DROWN))");
 }

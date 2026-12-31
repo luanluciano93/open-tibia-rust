@@ -1,10 +1,10 @@
-//! Game map — sparse tile storage using FxHashMap.
+//! Game map. Only the tiles that exist are stored, in `TileStore`.
 //!
-//! Legbone pattern: only non-empty tiles are stored.
 //! Maps to C++ `src/map/map.hpp`.
 
 use crate::utils::definitions::Position;
 use crate::world::tile::{NestedItem, Tile};
+use crate::world::tile_store::TileStore;
 use fxhash::FxHashMap;
 
 /// Key for the tile-item extras sidecar: tile position + item index within `Tile::items`.
@@ -13,7 +13,7 @@ pub type TileItemKey = (u16, u16, u8, u16);
 /// The game world map.
 #[derive(Clone)]
 pub struct Map {
-    pub(crate) tiles: FxHashMap<(u16, u16, u8), Tile>,
+    tiles: TileStore,
     width: u16,
     height: u16,
     /// Sidecar for rich OTBM attributes on tile items (teleport dest, depot id, charges, duration).
@@ -62,7 +62,7 @@ pub struct Map {
 impl Map {
     pub fn new() -> Self {
         Self {
-            tiles: FxHashMap::default(),
+            tiles: TileStore::default(),
             width: 0,
             height: 0,
             tile_item_contents: FxHashMap::default(),
@@ -87,7 +87,8 @@ impl Map {
             let mut positions: Vec<(u16, u16, u8)> = self
                 .tiles
                 .iter()
-                .filter_map(|(&key, tile)| tile.house_id.map(|_| key))
+                .filter(|tile| tile.house_id.is_some())
+                .map(|tile| (tile.position.x, tile.position.y, tile.position.z))
                 .collect();
             positions.sort_unstable();
             positions
@@ -211,26 +212,28 @@ impl Map {
     }
 
     pub fn tiles(&self) -> impl Iterator<Item = &Tile> {
-        self.tiles.values()
+        self.tiles.iter()
+    }
+
+    /// Give back the memory left over from loading the tiles.
+    pub fn shrink(&mut self) {
+        self.tiles.shrink();
     }
 
     pub fn get_tile(&self, pos: &Position) -> Option<&Tile> {
-        self.tiles.get(&(pos.x, pos.y, pos.z))
+        self.tiles.get(pos)
     }
 
     pub fn get_tile_mut(&mut self, pos: &Position) -> Option<&mut Tile> {
-        self.tiles.get_mut(&(pos.x, pos.y, pos.z))
+        self.tiles.get_mut(pos)
     }
 
     pub fn set_tile(&mut self, tile: Tile) {
-        let pos = tile.position;
-        self.tiles.insert((pos.x, pos.y, pos.z), tile);
+        self.tiles.insert(tile);
     }
 
     pub fn get_or_create_tile(&mut self, pos: Position) -> &mut Tile {
-        self.tiles
-            .entry((pos.x, pos.y, pos.z))
-            .or_insert_with(|| Tile::new(pos))
+        self.tiles.get_or_create(pos)
     }
 
     /// Get all tiles in a rectangular viewport area.
@@ -240,15 +243,9 @@ impl Map {
         let min_y = center.y.saturating_sub(range_y);
         let max_y = center.y.saturating_add(range_y);
 
-        self.tiles
-            .values()
-            .filter(|tile| {
-                tile.position.x >= min_x
-                    && tile.position.x <= max_x
-                    && tile.position.y >= min_y
-                    && tile.position.y <= max_y
-                    && tile.position.z == center.z
-            })
+        (min_x..=max_x)
+            .flat_map(|x| (min_y..=max_y).map(move |y| Position::new(x, y, center.z)))
+            .filter_map(|position| self.get_tile(&position))
             .collect()
     }
 

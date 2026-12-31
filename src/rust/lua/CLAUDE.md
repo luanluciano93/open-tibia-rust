@@ -2,14 +2,14 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-VM Lua (mlua), proxies UserData, eventos e bindings das classes do datapack. **41.978 LOC, 77 arquivos**. Tem os 1.390 metodos
+VM Lua (mlua), proxies UserData, eventos e bindings das classes do datapack. **41.972 LOC, 77 arquivos**. Tem os 1.390 metodos
 do Crystal, menos `Condition:__gc`, que o Rust nao precisa; os que ainda nao fazem nada estao em `docs/CRYSTAL_PORT.md`.
 
 ## Estrutura
 
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
-| `refs.rs` | 3.990 | Refs de Player, Creature, Monster, Npc e Tile: a maior parte dos metodos `:foo()` |
+| `refs.rs` | 3.941 | Refs de Player, Creature, Monster, Npc e Tile: a maior parte dos metodos `:foo()` |
 | `player_bindings.rs` | 1.333 | Metodos de Player registrados depois dos de `refs.rs` (valem sobre eles) |
 | `carry_bindings.rs`, `bank_bindings.rs`, `task_board_bindings.rs` | 805 | Itens, dinheiro e peso; `Bank`; quadro de tarefas |
 | `creature_bindings.rs` | 629 | Metodos de Creature, comuns a Player, Monster e Npc (`add_creature_base_methods`) |
@@ -25,7 +25,7 @@ do Crystal, menos `Condition:__gc`, que o Rust nao precisa; os que ainda nao faz
 | `runtime_bindings.rs`, `world_bridge.rs` | 590 | Ligacao com o `GameWorld` (`with_world`, `with_world_mut`) |
 | `logger.rs`, `webhook.rs` | 356 | `logger` e `Spdlog`; mensagens para o Discord |
 | `macros.rs` | 65 | `lua_nil_index_fallback!` e `lua_getters!` |
-| `char_bazaar_tests.rs`, `creature_tests.rs` | 778 | Testes com os modulos do datapack e com criaturas em um mapa pequeno |
+| `char_bazaar_tests.rs`, `creature_tests.rs` | 827 | Testes com os modulos do datapack e com criaturas em um mapa pequeno |
 
 ### `functions/` (45 arquivos)
 
@@ -46,7 +46,7 @@ Uma classe do datapack por arquivo.
 | `functions/house_functions.rs`, `functions/guild_functions.rs` | 2.690 | House; Guild e Party |
 | `functions/action_functions.rs`, `functions/moveevent_functions.rs`, `functions/creatureevent_functions.rs`, `functions/globalevent_functions.rs`, `functions/talkaction_functions.rs` | 4.266 | Registro dos scripts de evento |
 | `functions/loot_functions.rs`, `functions/charm_functions.rs`, `functions/imbuement_functions.rs`, `functions/mount_functions.rs`, `functions/vocation_functions.rs`, `functions/group_functions.rs` | 1.904 | Loot, Charm, Imbuement, Mount, Vocation e Group |
-| `functions/db_functions.rs`, `functions/config_functions.rs` | 1.827 | `db` e resultados; `configManager` e `configKeys` |
+| `functions/db_functions.rs`, `functions/config_functions.rs` | 1.821 | `db` e resultados; `configManager` e `configKeys` |
 | `functions/network_functions.rs`, `functions/modalwindow_functions.rs`, `functions/metrics_functions.rs` | 504 | NetworkMessage, ModalWindow e `metrics` |
 | `functions/value.rs`, `functions/mod.rs` | 109 | Conversao de argumentos como no C++; registro das classes |
 

@@ -294,7 +294,7 @@ impl GameWorld {
     }
 
     pub(crate) fn send_skills_update(&self, player_id: CreatureId) {
-        if let Some(player) = self.players.get(&player_id).cloned() {
+        if let Some(player) = self.players.get(&player_id).cloned().map(Box::new) {
             self.send_to_player(player_id, WorldToPlayerMessage::SkillsUpdate { player });
         }
     }

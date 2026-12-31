@@ -252,6 +252,11 @@ pub fn make_fiendish(
         return None;
     }
     rebuild_candidates(world);
+    take_fiendish(world, wanted)
+}
+
+/// Make one of the candidates fiendish.
+fn take_fiendish(world: &mut GameWorld, wanted: Option<CreatureId>) -> Option<CreatureId> {
     let id = pick(world, wanted)?;
     classify(world, id, FIENDISH);
     let seconds = interval_seconds(
@@ -325,8 +330,10 @@ fn fill_influenced(world: &mut GameWorld) {
 }
 
 fn fill_fiendish(world: &mut GameWorld) {
+    // Looking for the candidates goes over every monster: once is enough.
+    rebuild_candidates(world);
     while world.forge_monsters.fiendish.len() < limit("forgeFiendishLimit") {
-        if make_fiendish(world, None, false).is_none() {
+        if take_fiendish(world, None).is_none() {
             break;
         }
     }
@@ -359,7 +366,8 @@ fn update(world: &mut GameWorld) {
         }
     }
     let schedule = events_scheduler::schedule().fiendish;
-    if world.forge_monsters.fiendish.len() < scheduled(limit("forgeFiendishLimit"), schedule) {
+    let missing = world.forge_monsters.fiendish.len() < limit("forgeFiendishLimit");
+    if missing && world.forge_monsters.fiendish.len() < scheduled(limit("forgeFiendishLimit"), schedule) {
         fill_fiendish(world);
     }
     fill_influenced(world);

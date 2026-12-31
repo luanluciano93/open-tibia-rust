@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Camada TCP, parse C2S (106 opcodes), build S2C (70 variants), dispatch para `GameWorld`. **23.738 LOC, 17 arquivos**.
+Camada TCP, parse C2S (106 opcodes), build S2C (70 variants), dispatch para `GameWorld`. **23.735 LOC, 17 arquivos**.
 
 ## Estrutura
 
@@ -20,7 +20,7 @@ Camada TCP, parse C2S (106 opcodes), build S2C (70 variants), dispatch para `Gam
 | `protocol/protocolgame/character_pages.rs` | 497 | Paginas do personagem na Cyclopedia (0xDA) | `protocolgame.cpp` (`sendCyclopediaCharacter*`) |
 | `protocol/protocolgame/task_board.rs`, `protocol/protocolgame/skills.rs` | 342 | Janelas do quadro de tarefas (0x5B) e de skills (0xA1) | `protocolgame.cpp` |
 | `protocol/protocolgame/opcodes.rs` | 1.744 | Opcodes | — |
-| `protocol/protocolgame/view_context.rs` | 517 | `PlayerViewContext`: o que muda conforme quem ve | (`player->...` no C++) |
+| `protocol/protocolgame/view_context.rs` | 514 | `PlayerViewContext`: o que muda conforme quem ve | (`player->...` no C++) |
 
 ## Fluxo de Dados
 

@@ -7,6 +7,7 @@
 
 use mlua::prelude::*;
 
+use crate::game::condition_system::{self, ConditionType};
 use crate::game::equipment::Worn;
 use crate::game::game::GameWorld;
 use crate::game::hit::show_effect;
@@ -36,6 +37,8 @@ pub struct Step {
 pub(crate) enum LateScript {
     Worn { id: CreatureId, changed: Vec<usize>, before: Worn, now: Worn },
     ItemAdded { position: Position, item_id: u16 },
+    /// First round of a condition that hurts.
+    ConditionHit { owner: CreatureId, id: CreatureId, kind: ConditionType, value: i32, field: bool },
     /// A creature that came to be there: the scripts of the zones.
     Entered { id: CreatureId, position: Position },
 }
@@ -47,6 +50,12 @@ fn run_late_scripts(world: &mut GameWorld) {
             LateScript::Entered { id, position } => {
                 if world.creatures.contains_key(&id) {
                     world.dispatch_zone_enter_only(id, &position);
+                }
+            }
+            LateScript::ConditionHit { owner, id, kind, value, field } => {
+                let alive = world.creatures.get(&id).is_some_and(|creature| creature.health > 0);
+                if alive && !crate::game::hit::condition_damage(world, owner, id, kind, value, field) {
+                    condition_system::remove_where(world, id, |condition| condition.condition_type == kind);
                 }
             }
             LateScript::ItemAdded { position, item_id } => {
