@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Hub central da logica de jogo. **61.306 LOC, 109 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
+Hub central da logica de jogo. **61.307 LOC, 109 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
 
 ## Arquivos
 
@@ -39,7 +39,7 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 | `hit.rs` | 2.419 | Um golpe, do valor sorteado ao dano: bloqueio, absorcao, critico, ganho de vida e mana, reflexo, charms | `game/game.cpp` (`combatChangeHealth`) + `combat.cpp` |
 | `weapon_attack.rs` | 1.083 | Golpe com a arma: municao, cargas, quebra, cadeia | `items/weapons/weapons.cpp` |
 | `cast.rs` | 1.130 | Um `Combat` no mapa: area, alvos, campos, cadeia | `creatures/combat/combat.cpp` |
-| `spell_cast.rs`, `spell_registry.rs` | 1.687 | Requisitos e custo de magias e runas; registro feito pelos scripts | `creatures/combat/spells.cpp` |
+| `spell_cast.rs`, `spell_registry.rs` | 1.688 | Requisitos e custo de magias e runas; registro feito pelos scripts | `creatures/combat/spells.cpp` |
 | `use_target.rs` | 593 | Itens usados em algo: runas, pocoes, ferramentas | `game/game.cpp` (`playerUseItemEx`) |
 | `combat_system.rs` | 192 | Quem ataca neste tick e a limpeza depois de uma morte | `creature.cpp` (`onThink`) |
 | `combat_validation.rs` | 767 | Quem pode atacar quem, caveiras, zona de protecao | `combat.cpp` (`canDoCombat`) + `player.cpp` |

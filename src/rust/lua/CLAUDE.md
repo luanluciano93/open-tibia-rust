@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-VM Lua (mlua), proxies UserData, eventos e bindings das classes do datapack. **41.972 LOC, 77 arquivos**. Tem os 1.390 metodos
+VM Lua (mlua), proxies UserData, eventos e bindings das classes do datapack. **42.010 LOC, 77 arquivos**. Tem os 1.390 metodos
 do Crystal, menos `Condition:__gc`, que o Rust nao precisa; os que ainda nao fazem nada estao em `docs/CRYSTAL_PORT.md`.
 
 ## Estrutura
@@ -25,7 +25,7 @@ do Crystal, menos `Condition:__gc`, que o Rust nao precisa; os que ainda nao faz
 | `runtime_bindings.rs`, `world_bridge.rs` | 590 | Ligacao com o `GameWorld` (`with_world`, `with_world_mut`) |
 | `logger.rs`, `webhook.rs` | 356 | `logger` e `Spdlog`; mensagens para o Discord |
 | `macros.rs` | 65 | `lua_nil_index_fallback!` e `lua_getters!` |
-| `char_bazaar_tests.rs`, `creature_tests.rs` | 827 | Testes com os modulos do datapack e com criaturas em um mapa pequeno |
+| `char_bazaar_tests.rs`, `creature_tests.rs` | 865 | Testes com os modulos do datapack e com criaturas em um mapa pequeno |
 
 ### `functions/` (45 arquivos)
 

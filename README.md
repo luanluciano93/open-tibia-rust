@@ -294,14 +294,14 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 
 | Metrica | Valor |
 |---------|-------|
-| Linhas de Rust | 188.168 (313 arquivos) |
+| Linhas de Rust | 188.236 (313 arquivos) |
 | Scripts Lua | 5.634 |
 | Pacotes C2S (client → server) | 106/106 (100%) |
 | Variantes S2C (server → client) | 70/70 (100%) |
 | Metodos Lua do Crystal | 1.389 de 1.390 |
 | Tabelas do banco | 56 |
 | Warnings de compilacao | 0 |
-| Testes | **4.211 PASS / 0 FAIL** |
+| Testes | **4.213 PASS / 0 FAIL** |
 | Pacotes comparados com o Crystal | 93 de 95 casos iguais, 2 com diferenca conhecida |
 | `unimplemented!()` no codigo | 0 |
 

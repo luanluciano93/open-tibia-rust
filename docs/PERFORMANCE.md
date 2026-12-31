@@ -57,7 +57,8 @@ mudou, porque ja era baixa (media de 1 ms): o ganho e de folga, para caber mais 
 - Uma condicao com dano dada por um script (afogamento, por exemplo) chamava os eventos de vida sem o mundo disponivel: o
   script recebia `nil` e falhava. O primeiro dano agora sai logo depois do script (`LateScript::ConditionHit`).
 - Monstro que lanca uma runa (`soulfire rune`, `sudden death rune`...) usava a magia que **cria** a runa e dava erro. Agora
-  a runa vem primeiro, como no `Spells::getSpellByName` do Crystal.
+  a runa vem primeiro, como no `Spells::getSpellByName` do Crystal, e vai sempre para o alvo, mesmo a de area
+  (`thunderstorm rune`), como no `RuneSpell::castSpell`.
 
 ## Testado e deixado de fora
 

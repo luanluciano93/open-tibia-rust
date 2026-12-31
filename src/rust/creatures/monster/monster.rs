@@ -339,6 +339,12 @@ impl MonsterType {
         if self.variant.is_empty() || get_monster_type(&key).is_none() { self.name.clone() } else { key }
     }
 
+    /// Whether this is its name, or its name after its variant, letter by letter.
+    fn is_spelled(&self, name: &str) -> bool {
+        name == self.name
+            || name.split_once('|').is_some_and(|(variant, name)| variant == self.variant && name == self.name)
+    }
+
     /// C++ `MonsterType::isBoss`.
     pub fn is_any_boss(&self) -> bool {
         self.is_boss || self.is_bosstiary
@@ -922,9 +928,11 @@ pub fn get_monster_type(name: &str) -> Option<&'static MonsterType> {
         if let Some(kind) = found.get(name) {
             return Some(*kind);
         }
-        // Unknown names are not kept: they come from the clients too.
-        let (_, kind) = find_type(name)?;
-        found.insert(name.to_string(), kind);
+        let (key, kind) = find_type(name)?;
+        // Names come from the clients too: only the spellings of the type are kept.
+        if name == key || kind.is_spelled(name) {
+            found.insert(name.to_string(), kind);
+        }
         Some(kind)
     })
 }
@@ -948,6 +956,27 @@ fn find_type(name: &str) -> Option<(String, &'static MonsterType)> {
 mod tests {
     use super::*;
     use crate::utils::definitions::Position;
+
+    /// Clients send names too (Creature Illusion): each spelling must not stay in memory.
+    #[test]
+    fn only_the_spellings_of_a_type_are_remembered() {
+        add_monster_type("Spelled Rat", |_| ());
+        add_monster_type("Odd|Spelled Cat", |kind| {
+            kind.name = "Spelled Cat".into();
+            kind.variant = "Odd".into();
+        });
+        let kept = |name: &str| {
+            assert!(get_monster_type(name).is_some(), "{name}");
+            FOUND.with_borrow(|(_, found)| found.contains_key(name))
+        };
+        for name in ["SPELLED RAT", "sPELLED rAT", "Spelled rat", "ODD|Spelled Cat", "Odd|spelled cat"] {
+            assert!(!kept(name), "{name}");
+        }
+        // Another test may change a type in between, which forgets them all.
+        for name in ["Spelled Rat", "spelled rat", "Odd|Spelled Cat", "odd|spelled cat"] {
+            assert!((0..100).any(|_| kept(name)), "{name}");
+        }
+    }
 
     #[test]
     fn test_target_strategy_weights_pick_default_nearest_when_zero() {

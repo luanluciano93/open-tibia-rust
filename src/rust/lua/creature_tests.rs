@@ -6,6 +6,7 @@ use mlua::prelude::*;
 use crate::game::condition_system::{Condition, ConditionType};
 use crate::creatures::creature::Creature;
 use crate::creatures::monster::monster::{add_monster_type, change_monster_type, get_monster_type, Monster};
+use crate::creatures::monster::spell::SpellDefinition;
 use crate::creatures::npc::npc::Npc;
 use crate::creatures::npc::NpcType;
 use crate::creatures::player::player::Player;
@@ -13,6 +14,7 @@ use crate::enums::combat::CombatType;
 use crate::enums::creature::CreatureType;
 use crate::game::game::{GameWorld, SendLua};
 use crate::game::monster_ai::process_monster_ai;
+use crate::game::monster_attack::cast_spell;
 use crate::lua::creature_events::creature_value;
 use crate::lua::environment::create_lua_state;
 use crate::lua::refs::LuaMonsterTypeRef;
@@ -573,4 +575,40 @@ fn a_condition_whose_hit_is_refused_does_not_stay() {
     crate::game::steps::process(&mut scene.world);
     assert_eq!(scene.world.creatures[&MONSTER].health, 100);
     scene.run("assert(not monster:getCondition(CONDITION_DROWN))");
+}
+
+/// An area rune does not ask for a target, and a monster still throws it at one
+/// (C++ `RuneSpell::castSpell`). An area spell stays around the monster.
+#[test]
+fn a_monster_throws_an_area_rune_at_its_target() {
+    let mut scene = Scene::new("Rune Rat");
+    scene.run(
+        r#"
+        local combat = Combat()
+        combat:setParameter(COMBAT_PARAM_TYPE, COMBAT_ENERGYDAMAGE)
+        combat:setArea(createCombatArea({ { 1, 1, 1 }, { 1, 3, 1 }, { 1, 1, 1 } }))
+        cast = {}
+        local function add(spell, name)
+            spell:name(name)
+            function spell.onCastSpell(creature, var)
+                cast[#cast + 1] = name
+                return combat:execute(creature, var)
+            end
+            spell:register()
+        end
+        local rune = Spell("rune")
+        rune:runeId(60125)
+        add(rune, "Rat Storm")
+        local wave = Spell("instant")
+        wave:words("ut rat wave")
+        add(wave, "Rat Wave")
+        "#,
+    );
+    // The player is four tiles away, out of the area around the monster.
+    for (name, health) in [("rat wave", 100), ("rat storm", 80)] {
+        let spell = SpellDefinition { name: name.into(), min: -20, max: -20, ..SpellDefinition::default() };
+        cast_spell(&mut scene.world, MONSTER, PLAYER, &spell.build().expect("spell"));
+        assert_eq!(scene.world.creatures[&PLAYER].health, health, "{name}");
+    }
+    scene.run("assert(#cast == 2)");
 }

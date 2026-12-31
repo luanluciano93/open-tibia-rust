@@ -659,8 +659,9 @@ fn call_script(
     })
 }
 
-/// Cast an instant spell as a creature, without the checks of a player
-/// (C++ `InstantSpell::castSpell`, used by the spells of the monsters).
+/// Cast a spell or a rune as a creature, without the checks of a player (C++
+/// `InstantSpell::castSpell` and `RuneSpell::castSpell`, used by the monsters).
+/// A rune always goes to the target.
 pub fn cast_as_creature(
     world: &mut GameWorld,
     id: CreatureId,
@@ -670,7 +671,7 @@ pub fn cast_as_creature(
     let Some(caster) = world.creatures.get(&id) else {
         return false;
     };
-    let variant = match target.filter(|_| spell.need_target) {
+    let variant = match target.filter(|_| spell.need_target || spell.is_rune()) {
         Some(target) => SpellTarget::Creature(target),
         None if spell.caster_target_or_direction => {
             let from = caster.position;
