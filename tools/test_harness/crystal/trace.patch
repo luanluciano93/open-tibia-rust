@@ -151,7 +151,7 @@ index 495a642..5ac2aa4 100644
  	MsgSize_t getLength() const;
  
 diff --git a/src/server/network/protocol/protocolgame.cpp b/src/server/network/protocol/protocolgame.cpp
-index 745dd7e..43b2ded 100644
+index 745dd7e..3d84323 100644
 --- a/src/server/network/protocol/protocolgame.cpp
 +++ b/src/server/network/protocol/protocolgame.cpp
 @@ -1133,8 +1133,17 @@ void ProtocolGame::disconnectClient(const std::string &message, DisconnectClient
@@ -172,7 +172,23 @@ index 745dd7e..43b2ded 100644
  		self->getOutputBuffer(msg.getLength())->append(msg);
  	});
  }
-@@ -2466,6 +2475,10 @@ void ProtocolGame::sendSessionEndInformation(SessionEndInformations information)
+@@ -1417,6 +1426,15 @@ void ProtocolGame::parsePacketFromDispatcher(NetworkMessage &msg, uint8_t recvby
+ 			parseQuickLootBlackWhitelist(msg);
+ 			break;
+ 		case 0x92:
++			// Until 15.25 this opened the depot search, which nothing calls any more.
++			// The length counts one byte too many, the one with the padding.
++			if (!msg.canRead(2)) {
++				const auto &windows = player->getOpenContainers();
++				if (std::ranges::any_of(windows, [](const auto &window) { return window.second.container->isInsideDepot(true); })) {
++					parseOpenDepotSearch();
++					break;
++				}
++			}
+ 			parseCyclopediaMapAction(msg, recvbyte);
+ 			break;
+ 		case 0x93:
+@@ -2466,6 +2484,10 @@ void ProtocolGame::sendSessionEndInformation(SessionEndInformations information)
  		auto output = OutputMessagePool::getOutputMessage();
  		output->addByte(0x18);
  		output->addByte(information);

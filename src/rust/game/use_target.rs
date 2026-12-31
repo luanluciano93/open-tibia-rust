@@ -69,6 +69,7 @@ pub struct DelayedUse {
 
 fn delay(world: &mut GameWorld, id: CreatureId, message: PlayerToWorldMessage, ticks: u64, after_walk: bool) {
     let tick = world.tick_count + ticks.max(1);
+    let message = world.as_asked(id, message);
     world.delayed_uses.insert(id, DelayedUse { tick, after_walk, message });
 }
 

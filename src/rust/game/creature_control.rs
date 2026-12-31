@@ -428,13 +428,24 @@ pub fn reload(world: &GameWorld, id: CreatureId) {
 
 /// Packets that only OTClient knows.
 fn show_to_otclient(world: &GameWorld, id: CreatureId, write: impl Fn(&mut OutputMessage)) {
+    send_to_otclient(world, viewers(world, id), write);
+}
+
+fn send_to_otclient(world: &GameWorld, viewers: Vec<CreatureId>, write: impl Fn(&mut OutputMessage)) {
     let mut msg = OutputMessage::new();
     write(&mut msg);
-    for viewer in viewers(world, id) {
-        if world.players.get(&viewer).is_some_and(|p| p.is_ot_client || p.operating_system >= 20) {
+    for viewer in viewers {
+        if world.players.get(&viewer).is_some_and(|player| player.client.is_otcr()) {
             world.send_raw(viewer, &msg);
         }
     }
+}
+
+/// The player began to write, or stopped (C++ `Game::playerSetTyping`).
+pub(crate) fn show_typing(world: &GameWorld, id: CreatureId, typing: u8) {
+    let Some(position) = position_of(world, id) else { return };
+    let around = world.spatial.get_in_range_multifloor_default(&position);
+    send_to_otclient(world, around, |msg| send::send_player_typing(msg, id, typing));
 }
 
 /// A temporary effect is only shown; the others stay until detached.
@@ -579,4 +590,41 @@ pub fn schedule_respawn(world: &mut GameWorld, name: String, position: Position,
         respawn_time: interval,
         outfit_data,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::creatures::creature::Creature;
+    use crate::creatures::player::Player;
+    use crate::enums::creature::CreatureType;
+    use crate::game::game::WorldToPlayerMessage;
+    use crate::server::protocol::game::ClientKind;
+
+    #[test]
+    fn only_otclient_hears_of_somebody_typing() {
+        const OTCLIENT: u8 = 11;
+        let kinds = [(OTCLIENT, false, 7), (5, false, 7), (OTCLIENT, true, 7), (OTCLIENT, false, 6), (OTCLIENT, false, 11)];
+        let mut world = GameWorld::default();
+        let mut screens = Vec::new();
+        for ((system, is_otcv8, z), id) in kinds.into_iter().zip(1..) {
+            let mut creature = Creature::new(id, format!("P{id}"), CreatureType::Player);
+            creature.position = Position::new(100, 100, z);
+            world.add_creature(creature);
+            let mut player = Player::new(id, id);
+            player.client = ClientKind { system, is_otcv8 };
+            world.players.insert(id, player);
+            let (sender, screen) = tokio::sync::mpsc::unbounded_channel();
+            world.player_senders.insert(id, sender);
+            screens.push(screen);
+        }
+        world.handle_message(crate::game::game::PlayerToWorldMessage::PlayerTyping { player_id: 1, typing: 1 });
+        let heard = screens.iter_mut().map(|screen| match screen.try_recv() {
+            Ok(WorldToPlayerMessage::RawMessage { data }) => Some(data.to_vec()),
+            _ => None,
+        });
+        let notice = Some(vec![0x38, 1, 0, 0, 0, 1]);
+        // Who types too, and who is on a floor that may see it.
+        assert_eq!(heard.collect::<Vec<_>>(), [notice.clone(), None, None, notice, None]);
+    }
 }

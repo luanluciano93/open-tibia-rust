@@ -203,7 +203,7 @@ open-tibia-rust/
 │
 ├── data-global/               # Datapack global, o do Crystal Server
 │
-└── src/rust/                  # Codigo-fonte Rust (311 arquivos, 186.6k linhas)
+└── src/rust/                  # Codigo-fonte Rust (312 arquivos, 187.8k linhas)
     ├── main.rs                #   Ponto de entrada do servidor
     ├── lib.rs                 #   Modulo raiz
     │
@@ -276,7 +276,7 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 
 | Componente | Compativel? | Detalhes |
 |------------|:-----------:|---------|
-| **Client Tibia** | Parcial | Protocolo 15.30, ainda sem teste com o client oficial. Comparado com o Crystal: 90 de 92 casos iguais, 2 com diferenca conhecida ([como](tools/test_harness/README.md)) |
+| **Client Tibia** | Parcial | Protocolo 15.30, ainda sem teste com o client oficial. Comparado com o Crystal: 93 de 95 casos iguais, 2 com diferenca conhecida ([como](tools/test_harness/README.md)) |
 | **Scripts Lua** | Sim | 5.634 scripts carregam; 1.389 dos 1.390 metodos do Crystal, com alguns ainda sem efeito (ver [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md)) |
 | **Banco MySQL** | Sim | Schema do Crystal na versao 70 (56 tabelas); migracao testada com dados criados para isso, nao com um banco real |
 | **Mapas OTBM** | Sim | Parser identico, carrega mapas existentes |
@@ -294,15 +294,15 @@ O objetivo e ser um **substituto direto** do Crystal Server em C++: mesmos forma
 
 | Metrica | Valor |
 |---------|-------|
-| Linhas de Rust | 186.830 (311 arquivos) |
+| Linhas de Rust | 187.891 (312 arquivos) |
 | Scripts Lua | 5.634 |
 | Pacotes C2S (client → server) | 106/106 (100%) |
 | Variantes S2C (server → client) | 70/70 (100%) |
 | Metodos Lua do Crystal | 1.389 de 1.390 |
 | Tabelas do banco | 56 |
 | Warnings de compilacao | 0 |
-| Testes | **4.194 PASS / 0 FAIL** |
-| Pacotes comparados com o Crystal | 90 de 92 casos iguais, 2 com diferenca conhecida |
+| Testes | **4.208 PASS / 0 FAIL** |
+| Pacotes comparados com o Crystal | 93 de 95 casos iguais, 2 com diferenca conhecida |
 | `unimplemented!()` no codigo | 0 |
 
 ### Sistemas Implementados

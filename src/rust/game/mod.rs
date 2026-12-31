@@ -25,6 +25,7 @@ pub mod cyclopedia;
 pub mod daily_reward;
 pub mod death;
 pub mod decay_system;
+pub mod depot_search;
 pub mod discovery;
 pub mod echo_warden;
 pub mod events_scheduler;

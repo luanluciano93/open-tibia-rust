@@ -1052,7 +1052,7 @@ async fn main() -> Result<()> {
                                     &login.character_name,
                                     &map,
                                     ws,
-                                    login.operating_system,
+                                    login.client,
                                 )
                                 .await
                                 {

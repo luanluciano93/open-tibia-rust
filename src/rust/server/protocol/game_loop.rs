@@ -13,6 +13,7 @@ use crate::database::connection::DB_POOL;
 use crate::database::models::{
     PlayerItemRow, PlayerPreyRow, PlayerStorageRow,
 };
+use crate::game::depot_search::DepotSearchRequest;
 use crate::game::game::PrivateChannelAction;
 use crate::game::sight::Sight;
 use crate::game::{PlayerToWorldMessage, WorldToPlayerMessage};
@@ -134,7 +135,7 @@ pub async fn run_game_loop(
     player_name: &str,
     map: &SharedMap,
     world_sender: mpsc::UnboundedSender<PlayerToWorldMessage>,
-    client_operating_system: u16,
+    client: super::game::ClientKind,
 ) -> Result<()> {
     let Some(_turn) = SessionTurn::take(player_name, || {
         let replace = crate::config::get_boolean("replaceKickOnLogin");
@@ -185,14 +186,8 @@ pub async fn run_game_loop(
         }
     };
 
-    // ── Sessão atual: operatingSystem (do pacote de login) + IP ativo ──
-    // `operating_system` espelha o byte enviado pelo client em `parseFirstMessage`;
-    // o binding Lua `Player:isUsingOtClient()` devolve `true` quando o valor é
-    // >= CLIENTOS_OTCLIENT_LINUX (20). O IP atual substitui o `lastip` do DB
-    // (que é a snapshot do logout anterior) — matches C++ `Player::getIP()`
-    // que sempre devolve o IP da sessão atual via `Protocol::getIP()`.
-    player.operating_system = client_operating_system.min(u16::from(u8::MAX)) as u8;
-    player.is_ot_client = client_operating_system >= 20;
+    // Of this session: the row in the database has those of the last one.
+    player.client = client;
     let ip = conn.ipv4();
     if ip != 0 {
         player.last_ip = ip;
@@ -893,6 +888,7 @@ pub(crate) fn outfit_message(player_id: CreatureId, data: &[u8]) -> Option<Playe
 fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<PlayerToWorldMessage> {
     use crate::game::npc_shop::{NpcRequest, Purchase};
     let npc = |request| Some(PlayerToWorldMessage::Npc { player_id, request });
+    let search = |request| Some(PlayerToWorldMessage::DepotSearch { player_id, request });
     let private_channel = |action| Some(PlayerToWorldMessage::PrivateChannel { player_id, action });
     match packet {
         GamePacket::SelectSpellAim { spells } => {
@@ -1214,24 +1210,13 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         }
 
         // Depot search
-        GamePacket::CloseDepotSearch => Some(PlayerToWorldMessage::CloseDepotSearch { player_id }),
-        GamePacket::DepotSearchItemRequest { item_id, tier } => {
-            Some(PlayerToWorldMessage::DepotSearchItem {
-                player_id,
-                item_id,
-                tier,
-            })
+        GamePacket::OpenDepotSearch => search(DepotSearchRequest::Open),
+        GamePacket::CloseDepotSearch => search(DepotSearchRequest::Close),
+        GamePacket::DepotSearchItemRequest { item_id, tier } => search(DepotSearchRequest::Item { item_id, tier }),
+        GamePacket::RetrieveDepotSearch { item_id, tier, retrieve_type } => {
+            search(DepotSearchRequest::Retrieve { item_id, tier, from_depot: retrieve_type == 1 })
         }
-        GamePacket::RetrieveDepotSearch {
-            item_id,
-            tier,
-            retrieve_type,
-        } => Some(PlayerToWorldMessage::RetrieveDepotItem {
-            player_id,
-            item_id,
-            tier,
-            from_depot: retrieve_type == 1,
-        }),
+        GamePacket::OpenParentContainer { pos } => search(DepotSearchRequest::OpenParent(pos)),
 
         // Trade
         GamePacket::RequestTrade {
@@ -1614,10 +1599,6 @@ fn convert_to_world_message(player_id: u32, packet: GamePacket) -> Option<Player
         }),
 
         // Open parent container (navigate up)
-        GamePacket::OpenParentContainer { pos } => Some(PlayerToWorldMessage::OpenParentContainer {
-            player_id,
-            pos,
-        }),
 
         // Reward chest collect
         GamePacket::RewardChestCollect { pos, item_id, .. } => {
@@ -1871,20 +1852,11 @@ fn handle_local_packet(packet: &GamePacket, player_id: CreatureId) -> Option<Out
 
         GamePacket::PreyAction { .. } => None,
 
-        // The depot search is not implemented. Crystal keeps the search open per player and answers
-        // with the items found (`playerRequestDepotSearchItem`) or closes it.
-        // 0x93 CLOSE_DEPOT_SEARCH
-        GamePacket::CloseDepotSearch => {
-            Some(OutputMessage::new()) // empty = no response
-        }
-        // 0x94 DEPOT_SEARCH_ITEM_REQUEST
-        GamePacket::DepotSearchItemRequest { .. } => {
-            Some(OutputMessage::new()) // empty = no response
-        }
-        // 0x29 RETRIEVE_DEPOT_SEARCH
-        GamePacket::RetrieveDepotSearch { .. } => {
-            Some(OutputMessage::new()) // empty = no response
-        }
+        // The depot search is answered by GameWorld.
+        GamePacket::OpenDepotSearch
+        | GamePacket::CloseDepotSearch
+        | GamePacket::DepotSearchItemRequest { .. }
+        | GamePacket::RetrieveDepotSearch { .. } => None,
 
         // 0x28 STASH action=0 (stow item): no direct answer.
         // Other actions dispatch to GameWorld for withdraw/etc.
@@ -2411,38 +2383,6 @@ fn convert_to_protocol(
             game_send::send_close_trade(msg);
             true
         }
-        WorldToPlayerMessage::DepotItems { items, count } => {
-            game_send::send_depot_items(msg, *count, items);
-            true
-        }
-        WorldToPlayerMessage::DepotSearchResult {
-            item_id,
-            tier,
-            has_tier,
-            depot_count,
-            depot_items,
-            inbox_count,
-            inbox_items,
-            stash_count,
-        } => {
-            game_send::send_depot_search_result_detail(
-                msg,
-                *item_id,
-                *has_tier,
-                *tier,
-                *depot_count,
-                depot_items,
-                *inbox_count,
-                inbox_items,
-                *stash_count,
-            );
-            true
-        }
-        WorldToPlayerMessage::CloseDepotSearch => {
-            game_send::send_close_depot_search(msg);
-            true
-        }
-
         // ── Text window ───────────────────────────────────────────────────
         WorldToPlayerMessage::TextWindow {
             window_id,

@@ -262,9 +262,12 @@ impl NetworkMessage {
         let x = self.read_u16()?;
         let y = self.read_u16()?;
         let z = self.read_u8()?;
-        // Tibia maps are limited to 16 floors (z ∈ [0, 15]). A value > 15
-        // is malformed and would otherwise be silently accepted. Mirrors
-        // Crystal `MAP_MAX_LAYERS = 16` constraint at the protocol layer.
+        // Inventory and windows: `y` is the slot or the window, both of one byte,
+        // and `z` the slot inside of it.
+        if x == 0xFFFF {
+            return Ok(Position::new(x, y & 0xFF, z));
+        }
+        // Tibia maps are limited to 16 floors (z in [0, 15]).
         if z > 15 {
             bail!("NetworkMessage: read_position invalid z={} (max 15)", z);
         }
@@ -714,15 +717,10 @@ mod tests {
     }
 
     #[test]
-    fn test_position_max_xy() {
-        let mut data = Vec::new();
-        data.extend_from_slice(&u16::MAX.to_le_bytes());
-        data.extend_from_slice(&u16::MAX.to_le_bytes());
-        data.push(0);
-        let mut msg = NetworkMessage::from_bytes(data);
-        let pos = msg.read_position().unwrap();
-        assert_eq!(pos.x, u16::MAX);
-        assert_eq!(pos.y, u16::MAX);
+    fn a_slot_of_a_window_is_not_a_floor() {
+        let read = |bytes: &[u8]| NetworkMessage::from_bytes(bytes.to_vec()).read_position();
+        assert_eq!(read(&[0xFF, 0xFF, 0x41, 0xFF, 19]).unwrap(), Position::in_window(1, 19));
+        assert!(read(&[0xFF, 0x7F, 0x41, 0, 19]).is_err());
     }
 
     #[test]

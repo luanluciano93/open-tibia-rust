@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Hub central da logica de jogo. **60.433 LOC, 108 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
+Hub central da logica de jogo. **61.307 LOC, 109 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
 
 ## Arquivos
 
@@ -12,7 +12,7 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `game.rs` | 6.146 | `GameWorld`: estado do mundo e handlers dos pacotes | `game/game.cpp` |
+| `game.rs` | 5.840 | `GameWorld`: estado do mundo e handlers dos pacotes | `game/game.cpp` |
 | `tick.rs` | 1.086 | Tick de 50 ms: decay, condicoes, monstros, gravacao, GC do Lua | `game/scheduling/` |
 | `scheduler.rs` | 727 | Eventos com hora marcada e `addEvent` | `game/scheduling/` |
 | `spatial_index.rs` | 883 | Criaturas por chunk, para achar quem ve o que | `map/map.cpp` (spectators) |
@@ -28,7 +28,7 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `sight.rs`, `shown.rs` | 752 | Quem ve uma criatura chegar, andar e sair; o que ja foi mostrado, para mandar so o que mudou | `game/game.cpp` + `player.cpp` |
+| `sight.rs`, `shown.rs` | 759 | Quem ve uma criatura chegar, andar e sair; o que ja foi mostrado, para mandar so o que mudou | `game/game.cpp` + `player.cpp` |
 | `tile_changes.rs` | 173 | Avisos de item posto, trocado ou tirado de um tile | `items/tile.cpp` (`onAddTileItem`...) |
 | `login_state.rs` | 138 | Os pacotes do login, na ordem do C++ | `protocolgame.cpp` (`sendAddCreature`) |
 
@@ -40,7 +40,7 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 | `weapon_attack.rs` | 1.083 | Golpe com a arma: municao, cargas, quebra, cadeia | `items/weapons/weapons.cpp` |
 | `cast.rs` | 1.130 | Um `Combat` no mapa: area, alvos, campos, cadeia | `creatures/combat/combat.cpp` |
 | `spell_cast.rs`, `spell_registry.rs` | 1.674 | Requisitos e custo de magias e runas; registro feito pelos scripts | `creatures/combat/spells.cpp` |
-| `use_target.rs` | 592 | Itens usados em algo: runas, pocoes, ferramentas | `game/game.cpp` (`playerUseItemEx`) |
+| `use_target.rs` | 593 | Itens usados em algo: runas, pocoes, ferramentas | `game/game.cpp` (`playerUseItemEx`) |
 | `combat_system.rs` | 202 | Quem ataca neste tick e a limpeza depois de uma morte | `creature.cpp` (`onThink`) |
 | `combat_validation.rs` | 767 | Quem pode atacar quem, caveiras, zona de protecao | `combat.cpp` (`canDoCombat`) + `player.cpp` |
 | `condition_system.rs`, `condition_attributes.rs`, `condition_blob.rs` | 2.109 | Condicoes: efeito, bonus e a coluna `players.conditions` | `creatures/combat/condition.cpp` |
@@ -59,7 +59,7 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 | `monster_death.rs`, `death.rs` | 534 | Corpo e loot; quem ganha o que | `monster.cpp` + `creature.cpp` |
 | `forge_monsters.rs`, `echo_warden.rs` | 614 | Influenced, fiendish e Echo Wardens | `game.cpp` + `monster.cpp` |
 | `soul_seals.rs` | 101 | Lutas no soulpit pagas com soul seals | `player.cpp` |
-| `creature_control.rs` | 582 | O que os scripts mandam a criatura fazer | `creatures/creature.cpp` |
+| `creature_control.rs` | 630 | O que os scripts mandam a criatura fazer | `creatures/creature.cpp` |
 
 ### Jogador
 
@@ -75,26 +75,27 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 | `push.rs` | 377 | Empurrar criaturas | `game.cpp` (`playerMoveCreature`) |
 | `player_progress.rs`, `rates.rs` | 842 | Experiencia, skill, regeneracao e taxas | `player.cpp` + `vocation.cpp` |
 | `equipment.rs`, `carrying.rs` | 675 | Vestir e tirar; mudancas no que o jogador carrega, com os avisos ao client | `player.cpp` + `movement.cpp` |
-| `outfit.rs`, `look.rs` | 761 | Roupas e montarias; olhar e inspecionar | `game.cpp` + `protocolgame.cpp` |
+| `outfit.rs`, `look.rs` | 762 | Roupas e montarias; olhar e inspecionar | `game.cpp` + `protocolgame.cpp` |
 | `bestiary.rs`, `bosstiary.rs` | 1.083 | Bestiario, rastreador e charms; chefes | `io/iobestiary.cpp` + `io_bosstiary.cpp` |
 | `prey.rs`, `task_board.rs` | 1.318 | Prey; quadro de tarefas (bounty, semanais e loja) | `io/ioprey.cpp`, `iobountytasks.cpp`, `ioweeklytasks.cpp` |
 | `wheel_atelier.rs`, `weapon_proficiency.rs` | 737 | Pacotes da Roda do Destino e da proficiencia | `protocolgame.cpp` |
-| `daily_reward.rs`, `rewards.rs` | 1.436 | Recompensa diaria e descanso; bau de recompensa | `daily_reward/` + `items/containers/rewards/` |
+| `daily_reward.rs`, `rewards.rs` | 1.458 | Recompensa diaria e descanso; bau de recompensa | `daily_reward/` + `items/containers/rewards/` |
 | `highscores.rs`, `discovery.rs` | 424 | Janela de highscores; doacoes do mapa da Cyclopedia | `game.cpp` |
 
 ### Itens e economia
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `item_system.rs` | 3.769 | Inventario, containers, usar e mover itens | `game/game.cpp` + `items/` |
-| `container_windows.rs`, `ground_containers.rs` | 837 | Janelas com paginas; containers no chao | `protocolgame.cpp` + `game.cpp` |
-| `item_move.rs` | 367 | Arrastar itens: espera, distancia, eventos e regras do tile | `game.cpp` (`playerMoveItem`) |
-| `browse_field.rs` | 110 | Janela com o que ha em um tile | `game.cpp` (`playerBrowseField`) |
+| `item_system.rs` | 3.716 | Inventario, containers, usar e mover itens | `game/game.cpp` + `items/` |
+| `container_windows.rs`, `ground_containers.rs` | 1.211 | Janelas com paginas; containers no chao | `protocolgame.cpp` + `game.cpp` |
+| `item_move.rs` | 358 | Arrastar itens: espera, distancia, eventos e regras do tile | `game.cpp` (`playerMoveItem`) |
+| `browse_field.rs` | 111 | Janela com o que ha em um tile | `game.cpp` (`playerBrowseField`) |
+| `depot_search.rs` | 774 | Busca no depot, no inbox e no stash; as posicoes dos itens achados | `player.cpp` (`requestDepotItems`...) |
 | `floor_takers.rs` | 354 | O que cai no teleporte, na lixeira, na agua ou no correio | `items/tile.cpp` + `trashholder.cpp`, `mailbox.cpp` |
 | `store_items.rs`, `wrapping.rs` | 616 | Itens da loja e com dono; embrulhar moveis | `game/game.cpp` |
 | `decay_system.rs` | 1.440 | Itens que se transformam com o tempo | `items/decay/` |
 | `imbuing.rs`, `imbuement_system.rs` | 2.017 | Janela de encantamento, pergaminhos, rastreador e gasto; registro do XML | `creatures/players/imbuements/` |
-| `quick_loot.rs`, `stash.rs` | 1.313 | Quick loot e auto loot; stash | `game/game.cpp` + `player.cpp` |
+| `quick_loot.rs`, `stash.rs` | 1.326 | Quick loot e auto loot; stash | `game/game.cpp` + `player.cpp` |
 | `trade.rs`, `npc_shop.rs`, `market.rs`, `web_orders.rs` | 2.555 | Troca; lojas de NPC; mercado; pedidos do site | `game.cpp` + `io/iomarket.cpp` |
 | `forge.rs` | 519 | Forja: fusao, transferencia, conversao, historico | `player.cpp` + `game.cpp` |
 | `coins.rs`, `item_prices.rs` | 234 | Moedas da conta; quanto vale cada item | `account.cpp` + `game.cpp` |
@@ -132,7 +133,11 @@ parse.rs (server/) -> PlayerToWorldMessage -> game_loop.rs dispatcher
 8. **Market/Bank overflow**: `price * amount` sempre via `checked_mul` em u128 com bound `<= u64::MAX`. Re-le balance sincrono antes de debitar; aborta sem mutar em saldo insuficiente. Pre-flight count em sell path antes de qualquer remocao/fee.
 9. **Floor change**: `check_floor_change` usa i32 intermediates + bounds uniformes; destination clamp final detecta wrap negativo e retorna `None`.
 10. **Slots**: validacao `(1..=10)` (CONST_SLOT_FIRST..=CONST_SLOT_LAST). Nao confiar em "slot 0".
-11. **Browse field cid**: counter sequencial `next_browse_cid: u8` (1..=255 com wrap, 0 reservado). Nao usar hash do position.
+11. **Janelas sao copias** do que mostram, e o Crystal usa ponteiros. A janela abre no numero que o client escolhe. Se o
+    client fecha ou troca uma janela com outra aberta dentro, a de fora continua escondida (`cid` a partir de 16), senao a
+    de dentro viraria uma copia solta e duplicaria itens. Duas janelas do mesmo container sao gemeas: a de menor numero
+    vale, e cada uma tem a sua pagina: `index_of_slot` e da janela que o client citou. Para tirar ou por janela, so
+    `close_window`, `place_window` e `lose_window` (o container sumiu: fecha tambem o que esta aberto dentro).
 12. **Spell cooldown wheel bonus**: `raw_cd.saturating_sub(bonus).max(raw_cd / 2)` — defeats underflow se bonus > raw.
 13. **Module dispatch (Lua)**: 0xD3 e 0x76 routing entre SetOutfit (typed) e ModuleRecvbyte e gated por `lua::event_dispatch::is_module_recvbyte_registered(opcode)`. Em 0xD3 o modulo de hireling recebe primeiro e, se nao ler nada, `outfit::receive` aplica a troca normal (C++ `parseSetOutfit`).
 14. **Encantamentos** de um item: `Item::active_imbuements()`; do personagem: `Player::worn_imbuements()`. Nome com tier em `Imbuement::full_name()`. Item nao muda de lugar com a janela aberta (`Player::imbuing`).
@@ -144,6 +149,8 @@ parse.rs (server/) -> PlayerToWorldMessage -> game_loop.rs dispatcher
 
 19. **Item carregado tem id 0** ate algo precisar dele (troca, encantamento): use `world.next_item_id()`. Ache o item pelo caminho (`Player::held_path`), nao pelo id.
 20. **Quem muda o que o jogador carrega** usa `GameWorld::change_carried`: ela atualiza janelas, inventario, peso e dinheiro.
+21. **`Player::collect` e `Player::place`** mexem no inventario sem olhar as janelas: chame dentro de `change_held`, senao a
+    janela aberta apaga o que entrou.
 
 ## Dependencias entre os arquivos
 

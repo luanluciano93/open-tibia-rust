@@ -51,19 +51,20 @@ pub(crate) enum Collected {
     NotPossible,
 }
 
-/// Inner containers of an item, the closest first (C++ `ContainerIterator`).
+/// The container and those inside of it, each one before what it holds (C++
+/// `ContainerIterator`).
 fn inner_containers(item: &Item) -> Vec<Vec<u16>> {
     let mut found = Vec::new();
-    let mut pending = std::collections::VecDeque::from([(Vec::new(), item)]);
-    while let Some((path, item)) = pending.pop_front() {
+    let mut pending = vec![(Vec::new(), item)];
+    while let Some((path, item)) = pending.pop() {
         let Some(container) = &item.container else {
             continue;
         };
-        for (index, inner) in container.items.iter().enumerate() {
+        for (index, inner) in container.items.iter().enumerate().rev() {
             if inner.container.is_some() {
                 let mut inner_path: Vec<u16> = path.clone();
                 inner_path.push(index as u16);
-                pending.push_back((inner_path, inner));
+                pending.push((inner_path, inner));
             }
         }
         found.push(path);
@@ -625,7 +626,7 @@ pub fn quick_loot(
     }
     if position.x == 0xFFFF {
         let from_window = position.y & 0x40 != 0
-            && loot_from_window(world, player_id, (position.y & 0x0F) as u8, stack_pos.into(), item_id);
+            && position.window().is_some_and(|cid| loot_from_window(world, player_id, cid, stack_pos.into(), item_id));
         if !from_window {
             fail(world, NOT_POSSIBLE);
         }

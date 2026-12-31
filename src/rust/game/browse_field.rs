@@ -3,7 +3,7 @@
 //! C++ side: `Game::playerBrowseField` and `Container::createBrowseField`. The
 //! window is a copy: what is done to a slot of it is done to the tile.
 
-use crate::game::game::{GameWorld, PlayerToWorldMessage, WorldToPlayerMessage};
+use crate::game::game::{GameWorld, PlayerToWorldMessage};
 use crate::game::movement::MESSAGE_FAILURE;
 use crate::game::npc_events::position_to_lua;
 use crate::game::use_target;
@@ -34,6 +34,11 @@ fn browsed(map: &Map, position: &Position) -> Vec<usize> {
     (0..tile.items.len()).rev().filter(|&index| shown(&tile.items[index])).collect()
 }
 
+/// The index on the tile of what is at an index of its browse field.
+pub(crate) fn browsed_index(map: &Map, position: &Position, index: usize) -> Option<usize> {
+    browsed(map, position).get(index).copied()
+}
+
 /// The items of a browse field.
 pub(crate) fn browsed_items(map: &Map, position: &Position) -> Vec<Item> {
     let Some(tile) = map.get_tile(position) else { return Vec::new() };
@@ -57,9 +62,8 @@ impl GameWorld {
         if self.map.read().get_tile(&position).is_none() || !self.may_browse(player_id, position) {
             return;
         }
-        let Some(player) = self.players.get_mut(&player_id) else { return };
-        if player.open_containers.remove(&cid).is_some() {
-            return self.send_to_player(player_id, WorldToPlayerMessage::CloseContainer { cid });
+        if self.players.get(&player_id).is_none_or(|player| player.open_containers.contains_key(&cid)) {
+            return self.close_window(player_id, cid);
         }
         self.show_browse_field(player_id, cid, position);
     }
@@ -81,7 +85,7 @@ impl GameWorld {
         window.items = browsed_items(&self.map.read(), &position);
         window.position = Some(position);
         let Some(player) = self.players.get_mut(&player_id) else { return };
-        player.open_containers.insert(cid, window.clone());
+        player.place_window(cid, window.clone());
         self.send_container_page(player_id, cid, &window);
     }
 
@@ -90,7 +94,7 @@ impl GameWorld {
         let window = self.players.get(&player_id).and_then(|player| player.open_containers.get(&cid));
         // What the player carries lies where they stand.
         let own_place = || self.creatures.get(&player_id).map(|creature| creature.position);
-        let place = window.and_then(|window| if window.held_by_player { own_place() } else { window.position });
+        let place = window.and_then(|window| if window.held_by_player { own_place() } else { window.position.or(window.lies_at) });
         let Some(position) = place else { return };
         if self.may_browse(player_id, position) {
             self.show_browse_field(player_id, cid, position);
@@ -99,10 +103,7 @@ impl GameWorld {
 
     /// The tile behind a slot of a browse field, and the index of the item on it.
     pub(crate) fn browsed_place(&self, player_id: CreatureId, from: Position) -> Option<(Position, Option<usize>)> {
-        if from.x != 0xFFFF || from.y & 0x40 == 0 {
-            return None;
-        }
-        let window = self.players.get(&player_id)?.open_containers.get(&((from.y & 0x0F) as u8))?;
+        let window = self.players.get(&player_id)?.open_containers.get(&from.window()?)?;
         let position = window.position.filter(|_| window.item_id == u32::from(ITEM_BROWSE_FIELD))?;
         let index = window.index_of_slot(from.z);
         Some((position, browsed(&self.map.read(), &position).get(index).copied()))

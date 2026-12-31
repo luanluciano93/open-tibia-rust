@@ -9,7 +9,7 @@ Buffers de leitura/escrita de pacotes. 2.131 linhas em 3 arquivos.
 | Arquivo | LOC | Funcao |
 |---------|----:|--------|
 | `mod.rs` | 11 | Re-exports |
-| `message.rs` | 970 | `NetworkMessage` — read buffer para parsing C2S |
+| `message.rs` | 968 | `NetworkMessage` — read buffer para parsing C2S |
 | `output.rs` | 1.269 | `OutputMessage` — write buffer para serialize S2C |
 
 ## Equivalencias C++

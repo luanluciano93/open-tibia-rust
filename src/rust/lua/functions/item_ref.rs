@@ -28,6 +28,8 @@ use crate::items::item::Item;
 use crate::items::item_type::get_item_type;
 use crate::lua::refs::{LuaPlayerRef, LuaTileRef};
 use crate::lua::world_bridge::{with_world, with_world_mut};
+use crate::game::browse_field::ITEM_BROWSE_FIELD;
+use crate::game::container_windows::{ITEM_LOCKER, ITEM_REWARD_CHEST};
 use crate::utils::definitions::Position;
 use crate::world::map::Map;
 
@@ -39,14 +41,16 @@ pub enum Place {
     Floor(Position),
     InGround { position: Position, stack: Option<usize>, root_type: u16, path: Vec<u16> },
     Reward { player: u32, reward: i64, path: Vec<u16> },
+    /// `path` starts at the locker.
+    Depot { player: u32, path: Vec<u16>, id: u32 },
     Loose(AnyUserData),
 }
 
 /// Every key that says where an item is.
-const PLACE_KEYS: [&str; 16] = [
+const PLACE_KEYS: [&str; 19] = [
     "_item_uid", "_root_uid", "_inner_id", "_held_by", "_held_path", "_held_id", "_item_x",
     "_item_y", "_item_z", "_item_stack", "_item_floor", "_root", "_root_path",
-    "_reward_of", "_reward", "_reward_path",
+    "_reward_of", "_reward", "_reward_path", "_depot_of", "_depot_path", "_depot_id",
 ];
 
 pub fn place(table: &LuaTable) -> Option<Place> {
@@ -71,6 +75,9 @@ pub fn place(table: &LuaTable) -> Option<Place> {
     }
     if let (Ok(player), Ok(path)) = (table.raw_get("_reward_of"), table.raw_get("_reward_path")) {
         return Some(Place::Reward { player, reward: table.raw_get("_reward").ok()?, path });
+    }
+    if let (Ok(player), Ok(path)) = (table.raw_get("_depot_of"), table.raw_get("_depot_path")) {
+        return Some(Place::Depot { player, path, id: table.raw_get("_depot_id").unwrap_or(0) });
     }
     if let Ok(item) = table.raw_get::<AnyUserData>("_loose") {
         return Some(Place::Loose(item));
@@ -120,6 +127,10 @@ pub fn same(a: &LuaTable, b: &LuaTable) -> bool {
             Some(Place::Reward { player, reward, path }),
             Some(Place::Reward { player: other, reward: other_reward, path: other_path }),
         ) => player == other && reward == other_reward && path == other_path,
+        (
+            Some(Place::Depot { player, path, id }),
+            Some(Place::Depot { player: other, path: other_path, id: other_id }),
+        ) => player == other && id == other_id && path == other_path,
         (Some(Place::Loose(a)), Some(Place::Loose(b))) => a.to_pointer() == b.to_pointer(),
         _ => false,
     }
@@ -132,6 +143,14 @@ fn held_now(player: &Player, path: &[u16], type_id: u16, id: u32) -> Option<Vec<
         return there.map(|_| path.to_vec());
     }
     player.held_path_of(id)
+}
+
+/// The way to an item of the depot now.
+fn stored_now(player: &Player, path: &[u16], id: u32) -> Option<Vec<u16>> {
+    match player.depot_item(path) {
+        Some(item) if item.id == id => Some(path.to_vec()),
+        _ => player.depot_path_of(id),
+    }
 }
 
 /// Where in the inventory of this player the item is.
@@ -256,6 +275,10 @@ pub fn read<T>(table: &LuaTable, read: impl FnOnce(&Item) -> Option<T>) -> Optio
             Place::Reward { player, reward, path } => {
                 let reward = world.players.get(player)?.reward(*reward)?;
                 at_path(reward, path).filter(|item| item.type_id == type_id)
+            }
+            Place::Depot { player, path, id } => {
+                let player = world.players.get(player)?;
+                player.depot_item(&stored_now(player, path, *id)?)
             }
             Place::Loose(_) => None,
         };
@@ -528,6 +551,14 @@ fn change_in_world(
             }
             changed
         }
+        Place::Depot { player: player_id, path, id } => {
+            let Some(player) = world.players.get_mut(player_id) else { return false };
+            let changed = stored_now(player, path, *id).is_some_and(|path| player.change_depot_item(&path, change));
+            if changed {
+                world.send_depot_windows(*player_id);
+            }
+            changed
+        }
         Place::Loose(_) => false,
     }
 }
@@ -636,6 +667,14 @@ pub fn parent(lua: &Lua, table: &LuaTable, top: bool) -> LuaResult<LuaValue> {
             push_reward(lua, player, reward, &path[..path.len() - 1])
         }
         Some(Place::Reward { player, .. }) => lua.create_userdata(LuaPlayerRef(player))?.into_lua(lua),
+        Some(Place::Depot { player, path, id }) => {
+            let path = with_world(|world| stored_now(world.players.get(&player)?, &path, id)).flatten();
+            match path.as_deref().and_then(<[u16]>::split_last) {
+                Some((_, holder)) if holder.len() > 1 && !top => push_stored(lua, player, holder),
+                Some(_) => push_item_ref(lua, None, ITEM_LOCKER, None, None, 1),
+                None => Ok(LuaNil),
+            }
+        }
         Some(Place::Inside { root, id }) if !top => {
             let holder = with_world(|world| {
                 holder_of(world.items.get(&root)?, id).map(ChildItem::from)
@@ -669,7 +708,7 @@ pub fn position(table: &LuaTable) -> Position {
     match place(table) {
         Some(Place::Ground { position, .. } | Place::Floor(position)) => position,
         Some(Place::InGround { position, .. }) => position,
-        Some(Place::Held { player, .. } | Place::Reward { player, .. }) => {
+        Some(Place::Held { player, .. } | Place::Reward { player, .. } | Place::Depot { player, .. }) => {
             with_world(|world| world.creatures.get(&player).map(|creature| creature.position))
                 .flatten()
                 .unwrap_or(NOWHERE)
@@ -821,6 +860,11 @@ fn point_inside(child: &LuaTable, table: &LuaTable, path: &[u16], id: u32) -> Lu
         Some(Place::Reward { player, reward, path: parent }) if !path.is_empty() => {
             settle_reward(child, player, reward, &below(&parent))?;
         }
+        Some(Place::Depot { player, path: parent, .. }) if !path.is_empty() => {
+            let path = below(&parent);
+            let Some(item) = identify_stored(player, &path) else { return Ok(false) };
+            settle_stored(child, player, path, item.id)?;
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -838,6 +882,37 @@ pub fn push_reward(lua: &Lua, player: u32, reward: i64, path: &[u16]) -> LuaResu
     let Some(item) = item.flatten() else { return Ok(LuaNil) };
     let table = new_table(lua, item.type_id, item.count)?;
     settle_reward(&table, player, reward, path)?;
+    Ok(LuaValue::Table(table))
+}
+
+fn settle_stored(table: &LuaTable, player: u32, path: Vec<u16>, id: u32) -> LuaResult<()> {
+    table.raw_set("_depot_of", player)?;
+    table.raw_set("_depot_path", path)?;
+    table.raw_set("_depot_id", id)
+}
+
+/// The same as [`identify`] for what is in the depot.
+fn identify_stored(player_id: u32, path: &[u16]) -> Option<ChildItem> {
+    with_world_mut(|world| {
+        let id = world.next_item_id();
+        let player = world.players.get_mut(&player_id)?;
+        if player.depot_item(path)?.id == 0 {
+            player.change_depot_item(path, |item| {
+                item.id = id;
+                true
+            });
+            player.refresh_depot_windows();
+        }
+        player.depot_item(path).map(ChildItem::from)
+    })
+    .flatten()
+}
+
+/// What is in the depot of the player, by the way from the locker.
+fn push_stored(lua: &Lua, player: u32, path: &[u16]) -> LuaResult<LuaValue> {
+    let Some(item) = identify_stored(player, path) else { return Ok(LuaNil) };
+    let table = new_table(lua, item.type_id, item.count)?;
+    settle_stored(&table, player, path.to_vec(), item.id)?;
     Ok(LuaValue::Table(table))
 }
 
@@ -939,7 +1014,12 @@ pub fn push_at(lua: &Lua, owner: u32, type_id: u16, position: Position) -> LuaRe
         });
         return match path.flatten() {
             Some(path) => push_held(lua, owner, &path),
-            None => push_item_ref(lua, None, type_id, None, None, 1),
+            None => match push_in_window(lua, owner, position)? {
+                Some(LuaValue::Table(item)) if item.raw_get::<u16>("_item_type_id")? == type_id => {
+                    Ok(LuaValue::Table(item))
+                }
+                _ => push_item_ref(lua, None, type_id, None, None, 1),
+            },
         };
     }
     let index = with_world(|world| {
@@ -955,35 +1035,89 @@ pub fn push_at(lua: &Lua, owner: u32, type_id: u16, position: Position) -> LuaRe
     }
 }
 
+/// What is in a window that is not of something the player carries.
+fn push_in_window(lua: &Lua, owner: u32, position: Position) -> LuaResult<Option<LuaValue>> {
+    let index = position.window().and_then(|cid| {
+        with_world(|world| {
+            let window = world.players.get(&owner)?.open_containers.get(&cid)?;
+            u16::try_from(window.index_of_slot(position.z)).ok()
+        })
+    });
+    match (position.window(), index.flatten()) {
+        (Some(cid), Some(index)) => push_by_window(lua, owner, cid, Some(index)),
+        _ => Ok(None),
+    }
+}
+
+/// The container of a window that is not of something the player carries, or what
+/// is at an index in it.
+fn push_by_window(lua: &Lua, owner: u32, cid: u8, index: Option<u16>) -> LuaResult<Option<LuaValue>> {
+    enum Root {
+        Locker,
+        Reward(i64),
+        Ground(Position, usize),
+    }
+    let found = with_world(|world| {
+        let player = world.players.get(&owner)?;
+        let (root, mut path) = player.way_to_window(cid)?;
+        path.extend(index);
+        if root.item_id == u32::from(ITEM_LOCKER) {
+            return Some((Root::Locker, path));
+        }
+        if let Some(reward) = root.reward {
+            return Some((Root::Reward(reward), path));
+        }
+        if root.item_id == u32::from(ITEM_REWARD_CHEST) {
+            let reward = player.rewards.get(usize::from(*path.first()?))?;
+            return Some((Root::Reward(crate::game::rewards::id_of(reward)), path.split_off(1)));
+        }
+        let position = root.position?;
+        let map = world.map.read();
+        if root.item_id == u32::from(ITEM_BROWSE_FIELD) {
+            if path.is_empty() {
+                return None;
+            }
+            let index = crate::game::browse_field::browsed_index(&map, &position, path.remove(0).into())?;
+            return Some((Root::Ground(position, index), path));
+        }
+        let index = map.get_tile(&position)?.items.iter().position(|item| item.slot == root.ground_slot)?;
+        Some((Root::Ground(position, index), path))
+    });
+    let Some((root, path)) = found.flatten() else { return Ok(None) };
+    let item = match root {
+        // The locker, its chest and its inbox are not items of their own.
+        Root::Locker if path.len() < 2 => return Ok(None),
+        Root::Locker => push_stored(lua, owner, &path)?,
+        Root::Reward(reward) => push_reward(lua, owner, reward, &path)?,
+        Root::Ground(position, index) => match push_ground(lua, position, index)? {
+            LuaValue::Table(root) if !path.is_empty() => {
+                let item = read(&root, |root| at_path(root, &path).map(ChildItem::from));
+                item.map_or(Ok(LuaNil), |item| child(lua, &root, &path, &item))?
+            }
+            root => root,
+        },
+    };
+    Ok(Some(item).filter(|item| !item.is_nil()))
+}
+
 /// The container of an open window.
 pub fn push_window(lua: &Lua, owner: u32, cid: u8) -> LuaResult<LuaValue> {
-    enum Shown {
-        Held(Vec<u16>),
-        Ground(Position, usize),
-        Other(u16),
-    }
     let shown = with_world_mut(|world| {
         let player = world.players.get_mut(&owner)?;
         player.store_open_windows();
-        let window = player.open_containers.get(&cid)?;
-        let first = Position::new(0xFFFF, 0x40 | u16::from(cid), 0);
-        if let Some(mut path) = player.held_path(first) {
+        let type_id = player.open_containers.get(&cid)?.item_id as u16;
+        let path = player.held_path(Position::in_window(cid, 0)).map(|mut path| {
             path.pop();
-            return Some(Shown::Held(path));
-        }
-        let (type_id, slot) = (window.item_id as u16, window.ground_slot);
-        let position = window.position.filter(|_| window.parent_cid.is_none());
-        let index = position.and_then(|position| {
-            let map = world.map.read();
-            let index = map.get_tile(&position)?.items.iter().position(|item| item.slot == slot)?;
-            Some((position, index))
+            path
         });
-        Some(index.map_or(Shown::Other(type_id), |(position, index)| Shown::Ground(position, index)))
+        Some((type_id, path))
     });
     match shown.flatten() {
-        Some(Shown::Held(path)) => push_held(lua, owner, &path),
-        Some(Shown::Ground(position, index)) => push_ground(lua, position, index),
-        Some(Shown::Other(type_id)) => push_item_ref(lua, None, type_id, None, None, 1),
+        Some((_, Some(path))) => push_held(lua, owner, &path),
+        Some((type_id, None)) => match push_by_window(lua, owner, cid, None)? {
+            Some(container) => Ok(container),
+            None => push_item_ref(lua, None, type_id, None, None, 1),
+        },
         None => Ok(LuaNil),
     }
 }
@@ -1076,5 +1210,82 @@ mod tests {
             .eval()
             .unwrap();
         assert_eq!(kinds, ["userdata", "table", "nil", "number"]);
+    }
+
+    /// What a script takes is taken from where the client saw it.
+    #[test]
+    fn what_is_in_any_window_is_not_a_copy() {
+        use super::*;
+        use crate::game::game::PlayerToWorldMessage;
+        use crate::lua::functions::item_methods::tests::{run, with_script, BAG, COIN, PLAYER};
+        let here = Position::new(100, 100, 7);
+        let coins = |count| Item::from_type(COIN, count);
+        let holding = |items: Vec<Item>| {
+            let mut bag = Item::from_type(BAG, 1);
+            bag.ensure_container().unwrap().items = items;
+            bag
+        };
+        // Takes the coins of a slot in two times.
+        let spend = |lua: &Lua, cid: u8, slot: u8| {
+            for script in [
+                "assert(coins:getCount() == 30, coins:getCount()) assert(coins:remove(5) and coins:getCount() == 25, 'some')",
+                "assert(coins:getCount() == 25, coins:getCount()) assert(coins:getParent(), 'nowhere') assert(coins:remove(), 'all')",
+            ] {
+                let item = push_at(lua, PLAYER, COIN, Position::in_window(cid, slot)).unwrap();
+                lua.globals().set("coins", item).unwrap();
+                run(lua, script);
+            }
+        };
+        let shown = |world: &GameWorld, cid: u8| world.players[&PLAYER].open_containers[&cid].items.len();
+        with_script(|lua, world| {
+            let player = world.players.get_mut(&PLAYER).unwrap();
+            player.depot_boxes.clear();
+            player.fill_depot_box(1, vec![coins(1), holding(vec![coins(2), coins(30)]), coins(30)]);
+            player.depot_inbox.items = vec![coins(30), coins(4)];
+            for (cid, path) in [(1, vec![0, 0]), (2, vec![0, 0, 1]), (3, vec![2])] {
+                let hidden = player.window_along(&path, None).unwrap();
+                let window = player.open_containers[&hidden].clone();
+                player.place_window(cid, window);
+            }
+            spend(lua, 2, 1);
+            spend(lua, 1, 2);
+            spend(lua, 3, 0);
+            assert_eq!([shown(world, 1), shown(world, 2), shown(world, 3)], [2, 1, 1]);
+            let player = &world.players[&PLAYER];
+            assert_eq!(player.depot_item(&[0, 0, 1, 0]).unwrap().count, 2);
+            assert!(player.depot_item(&[0, 0, 2]).is_none() && player.depot_inbox.items.len() == 1);
+        });
+        with_script(|lua, world| {
+            let player = world.players.get_mut(&PLAYER).unwrap();
+            player.add_reward(77);
+            let inside = crate::items::container::Container::new(19202, 32);
+            player.rewards[0].container = Some(Box::new(inside));
+            player.rewards[0].container.as_mut().unwrap().items = vec![coins(1), coins(30)];
+            let reward = player.rewards[0].clone();
+            world.open_reward_window(PLAYER, Some(77), 4, here);
+            spend(lua, 4, 1);
+            assert_eq!(world.players[&PLAYER].rewards[0].container.as_ref().unwrap().items.len(), 1);
+            assert_eq!(reward.container.unwrap().items.len(), 2);
+        });
+        with_script(|lua, world| {
+            monster_death::place_on_ground(world, here, &holding(vec![coins(1), holding(vec![coins(30)]), coins(30)]));
+            let player_id = PLAYER;
+            world.handle_message(PlayerToWorldMessage::UseItem { player_id, pos: here, sprite_id: BAG, stack_pos: 1, index: 5 });
+            world.tick_count += 100;
+            let pos = Position::in_window(5, 1);
+            world.handle_message(PlayerToWorldMessage::UseItem { player_id, pos, sprite_id: BAG, stack_pos: 0, index: 6 });
+            spend(lua, 6, 0);
+            spend(lua, 5, 2);
+            assert_eq!([shown(world, 5), shown(world, 6)], [2, 0]);
+
+            monster_death::place_on_ground(world, here, &coins(30));
+            world.browse_field(PLAYER, here);
+            let is_field = |window: &crate::items::container::Container| window.item_id == u32::from(ITEM_BROWSE_FIELD);
+            let windows = &world.players[&PLAYER].open_containers;
+            let (&field, window) = windows.iter().find(|(_, window)| is_field(window)).unwrap();
+            let slot = window.items.iter().position(|item| item.type_id == COIN).unwrap();
+            spend(lua, field, slot as u8);
+            assert_eq!(world.map.read().get_tile(&here).unwrap().items.len(), 1);
+        });
     }
 }

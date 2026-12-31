@@ -175,7 +175,8 @@ impl Player {
     }
 
     /// Same as [`Self::add_carried_item`], but into the container found by `path` from the main backpack.
-    fn place(&mut self, item: Item, into: Option<&[usize]>) -> Result<(), NotCarried> {
+    /// The windows have to be stored already.
+    pub(crate) fn place(&mut self, item: Item, into: Option<&[usize]>) -> Result<(), NotCarried> {
         self.place_within(item, into, TreeLimits::from_config())
     }
 

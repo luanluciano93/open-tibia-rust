@@ -445,7 +445,8 @@ fn events(reference: &[Packet], ours: &[Packet], creatures: &mut Creatures) -> V
 fn state_key(packet: &Packet) -> Option<Vec<u8>> {
     let keys = match packet.opcode()? {
         // Status, skills, icons, resting area, daily reward and unjustified points.
-        0xA0 | 0xA1 | 0xA2 | 0xA9 | 0xDE | 0xB7 => 1,
+        // 0x99: what the depot search shows.
+        0x99 | 0xA0 | 0xA1 | 0xA2 | 0xA9 | 0xDE | 0xB7 => 1,
         // World light, clock, blessings, what is carried, menus, loot containers, gift of life and
         // the prices of the forge.
         0x9C | 0xF5 | 0x2A | 0xC0 | 0x5E | 0x86 => 1,

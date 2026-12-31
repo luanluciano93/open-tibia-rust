@@ -32,8 +32,8 @@ pub(crate) enum Place {
     /// A tile, or the player standing on it.
     Tile(Position),
     Slot(Position),
-    /// A slot of an open window.
-    Window(ContainerId, u8),
+    /// An open window, and the index of an item in its container.
+    Window(ContainerId, u16),
 }
 
 impl Player {
@@ -76,7 +76,7 @@ impl GameWorld {
             }
         }
         match to {
-            Place::Window(cid, slot) => self.check_move_to_window(player_id, player, item, from, cid, slot)?,
+            Place::Window(cid, index) => self.check_move_to_window(player_id, player, item, from, cid, index)?,
             Place::Tile(position) | Place::Slot(position) => {
                 if matches!(from, Place::Window(..)) {
                     let house = self.house_owned(player_id, &position);
@@ -102,7 +102,7 @@ impl GameWorld {
         item: &Item,
         from: Place,
         cid: ContainerId,
-        slot: u8,
+        index: u16,
     ) -> Result<(), ItemError> {
         let window = player.open_containers.get(&cid.value()).ok_or(ItemError::ContainerNotOpen)?;
         let root = player.root_window(cid).ok_or(ItemError::ContainerNotOpen)?;
@@ -113,13 +113,13 @@ impl GameWorld {
         // Dropping something on the gold pouch puts it inside.
         let mut target = window.item_id as u16;
         if is_store_inbox {
-            let under = window.items.get(window.index_of_slot(slot));
+            let under = window.items.get(usize::from(index));
             if under.is_some_and(|under| under.type_id == GOLD_POUCH) {
                 target = GOLD_POUCH;
             }
         }
         if target == ITEM_DEPOT_CHEST {
-            if let Some(under) = window.items.get(usize::from(slot)) {
+            if let Some(under) = window.items.get(usize::from(index)) {
                 target = under.type_id;
             }
         }

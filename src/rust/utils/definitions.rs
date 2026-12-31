@@ -58,6 +58,21 @@ impl Position {
         Self { x, y, z }
     }
 
+    /// The window that a position of the client is in. Those of the hidden windows
+    /// (`container_windows::hide_window`) have more bits, that a client cannot send.
+    pub const fn window(self) -> Option<u8> {
+        if self.x != 0xFFFF || self.y & 0x40 == 0 {
+            return None;
+        }
+        Some((self.y & 0x0F | (self.y >> 8 & 0x0F) << 4) as u8)
+    }
+
+    /// A slot of a window.
+    pub const fn in_window(cid: u8, slot: u8) -> Self {
+        let cid = cid as u16;
+        Self { x: 0xFFFF, y: 0x40 | cid & 0x0F | (cid >> 4) << 8, z: slot }
+    }
+
     /// Chebyshev distance (max of dx, dy, dz).
     pub fn distance_to(&self, other: &Position) -> i32 {
         let dx = (self.x as i32 - other.x as i32).abs();

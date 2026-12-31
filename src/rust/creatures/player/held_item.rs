@@ -2,6 +2,7 @@
 //! the index inside each container. Lua keeps the path, as C++ keeps a pointer.
 
 use crate::creatures::player::Player;
+use crate::items::container::Container;
 use crate::items::item::Item;
 use crate::utils::definitions::Position;
 
@@ -49,10 +50,10 @@ impl Player {
     /// The path of what a client position (x = 0xFFFF) points at: an inventory
     /// slot, or an item in a window of the inventory.
     pub fn held_path(&self, position: Position) -> Option<Vec<u16>> {
-        if position.y & 0x40 == 0 {
+        let Some(cid) = position.window() else {
             return Some(vec![position.y]);
-        }
-        let mut window = self.open_containers.get(&((position.y & 0x0F) as u8))?;
+        };
+        let mut window = self.open_containers.get(&cid)?;
         let mut path = vec![u16::try_from(window.index_of_slot(position.z)).ok()?];
         for _ in 0..=self.open_containers.len() {
             if let Some(slot) = window.inventory_slot {
@@ -64,6 +65,19 @@ impl Player {
             window = self.open_containers.get(&window.parent_cid?)?;
         }
         None
+    }
+
+    /// The window that this one was opened from, and the way from its container to
+    /// the one that this window shows.
+    pub(crate) fn way_to_window(&self, cid: u8) -> Option<(&Container, Vec<u16>)> {
+        let mut window = self.open_containers.get(&cid)?;
+        let mut path = Vec::new();
+        while let Some(parent) = window.parent_cid.filter(|_| path.len() <= self.open_containers.len()) {
+            path.push(u16::try_from(window.parent_index?).ok()?);
+            window = self.open_containers.get(&parent)?;
+        }
+        path.reverse();
+        Some((window, path))
     }
 
     /// Where the carried item with this runtime id is.

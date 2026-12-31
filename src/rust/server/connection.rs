@@ -11,6 +11,7 @@ use crate::crypto::checksum::adler32_checksum;
 use crate::crypto::xtea::{Xtea, XteaKey};
 use crate::network::message::NetworkMessage;
 use crate::network::output::OutputMessage;
+use crate::utils::constants::INPUTMESSAGE_MAXSIZE;
 use anyhow::{bail, Result};
 use std::collections::VecDeque;
 use std::net::SocketAddr;
@@ -93,16 +94,15 @@ pub enum ThrottleDecision {
     Reject,
 }
 
-/// Maximum size of a single decrypted packet payload (bytes).
-///
-/// Crystal has the same guard with `INPUTMESSAGE_MAXSIZE = 4096` (`utils/const.hpp`); this server accepts more. C++
-/// rejeita o frame se o tamanho declarado pelo header excede esse limite,
-/// fechando a conexao antes de allocar. Sem essa check, um peer malicioso
-/// pode mandar `block_count = 0xFFFF` (== `0xFFFF * 8 = 524280` bytes) e
-/// forcar o servidor a allocar quase 512 KB por frame — heap DoS.
-///
-/// Adotamos 24590, acima dos 4096 do Crystal.
-const INPUTMESSAGE_MAXSIZE: usize = 24590;
+/// Bytes of a frame, for a count of blocks of 8. `None` when the connection must
+/// close: the frame is empty or, with the 4 bytes of the sequence, larger than
+/// `INPUTMESSAGE_MAXSIZE` (C++ `Connection::parseHeader`). Nothing is allocated
+/// for what a client only claims to send.
+fn frame_size(block_count: u16) -> Option<usize> {
+    const SEQUENCE: usize = 4;
+    let size = usize::from(block_count) * 8;
+    (size > 0 && size + SEQUENCE <= INPUTMESSAGE_MAXSIZE).then_some(size)
+}
 
 /// Read timeout in seconds for game packets.
 const READ_TIMEOUT_SECS: u64 = 30;
@@ -421,7 +421,7 @@ impl Connection {
         prefix: [u8; 2],
         header_tail: [u8; 4],
     ) -> Result<Option<NetworkMessage>> {
-        let block_count = u16::from_le_bytes(prefix) as usize;
+        let block_count = u16::from_le_bytes(prefix);
         let header_word = u32::from_le_bytes(header_tail);
 
         tracing::debug!(
@@ -430,26 +430,10 @@ impl Connection {
             header_word
         );
 
-        let data_size = block_count * 8;
-        if data_size == 0 {
-            bail!("Empty login message");
-        }
-        // Bug #1: hard cap on frame size to prevent heap DoS.
-        if data_size > INPUTMESSAGE_MAXSIZE {
-            tracing::warn!(
-                "[Connection::read_first_message] {} oversized frame: {} > {} (block_count={})",
-                self.addr,
-                data_size,
-                INPUTMESSAGE_MAXSIZE,
-                block_count
-            );
-            bail!(
-                "Login frame too large: {} bytes (max {}, block_count={})",
-                data_size,
-                INPUTMESSAGE_MAXSIZE,
-                block_count
-            );
-        }
+        let Some(data_size) = frame_size(block_count) else {
+            tracing::warn!("[Connection::read_first_message] {} sent a frame of {block_count} blocks", self.addr);
+            bail!("Login frame empty or too large: {block_count} blocks (max {INPUTMESSAGE_MAXSIZE} bytes)");
+        };
 
         // Read data blocks
         let mut buf = vec![0u8; data_size];
@@ -590,32 +574,15 @@ impl Connection {
             },
         }
 
-        let block_count = u16::from_le_bytes([header[0], header[1]]) as usize;
-        let seq_and_flags = u32::from_le_bytes([header[2], header[3], header[4], header[5]]);
-        let _compressed = (seq_and_flags & 0x80000000) != 0;
-        let _sequence = seq_and_flags & 0x7FFFFFFF;
-
+        let block_count = u16::from_le_bytes([header[0], header[1]]);
         if block_count == 0 {
             return Ok(None);
         }
 
-        let data_size = block_count * 8;
-        // Bug #1: hard cap on frame size to prevent heap DoS.
-        if data_size > INPUTMESSAGE_MAXSIZE {
-            tracing::warn!(
-                "[Connection::read_message] {} oversized frame: {} > {} (block_count={})",
-                self.addr,
-                data_size,
-                INPUTMESSAGE_MAXSIZE,
-                block_count
-            );
-            bail!(
-                "Frame too large: {} bytes (max {}, block_count={})",
-                data_size,
-                INPUTMESSAGE_MAXSIZE,
-                block_count
-            );
-        }
+        let Some(data_size) = frame_size(block_count) else {
+            tracing::warn!("[Connection::read_message] {} sent a frame of {block_count} blocks", self.addr);
+            bail!("Frame too large: {block_count} blocks (max {INPUTMESSAGE_MAXSIZE} bytes)");
+        };
         let mut data = vec![0u8; data_size];
         self.stream.read_exact(&mut data).await?;
 
@@ -897,21 +864,14 @@ mod tests {
         assert_ne!(ThrottleDecision::Allow, ThrottleDecision::Reject);
     }
 
-    // ── Bug #1: INPUTMESSAGE_MAXSIZE invariant ──────────────────────────
-
     #[test]
-    fn input_message_max_size_is_bounded() {
-        // Crystal uses 4096 (utils/const.hpp); ours is larger on purpose.
-        assert_eq!(INPUTMESSAGE_MAXSIZE, 24590);
-    }
-
-    #[test]
-    fn input_message_max_size_smaller_than_max_block_count_byte_size() {
-        // u16::MAX * 8 = 524280 — sem o cap, um peer malicioso pode
-        // forcar essa allocation. O cap deve ser muito menor.
-        let unbounded = (u16::MAX as usize) * 8;
-        assert!(INPUTMESSAGE_MAXSIZE < unbounded);
-        assert!(INPUTMESSAGE_MAXSIZE * 20 < unbounded);
+    fn a_frame_is_as_large_as_in_crystal() {
+        assert_eq!(frame_size(0), None);
+        assert_eq!(frame_size(1), Some(8));
+        // 4088 bytes and the 4 of the sequence; one more block is 4100.
+        assert_eq!(frame_size(511), Some(4088));
+        assert_eq!(frame_size(512), None);
+        assert_eq!(frame_size(u16::MAX), None);
     }
 
     // ── Sequence counter ────────────────────────────────────────────────

@@ -5,6 +5,7 @@
 //! Conexoes comunicam via channels mpsc.
 
 use crate::game::item_move;
+use crate::game::depot_search::DepotSearchRequest;
 use crate::game::sight::Sight;
 use crate::network::output::RawPacket;
 use crate::utils::definitions::{FIRST_MONSTER_ID, FIRST_NPC_ID};
@@ -24,7 +25,6 @@ use crate::enums::combat::FightMode;
 use crate::game::condition_system::{self, Condition, ConditionType};
 use crate::enums::creature::PartyShield;
 use crate::game::house_system::HouseSystem;
-use crate::items::container::Container;
 use crate::items::item::Item;
 use crate::server::protocol::protocolgame::parse::MapDonation;
 use crate::server::protocol::protocolgame::send::DisconnectReason;
@@ -356,23 +356,6 @@ pub enum WorldToPlayerMessage {
     },
     CloseTrade,
 
-    // Depot search
-    DepotItems {
-        items: Vec<(u16, u8, u16)>,
-        count: u16,
-    },
-    DepotSearchResult {
-        item_id: u16,
-        tier: u8,
-        has_tier: bool,
-        depot_count: u32,
-        depot_items: Vec<Item>,
-        inbox_count: u32,
-        inbox_items: Vec<Item>,
-        stash_count: u32,
-    },
-    CloseDepotSearch,
-
     // Text window
     TextWindow {
         window_id: u32,
@@ -665,20 +648,9 @@ pub enum PlayerToWorldMessage {
         item_id: u16,
     },
 
-    // Depot search
-    CloseDepotSearch {
+    DepotSearch {
         player_id: CreatureId,
-    },
-    DepotSearchItem {
-        player_id: CreatureId,
-        item_id: u16,
-        tier: u8,
-    },
-    RetrieveDepotItem {
-        player_id: CreatureId,
-        item_id: u16,
-        tier: u8,
-        from_depot: bool,
+        request: DepotSearchRequest,
     },
 
     // Imbuements
@@ -875,11 +847,6 @@ pub enum PlayerToWorldMessage {
         player_id: CreatureId,
         action: u8,
         data: Vec<u8>,
-    },
-    // Open parent container
-    OpenParentContainer {
-        player_id: CreatureId,
-        pos: Position,
     },
     // Reward chest collect
     RewardChestCollect {
@@ -1089,6 +1056,19 @@ pub enum PlayerToWorldMessage {
     },
 }
 
+impl WorldToPlayerMessage {
+    /// The container window that it is about.
+    pub(crate) fn window(&self) -> Option<u8> {
+        match self {
+            Self::CloseContainer { cid }
+            | Self::AddContainerItem { cid, .. }
+            | Self::UpdateContainerItem { cid, .. }
+            | Self::RemoveContainerItem { cid, .. } => Some(*cid),
+            _ => None,
+        }
+    }
+}
+
 impl PlayerToWorldMessage {
     /// Returns a static, human-readable variant name for metrics/instrumentation.
     /// Used by `process_incoming` to record per-handler latency without unsafe
@@ -1138,9 +1118,7 @@ impl PlayerToWorldMessage {
             PlayerToWorldMessage::GetGuildMessage { .. } => "GetGuildMessage",
             PlayerToWorldMessage::EditGuildMessage { .. } => "EditGuildMessage",
             PlayerToWorldMessage::GetTextForReport { .. } => "GetTextForReport",
-            PlayerToWorldMessage::CloseDepotSearch { .. } => "CloseDepotSearch",
-            PlayerToWorldMessage::DepotSearchItem { .. } => "DepotSearchItem",
-            PlayerToWorldMessage::RetrieveDepotItem { .. } => "RetrieveDepotItem",
+            PlayerToWorldMessage::DepotSearch { .. } => "DepotSearch",
             PlayerToWorldMessage::OpenImbuementWindow { .. } => "OpenImbuementWindow",
             PlayerToWorldMessage::CloseImbuementWindow { .. } => "CloseImbuementWindow",
             PlayerToWorldMessage::ApplyImbuement { .. } => "ApplyImbuement",
@@ -1177,7 +1155,6 @@ impl PlayerToWorldMessage {
             PlayerToWorldMessage::InspectItemType { .. } => "InspectItemType",
             PlayerToWorldMessage::SeekInContainer { .. } => "SeekInContainer",
             PlayerToWorldMessage::LootContainerConfig { .. } => "LootContainerConfig",
-            PlayerToWorldMessage::OpenParentContainer { .. } => "OpenParentContainer",
             PlayerToWorldMessage::RewardChestCollect { .. } => "RewardChestCollect",
             PlayerToWorldMessage::TaskBoard { .. } => "TaskBoard",
             PlayerToWorldMessage::WeaponProficiencyAction { .. } => "WeaponProficiencyAction",
@@ -2521,6 +2498,9 @@ impl GameWorld {
 
     /// Envia mensagem para uma conexao especifica.
     pub fn send_to_player(&self, player_id: CreatureId, msg: WorldToPlayerMessage) {
+        if msg.window().is_some_and(|cid| !crate::game::container_windows::is_on_screen(cid)) {
+            return;
+        }
         if let Some(sender) = self.player_senders.get(&player_id) {
             let _ = sender.send(self.track_shown(player_id, msg));
         }
@@ -3105,6 +3085,10 @@ impl GameWorld {
     /// Processa uma mensagem individual de um jogador.
     pub(crate) fn handle_message(&mut self, msg: PlayerToWorldMessage) {
         self.notice_activity(&msg);
+        self.with_depot_search(msg, Self::dispatch_message);
+    }
+
+    fn dispatch_message(&mut self, msg: PlayerToWorldMessage) {
         match msg {
             PlayerToWorldMessage::Register {
                 creature,
@@ -3373,13 +3357,10 @@ impl GameWorld {
                 use_on_creature(self, player_id, from_pos, sprite_id, target_id);
             }
             PlayerToWorldMessage::CloseContainer { player_id, cid } => {
-                if let Some(player) = self.players.get_mut(&player_id) {
-                    player.open_containers.remove(&cid);
-                }
-                self.send_to_player(player_id, WorldToPlayerMessage::CloseContainer { cid });
+                self.close_window(player_id, cid);
             }
             PlayerToWorldMessage::MoveUpContainer { player_id, cid } => {
-                crate::game::item_system::handle_move_up_container(self, player_id, cid);
+                self.move_up_container(player_id, cid);
             }
             PlayerToWorldMessage::BrowseField { player_id, pos } => {
                 self.browse_field(player_id, pos);
@@ -3560,104 +3541,8 @@ impl GameWorld {
                 self.handle_get_text_for_report(player_id, pos, item_id);
             }
 
-            // Depot search
-            PlayerToWorldMessage::CloseDepotSearch { player_id } => {
-                // C++ playerRequestCloseDepotSearch checks isDepotSearchOpen() first
-                let is_open = self.players.get(&player_id)
-                    .map(|p| p.depot_search_open)
-                    .unwrap_or(false);
-                if !is_open { return; }
-
-                if let Some(player) = self.players.get_mut(&player_id) {
-                    player.depot_search_open = false;
-                }
-                self.send_to_player(player_id, WorldToPlayerMessage::CloseDepotSearch);
-            }
-            PlayerToWorldMessage::DepotSearchItem {
-                player_id,
-                item_id,
-                tier,
-            } => {
-                // C++ playerRequestDepotSearchItem checks isDepotSearchOpen() first
-                let is_open = self.players.get(&player_id)
-                    .map(|p| p.depot_search_open)
-                    .unwrap_or(false);
-                if !is_open { return; }
-
-                if let Some(player) = self.players.get(&player_id) {
-                    let (depot_count, depot_items, inbox_count, inbox_items, stash_count) =
-                        build_depot_search_detail(player, item_id, tier);
-                    let has_tier = crate::items::item_type::get_item_type(item_id)
-                        .map(|item_type| item_type.is_upgradeable())
-                        .unwrap_or(false);
-                    self.send_to_player(
-                        player_id,
-                        WorldToPlayerMessage::DepotSearchResult {
-                            item_id,
-                            tier,
-                            has_tier,
-                            depot_count,
-                            depot_items,
-                            inbox_count,
-                            inbox_items,
-                            stash_count,
-                        },
-                    );
-                }
-            }
-
-            // Depot retrieve — C++ playerRequestDepotSearchRetrieve checks
-            // isDepotSearchOpenOnItem(itemId) first, returns if not open.
-            PlayerToWorldMessage::RetrieveDepotItem {
-                player_id,
-                item_id,
-                tier,
-                from_depot,
-            } => {
-                // C++ checks isDepotSearchOpenOnItem(itemId) — if not open, returns
-                let is_open = self.players.get(&player_id)
-                    .map(|p| p.depot_search_open)
-                    .unwrap_or(false);
-                if !is_open { return; }
-
-                let removed_item = if let Some(player) = self.players.get_mut(&player_id) {
-                    if from_depot {
-                        player.depot_mut().find_map(|items| remove_first_matching_depot_item(items, item_id, tier))
-                    } else {
-                        remove_first_matching_container_item(&mut player.depot_inbox, item_id, tier)
-                    }
-                } else {
-                    None
-                };
-
-                if let Some(item) = removed_item {
-                    if let Some(player) = self.players.get_mut(&player_id) {
-                        // C++ moves to inbox via internalMoveItem; we put in depot inbox
-                        let _ = player.depot_inbox.add_item(item.clone());
-                    }
-                }
-
-                // C++ always refreshes depot search detail after retrieve
-                if let Some(player) = self.players.get(&player_id) {
-                    let (depot_count, depot_items, inbox_count, inbox_items, stash_count) =
-                        build_depot_search_detail(player, item_id, tier);
-                    let has_tier = crate::items::item_type::get_item_type(item_id)
-                        .map(|item_type| item_type.is_upgradeable())
-                        .unwrap_or(false);
-                    self.send_to_player(
-                        player_id,
-                        WorldToPlayerMessage::DepotSearchResult {
-                            item_id,
-                            tier,
-                            has_tier,
-                            depot_count,
-                            depot_items,
-                            inbox_count,
-                            inbox_items,
-                            stash_count,
-                        },
-                    );
-                }
+            PlayerToWorldMessage::DepotSearch { player_id, request } => {
+                self.handle_depot_search(player_id, request);
             }
 
             // Trade system
@@ -3964,53 +3849,8 @@ impl GameWorld {
                 self.handle_friend_system_action(player_id, state, data);
             }
 
-            // ── Player typing indicator (0x38, OTCR) ──
-            // Purely cosmetic: would broadcast to nearby spectators via 0x38 S2C.
-            // Crystal sends it to spectators that use OTClient (`Game::playerSetTyping`); not sent here yet.
-            PlayerToWorldMessage::PlayerTyping {
-                player_id,
-                typing,
-            } => {
-                tracing::trace!(
-                    "[C2S] PlayerTyping player={} typing={}",
-                    player_id,
-                    typing != 0
-                );
-            }
-
-            // ── Open parent container (navigate up in container tree) ──
-            PlayerToWorldMessage::OpenParentContainer { player_id, .. } => {
-                // Find any open container with a parent and navigate up
-                let parent_info = self.players.get(&player_id).and_then(|p| {
-                    // Find the deepest open container with a parent_cid
-                    p.open_containers.iter()
-                        .filter(|(_, c)| c.parent_cid.is_some())
-                        .max_by_key(|(_, c)| c.depth)
-                        .and_then(|(&cid, c)| c.parent_cid.map(|pcid| (cid, pcid)))
-                });
-                if let Some((_child_cid, parent_cid)) = parent_info {
-                    if let Some(player) = self.players.get(&player_id) {
-                        if let Some(parent) = player.open_containers.get(&parent_cid) {
-                            let it = crate::items::item_type::get_item_type(parent.item_id as u16);
-                            let name = it.map(|t| t.name.as_str()).unwrap_or("container");
-                            let total = parent.items.len() as u16;
-                            let capacity = parent.max_size.min(36) as u8;
-                            let page_items: Vec<u16> = parent.items.iter()
-                                .take(capacity as usize)
-                                .map(|item| item.type_id)
-                                .collect();
-                            let mut msg = crate::network::output::OutputMessage::new();
-                            crate::server::protocol::protocolgame::send::send_container(
-                                &mut msg, parent_cid, parent.item_id as u16, name,
-                                capacity, parent.parent_cid.is_some(), false, true,
-                                total > capacity as u16, total, 0, &page_items,
-                            );
-                            self.send_to_player(player_id, WorldToPlayerMessage::RawMessage {
-                                data: msg.to_raw(),
-                            });
-                        }
-                    }
-                }
+            PlayerToWorldMessage::PlayerTyping { player_id, typing } => {
+                crate::game::creature_control::show_typing(self, player_id, typing);
             }
 
             // ── Bosstiary ──
@@ -5371,106 +5211,6 @@ fn normalize_container_snapshot(
     normalized
 }
 
-fn depot_search_item_count(item: &Item) -> u32 {
-    if item.is_stackable() {
-        u32::from(item.count.max(1))
-    } else {
-        1
-    }
-}
-
-fn item_matches_depot_search(item: &Item, item_id: u16, tier: u8) -> bool {
-    item.type_id == item_id && item.tier == tier
-}
-
-fn collect_depot_detail_from_item(
-    item: &Item,
-    item_id: u16,
-    tier: u8,
-    count: &mut u32,
-    out: &mut Vec<Item>,
-) {
-    if item_matches_depot_search(item, item_id, tier) {
-        *count = count.saturating_add(depot_search_item_count(item));
-        if out.len() < 255 {
-            out.push(item.clone());
-        }
-    }
-
-    if let Some(container) = item.container.as_deref() {
-        for child in &container.items {
-            collect_depot_detail_from_item(child, item_id, tier, count, out);
-        }
-    }
-}
-
-fn build_depot_search_detail(
-    player: &Player,
-    item_id: u16,
-    tier: u8,
-) -> (u32, Vec<Item>, u32, Vec<Item>, u32) {
-    let mut depot_count = 0u32;
-    let mut depot_items = Vec::new();
-    for item in player.depot().flatten() {
-        collect_depot_detail_from_item(item, item_id, tier, &mut depot_count, &mut depot_items);
-    }
-
-    let mut inbox_count = 0u32;
-    let mut inbox_items = Vec::new();
-    for item in &player.depot_inbox.items {
-        collect_depot_detail_from_item(item, item_id, tier, &mut inbox_count, &mut inbox_items);
-    }
-
-    // C++ checks: if item has wareId > 0 and tier == 0, include stash count
-    let stash_count = if tier == 0 {
-        let has_ware_id = crate::items::item_type::get_item_type(item_id)
-            .map(|it| it.ware_id > 0)
-            .unwrap_or(false);
-        if has_ware_id {
-            player.get_stash_item_count(item_id)
-        } else {
-            0
-        }
-    } else {
-        0
-    };
-
-    (depot_count, depot_items, inbox_count, inbox_items, stash_count)
-}
-
-fn remove_first_matching_depot_item(items: &mut Vec<Item>, item_id: u16, tier: u8) -> Option<Item> {
-    let pos = items
-        .iter()
-        .position(|item| item_matches_depot_search(item, item_id, tier))?;
-    Some(items.remove(pos))
-}
-
-fn remove_first_matching_container_item(
-    container: &mut Container,
-    item_id: u16,
-    tier: u8,
-) -> Option<Item> {
-    if let Some(pos) = container
-        .items
-        .iter()
-        .position(|item| item_matches_depot_search(item, item_id, tier))
-    {
-        return Some(container.items.remove(pos));
-    }
-
-    for item in &mut container.items {
-        if let Some(child_container) = item.container.as_deref_mut() {
-            if let Some(found) =
-                remove_first_matching_container_item(child_container, item_id, tier)
-            {
-                return Some(found);
-            }
-        }
-    }
-
-    None
-}
-
 #[allow(dead_code)]
 fn preview_move_item(item: &Item, requested_count: u8) -> (Item, bool) {
     if item.is_stackable() {
@@ -5543,13 +5283,7 @@ pub(crate) fn send_stats_update(world: &GameWorld, player_id: CreatureId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        build_depot_search_detail,
-        remove_first_matching_container_item,
-    };
     use crate::creatures::player::player::Player;
-    use crate::items::container::Container;
-    use crate::items::item::Item;
 
     #[test]
     fn a_bright_mount_beats_a_weak_torch() {
@@ -5564,46 +5298,6 @@ mod tests {
         assert_eq!(creature.shown_light(), creature.mount_light);
         creature.light.level = 7;
         assert_eq!(creature.shown_light(), creature.light);
-    }
-
-    #[test]
-    fn test_build_depot_search_detail_includes_depot_and_inbox() {
-        let mut player = Player::new(1, 1);
-
-        let mut depot_item = Item::from_type(2160, 1);
-        depot_item.tier = 2;
-        player.fill_depot_box(1, vec![depot_item.clone()]);
-        player.fill_depot_box(2, vec![depot_item.clone()]);
-
-        let mut inbox_item = Item::from_type(2160, 1);
-        inbox_item.tier = 2;
-        let _ = player.depot_inbox.add_item(inbox_item.clone());
-
-        let (depot_count, depot_items, inbox_count, inbox_items, stash_count) =
-            build_depot_search_detail(&player, 2160, 2);
-        assert_eq!(depot_count, 2);
-        assert_eq!(depot_items.len(), 2);
-        assert_eq!(inbox_count, 1);
-        assert_eq!(inbox_items.len(), 1);
-        assert_eq!(stash_count, 0);
-    }
-
-    #[test]
-    fn test_remove_first_matching_container_item_recurses_into_nested_containers() {
-        let mut root = Container::new(1987, 10);
-        let mut bag = Item::from_type(1987, 1);
-        let mut nested = Container::new(1987, 10);
-
-        let mut target = Item::from_type(2160, 1);
-        target.tier = 3;
-        let _ = nested.add_item(target);
-
-        bag.container = Some(Box::new(nested));
-        let _ = root.add_item(bag);
-
-        let removed = remove_first_matching_container_item(&mut root, 2160, 3);
-        assert!(removed.is_some());
-        assert!(remove_first_matching_container_item(&mut root, 2160, 3).is_none());
     }
 
     // ─────────────────────────────────────────────────────────────────────

@@ -26,7 +26,7 @@ cargo run --release -- compare goldens <gravacao> --known known.txt
 
 - **Eventos** (falas, efeitos, movimentos, textos): cada um tem de chegar, com os mesmos bytes. A ordem entre
   opcodes diferentes e livre; entre pacotes do mesmo opcode, nao.
-- **Estados** (atributos, icones, saldos, luz, itens carregados): vale o que o client sabe no fim do passo. O Crystal
+- **Estados** (atributos, icones, saldos, luz, itens carregados, busca no depot): vale o que o client sabe no fim do passo. O Crystal
   repete muitos deles.
 - **Skills** saem uma vez por segundo, entao sao comparadas no fim do caso.
 - **Dano e cura** sao sorteados: so importa se houve ou nao.
@@ -74,6 +74,9 @@ cargo run --release -- join /tmp/crystal-1 /tmp/crystal-2 /tmp/crystal-3 --out g
 
 Grave tudo com a mesma divisao (`--part`) nos dois servidores: alguns casos veem o que o caso anterior deixou, como
 o lado para onde o vendedor olha.
+
+O patch muda uma resposta do Crystal: o `0x92` vazio, com o depot aberto, abre a busca no depot. Sem isso nada a abre no
+15.30 (ver "Busca no depot" em `docs/CRYSTAL_PORT.md`).
 
 ## Escrever um caso
 

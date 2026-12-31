@@ -37,7 +37,7 @@ anterior tem cerca de 81% das linhas de C++ em comum, entao a maior parte do cod
 - [x] **7. Diferencas anteriores ao 15.24.** Sistemas que o Crystal tem e o nosso codigo nao tinha. Dos 1.390
   metodos Lua do Crystal, so 1 nao existe aqui (ver "Etapa 7").
 - [x] **8. Datapack.** `data/` e `data-global/` sao os do Crystal, com o mapa `world` (ver "Etapa 8").
-- [x] **9. Validacao.** Cada pacote comparado com o que o Crystal manda, em 92 casos (ver "Etapa 9"). Falta o teste
+- [x] **9. Validacao.** Cada pacote comparado com o que o Crystal manda, em 95 casos (ver "Etapa 9"). Falta o teste
   com o client oficial.
 
 Cada etapa entra em PR proprio, com a suite completa passando.
@@ -402,9 +402,9 @@ O servidor inicia sem erro de Lua. Restam avisos do proprio datapack: `getStorag
 
 ## Etapa 9
 
-Os 404 casos antigos eram da base anterior, 15.24. No lugar deles, `tools/test_harness/` tem 92 casos gravados no proprio Crystal
-`bd77467a`: login, movimento, itens, conversa, party e guilda, personagem, trocas e mercado, combate, NPC, comandos de GM
-e morte. Como gravar, o que conta como igual e os casos que ainda diferem: `tools/test_harness/README.md` e `known.txt`.
+Os 404 casos antigos eram da base anterior, 15.24. No lugar deles, `tools/test_harness/` tem 95 casos gravados no proprio Crystal
+`bd77467a`: login, movimento, itens, conversa, party e guilda, personagem, trocas e mercado, combate, NPC, comandos de GM,
+morte e depot. Como gravar, o que conta como igual e os casos que ainda diferem: `tools/test_harness/README.md` e `known.txt`.
 
 ### Defeitos corrigidos
 
@@ -425,6 +425,18 @@ A comparacao achou erros que os testes unitarios nao viam. Os que mais mudam um 
 - **Olhar:** o peso nao somava o conteudo, e o cargo da guilda saia errado.
 - **Sangue** nao trocava a poca menor. Relatos de erro do client (`Player:onReportBug`) eram ignorados.
 
+Depois da etapa 9, ao fazer a busca no depot:
+
+- **Itens se duplicavam pelas janelas:** bastava fechar a mochila de fora e mover um item da de dentro, ou abrir o mesmo
+  container em duas janelas. Valia tambem para o depot.
+- **Pocoes e outros itens gastos por script** ficavam inteiros quando usados de uma janela do depot ou de um container no
+  chao.
+- **O que saia do stash ou do bau de recompensa sumia** se a mochila estivesse aberta.
+- **Do 17o espaco em diante** de um container, nenhum item podia ser movido.
+- **O depot continuava aberto** depois que o jogador se afastava dele.
+- **As bencaos 7 e 8** nao contavam na morte de quem usa o client oficial do Windows, e o OTClient era reconhecido
+  pelo numero errado.
+
 O login, o mapa, o movimento, as janelas de itens, os canais, a party, a lista VIP e as paginas da Cyclopedia foram
 refeitos para mandar o que o Crystal manda.
 
@@ -434,14 +446,22 @@ refeitos para mandar o que o Crystal manda.
   (`Player::setNextActionTask(nullptr)` dentro de `createPlayerTask`). As vezes o movimento falha sem motivo.
 - **Container de loot:** ao abrir pela janela de quick loot, o numero da janela e o byte baixo do id do item.
 
+### Busca no depot
+
+No Crystal 15.30 ela existe, mas nao abre: o pacote que a abria (`0x92`) virou o pedido do mapa da Cyclopedia, e nada mais
+chama `parseOpenDepotSearch`. O nosso servidor abre a busca quando o `0x92` vem vazio e ha uma janela do depot aberta; nos
+outros casos responde o mapa, como o Crystal. **Falta confirmar com o client oficial** o que ele manda ao apertar o botao.
+
+As gravacoes de `cases/12_depot.yaml` sairam do Crystal com essa mesma regra no `0x92`, que esta em `crystal/trace.patch`.
+Um numero e diferente de proposito: a soma de um item no depot e no stash passa de 65.535 e volta a zero no Crystal; aqui
+ela para em 65.535.
+
 ### O que a comparacao nao cobre
 
 - **Client oficial 15.30**, carga com muitos jogadores e migracao de um banco real.
 - **Pedidos que o servidor aceita e ainda nao atende:** podios, `InspectPlayer`, estatisticas do mercado, encaixes de
-  exibicao, nome de hireling, troca de vocacao do tutorial, acompanhar missao, busca no depot e o aviso de que
-  alguem esta digitando (OTClient). `Creature:onChangeOutfit` e
-  `Player:onChangeHazard` nao sao chamados.
-- **Tamanho de pacote:** o Crystal recusa pacote do client acima de 4.096 bytes; nos, acima de 24.590.
+  exibicao, nome de hireling, troca de vocacao do tutorial e acompanhar missao.
+  `Creature:onChangeOutfit` e `Player:onChangeHazard` nao sao chamados.
 - **O que so aparece com sorte ou tempo:** golpes criticos raros, sorteio de presas e lugares de nascimento.
 
 ## Regras do porte

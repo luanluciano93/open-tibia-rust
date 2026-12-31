@@ -84,9 +84,11 @@ impl Player {
     fn close_inner_windows(&mut self) -> Vec<u8> {
         let mut closed = self.held_windows();
         closed.retain(|cid| self.open_containers[cid].inventory_slot != Some(SLOT_BACKPACK as u8));
+        let twins = self.twin_windows();
         for cid in &closed {
             self.open_containers.remove(cid);
         }
+        closed.extend(self.update_twins(&twins));
         closed
     }
 
