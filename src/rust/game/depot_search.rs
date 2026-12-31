@@ -490,7 +490,7 @@ mod tests {
     use crate::creatures::creature::Creature;
     use crate::enums::creature::CreatureType;
     use crate::game::game::WorldToPlayerMessage;
-    use crate::items::container::Container;
+    use crate::items::container::{Container, ContainerId};
     use crate::items::item_type::{use_item_types, ItemType};
     use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -724,6 +724,34 @@ mod tests {
         drag(&mut world, Position::in_window(8, 0), SWORD, 1);
         assert_eq!(world.players[&PLAYER].carried_item_count(SWORD), 1, "the sword is not a copy");
         assert_eq!(world.players[&PLAYER].open_containers.keys().collect::<Vec<_>>(), [&5]);
+    }
+
+    #[test]
+    fn a_bag_of_the_search_opens_over_a_window_with_another_inside() {
+        let (mut world, _screen) = world();
+        let player = world.players.get_mut(&PLAYER).unwrap();
+        player.inventory[3] = Some(bag(vec![bag(vec![Item::from_type(GEM, 9)])]));
+        open_search(&mut world, BAG, 0);
+        // The box that the bag is in is open.
+        let player = world.players.get_mut(&PLAYER).unwrap();
+        let window = player.window_along(&[LOCKER_CHEST, 0], None).unwrap();
+        let window = player.open_containers[&window].clone();
+        player.place_window(6, window);
+        let open = |world: &mut GameWorld, pos: Position, index: u8| {
+            world.tick_count += 100;
+            world.handle_message(PlayerToWorldMessage::UseItem { player_id: PLAYER, pos, sprite_id: BAG, stack_pos: pos.z, index });
+        };
+        open(&mut world, Position::new(0xFFFF, 3, 0), 0);
+        open(&mut world, Position::in_window(0, 0), 1);
+        open(&mut world, found(0), 0);
+        let player = &world.players[&PLAYER];
+        let sizes = [0, 1].map(|cid| player.open_containers[&cid].items.len());
+        assert_eq!(sizes, [2, 1]);
+        assert_eq!(player.root_window(ContainerId(1)).unwrap().inventory_slot, Some(3));
+        assert_eq!(gems(&world), [10, 50, 9]);
+        world.tick_count += 100;
+        crate::game::item_system::handle_throw_item(&mut world, PLAYER, Position::in_window(1, 0), GEM, 0, None, HERE, 9);
+        assert_eq!(gems(&world), [10, 50, 0]);
     }
 
     #[test]

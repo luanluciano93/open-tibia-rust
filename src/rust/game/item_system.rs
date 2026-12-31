@@ -1238,7 +1238,9 @@ impl ItemSystem {
         if self.twins.remove(&cid).is_some() {
             return None;
         }
-        let hidden = hide_window(&mut self.player.open_containers, cid, ContainerId, ContainerId::value)?;
+        // The twins are still windows of the player.
+        let is_twin = |cid| self.twins.contains_key(&cid);
+        let hidden = hide_window(&mut self.player.open_containers, cid, ContainerId, ContainerId::value, is_twin)?;
         self.twins.values_mut().filter(|first| **first == cid).for_each(|first| *first = hidden);
         Some(hidden)
     }

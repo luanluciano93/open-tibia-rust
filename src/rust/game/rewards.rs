@@ -264,6 +264,27 @@ mod tests {
         assert_eq!((window.item_id, window.items.len()), (ITEM_REWARD_CONTAINER.into(), 1));
     }
 
+    /// The reward inside of the corpse of a boss lies where the corpse does.
+    #[test]
+    fn a_reward_from_a_corpse_closes_only_when_the_player_leaves() {
+        let (mut world, _receiver) = world();
+        earn(&mut world, FIGHT, 2);
+        let mut corpse = Container::new(BACKPACK.into(), 20);
+        let mut reward = Item::from_type(ITEM_REWARD_CONTAINER, 1);
+        reward.set_attribute_int(ItemAttribute::Date, FIGHT);
+        (corpse.items, corpse.position) = (vec![reward], Some(HERE));
+        let player = world.players.get_mut(&ID).unwrap();
+        player.open_containers.insert(3, corpse);
+        crate::game::item_system::handle_use_item(&mut world, ID, Position::in_window(3, 0), ITEM_REWARD_CONTAINER, 0, 4);
+        let swords = |world: &GameWorld| world.players[&ID].open_containers.get(&4).map(|window| window.items.len());
+        assert_eq!(swords(&world), Some(2));
+        let step = |x| Position { x, ..HERE };
+        crate::game::ground_containers::close_far_windows(&mut world, ID, step(101));
+        assert_eq!(swords(&world), Some(2));
+        crate::game::ground_containers::close_far_windows(&mut world, ID, step(102));
+        assert_eq!(swords(&world), None);
+    }
+
     #[test]
     fn what_leaves_the_windows_leaves_the_chest() {
         let (mut world, mut receiver) = world();

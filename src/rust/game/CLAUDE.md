@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Hub central da logica de jogo. **61.242 LOC, 109 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
+Hub central da logica de jogo. **61.307 LOC, 109 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
 
 ## Arquivos
 
@@ -79,18 +79,18 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 | `bestiary.rs`, `bosstiary.rs` | 1.083 | Bestiario, rastreador e charms; chefes | `io/iobestiary.cpp` + `io_bosstiary.cpp` |
 | `prey.rs`, `task_board.rs` | 1.318 | Prey; quadro de tarefas (bounty, semanais e loja) | `io/ioprey.cpp`, `iobountytasks.cpp`, `ioweeklytasks.cpp` |
 | `wheel_atelier.rs`, `weapon_proficiency.rs` | 737 | Pacotes da Roda do Destino e da proficiencia | `protocolgame.cpp` |
-| `daily_reward.rs`, `rewards.rs` | 1.437 | Recompensa diaria e descanso; bau de recompensa | `daily_reward/` + `items/containers/rewards/` |
+| `daily_reward.rs`, `rewards.rs` | 1.458 | Recompensa diaria e descanso; bau de recompensa | `daily_reward/` + `items/containers/rewards/` |
 | `highscores.rs`, `discovery.rs` | 424 | Janela de highscores; doacoes do mapa da Cyclopedia | `game.cpp` |
 
 ### Itens e economia
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `item_system.rs` | 3.714 | Inventario, containers, usar e mover itens | `game/game.cpp` + `items/` |
-| `container_windows.rs`, `ground_containers.rs` | 1.197 | Janelas com paginas; containers no chao | `protocolgame.cpp` + `game.cpp` |
+| `item_system.rs` | 3.716 | Inventario, containers, usar e mover itens | `game/game.cpp` + `items/` |
+| `container_windows.rs`, `ground_containers.rs` | 1.211 | Janelas com paginas; containers no chao | `protocolgame.cpp` + `game.cpp` |
 | `item_move.rs` | 358 | Arrastar itens: espera, distancia, eventos e regras do tile | `game.cpp` (`playerMoveItem`) |
 | `browse_field.rs` | 111 | Janela com o que ha em um tile | `game.cpp` (`playerBrowseField`) |
-| `depot_search.rs` | 746 | Busca no depot, no inbox e no stash; as posicoes dos itens achados | `player.cpp` (`requestDepotItems`...) |
+| `depot_search.rs` | 774 | Busca no depot, no inbox e no stash; as posicoes dos itens achados | `player.cpp` (`requestDepotItems`...) |
 | `floor_takers.rs` | 354 | O que cai no teleporte, na lixeira, na agua ou no correio | `items/tile.cpp` + `trashholder.cpp`, `mailbox.cpp` |
 | `store_items.rs`, `wrapping.rs` | 616 | Itens da loja e com dono; embrulhar moveis | `game/game.cpp` |
 | `decay_system.rs` | 1.440 | Itens que se transformam com o tempo | `items/decay/` |

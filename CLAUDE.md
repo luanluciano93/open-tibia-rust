@@ -3,7 +3,7 @@
 Servidor Open Tibia em Rust. **Base C++ de referencia: [Crystal Server](https://github.com/zimbadev/crystalserver)** (protocolo 15.30).
 O codigo foi levado para o Crystal em nove etapas: ver
 [docs/CRYSTAL_PORT.md](docs/CRYSTAL_PORT.md).
-**187.826 LOC Rust, 312 arquivos, 5.634 scripts Lua.**
+**187.891 LOC Rust, 312 arquivos, 5.634 scripts Lua.**
 
 ---
 
@@ -14,7 +14,7 @@ O codigo foi levado para o Crystal em nove etapas: ver
 | Metrica | Valor |
 |---------|-------|
 | Build | `cargo build --release` — 0 warnings |
-| Testes | **4.206 PASS / 0 FAIL** |
+| Testes | **4.208 PASS / 0 FAIL** |
 | Metodos Lua do Crystal | 1.389 de 1.390 |
 | Pacotes comparados com o Crystal | 93 de 95 casos iguais, 2 com diferenca conhecida |
 | C2S packets | 106/106 |
@@ -93,7 +93,7 @@ src/rust/<modulo>/CLAUDE.md      — 16 docs por modulo (estrutura, gaps)
 ```bash
 cargo build --release
 RUST_LOG=info cargo run --release -- --config config.lua
-cargo test --release    # 4.205 testes (4.206 em debug)
+cargo test --release    # 4.207 testes (4.208 em debug)
 ```
 
 ## Estrutura
@@ -122,7 +122,7 @@ open-tibia-rust/
 │   └── test_harness/      — pacotes comparados com o Crystal
 └── src/
     ├── config/            — 2 arquivos C++ (include_str! no compile)
-    └── rust/              — 312 arquivos, 187.826 linhas
+    └── rust/              — 312 arquivos, 187.891 linhas
 ```
 
 ### Deploy auxiliar (Docker)
@@ -144,7 +144,7 @@ network do NexusAAC (`NEXUS_NETWORK`) para alcancar `mariadb` por DNS interno.
 | Modulo | LOC | Funcao Principal |
 |--------|----:|-----------------|
 | `lua/` | 41.978 | VM Lua, classes dos scripts, eventos |
-| `game/` | 61.242 | `GameWorld` e um arquivo por sistema do jogo |
+| `game/` | 61.307 | `GameWorld` e um arquivo por sistema do jogo |
 | `server/` | 23.738 | TCP, login, status, parse C2S (106), send S2C (70) |
 | `creatures/` | 20.821 | Player, Monster, NPC, Roda, Bestiario, forja, prey |
 | `items/` | 8.030 | Item, Container, ItemType, itens em bytes |

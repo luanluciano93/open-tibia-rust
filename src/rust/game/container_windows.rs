@@ -209,14 +209,16 @@ fn draw_window(window: &Container, item: Option<&Item>, player: &Player) -> Wind
 
 /// Take a window off the screen. The server goes on with it, under an id that no
 /// client uses: what is open inside is found through it (C++ has pointers).
+/// `taken` are the ids of windows that are not in `windows`.
 pub(crate) fn hide_window<K: Copy + Eq + Hash>(
     windows: &mut HashMap<K, Container>,
     cid: K,
     key: impl Fn(u8) -> K,
     value: impl Fn(K) -> u8,
+    taken: impl Fn(K) -> bool,
 ) -> Option<K> {
     let window = windows.remove(&cid)?;
-    let hidden = (ContainerId::MAX_OPEN_CONTAINERS..u8::MAX).find(|&free| !windows.contains_key(&key(free)))?;
+    let hidden = (ContainerId::MAX_OPEN_CONTAINERS..u8::MAX).find(|&free| !windows.contains_key(&key(free)) && !taken(key(free)))?;
     for inside in windows.values_mut().filter(|inside| inside.parent_cid == Some(value(cid))) {
         inside.parent_cid = Some(hidden);
     }
@@ -290,19 +292,32 @@ impl Player {
 
     /// The player closed a window. What is open inside of it stays.
     pub(crate) fn close_window(&mut self, cid: u8) -> bool {
-        let closed = hide_window(&mut self.open_containers, cid, |cid| cid, |cid| cid).is_some();
+        let closed = hide_window(&mut self.open_containers, cid, |cid| cid, |cid| cid, |_| false).is_some();
         self.settle_windows();
         closed
     }
 
     /// Open a window, in the place of the one that has this id.
     pub(crate) fn place_window(&mut self, cid: u8, mut window: Container) {
-        let hidden = hide_window(&mut self.open_containers, cid, |cid| cid, |cid| cid);
+        let hidden = hide_window(&mut self.open_containers, cid, |cid| cid, |cid| cid, |_| false);
         if hidden.is_some() && window.parent_cid == Some(cid) {
             window.parent_cid = hidden;
         }
         self.open_containers.insert(cid, window);
         self.settle_windows();
+    }
+
+    /// The tile where the container of a window is, or the one of what it is in.
+    pub(crate) fn tile_of_window(&self, cid: u8) -> Option<Position> {
+        self.root_window(ContainerId(cid)).and_then(|root| root.position.or(root.lies_at))
+    }
+
+    /// The tile of an item that the client pointed at, there or in a window.
+    fn tile_of(&self, at: Position) -> Option<Position> {
+        match at.window() {
+            Some(cid) => self.tile_of_window(cid),
+            None => Some(at),
+        }
     }
 
     /// Whether a window shows the locker, or something in it.
@@ -545,7 +560,7 @@ impl GameWorld {
         let Some(items) = player.rewards_of(reward) else { return };
         let item_id = if reward.is_some() { ITEM_REWARD_CONTAINER } else { ITEM_REWARD_CHEST };
         let mut window = Container::new(item_id.into(), MAX_CONTAINER_SIZE as u16);
-        (window.items, window.reward, window.lies_at) = (items, reward, Some(at));
+        (window.items, window.reward, window.lies_at) = (items, reward, player.tile_of(at));
         player.place_window(cid, window.clone());
         self.send_container_page(player_id, cid, &window);
     }
@@ -607,7 +622,7 @@ impl GameWorld {
             return self.close_windows(player_id, open);
         }
         let mut locker = player.locker();
-        locker.lies_at = Some(at);
+        locker.lies_at = player.tile_of(at);
         player.place_window(cid, locker.clone());
         self.send_container_page(player_id, cid, &locker);
     }
