@@ -276,8 +276,7 @@ impl Player {
             }
         }
         for cid in gone {
-            self.open_containers.remove(&cid);
-            self.lost_windows.push(cid);
+            self.lose_window(cid);
         }
     }
 }
@@ -702,6 +701,29 @@ mod tests {
         ask(&mut world, DepotSearchRequest::Retrieve { item_id: GEM, tier: 0, from_depot: false });
         assert_eq!(gems(&world), [0, 9, 60]);
         assert_eq!(seen(&mut screen).1, ["This object is too heavy for you to carry."]);
+    }
+
+    #[test]
+    fn what_is_open_inside_a_retrieved_container_closes_with_it() {
+        let (mut world, _screen) = world();
+        // Another kind of bag inside, that the search does not take by itself.
+        let mut inner = Item::from_type(Player::DEPOT_INBOX_ITEM_ID, 1);
+        inner.container = Some(Box::new(Container { items: vec![sword(0)], ..Container::new(inner.type_id.into(), 20) }));
+        let player = world.players.get_mut(&PLAYER).unwrap();
+        player.depot_boxes = Vec::new();
+        player.fill_depot_box(1, vec![bag(vec![inner])]);
+        open_search(&mut world, BAG, 0);
+        let player = world.players.get_mut(&PLAYER).unwrap();
+        for (cid, path) in [(7, &[LOCKER_CHEST, 0, 0][..]), (8, &[LOCKER_CHEST, 0, 0, 0])] {
+            let window = player.window_along(path, None).unwrap();
+            let window = player.open_containers[&window].clone();
+            player.place_window(cid, window);
+        }
+        ask(&mut world, DepotSearchRequest::Retrieve { item_id: BAG, tier: 0, from_depot: true });
+        assert_eq!(world.players[&PLAYER].carried_item_count(SWORD), 1);
+        drag(&mut world, Position::in_window(8, 0), SWORD, 1);
+        assert_eq!(world.players[&PLAYER].carried_item_count(SWORD), 1, "the sword is not a copy");
+        assert_eq!(world.players[&PLAYER].open_containers.keys().collect::<Vec<_>>(), [&5]);
     }
 
     #[test]

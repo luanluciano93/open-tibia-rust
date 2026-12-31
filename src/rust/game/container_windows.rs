@@ -439,6 +439,18 @@ impl Player {
         locker
     }
 
+    /// The container of a window is gone, and with it what is open inside of it:
+    /// a window without the container it is in would be a copy.
+    pub(crate) fn lose_window(&mut self, cid: u8) {
+        let mut lost = vec![cid];
+        while let Some(cid) = lost.pop() {
+            if self.open_containers.remove(&cid).is_some() {
+                self.lost_windows.push(cid);
+                lost.extend(self.open_containers.iter().filter(|(_, inside)| inside.parent_cid == Some(cid)).map(|(cid, _)| *cid));
+            }
+        }
+    }
+
     /// Bring the windows of the depot up to date with it: the market, the stash
     /// and others change it while they are open. Windows of containers that are
     /// gone go to `lost_windows`.
@@ -475,8 +487,7 @@ impl Player {
                         }
                         parents.push(cid);
                     } else {
-                        self.open_containers.remove(&cid);
-                        self.lost_windows.push(cid);
+                        self.lose_window(cid);
                     }
                 }
             }
@@ -945,6 +956,30 @@ mod tests {
             // Using the container again closes both.
             open(&mut world, BACKPACK, BAG, 5);
             assert_eq!(windows(&world), (vec![3], 1));
+        }
+    }
+
+    /// Each window of a container is on a page of its own.
+    #[test]
+    fn an_item_goes_inside_the_bag_of_the_page_it_was_dropped_on() {
+        for (cid, bag) in [(0, 0), (1, 32)] {
+            let mut world = world_with_a_depot();
+            let player = world.players.get_mut(&PLAYER).unwrap();
+            player.depot_boxes = Vec::new();
+            player.fill_depot_box(1, items(BAG, 40));
+            open_depot_box(&mut world, [5, 6, 0]);
+            let player = world.players.get_mut(&PLAYER).unwrap();
+            let window = Container { first_index: 32, ..player.open_containers[&0].clone() };
+            player.place_window(1, window);
+            let player = world.players.get_mut(&PLAYER).unwrap();
+            player.open_containers.get_mut(&1).unwrap().items[33] = Item::from_type(POTION, 1);
+            assert_eq!(crate::game::item_system::item_at(&world, PLAYER, slot(1, 1)), Some(POTION));
+            open(&mut world, BACKPACK, BAG, 3);
+            open(&mut world, slot(3, 0), BAG, 4);
+            crate::game::item_system::handle_throw_item(&mut world, PLAYER, slot(4, 0), HELMET, 0, None, slot(cid, 0), 1);
+            let holds = |item: &Item| item.container.as_ref().is_some_and(|bag| !bag.items.is_empty());
+            let player = &world.players[&PLAYER];
+            assert_eq!(player.depot_box(1).iter().position(holds), Some(bag), "window {cid}");
         }
     }
 

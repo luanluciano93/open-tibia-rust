@@ -2,7 +2,7 @@
 
 > **Parte do sistema de documentacao do projeto.** Ver tambem: `CLAUDE.md` (raiz) | `plan.md` (roadmap) | Atualizar este arquivo apos cada mudanca no modulo.
 
-Hub central da logica de jogo. **61.182 LOC, 109 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
+Hub central da logica de jogo. **61.242 LOC, 109 arquivos**. Todos os C2S packets que precisam de mutacao de estado mundial passam por aqui. `game.rs::GameWorld` e o owner do mundo (creatures, tiles, parties, guilds, decay, scheduler).
 
 ## Arquivos
 
@@ -86,11 +86,11 @@ Um sistema por arquivo. Quando a linha tem mais de um, o LOC e a soma.
 
 | Arquivo | LOC | Funcao | Equivalente C++ |
 |---------|----:|--------|-----------------|
-| `item_system.rs` | 3.711 | Inventario, containers, usar e mover itens | `game/game.cpp` + `items/` |
-| `container_windows.rs`, `ground_containers.rs` | 1.162 | Janelas com paginas; containers no chao | `protocolgame.cpp` + `game.cpp` |
+| `item_system.rs` | 3.714 | Inventario, containers, usar e mover itens | `game/game.cpp` + `items/` |
+| `container_windows.rs`, `ground_containers.rs` | 1.197 | Janelas com paginas; containers no chao | `protocolgame.cpp` + `game.cpp` |
 | `item_move.rs` | 358 | Arrastar itens: espera, distancia, eventos e regras do tile | `game.cpp` (`playerMoveItem`) |
 | `browse_field.rs` | 111 | Janela com o que ha em um tile | `game.cpp` (`playerBrowseField`) |
-| `depot_search.rs` | 724 | Busca no depot, no inbox e no stash; as posicoes dos itens achados | `player.cpp` (`requestDepotItems`...) |
+| `depot_search.rs` | 746 | Busca no depot, no inbox e no stash; as posicoes dos itens achados | `player.cpp` (`requestDepotItems`...) |
 | `floor_takers.rs` | 354 | O que cai no teleporte, na lixeira, na agua ou no correio | `items/tile.cpp` + `trashholder.cpp`, `mailbox.cpp` |
 | `store_items.rs`, `wrapping.rs` | 616 | Itens da loja e com dono; embrulhar moveis | `game/game.cpp` |
 | `decay_system.rs` | 1.440 | Itens que se transformam com o tempo | `items/decay/` |
@@ -136,7 +136,8 @@ parse.rs (server/) -> PlayerToWorldMessage -> game_loop.rs dispatcher
 11. **Janelas sao copias** do que mostram, e o Crystal usa ponteiros. A janela abre no numero que o client escolhe. Se o
     client fecha ou troca uma janela com outra aberta dentro, a de fora continua escondida (`cid` a partir de 16), senao a
     de dentro viraria uma copia solta e duplicaria itens. Duas janelas do mesmo container sao gemeas: a de menor numero
-    vale. Para tirar ou por janela, so `close_window` e `place_window`.
+    vale, e cada uma tem a sua pagina: `index_of_slot` e da janela que o client citou. Para tirar ou por janela, so
+    `close_window`, `place_window` e `lose_window` (o container sumiu: fecha tambem o que esta aberto dentro).
 12. **Spell cooldown wheel bonus**: `raw_cd.saturating_sub(bonus).max(raw_cd / 2)` — defeats underflow se bonus > raw.
 13. **Module dispatch (Lua)**: 0xD3 e 0x76 routing entre SetOutfit (typed) e ModuleRecvbyte e gated por `lua::event_dispatch::is_module_recvbyte_registered(opcode)`. Em 0xD3 o modulo de hireling recebe primeiro e, se nao ler nada, `outfit::receive` aplica a troca normal (C++ `parseSetOutfit`).
 14. **Encantamentos** de um item: `Item::active_imbuements()`; do personagem: `Player::worn_imbuements()`. Nome com tier em `Imbuement::full_name()`. Item nao muda de lugar com a janela aberta (`Player::imbuing`).

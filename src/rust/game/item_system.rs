@@ -379,16 +379,7 @@ impl ItemSystem {
     ) -> Result<Option<Vec<PendingItemAction>>, ItemError> {
         /// A window that nobody sees: none that the client opens has this id.
         const UNSEEN: ContainerId = ContainerId(u8::MAX);
-        let to = match to {
-            ItemLocation::Ground { .. } => return Ok(None),
-            ItemLocation::Inventory { .. } => to,
-            ItemLocation::Container { container_id, slot } => {
-                let window = self.player.open_containers.get(&container_id).ok_or(ItemError::ContainerNotOpen)?;
-                let index = u8::try_from(slot).map_or(usize::MAX, |slot| window.index_of_slot(slot));
-                ItemLocation::Container { container_id, slot: u16::try_from(index).unwrap_or(u16::MAX) }
-            }
-        };
-        if from == to {
+        if from == to || matches!(to, ItemLocation::Ground { .. }) {
             return Ok(None);
         }
         let Some(target) = self.peek_item(to).ok().filter(|item| item.is_container()).cloned() else {
@@ -1464,7 +1455,15 @@ pub fn handle_throw_item(
     let before = system.clone();
 
     let from = decode_move_source(world, player_id, from_pos, sprite_id, from_stack, on_tile);
-    let to = decode_move_destination(to_pos);
+    let to = decode_move_destination(to_pos).map(|to| match (to, world.players.get(&player_id)) {
+        // Windows of the same container may be on different pages.
+        (ItemLocation::Container { container_id, .. }, Some(player)) => {
+            let window = player.open_containers.get(&container_id.value());
+            let index = window.and_then(|window| u16::try_from(window.index_of_slot(to_pos.z)).ok());
+            ItemLocation::Container { container_id, slot: index.unwrap_or(u16::MAX) }
+        }
+        _ => to,
+    });
     let [from, to] = [from, to].map(|place| place.map(|place| system.in_first_window(place)));
     let (Some(from), Some(to)) = (from, to) else {
         // Crystal sends RETURNVALUE_NOTPOSSIBLE for move failures
@@ -1481,12 +1480,12 @@ pub fn handle_throw_item(
         }
     };
     let checked = system.peek_item(from).map(Item::clone).and_then(|item| {
-        let place = |location, from_client: Position| match location {
+        let place = |location| match location {
             ItemLocation::Ground { position, .. } => Place::Tile(position),
             ItemLocation::Inventory { .. } => Place::Slot(system.player.position),
-            ItemLocation::Container { container_id, .. } => Place::Window(container_id, from_client.z),
+            ItemLocation::Container { container_id, slot } => Place::Window(container_id, slot),
         };
-        world.check_store_move(player_id, &item, place(from, from_pos), place(to, to_pos))
+        world.check_store_move(player_id, &item, place(from), place(to))
     });
     if let Err(err) = checked {
         send_move_error(world, player_id, err);
@@ -1919,6 +1918,10 @@ pub fn locate(
 /// Item another one is used on: the top of the tile, its ground when there is
 /// nothing on it, or an item the player carries.
 pub fn item_at(world: &GameWorld, id: CreatureId, position: Position) -> Option<u16> {
+    if let Some(cid) = position.window() {
+        let window = world.players.get(&id)?.open_containers.get(&cid)?;
+        return window.items.get(window.index_of_slot(position.z)).map(|item| item.type_id);
+    }
     if position.x == INVENTORY_POS_X {
         let system = ItemSystem::from_world(world, id, [])?;
         let location = system.decode_generic_location(position).ok()?;
